@@ -333,6 +333,66 @@ pub enum Shape {
         /// The table.
         table: Table,
     },
+    /// Shapes grouped as one, as an element shown with a template of a
+    /// header and a body exports (SPEC §5.3): its panels back to front,
+    /// then the lines of their borders.
+    Group {
+        /// Where, the frame of everything in it.
+        frame: Frame,
+        /// What it is, which names it in PowerPoint's selection pane.
+        name: String,
+        /// Its boxes of text.
+        panels: Vec<Panel>,
+        /// The lines of borders that are not a panel's whole outline.
+        lines: Vec<Line>,
+    },
+}
+
+/// A rectangle of a group with its fill, outline and text.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Panel {
+    /// Where, on the slide.
+    pub frame: Frame,
+    /// Its fill; none is transparent.
+    pub fill: Option<Color>,
+    /// Its outline, on all four sides.
+    pub outline: Option<Outline>,
+    /// The space between its edges and its text, in EMU: left, top,
+    /// right, bottom.
+    pub insets: [i64; 4],
+    /// Its text, formatted directly.
+    pub body: TextBody,
+}
+
+/// A line's colour, width and dashes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Outline {
+    /// Its colour.
+    pub color: Color,
+    /// Its width, in EMU.
+    pub width: i64,
+    /// Its dashes, or `None` for a solid line.
+    pub dash: Option<LineDash>,
+}
+
+/// One of PowerPoint's dash patterns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LineDash {
+    /// Dashes (`dash`).
+    Dash,
+    /// Dots (`sysDot`).
+    Dot,
+}
+
+/// A straight line of a group, from one point of the slide to another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Line {
+    /// Where it starts, in EMU.
+    pub from: (i64, i64),
+    /// Where it ends.
+    pub to: (i64, i64),
+    /// How it is drawn.
+    pub outline: Outline,
 }
 
 /// A slide.
@@ -515,6 +575,20 @@ fn write_color(w: &mut XmlWriter, color: Color) {
         }
         Color::Rgb(rgb) => w.empty("a:srgbClr", &[("val", &rgb.hex())]),
     }
+}
+
+/// A shape's outline (`a:ln`): a solid line of a colour and width.
+fn write_outline(w: &mut XmlWriter, outline: Outline) {
+    w.start("a:ln", &[("w", &outline.width.max(0).to_string())]);
+    write_fill(w, outline.color);
+    if let Some(dash) = outline.dash {
+        let val = match dash {
+            LineDash::Dash => "dash",
+            LineDash::Dot => "sysDot",
+        };
+        w.empty("a:prstDash", &[("val", val)]);
+    }
+    w.end("a:ln");
 }
 
 fn write_fill(w: &mut XmlWriter, color: Color) {
@@ -1344,6 +1418,16 @@ impl Deck {
                 Shape::Table { frame, table } => {
                     self.write_table(&mut w, shape_id, *frame, table, cx)
                 }
+                Shape::Group {
+                    frame,
+                    name,
+                    panels,
+                    lines,
+                } => {
+                    let ids: Vec<u32> =
+                        (0..panels.len() + lines.len()).map(|_| next_id()).collect();
+                    self.write_group(&mut w, shape_id, &ids, *frame, name, panels, lines, cx);
+                }
             }
         }
         if !self.footer.is_empty() {
@@ -1473,6 +1557,137 @@ impl Deck {
         write_paragraphs(w, body, &self.language, &mut cx.log, true);
         w.end("p:txBody");
         w.end("p:sp");
+    }
+
+    /// A group of panels and lines, whose child coordinates are the
+    /// slide's.
+    #[allow(clippy::too_many_arguments)]
+    fn write_group(
+        &self,
+        w: &mut XmlWriter,
+        id: u32,
+        ids: &[u32],
+        frame: Frame,
+        name: &str,
+        panels: &[Panel],
+        lines: &[Line],
+        cx: &mut SlideCx<'_>,
+    ) {
+        w.start("p:grpSp", &[]);
+        w.start("p:nvGrpSpPr", &[]);
+        w.empty("p:cNvPr", &[("id", &id.to_string()), ("name", name)]);
+        w.empty("p:cNvGrpSpPr", &[]);
+        w.empty("p:nvPr", &[]);
+        w.end("p:nvGrpSpPr");
+        w.start("p:grpSpPr", &[]);
+        w.start("a:xfrm", &[]);
+        let (x, y) = (frame.x.to_string(), frame.y.to_string());
+        let (cx_, cy_) = (frame.width.to_string(), frame.height.to_string());
+        w.empty("a:off", &[("x", &x), ("y", &y)]);
+        w.empty("a:ext", &[("cx", &cx_), ("cy", &cy_)]);
+        w.empty("a:chOff", &[("x", &x), ("y", &y)]);
+        w.empty("a:chExt", &[("cx", &cx_), ("cy", &cy_)]);
+        w.end("a:xfrm");
+        w.end("p:grpSpPr");
+        let mut ids = ids.iter();
+        for panel in panels {
+            let id = ids.next().copied().unwrap_or(id);
+            w.start("p:sp", &[]);
+            w.start("p:nvSpPr", &[]);
+            w.empty(
+                "p:cNvPr",
+                &[
+                    ("id", &id.to_string()),
+                    ("name", &format!("TextBox {}", id - 1)),
+                ],
+            );
+            w.empty("p:cNvSpPr", &[("txBox", "1")]);
+            w.empty("p:nvPr", &[]);
+            w.end("p:nvSpPr");
+            w.start("p:spPr", &[]);
+            write_xfrm(w, "a:xfrm", panel.frame);
+            write_rect(w);
+            match panel.fill {
+                Some(color) => write_fill(w, color),
+                None => w.empty("a:noFill", &[]),
+            }
+            match panel.outline {
+                Some(outline) => write_outline(w, outline),
+                None => {
+                    w.start("a:ln", &[]);
+                    w.empty("a:noFill", &[]);
+                    w.end("a:ln");
+                }
+            }
+            w.end("p:spPr");
+            w.start("p:txBody", &[]);
+            let [l, t, r, b] = panel.insets.map(|i| i.max(0).to_string());
+            w.start(
+                "a:bodyPr",
+                &[
+                    ("wrap", "square"),
+                    ("lIns", &l),
+                    ("tIns", &t),
+                    ("rIns", &r),
+                    ("bIns", &b),
+                    ("rtlCol", "0"),
+                ],
+            );
+            w.empty("a:noAutofit", &[]);
+            w.end("a:bodyPr");
+            w.empty("a:lstStyle", &[]);
+            write_paragraphs(w, &panel.body, &self.language, &mut cx.log, true);
+            w.end("p:txBody");
+            w.end("p:sp");
+        }
+        for line in lines {
+            let id = ids.next().copied().unwrap_or(id);
+            // A line's frame runs from its top left to its bottom right;
+            // a line along the other diagonal flips it.
+            let (x0, y0) = (line.from.0.min(line.to.0), line.from.1.min(line.to.1));
+            let flip = (line.to.0 < line.from.0) != (line.to.1 < line.from.1);
+            let frame = Frame {
+                x: x0,
+                y: y0,
+                width: (line.to.0 - line.from.0).abs(),
+                height: (line.to.1 - line.from.1).abs(),
+            };
+            w.start("p:cxnSp", &[]);
+            w.start("p:nvCxnSpPr", &[]);
+            w.empty(
+                "p:cNvPr",
+                &[
+                    ("id", &id.to_string()),
+                    ("name", &format!("Line {}", id - 1)),
+                ],
+            );
+            w.empty("p:cNvCxnSpPr", &[]);
+            w.empty("p:nvPr", &[]);
+            w.end("p:nvCxnSpPr");
+            w.start("p:spPr", &[]);
+            match flip {
+                false => write_xfrm(w, "a:xfrm", frame),
+                true => {
+                    w.start("a:xfrm", &[("flipV", "1")]);
+                    w.empty("a:off", &[("x", &x0.to_string()), ("y", &y0.to_string())]);
+                    w.empty(
+                        "a:ext",
+                        &[
+                            ("cx", &frame.width.to_string()),
+                            ("cy", &frame.height.to_string()),
+                        ],
+                    );
+                    w.end("a:xfrm");
+                }
+            }
+            w.start("a:prstGeom", &[("prst", "line")]);
+            w.empty("a:avLst", &[]);
+            w.end("a:prstGeom");
+            write_outline(w, line.outline);
+            w.end("p:spPr");
+            w.end("p:cxnSp");
+        }
+        w.end("p:grpSp");
     }
 
     fn write_picture(

@@ -21,3 +21,12 @@ heading[level=2]  { slide-role: title; }
 figure.photo      { slide-role: picture; slide-layout: "Picture with Caption"; }
 sidenote          { slide-role: notes; }
 alert { emphasis-effect: color(#c0392b); }
+
+// An example with a header and a body (SPEC §5.3): grouped shapes in
+// PowerPoint.
+example { padding: 3mm 4mm; border-left: 1.5pt solid $accent; background: #e8eef7; }
+example header { background: $accent; color: #ffffff; padding: 1mm 2mm; }
+render example {
+  header: row(strong(term() " " counter()));
+  body: slot(statement) slot(solution);
+}
