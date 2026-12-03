@@ -504,13 +504,6 @@ pub fn static_fallback(
 /// their defaults beyond (SPEC §10.5).
 const MAX_RENDERINGS: usize = 256;
 
-/// The texts a dynamic element shows at the extremes of its published
-/// values, its words in the document's language `lang`, as evaluation
-/// lowers them, and its numbers in the format `format` of its text, as
-/// plain text that the text stage measures for `reserve` (SPEC §10.5);
-/// `None` for an element that is not dynamic or whose text does not depend
-/// on its values. States change paint only (§3.5), so one rendering
-/// stands for every state.
 /// Whether `element` is dynamic: whether its component gives it a runtime
 /// behaviour (SPEC §10.5).
 pub(crate) fn is_dynamic(db: &dyn Db, project: crate::db::Project, element: &Element) -> bool {
@@ -524,6 +517,13 @@ pub(crate) fn is_dynamic(db: &dyn Db, project: crate::db::Project, element: &Ele
     })
 }
 
+/// The texts a dynamic element shows at the extremes of its published
+/// values, its words in the document's language `lang`, as evaluation
+/// lowers them, and its numbers in the format `format` of its text, as
+/// plain text that the text stage measures for `reserve` (SPEC §10.5);
+/// `None` for an element that is not dynamic or whose text does not depend
+/// on its values. States change paint only (§3.5), so one rendering
+/// stands for every state.
 pub(crate) fn renderings(
     db: &dyn Db,
     project: crate::db::Project,
