@@ -1449,7 +1449,8 @@ impl<'a> Compiler<'a> {
     /// Warns that a declaration of a rule cannot apply to what the rule's
     /// selectors match (SPEC §5.2, §7.9): a page property outside a `page`
     /// rule, another property in one, a block or extent property on an
-    /// element that is always inline, and `width` on an element other than an image.
+    /// element that is always inline, and `width` on an element other than an image or a
+    /// drawing (`#draw`, or one a component generates).
     /// Only a selector whose subject says enough is judged: `.note {
     /// page-size: A5; }` cannot match a page, but `.note { background: ..
     /// }` may match a block. A declaration of the initial value is not
@@ -2867,7 +2868,7 @@ enum Inapplicable {
     SomePages,
     /// A block property on elements that are always inline.
     Inline(Vec<QualifiedName>),
-    /// `width` on elements other than an image.
+    /// `width` on elements other than an image or a drawing.
     Width(Vec<QualifiedName>),
 }
 

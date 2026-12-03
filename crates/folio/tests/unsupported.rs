@@ -321,7 +321,10 @@ fn a_plot_is_sized_by_width_without_a_warning() {
     );
     let compiled = compile(&world, Target::Pdf);
     let found = located(&world, &compiled);
-    let width: Vec<_> = found.iter().filter(|(_, m, _)| m.contains("`width`")).collect();
+    let width: Vec<_> = found
+        .iter()
+        .filter(|(_, m, _)| m.contains("`width`"))
+        .collect();
     assert_eq!(
         width,
         [&warning(
