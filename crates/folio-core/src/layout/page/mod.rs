@@ -105,7 +105,7 @@ const MAX_AGE: u64 = 16;
 const EPSILON: f64 = 1e-6;
 
 /// A build's pages.
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone)]
 pub struct Pages {
     /// The master every page is made from.
     pub master: PageMaster,
@@ -144,6 +144,37 @@ pub struct Pages {
     /// Office writers lay pages out, whatever master the page that shows
     /// one has in PDF (SPEC §7.1).
     pub spaces: EcoVec<SpaceHeight>,
+}
+
+/// Equal when every field is: the pages' content hashes first, which a
+/// page's content decides, so that pages an edit changed tell themselves
+/// apart without a comparison of the pages before them, glyph by glyph, as
+/// the query that lays them out compares them with what it gave before
+/// (#973).
+impl PartialEq for Pages {
+    fn eq(&self, other: &Self) -> bool {
+        self.hashes == other.hashes
+            && self.master == other.master
+            && self.pages == other.pages
+            && self.labels == other.labels
+            && self.transitions == other.transitions
+            && self.page_refs == other.page_refs
+            && self.spaces == other.spaces
+    }
+}
+
+impl Eq for Pages {}
+
+impl Hash for Pages {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.master.hash(state);
+        self.pages.hash(state);
+        self.labels.hash(state);
+        self.transitions.hash(state);
+        self.hashes.hash(state);
+        self.page_refs.hash(state);
+        self.spaces.hash(state);
+    }
 }
 
 /// The most `answer-scale` multiplies an answer's height by: more is
