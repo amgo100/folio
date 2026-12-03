@@ -235,6 +235,7 @@ fn deck() -> Deck {
             subject: Some("Year 12 physics".into()),
         },
         footer: Vec::new(),
+        template: None,
     }
 }
 

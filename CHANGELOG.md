@@ -121,6 +121,11 @@ published (SPEC §16.1).
   header and a body, such as a worked example, becomes a group of shapes
   on its slide, its header bar and its shaded box with their colours and
   borders, placed where the PDF slide has it.
+- **Slides on your school's PowerPoint template**: `slide-master "School" {
+  pptx-template: "school.potx"; }` writes the deck on the template's slide
+  master, theme and layouts, matched to your `slide-layout` names, so the
+  slides look like the rest of the school's. Folio warns of what the
+  template replaces, of layout names it lacks, and leaves its macros out.
 - **A footer on every slide in PowerPoint**: the slide master's `footer {
   content: field(doc.title) " · " slide-number(); }` becomes PowerPoint's
   footer, its slide number one PowerPoint keeps up to date.

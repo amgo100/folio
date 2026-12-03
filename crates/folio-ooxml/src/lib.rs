@@ -33,6 +33,7 @@ pub mod opc;
 pub mod pptx;
 pub mod provenance;
 pub mod report;
+pub mod template;
 pub mod theme;
 pub mod xml;
 

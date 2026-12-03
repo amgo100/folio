@@ -35,6 +35,7 @@ pub mod leaks;
 pub mod loader;
 mod pipeline;
 mod pptx;
+mod pptx_template;
 pub mod promote;
 pub mod query;
 pub mod span_map;
@@ -1635,6 +1636,7 @@ fn watched(
         if seen.insert(path.clone()) {
             let kind = match extension(path).as_deref() {
                 Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg") => FileKind::Image,
+                Some("potx" | "pptx") => FileKind::Template,
                 _ => FileKind::Data,
             };
             files.push(FileRead {

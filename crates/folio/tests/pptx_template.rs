@@ -1,0 +1,289 @@
+//! PPTX builds on a template (SPEC §11.3, `pptx-template`): a slide
+//! master that names a `.potx` file has its slides written on that file's
+//! master, theme, slide size and layouts, matched by name, and what the
+//! template replaces is warned of (D-903-1 to D-903-4).
+
+use std::io::{Cursor, Read, Write};
+
+use folio::{Name, Severity, Target, World};
+use folio_ooxml::ZipOptions;
+use folio_ooxml::deck::{Deck, DeckSlide, Frame, Layout, LayoutPlaceholder, PlaceholderKind};
+
+/// A 4:3 template with a "Title Slide" and a "Title and Content" layout,
+/// as PowerPoint names them.
+fn template() -> Vec<u8> {
+    let frame = |y, height| Frame {
+        x: 457_200,
+        y,
+        width: 8_229_600,
+        height,
+    };
+    let title = |y| LayoutPlaceholder {
+        kind: PlaceholderKind::Title,
+        frame: frame(y, 1_143_000),
+    };
+    Deck {
+        size: (9_144_000, 6_858_000),
+        layouts: vec![
+            Layout {
+                name: "Title Slide".into(),
+                placeholders: vec![title(2_130_000)],
+            },
+            Layout {
+                name: "Title and Content".into(),
+                placeholders: vec![
+                    title(274_638),
+                    LayoutPlaceholder {
+                        kind: PlaceholderKind::Body,
+                        frame: frame(1_600_200, 4_525_963),
+                    },
+                ],
+            },
+        ],
+        slides: vec![DeckSlide::new(0)],
+        ..Deck::default()
+    }
+    .write(&ZipOptions::default())
+    .unwrap()
+    .bytes
+}
+
+/// The template with macros added.
+fn with_macros(file: &[u8]) -> Vec<u8> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(file)).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.start_file(
+        "ppt/vbaProject.bin",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    out.write_all(b"macros").unwrap();
+    out.finish().unwrap().into_inner()
+}
+
+const STYLES: &str = r#"
+slide-master "School" {
+  slide-size: 16:9;
+  pptx-template: "../templates/school.potx";
+  background: #f4f1ea;
+  title { font-size: 40pt; }
+}
+slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
+slide-layout "Two Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 45%, 70%); }
+doc              { slide-break: heading[level=2]; }
+heading[level=2] { slide-role: title; }
+heading[level=2].two { slide-layout: "Two Content"; }
+"#;
+
+const TEXT: &str = "== Waves\n\nDisplacements add.\n\n\
+                    #heading(level: 2, class: \"two\")[Beats]\n\nTwo frequencies.\n";
+
+fn world(template: Option<Vec<u8>>) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\", \"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world.set_source("styles/main.fsty", STYLES).unwrap();
+    world.set_source("main.fol", TEXT).unwrap();
+    if let Some(bytes) = template {
+        world.set_file("templates/school.potx", bytes).unwrap();
+    }
+    world
+}
+
+type Parts = Vec<(String, String)>;
+
+/// The compiled file's parts, and the build's diagnostics with their
+/// severity and code.
+fn compile(world: &World) -> (Parts, Vec<(Severity, String, Option<String>)>) {
+    let variant = Name::new("slides").unwrap();
+    let compiled = folio::compile(world, Target::Pptx, Some(&variant)).unwrap();
+    let diagnostics = compiled
+        .diagnostics
+        .iter()
+        .map(|d| {
+            (
+                d.severity,
+                d.message.to_string(),
+                d.code.as_ref().map(|c| c.to_string()),
+            )
+        })
+        .collect();
+    let mut parts = Vec::new();
+    if let Some(bytes) = compiled.output {
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+        for i in 0..archive.len() {
+            let mut file = archive.by_index(i).unwrap();
+            let name = file.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            parts.push((name, String::from_utf8_lossy(&data).into_owned()));
+        }
+    }
+    (parts, diagnostics)
+}
+
+fn part<'a>(parts: &'a Parts, name: &str) -> &'a str {
+    &parts
+        .iter()
+        .find(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("no part {name}"))
+        .1
+}
+
+#[test]
+fn slides_are_written_on_the_templates_master_and_layouts() {
+    let (parts, diagnostics) = compile(&world(Some(template())));
+    let errors: Vec<_> = diagnostics
+        .iter()
+        .filter(|(s, ..)| *s == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{diagnostics:?}");
+    let code = |code: &str| {
+        diagnostics
+            .iter()
+            .filter(|(_, _, c)| c.as_deref() == Some(code))
+            .map(|(_, m, _)| m.as_str())
+            .collect::<Vec<_>>()
+    };
+    // What the template replaces: the master's title style, its
+    // background, and its slide size.
+    let ignored = code("pptx-template-ignored");
+    assert_eq!(ignored.len(), 3, "{diagnostics:?}");
+    assert!(ignored.iter().any(|m| m.contains("`title` placeholder")));
+    assert!(ignored.iter().any(|m| m.contains("template's size")));
+    // A layout the template lacks takes its "Title and Content".
+    let layout = code("pptx-template-layout");
+    assert_eq!(
+        layout,
+        [
+            "the template has no layout `Two Content`, so its slides take the layout `Title and Content`"
+        ]
+    );
+    // The template's size, master and layouts.
+    let presentation = part(&parts, "ppt/presentation.xml");
+    assert!(
+        presentation.contains(r#"cx="9144000" cy="6858000""#),
+        "{presentation}"
+    );
+    assert!(part(&parts, "ppt/slideLayouts/slideLayout1.xml").contains(r#"name="Title Slide""#));
+    assert!(
+        !parts
+            .iter()
+            .any(|(n, _)| n == "ppt/slideLayouts/slideLayout3.xml")
+    );
+    let rels = |n| part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels")).to_owned();
+    assert!(rels(1).contains("slideLayout2.xml"), "{}", rels(1));
+    assert!(rels(2).contains("slideLayout2.xml"), "{}", rels(2));
+    // The master is the template's: no background or title style of the
+    // stylesheet's, and the slides' text carries no size of its own.
+    let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
+    assert!(!master.contains("F4F1EA"), "{master}");
+    assert!(!master.contains(r#"sz="4000""#), "{master}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("Waves") && slide.contains("Displacements add."));
+    assert!(!slide.contains(r#"sz=""#), "{slide}");
+}
+
+#[test]
+fn a_missing_template_is_an_error_and_the_slides_keep_folios_master() {
+    let (parts, diagnostics) = compile(&world(None));
+    assert!(
+        diagnostics.iter().any(|(s, m, c)| *s == Severity::Error
+            && c.as_deref() == Some("pptx-template")
+            && m.contains("`templates/school.potx` does not exist")),
+        "{diagnostics:?}"
+    );
+    assert!(
+        parts.is_empty() || {
+            let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
+            master.contains("F4F1EA")
+        }
+    );
+}
+
+#[test]
+fn a_templates_macros_are_left_out_with_a_warning() {
+    let (parts, diagnostics) = compile(&world(Some(with_macros(&template()))));
+    assert!(
+        diagnostics.iter().any(|(s, m, c)| *s == Severity::Warning
+            && c.as_deref() == Some("pptx-template")
+            && m.contains("macros")),
+        "{diagnostics:?}"
+    );
+    assert!(!parts.iter().any(|(n, _)| n.contains("vbaProject")));
+}
+
+#[test]
+fn a_template_outside_the_project_is_an_error() {
+    let mut world = world(Some(template()));
+    world
+        .set_source(
+            "styles/main.fsty",
+            &STYLES.replace("../templates/school.potx", "../../school.potx"),
+        )
+        .unwrap();
+    let (_, diagnostics) = compile(&world);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|(s, m, _)| *s == Severity::Error && m.contains("is not a file of the project")),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn a_pdf_build_is_not_changed_by_the_template() {
+    let variant = Name::new("slides").unwrap();
+    let pdf = |world: &World| folio::compile(world, Target::Pdf, Some(&variant)).unwrap();
+    let on = pdf(&world(Some(template())));
+    assert!(
+        !on.diagnostics
+            .iter()
+            .any(|d| d.message.contains("template") || d.code.as_deref() == Some("pptx-template")),
+        "{:?}",
+        on.diagnostics
+    );
+    // The same pages as without the declaration.
+    let mut plain = world(None);
+    plain
+        .set_source(
+            "styles/main.fsty",
+            &STYLES.replace("  pptx-template: \"../templates/school.potx\";\n", ""),
+        )
+        .unwrap();
+    assert_eq!(on.output, pdf(&plain).output);
+}
+
+#[test]
+fn a_wrong_slide_size_is_not_also_said_to_be_replaced() {
+    let mut world = world(Some(template()));
+    world
+        .set_source(
+            "styles/main.fsty",
+            &STYLES.replace("slide-size: 16:9;", "slide-size: 0pt 0pt;"),
+        )
+        .unwrap();
+    let (_, diagnostics) = compile(&world);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|(s, m, _)| *s == Severity::Error && m.contains("slide-size")),
+        "{diagnostics:?}"
+    );
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|(_, m, _)| m.contains("template's size")),
+        "{diagnostics:?}"
+    );
+}

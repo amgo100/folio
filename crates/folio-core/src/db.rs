@@ -587,6 +587,9 @@ pub enum FileKind {
     Data,
     /// An image, named by an `image` element.
     Image,
+    /// A PowerPoint template, named by a slide master's `pptx-template`
+    /// (SPEC §11.3).
+    Template,
 }
 
 /// A file that a build read, or tried to read: a file named but missing is

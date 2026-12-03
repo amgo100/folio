@@ -127,6 +127,9 @@ pub enum Error {
     PrefixPart(String, String),
     /// The zip writer failed.
     Zip(String),
+    /// A template's part that the writer cannot copy (its name), such as
+    /// an embedded object its master or a layout names.
+    Template(String),
 }
 
 impl fmt::Display for Error {
@@ -141,6 +144,9 @@ impl fmt::Display for Error {
                 )
             }
             Self::Zip(message) => write!(f, "cannot write the package: {message}"),
+            Self::Template(name) => {
+                write!(f, "the template's part `{name}` cannot be copied")
+            }
         }
     }
 }
@@ -257,6 +263,10 @@ enum Target {
 #[derive(Debug, Clone, Default)]
 struct Relationships {
     list: Vec<(String, Target)>,
+    /// Ids given to relationships, by their place in `list`: those of a
+    /// part copied from another package, whose markup names them. The
+    /// others are numbered by their place (`rId1`, `rId2`, …).
+    given: BTreeMap<usize, String>,
 }
 
 impl Relationships {
@@ -273,7 +283,22 @@ impl Relationships {
                 self.list.len() - 1
             }
         };
-        RelId(format!("rId{}", index + 1))
+        RelId(self.id(index))
+    }
+
+    /// Adds a relationship with an id of its own.
+    fn add_with_id(&mut self, kind: &str, target: Target, id: &str) -> RelId {
+        self.list.push((kind.to_owned(), target));
+        self.given.insert(self.list.len() - 1, id.to_owned());
+        RelId(id.to_owned())
+    }
+
+    /// The id of the relationship at `index`.
+    fn id(&self, index: usize) -> String {
+        self.given
+            .get(&index)
+            .cloned()
+            .unwrap_or_else(|| format!("rId{}", index + 1))
     }
 }
 
@@ -394,6 +419,35 @@ impl Package {
         self.parts[source.0].rels.add(kind, Target::Part(target))
     }
 
+    /// Relates a part to another with a given id, as the markup of a part
+    /// copied from another package names it. A part related so should be
+    /// related only so, so that its numbered ids do not meet given ones.
+    pub fn relate_with_id(
+        &mut self,
+        source: PartId,
+        kind: &str,
+        target: PartId,
+        id: &str,
+    ) -> RelId {
+        self.parts[source.0]
+            .rels
+            .add_with_id(kind, Target::Part(target), id)
+    }
+
+    /// Relates a part to an address outside the package with a given id,
+    /// as [`Package::relate_with_id`] does a part.
+    pub fn relate_external_with_id(
+        &mut self,
+        source: PartId,
+        kind: &str,
+        address: &str,
+        id: &str,
+    ) -> RelId {
+        self.parts[source.0]
+            .rels
+            .add_with_id(kind, Target::External(address.to_owned()), id)
+    }
+
     /// Relates a part to an address outside the package (a hyperlink).
     pub fn relate_external(&mut self, source: PartId, kind: &str, address: &str) -> RelId {
         self.parts[source.0]
@@ -477,7 +531,7 @@ impl Package {
             )],
         );
         for (i, (kind, target)) in rels.list.iter().enumerate() {
-            let id = format!("rId{}", i + 1);
+            let id = rels.id(i);
             match target {
                 Target::Part(part) => {
                     let name = &self.parts[part.0].name;
