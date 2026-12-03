@@ -187,33 +187,72 @@ fn an_unknown_shared_counter_warns() {
     );
 }
 
-/// A target overlay that changes what a group counts is a warning: the
-/// common tree is counted with it, so numbers could differ by target.
+/// Each number a variant's Resolve gives for `target`, as `counter:
+/// number`.
+fn numbers_for(world: &World, target: Target, variant: &str) -> Vec<String> {
+    folio::resolve(world, target, Some(&name(variant)))
+        .unwrap()
+        .unwrap()
+        .numbers
+        .iter()
+        .map(|n| {
+            let values: Vec<String> = n.values.iter().map(ToString::to_string).collect();
+            format!("{}: {}", n.counter, values.join("."))
+        })
+        .collect()
+}
+
+/// A group's common tree is styled without target overlays (SPEC §6.1):
+/// a figure that one target hides keeps its number in every target, and
+/// nothing is said.
 #[test]
-fn a_target_overlay_that_changes_counting_warns() {
-    let mut world = World::new(&manifest("\"figure\"", "")).unwrap();
+fn target_overlays_do_not_change_shared_numbers() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                    [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                    shared-counters = [\"figure\"]\n";
+    let mut world = World::new(manifest).unwrap();
     world
         .set_source(
             "styles/main.fsty",
-            "figure { numbering: \"1\"; }\n@target pdf { figure.print { display: none; } }\n\
-             @target pdf { figure { font-size: 9pt; } }\n",
+            // A token that only target overlays define: the common tree,
+            // styled without them, reports nothing of it.
+            "figure { numbering: \"1\"; color: $ink; }\n\
+             @target pdf { $ink: #202020; }\n\
+             @target docx { $ink: #000000; figure.print { display: none; } }\n",
         )
         .unwrap();
     world
-        .set_source("main.fol", "#figure(class: \"print\")[A.]\n\n#figure[B.]\n")
+        .set_source(
+            "main.fol",
+            "#figure(class: \"print\")[A.]\n\n#figure[B.]\n\n\
+             #figure(override@docx: (font-size: 9pt))[C.]\n",
+        )
         .unwrap();
-    let found = diagnostics(&world, "exam");
-    let warned: Vec<_> = found
-        .iter()
-        .filter(|(_, m)| m.contains("changes what numbering group `paper` counts"))
-        .collect();
-    assert_eq!(warned.len(), 1, "{found:?}");
-    // Slides is in no group, so nothing is shared and nothing is said.
-    assert!(
-        diagnostics(&world, "slides")
-            .iter()
-            .all(|(_, m)| !m.contains("numbering group"))
-    );
+    for variant in ["exam", "markscheme"] {
+        assert_eq!(
+            numbers_for(&world, Target::Pdf, variant),
+            ["figure: 1", "figure: 2", "figure: 3"]
+        );
+        // The DOCX hides the first figure, and the others keep their
+        // numbers.
+        assert_eq!(
+            numbers_for(&world, Target::Docx, variant),
+            ["figure: 2", "figure: 3"]
+        );
+        for target in [Target::Pdf, Target::Docx] {
+            let checked = folio::check(&world, target, Some(&name(variant))).unwrap();
+            // DOCX has no writer yet, which its build says.
+            let said: Vec<_> = checked
+                .diagnostics
+                .iter()
+                .filter(|d| !d.message.starts_with("DOCX output is not implemented"))
+                .collect();
+            assert!(said.is_empty(), "{said:?}");
+        }
+    }
 }
 
 /// What only another variant of the group reports belongs to that
@@ -356,4 +395,34 @@ fn source_order_holds_across_included_files() {
         .unwrap();
     assert_eq!(numbers(&world, "exam"), ["figure: 1", "figure: 3"]);
     assert_eq!(numbers(&world, "markscheme"), ["figure: 2"]);
+}
+
+/// A target-scoped rule in content is a target overlay too: the common
+/// tree, styled without it, counts the figure it hides in DOCX.
+#[test]
+fn a_target_scoped_rule_does_not_change_shared_numbers() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                    [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                    shared-counters = [\"figure\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", "figure { numbering: \"1\"; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#rule @target docx figure.print { display: none; }\n\n\
+             #figure(class: \"print\")[A.]\n\n#figure[B.]\n",
+        )
+        .unwrap();
+    for variant in ["exam", "markscheme"] {
+        assert_eq!(
+            numbers_for(&world, Target::Pdf, variant),
+            ["figure: 1", "figure: 2"]
+        );
+        assert_eq!(numbers_for(&world, Target::Docx, variant), ["figure: 2"]);
+    }
 }

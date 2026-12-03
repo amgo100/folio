@@ -573,7 +573,9 @@ impl<'a> Walker<'a> {
                 Lang::new(manifest.project.lang.v.as_str()).unwrap_or_else(Lang::english)
             },
             variant: build.variant(db).clone(),
-            target: build.target(db),
+            // None for a build styled without its target's overlays: no
+            // target-scoped rule, override or hint applies (SPEC §6.1).
+            target: (!build.untargeted(db)).then(|| build.target(db)),
             expansions: HashMap::new(),
             trailers: HashMap::new(),
             unknown_templates: HashSet::new(),
@@ -799,7 +801,9 @@ struct Walker<'a> {
     /// The manifest's language, which `lang: auto` stands for.
     default_lang: Lang,
     variant: Option<Name>,
-    target: Target,
+    /// The target whose scoped rules, overrides and hints apply; `None`
+    /// for a build styled without its target's overlays.
+    target: Option<Target>,
     /// Expanded templates, by template, element context, style and the
     /// values of the fields the template reads.
     expansions: HashMap<ExpansionKey<'a>, Arc<Expansion>>,
@@ -1451,7 +1455,9 @@ impl<'a> Walker<'a> {
             let mut names = scope.names().map(|n| n.get().clone());
             match scope.kind() {
                 "variant" => names.any(|n| self.variant.as_ref().is_some_and(|v| v.as_str() == n)),
-                "target" => names.any(|n| Target::from_name(&n) == Some(self.target)),
+                "target" => {
+                    names.any(|n| self.target.is_some() && Target::from_name(&n) == self.target)
+                }
                 _ => false,
             }
         });
@@ -1745,7 +1751,7 @@ impl<'a> Walker<'a> {
             };
             if let Some(scope) = scope {
                 let applies = self.variant.as_ref().is_some_and(|v| v.as_str() == scope)
-                    || Target::from_name(scope) == Some(self.target);
+                    || (self.target.is_some() && Target::from_name(scope) == self.target);
                 if !applies {
                     continue;
                 }

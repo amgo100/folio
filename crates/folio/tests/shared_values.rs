@@ -219,3 +219,41 @@ fn query_writes_a_value_too_large_as_a_placeholder() {
         serde_json::json!("<value too large to write>")
     );
 }
+
+/// A deck walks shared values once too (#928): the Sequence stage collects
+/// the elements of each slide's fields, and a handout looks for what
+/// `handout: "keep"` keeps, through lists and dictionaries.
+#[test]
+fn a_deck_walks_shared_values_quickly() {
+    let deck = format!(
+        "{}\n#slide[Text. #only(\"1\")[Gone.]\n\n#pause\n\nMore.]\n",
+        doubled(40, "override: (padding: a)")
+    );
+    let (errors, took) = build(&deck);
+    assert!(took < Duration::from_secs(20), "deck: {took:?}");
+    assert!(
+        errors.iter().any(|e| e.starts_with("wrong value for")),
+        "deck: {errors:?}"
+    );
+
+    // A handout flattens the slide, which has steps, so it looks for what
+    // `handout: "keep"` keeps, and warns of the `#only` it leaves out.
+    let manifest = format!("{MANIFEST}styles = [\"handout.fsty\"]\n");
+    let mut world = World::new(&manifest).unwrap();
+    world
+        .set_source("handout.fsty", "doc { animation: flatten; }\n")
+        .unwrap();
+    world.set_source("main.fol", &deck).unwrap();
+    let start = Instant::now();
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(20), "handout: {took:?}");
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("flattened to its last step")),
+        "the handout path ran: {:?}",
+        compiled.diagnostics
+    );
+}
