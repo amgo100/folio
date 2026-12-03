@@ -473,7 +473,12 @@ impl GraphicCx for Cx<'_, '_> {
                 this.failed.push((child, message));
             }
         };
-        match self.vm.call(func, args, self.span) {
+        // Unmemoised: the sample points move with every edit of the plot
+        // (#901).
+        let unmemoised = std::mem::replace(&mut self.vm.unmemoised, true);
+        let called = self.vm.call(func, args, self.span);
+        self.vm.unmemoised = unmemoised;
+        match called {
             Ok(Value::Int(n)) => Some(n as f64),
             Ok(Value::Float(f)) => Some(f.get()).filter(|f| f.is_finite()),
             Ok(other) => {

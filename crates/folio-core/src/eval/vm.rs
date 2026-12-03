@@ -83,6 +83,10 @@ pub(crate) struct Vm<'a> {
     depth: u32,
     /// The deepest call or import made so far, at least `depth`.
     pub(crate) reached: u32,
+    /// Whether the closures it calls are called without the memo of
+    /// [`super::call_closure`] (#901): set while a plot samples its
+    /// functions.
+    pub(crate) unmemoised: bool,
     /// Whether this evaluates a file's own code rather than a call.
     pub(crate) file_level: bool,
     pub(super) globals: &'a Scope,
@@ -234,6 +238,7 @@ impl<'a> Vm<'a> {
             mode,
             depth,
             reached: depth,
+            unmemoised: false,
             file_level: false,
             globals: globals(db, project),
             scopes: Scopes {
@@ -1519,6 +1524,19 @@ impl<'a> Vm<'a> {
         memo
     }
 
+    /// [`Vm::exact`] for an evaluation made here, not taken from a memo.
+    fn exact_owned<T>(&mut self, key: u32, depth: u32, run: impl Fn(u32) -> Memo<T>) -> Memo<T> {
+        let moved = |memo: &Memo<T>| memo.reached - key + depth;
+        let mut memo = run(key);
+        if key != depth && moved(&memo) > self.limits.depth {
+            memo = run(depth);
+            self.reached = self.reached.max(memo.reached);
+        } else {
+            self.reached = self.reached.max(moved(&memo));
+        }
+        memo
+    }
+
     fn expr_inner(&mut self, expr: ast::Expr<'_>) -> EvalResult<Value> {
         let span = expr.span();
         match expr {
@@ -2544,7 +2562,47 @@ impl<'a> Vm<'a> {
         // only its errors can show.
         let anywhere = args.without_spans();
         let call = call_key(&("call", &closure, &anywhere, &self.mode));
-        let memo = if closure.has_sink() {
+        // Unmemoised, the call is made here, with what the memo's would
+        // give: the same lookups, with and without the arguments' spans.
+        let made;
+        let memo = if self.unmemoised {
+            let run = |args: &Args, depth: u32| {
+                let shared = super::run_closure(
+                    db,
+                    project,
+                    closure.clone(),
+                    args.clone(),
+                    depth,
+                    Mode::Shared,
+                    true,
+                );
+                match (&shared.outcome, &mode) {
+                    (Err(Stop::NeedsVariant), Mode::Variant(..)) => super::run_closure(
+                        db,
+                        project,
+                        closure.clone(),
+                        args.clone(),
+                        depth,
+                        mode.clone(),
+                        true,
+                    ),
+                    _ => shared,
+                }
+            };
+            made = if closure.has_sink() {
+                self.exact_owned(key, depth, |depth| run(&args, depth))
+            } else {
+                let memo = self.exact_owned(key, depth, |depth| run(&anywhere, depth));
+                let detached = matches!(&memo.outcome, Err(Stop::Error(error)) if error.has_detached_span())
+                    || memo.recovered.iter().any(EvalError::has_detached_span);
+                if detached {
+                    self.exact_owned(key, depth, |depth| run(&args, depth))
+                } else {
+                    memo
+                }
+            };
+            &made
+        } else if closure.has_sink() {
             self.exact(key, depth, |depth| lookup(&args, depth))
         } else {
             let memo = self.exact(key, depth, |depth| lookup(&anywhere, depth));

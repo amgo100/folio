@@ -372,6 +372,25 @@ pub(crate) fn call_closure(
     depth: u32,
     mode: Mode,
 ) -> Memo<Value> {
+    run_closure(db, project, closure, args, depth, mode, false)
+}
+
+/// Calls a closure as [`call_closure`] does, without its memo when
+/// `unmemoised` is set: the calls it makes are not memoised either. A plot
+/// samples its functions so (#901): their sample points move with every
+/// edit of the plot, and each would add an entry that a long-lived world
+/// keeps. What the call costs, and the errors it recovers from, are the
+/// same either way, and the query that makes the call reads what the call
+/// reads.
+pub(crate) fn run_closure(
+    db: &dyn Db,
+    project: Project,
+    closure: Closure,
+    args: Args,
+    depth: u32,
+    mode: Mode,
+    unmemoised: bool,
+) -> Memo<Value> {
     let mut vm = Vm::new(
         db,
         project,
@@ -380,6 +399,7 @@ pub(crate) fn call_closure(
         depth,
         closure.captured().clone(),
     );
+    vm.unmemoised = unmemoised;
     // What the call makes is open until it returns to its call site, so
     // the memo serves every site (SPEC §2.3).
     vm.origin = crate::locate::Origin::OPEN;
