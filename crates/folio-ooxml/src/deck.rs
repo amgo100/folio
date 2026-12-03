@@ -1624,9 +1624,10 @@ impl Deck {
         }
         for line in lines {
             let id = ids.next().copied().unwrap_or(id);
-            // A line's frame runs from its top left; a line that rises
-            // flips it.
+            // A line's frame runs from its top left to its bottom right;
+            // a line along the other diagonal flips it.
             let (x0, y0) = (line.from.0.min(line.to.0), line.from.1.min(line.to.1));
+            let flip = (line.to.0 < line.from.0) != (line.to.1 < line.from.1);
             let frame = Frame {
                 x: x0,
                 y: y0,
@@ -1646,7 +1647,21 @@ impl Deck {
             w.empty("p:nvPr", &[]);
             w.end("p:nvCxnSpPr");
             w.start("p:spPr", &[]);
-            write_xfrm(w, "a:xfrm", frame);
+            match flip {
+                false => write_xfrm(w, "a:xfrm", frame),
+                true => {
+                    w.start("a:xfrm", &[("flipV", "1")]);
+                    w.empty("a:off", &[("x", &x0.to_string()), ("y", &y0.to_string())]);
+                    w.empty(
+                        "a:ext",
+                        &[
+                            ("cx", &frame.width.to_string()),
+                            ("cy", &frame.height.to_string()),
+                        ],
+                    );
+                    w.end("a:xfrm");
+                }
+            }
             w.start("a:prstGeom", &[("prst", "line")]);
             w.empty("a:avLst", &[]);
             w.end("a:prstGeom");

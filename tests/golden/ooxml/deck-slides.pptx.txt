@@ -2553,7 +2553,7 @@
             </a:ln>
           </p:spPr>
           <p:txBody>
-            <a:bodyPr bIns="108000" lIns="144000" rIns="144000" rtlCol="0" tIns="801334" wrap="square">
+            <a:bodyPr bIns="108000" lIns="163050" rIns="144000" rtlCol="0" tIns="693334" wrap="square">
               <a:noAutofit/>
             </a:bodyPr>
             <a:lstStyle/>

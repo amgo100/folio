@@ -1768,7 +1768,8 @@ struct Look {
     fill: Option<Color>,
     /// Top, right, bottom, left.
     borders: [Option<folio_ooxml::deck::Outline>; 4],
-    /// Left, top, right, bottom.
+    /// How far in its text starts, its borders and padding: left, top,
+    /// right, bottom.
     padding: [i64; 4],
 }
 
@@ -1781,8 +1782,16 @@ impl Look {
             Abs::zero(),
             Abs::zero(),
         );
+        // A translucent colour as it shows over white, PowerPoint's
+        // nearest without transparency.
         let solid = |paint: &folio_component::Paint| match paint {
-            folio_component::Paint::Solid(c) => Color::Rgb(Rgb(c.r, c.g, c.b)),
+            folio_component::Paint::Solid(c) => {
+                let over = |v: u8| {
+                    ((u32::from(v) * u32::from(c.a) + 255 * (255 - u32::from(c.a)) + 127) / 255)
+                        as u8
+                };
+                Color::Rgb(Rgb(over(c.r), over(c.g), over(c.b)))
+            }
         };
         let outline = |side: &Option<folio_component::Stroke>| {
             side.as_ref().map(|s| folio_ooxml::deck::Outline {
@@ -1792,6 +1801,10 @@ impl Look {
         };
         let b = &boxed.border;
         let p = &boxed.padding;
+        // A border takes up its width inside the box, before the padding.
+        let inside = |side: &Option<folio_component::Stroke>, pad: Abs| {
+            emu(pad) + side.as_ref().map_or(0, |s| emu(s.thickness))
+        };
         Self {
             fill: boxed.background.as_ref().map(solid),
             borders: [
@@ -1800,17 +1813,23 @@ impl Look {
                 outline(&b.bottom),
                 outline(&b.left),
             ],
-            padding: [emu(p.left), emu(p.top), emu(p.right), emu(p.bottom)],
+            padding: [
+                inside(&b.left, p.left),
+                inside(&b.top, p.top),
+                inside(&b.right, p.right),
+                inside(&b.bottom, p.bottom),
+            ],
         }
     }
 
-    /// A panel of this look at `frame`, with its text, its top inset
-    /// raised by `above`; borders that are not alike on all four sides
-    /// are lines along its edges.
+    /// A panel of this look at `frame`, with its text, which starts
+    /// `above` from its top where that is given (below a header that
+    /// stands inside its padding); borders that are not alike on all four
+    /// sides are lines along its edges.
     fn panel(
         &self,
         frame: Frame,
-        above: i64,
+        above: Option<i64>,
         body: TextBody,
         lines: &mut Vec<folio_ooxml::deck::Line>,
     ) -> folio_ooxml::deck::Panel {
@@ -1838,7 +1857,7 @@ impl Look {
             frame,
             fill: self.fill,
             outline: whole,
-            insets: [l, t + above, r, b],
+            insets: [l, above.unwrap_or(t), r, b],
             body,
         }
     }
@@ -3144,14 +3163,17 @@ fn place(
                 let (frame, header_frame) = match laid {
                     Some((frame, _, fragment)) => (
                         frame,
-                        inner_box(fragment, location, folio_component::Point::zero()).map(
-                            |(at, size)| Frame {
+                        inner_box(fragment, location, folio_component::Point::zero())
+                            .map(|(at, size)| Frame {
                                 x: frame.x + emu(at.x),
                                 y: frame.y + emu(at.y),
                                 width: emu(size.width),
                                 height: emu(size.height),
-                            },
-                        ),
+                            })
+                            // The header's box is the first inside the
+                            // element's border and padding; a box lower
+                            // down is another part's.
+                            .filter(|h| h.y - frame.y <= body_look.padding[1] + emu(Abs::pt(1.0))),
                     ),
                     None => (cell, None),
                 };
@@ -3161,8 +3183,8 @@ fn place(
                 });
                 let mut lines = Vec::new();
                 let above = (header_frame.y + header_frame.height - frame.y).max(0);
-                let outer = body_look.panel(frame, above, body, &mut lines);
-                let top = head_look.panel(header_frame, 0, head, &mut lines);
+                let outer = body_look.panel(frame, Some(above), body, &mut lines);
+                let top = head_look.panel(header_frame, None, head, &mut lines);
                 slide.shapes.push(Shape::Group {
                     frame,
                     name,
