@@ -187,33 +187,67 @@ fn an_unknown_shared_counter_warns() {
     );
 }
 
-/// A target overlay that changes what a group counts is a warning: the
-/// common tree is counted with it, so numbers could differ by target.
+/// Each number a variant's Resolve gives for `target`, as `counter:
+/// number`.
+fn numbers_for(world: &World, target: Target, variant: &str) -> Vec<String> {
+    folio::resolve(world, target, Some(&name(variant)))
+        .unwrap()
+        .unwrap()
+        .numbers
+        .iter()
+        .map(|n| {
+            let values: Vec<String> = n.values.iter().map(ToString::to_string).collect();
+            format!("{}: {}", n.counter, values.join("."))
+        })
+        .collect()
+}
+
+/// A group's common tree is styled without target overlays (SPEC §6.1):
+/// a figure that one target hides keeps its number in every target, and
+/// nothing is said.
 #[test]
-fn a_target_overlay_that_changes_counting_warns() {
-    let mut world = World::new(&manifest("\"figure\"", "")).unwrap();
+fn target_overlays_do_not_change_shared_numbers() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                    [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                    shared-counters = [\"figure\"]\n";
+    let mut world = World::new(manifest).unwrap();
     world
         .set_source(
             "styles/main.fsty",
-            "figure { numbering: \"1\"; }\n@target pdf { figure.print { display: none; } }\n\
-             @target pdf { figure { font-size: 9pt; } }\n",
+            "figure { numbering: \"1\"; }\n@target docx { figure.print { display: none; } }\n",
         )
         .unwrap();
     world
-        .set_source("main.fol", "#figure(class: \"print\")[A.]\n\n#figure[B.]\n")
+        .set_source(
+            "main.fol",
+            "#figure(class: \"print\")[A.]\n\n#figure[B.]\n\n\
+             #figure(override@docx: (font-size: 9pt))[C.]\n",
+        )
         .unwrap();
-    let found = diagnostics(&world, "exam");
-    let warned: Vec<_> = found
-        .iter()
-        .filter(|(_, m)| m.contains("changes what numbering group `paper` counts"))
-        .collect();
-    assert_eq!(warned.len(), 1, "{found:?}");
-    // Slides is in no group, so nothing is shared and nothing is said.
-    assert!(
-        diagnostics(&world, "slides")
-            .iter()
-            .all(|(_, m)| !m.contains("numbering group"))
-    );
+    for variant in ["exam", "markscheme"] {
+        assert_eq!(
+            numbers_for(&world, Target::Pdf, variant),
+            ["figure: 1", "figure: 2", "figure: 3"]
+        );
+        // The DOCX hides the first figure, and the others keep their
+        // numbers.
+        assert_eq!(
+            numbers_for(&world, Target::Docx, variant),
+            ["figure: 2", "figure: 3"]
+        );
+        let diagnostics = folio::check(&world, Target::Docx, Some(&name(variant))).unwrap();
+        assert!(
+            diagnostics
+                .diagnostics
+                .iter()
+                .all(|d| !d.message.contains("numbering group")),
+            "{:?}",
+            diagnostics.diagnostics
+        );
+    }
 }
 
 /// What only another variant of the group reports belongs to that

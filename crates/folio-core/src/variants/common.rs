@@ -15,12 +15,13 @@
 //! exam and mark scheme give a question the same number whatever each
 //! hides.
 //!
-//! Each variant's tree is the one its builds for the target select, so the
-//! common tree reuses their Style and Select results. SPEC §6.1 styles the
-//! common tree without target overlays, so that format-specific rules
-//! cannot change shared numbering; until a build can be styled without
-//! them, a target overlay that changes what a group counts is a warning
-//! ([`check_target_overlays`]).
+//! SPEC §6.1 styles the common tree without target overlays, so that
+//! format-specific rules cannot change shared numbering: each variant's
+//! tree is the one its build styled without its target's overlays selects
+//! ([`Build::without_target_overlays`]). A variant to which no target
+//! overlay applies ([`has_target_overlays`]) is styled the same either
+//! way, so its tree is the one its own build selects, and the common tree
+//! reuses that build's Style and Select results.
 
 use std::collections::{HashMap, HashSet};
 
@@ -36,7 +37,7 @@ use crate::model::document;
 use crate::pipeline::{select, selected_root};
 use crate::resolve::{Target, count_common};
 use crate::style::{NodeName, PropId, Properties, StyledNode};
-use crate::style::{Origin, cascade};
+use crate::style::cascade;
 
 /// What the common tree of a numbering group counts: each counted target
 /// (an element, or a line of an equation), the counter that counts it and
@@ -89,13 +90,18 @@ pub fn common_tree(db: &dyn Db, build: Build<'_>) -> Option<CommonTree> {
     let mut trees = Vec::new();
     let mut props = None;
     for name in &group.variants {
-        let each = Build::versioned(
+        let own = Build::versioned(
             db,
             project,
             build.target(db),
             Some(name.v.clone()),
             build.version(db).clone(),
         );
+        // Styled without its target's overlays, where any apply.
+        let each = match has_target_overlays(db, own) {
+            true => own.without_target_overlays(db),
+            false => own,
+        };
         let root = selected_root(db, each)?;
         let selected = select(db, each).as_ref()?;
         props.get_or_insert(&selected.styled.properties);
@@ -164,61 +170,90 @@ pub fn common_numbers(db: &dyn Db, build: Build<'_>) -> Option<CommonNumbers> {
     })
 }
 
-/// Warns at each declaration in a target overlay (`@target` or a target's
-/// stylesheet) that changes what a variant of numbering group `group`
-/// shows or how its counters restart (`display`, `show-only`,
-/// `counter-reset`), for the variants' builds of `build`'s target: the
-/// group's common tree is counted with it, so the shared numbers may
-/// differ between targets.
-pub fn check_target_overlays(db: &dyn Db, build: Build<'_>, group: &Name) {
+/// Whether a target overlay applies to `build`: an `@target` block of its
+/// stylesheets or of a component's default stylesheet, or a scoped rule,
+/// override or hint in its content scoped to its target. A build without
+/// one is styled as it would be without its target's overlays, so a
+/// numbering group's common tree reuses its results (SPEC §6.1).
+#[salsa::tracked]
+pub fn has_target_overlays(db: &dyn Db, build: Build<'_>) -> bool {
     let build = build.base(db);
+    if build.untargeted(db) {
+        return false;
+    }
+    if cascade(db, build).target_overlays {
+        return true;
+    }
     let project = build.project(db);
-    let Some(variant) = build.variant(db).as_ref() else {
-        return;
+    let doc = document(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    );
+    let Some(doc) = doc.as_ref() else {
+        return false;
     };
-    let Some(decl) = project.manifest(db).numbering_group(variant.as_str()) else {
-        return;
+    let scope = Scope {
+        variant: build.variant(db).as_ref(),
+        target: build.target(db),
     };
-    let mut seen = HashSet::new();
-    for name in &decl.variants {
-        let each = Build::versioned(
-            db,
-            project,
-            build.target(db),
-            Some(name.v.clone()),
-            build.version(db).clone(),
-        );
-        let cascade = cascade(db, each);
-        let props = &cascade.properties;
-        let counted = [
-            props.builtin("display"),
-            props.builtin("show-only"),
-            props.builtin("counter-reset"),
-        ];
-        for rule in &cascade.rules {
-            if rule.priority.origin != Origin::Target {
-                continue;
-            }
-            for d in &rule.declarations {
-                if counted.contains(&d.prop) && seen.insert(d.span) {
-                    diag::report(
-                        db,
-                        Diagnostic::warning(
-                            d.span,
-                            eco_format!(
-                                "this target overlay changes what numbering group `{group}` \
-                                 counts, so its shared numbers may differ between targets"
-                            ),
-                        )
-                        .with_hint(
-                            "Folio does not count a group's common tree without target \
-                             overlays yet; set visibility and counter restarts in variant \
-                             overlays instead",
-                        ),
-                    );
-                }
-            }
+    scope.element(&doc.root)
+}
+
+/// The variant and target whose content-scoped overlays apply.
+struct Scope<'a> {
+    variant: Option<&'a Name>,
+    target: folio_component::Target,
+}
+
+impl Scope<'_> {
+    /// Whether an element, or what it holds, has a field scoped to the
+    /// target (`override@pdf`, `hint@docx`) or a scoped rule for it.
+    fn element(&self, element: &Element) -> bool {
+        element.fields.iter().any(|(key, value)| {
+            let scoped = key.split_once('@').is_some_and(|(_, scope)| {
+                Some(self.target) == folio_component::Target::from_name(scope)
+            });
+            scoped || self.value(value)
+        })
+    }
+
+    fn value(&self, value: &Value) -> bool {
+        match value {
+            Value::Content(content) => self.content(content),
+            Value::Array(items) => items.iter().any(|v| self.value(v)),
+            _ => false,
         }
+    }
+
+    fn content(&self, content: &Content) -> bool {
+        content.nodes().iter().any(|node| match node {
+            Node::Element(element) => self.element(element),
+            Node::Slot(slot) => self.content(&slot.body),
+            Node::Rule(rule) => self.rule(rule),
+            _ => false,
+        })
+    }
+
+    /// Whether a scoped rule applies to the build and names its target.
+    fn rule(&self, node: &folio_syntax::SyntaxNode) -> bool {
+        let Some(rule) = node.cast::<folio_syntax::ast::ScopedRule<'_>>() else {
+            return false;
+        };
+        let mut targeted = false;
+        let applies = rule.scopes().all(|scope| {
+            let mut names = scope.names().map(|n| n.get().clone());
+            match scope.kind() {
+                "variant" => names.any(|n| self.variant.is_some_and(|v| v.as_str() == n)),
+                "target" => {
+                    targeted = true;
+                    names.any(|n| folio_component::Target::from_name(&n) == Some(self.target))
+                }
+                _ => false,
+            }
+        });
+        applies && targeted
     }
 }
 

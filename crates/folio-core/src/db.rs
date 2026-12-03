@@ -330,6 +330,13 @@ pub struct Build<'db> {
     /// after Style is the sample's own. `None` for the defaults.
     #[returns(copy)]
     pub sample: Option<u32>,
+    /// Whether the build is styled without its target's overlays: `@target`
+    /// blocks and content's target-scoped rules, overrides and hints apply
+    /// to no target (SPEC §6.1). A numbering group's common tree is counted
+    /// on such builds of its variants ([`Build::without_target_overlays`]);
+    /// every other build has its target's overlays.
+    #[returns(copy)]
+    pub untargeted: bool,
 }
 
 /// The [`Build::step`] of a deck as a handout shows it: every slide at its
@@ -353,7 +360,9 @@ impl<'db> Build<'db> {
         version: Option<Name>,
         pass: Option<crate::resolve::PageNumbers>,
     ) -> Self {
-        Self::with_all(db, project, target, variant, version, pass, None, None)
+        Self::with_all(
+            db, project, target, variant, version, pass, None, None, false,
+        )
     }
 
     /// The build of one step of the deck of `self`, a build itself
@@ -368,6 +377,7 @@ impl<'db> Build<'db> {
             None,
             Some(step),
             self.sample(db),
+            self.untargeted(db),
         )
     }
 
@@ -383,6 +393,7 @@ impl<'db> Build<'db> {
             Some(pass),
             None,
             self.sample(db),
+            self.untargeted(db),
         )
     }
 
@@ -398,6 +409,7 @@ impl<'db> Build<'db> {
             None,
             None,
             Some(sample),
+            self.untargeted(db),
         )
     }
 
@@ -416,6 +428,7 @@ impl<'db> Build<'db> {
             self.pass(db).clone(),
             self.step(db),
             None,
+            self.untargeted(db),
         )
     }
 
@@ -446,6 +459,28 @@ impl<'db> Build<'db> {
             None,
             None,
             self.sample(db),
+            self.untargeted(db),
+        )
+    }
+
+    /// The build styled without its target's overlays (SPEC §6.1), as a
+    /// numbering group's common tree is: its base build
+    /// ([`Build::base`]) with [`Build::untargeted`] set.
+    pub fn without_target_overlays(self, db: &'db dyn Db) -> Self {
+        let base = self.base(db);
+        if base.untargeted(db) {
+            return base;
+        }
+        Self::with_all(
+            db,
+            base.project(db),
+            base.target(db),
+            base.variant(db).clone(),
+            base.version(db).clone(),
+            None,
+            None,
+            base.sample(db),
+            true,
         )
     }
 
