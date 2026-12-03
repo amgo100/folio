@@ -602,7 +602,7 @@ enum Universal {
 
 /// Converts a value to a field's type: strings become text in content
 /// fields, and content fields must be inline.
-fn coerce(ty: &FieldType, value: Value, span: Span) -> StrResult<Value> {
+pub(super) fn coerce(ty: &FieldType, value: Value, span: Span) -> StrResult<Value> {
     let found = || {
         eco_format!(
             "expected {}, found {}",

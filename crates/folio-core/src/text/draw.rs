@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, BODY, Color, LineCap, LineJoin, Location, Name, QualifiedName, Scalar, Value,
+    Abs, BODY, Color, ElementKind, LineCap, LineJoin, Location, Name, QualifiedName, Scalar, Value,
 };
 use folio_draw::{HeadKind, Side, SymbolKind};
 use folio_syntax::Span;
@@ -17,8 +17,11 @@ use folio_syntax::Span;
 use super::{Builder, Collector, TextSource, is_builtin};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Content, Element};
+use crate::locate::Origin;
 use crate::locate::StyledChildren;
-use crate::style::{Child, ComputedStyle, StyledNode, content_elements, styled_children};
+use crate::style::{
+    Child, ComputedStyle, NodeName, StyledNode, TemplateDrawing, content_elements, styled_children,
+};
 
 /// The width of a generated drawing, such as a plot, that `width` does not
 /// set, in centimetres; its height is two thirds of it unless `height` sets
@@ -115,6 +118,10 @@ pub struct TextDrawing {
     pub items: EcoVec<DrawItem>,
     /// Its `alt` text, the description PDF/UA-1 asks for (SPEC §9.4).
     pub alt: Option<EcoString>,
+    /// Whether a render template drew it (SPEC §5.3): it is decoration of
+    /// its element, as a template's rules are, so writers that tag output
+    /// by meaning make it an artifact rather than a figure.
+    pub decorative: bool,
 }
 
 /// A primitive of a drawing, with its look.
@@ -338,6 +345,7 @@ impl Collector<'_> {
                 Some(eval::Value::Str(alt)) => Some(alt.clone()),
                 _ => None,
             },
+            decorative: false,
         };
         let mut builder = self.builder();
         builder.object_with(style, element, node.location, None, None);
@@ -345,6 +353,61 @@ impl Collector<'_> {
             object.drawing = Some(Arc::new(drawing));
         }
         self.finish(builder, style, element);
+    }
+
+    /// Collects a drawing of a render template (SPEC §5.3) for `element`
+    /// as an object of the line `out` builds: its primitives drawn as a
+    /// drawing in content draws them, each with the style the template's
+    /// expansion gave it, on the line's baseline (D-887-3).
+    pub(super) fn template_drawing(
+        &mut self,
+        element: &Element,
+        drawing: &TemplateDrawing,
+        out: &mut Builder,
+    ) {
+        let mut items = Vec::new();
+        for drawn in &drawing.items {
+            let name = QualifiedName::unqualified(drawn.name.clone());
+            let primitive = Element {
+                name: name.clone(),
+                kind: ElementKind::Block,
+                fields: drawn.fields.clone(),
+                label: None,
+                span: drawn.span,
+                // What it draws is its element's, which the variant shows
+                // or hides with it (SPEC §6.4).
+                location: element.location,
+                origin: Origin::ROOT,
+            };
+            let node = StyledNode {
+                name: NodeName::Element(name),
+                span: drawn.span,
+                location: element.location,
+                style: drawn.style.clone(),
+                children: EcoVec::new(),
+                template: None,
+                trailer: None,
+            };
+            if let Some(item) = self.draw_item(&primitive, &node, Some(drawn.nth), false) {
+                items.push(item);
+            }
+        }
+        let drawing_object = TextDrawing {
+            unit: drawing.unit,
+            width: None,
+            height: None,
+            aspect: Scalar::new(1.0),
+            items: items.into_iter().collect(),
+            alt: None,
+            decorative: true,
+        };
+        // Layout keys drawings by location: each of an element's drawings
+        // takes one of its own, made from its first primitive's span.
+        let location = crate::locate::derived(element.location, drawing.span.into_raw().get());
+        out.object_with(&drawing.style, element, location, None, None);
+        if let Some(object) = out.objects.last_mut() {
+            object.drawing = Some(Arc::new(drawing_object));
+        }
     }
 
     /// Whether an element is one a component draws (SPEC §3.2): a drawing

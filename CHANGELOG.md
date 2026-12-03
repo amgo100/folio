@@ -48,6 +48,13 @@ published (SPEC §16.1).
   with maths, and placed where they overlap nothing; a label that cannot be
   placed is reported. Drawings are vector paths in the PDF, tagged as
   figures with their `alt` text.
+- **Draw in render templates**: a template can place shapes, lines,
+  arrows and axes in the line beside its text, such as a coloured dot
+  before an example's title (`row(shape(circle((0, 0), 0.3), class:
+  "dot") field(title))`), styled by rules like `example shape.dot { fill:
+  $accent; }`. Their unit is 1em of the text around them unless `unit:`
+  sets one; they decorate the element, so the PDF leaves them out of its
+  structure, as it does a template's rules.
 - **Plot functions and data** with the plot component: `#plot(x: (0, 4,
   "t", "s"), y: ..)` with `#series(fn: t => 4.9 * t)` or
   `#series(data: csv("trolley.csv"), x: "t", y: "v")`, axes with round

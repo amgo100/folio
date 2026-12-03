@@ -436,6 +436,10 @@ pub(super) struct InlineObject {
     pub image: Option<TextImage>,
     /// Whether it is a drawing (SPEC §9), whose size is its own.
     pub drawing: bool,
+    /// Whether it is a render template's drawing, which decorates its
+    /// element: drawn as an artifact, its tick numbers included (SPEC
+    /// §5.3).
+    pub decorative: bool,
 }
 
 /// The sizes of a paragraph's objects as the paragraph builder reads them:
@@ -3807,6 +3811,7 @@ impl Builder<'_> {
                             o.image.clone()
                         },
                         drawing: hook.is_none() && o.drawing.is_some(),
+                        decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
                     }
                 })
                 .collect();
@@ -4135,6 +4140,7 @@ pub(super) fn set_alone(
                     content: math.map(|(_, items)| items.clone()),
                     image: o.image.clone(),
                     drawing: o.drawing.is_some(),
+                    decorative: o.drawing.as_ref().is_some_and(|d| d.decorative),
                 }
             })
             .collect()
