@@ -202,8 +202,9 @@ Stylesheets add steps too:
   }
   ```
 
-  A rule in the content, `#rule list { reveal: true; }`, does it for the
-  lists of the slide or section it stands in only.
+  A rule in the content, `#rule list { reveal: true; }`, does it only for
+  the lists inside the element that holds the rule: a `#slide[...]`, or
+  the section of the heading it follows.
 - `step: next` makes an element appear on the step after the last one its
   slide has named. Worked answers appear one after another:
 
@@ -240,7 +241,9 @@ alert {
 ```
 
 `transition` names how a slide comes in: `appear`, `fade`, `wipe`,
-`fly-in` or `zoom`, with a duration, such as `fade 300ms`. The PDF plays it
+`fly-in` or `zoom`, optionally with a side and a duration, such as
+`fade 300ms` or `wipe(from-left) 400ms`. An effect that names no duration
+takes the slide's `duration`. The PDF plays it
 on the slide's first page, in a viewer that shows page transitions.
 `entrance` and `exit` name effects for an element in the same way. Folio
 checks them, but no output plays them yet (see [Known

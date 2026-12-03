@@ -217,10 +217,10 @@ Applies to elements on slides.
 | --- | --- | --- | --- | --- |
 | `entrance` | `none`, or `appear`, `fade`, `wipe`, `fly-in` or `zoom`, with arguments where it takes them and a duration: `fade 250ms`, `wipe(from-left) 400ms` | `none` | no | stored for PowerPoint and live; PDF shows no effects |
 | `exit` | as `entrance` | `none` | no | stored for PowerPoint and live; PDF shows no effects |
-| `emphasis-effect` | `none`, or `color(..)`, `bold`, `grow` or `pulse`, with a duration where given | `none` | no | stored for PowerPoint and live; PDF shows no effects |
+| `emphasis-effect` | `none`, or `color(..)`, `bold`, `grow` or `pulse`, with a duration where given | `none` | no | `color(..)` and `bold` show in PDF and PowerPoint; `grow` and `pulse` are stored for live |
 | `state-effect` | `none`, or an effect of `entrance` or `emphasis-effect` | `none` | no | stored for PowerPoint and live; PDF shows no effects |
-| `transition` | as `entrance`, on a slide | `none` | no | stored for PowerPoint and live; PDF shows no effects |
-| `duration` | `auto`, or a duration such as `0.5s` | `auto` | no | stored for PowerPoint and live; PDF shows no effects |
+| `transition` | as `entrance`, on a slide | `none` | no | PDF plays it on the slide's first page; stored for PowerPoint and live |
+| `duration` | `auto`, or a duration such as `0.5s`: the duration of an effect that names none | `auto` | no | as the effect it times |
 
 ## Slides
 
