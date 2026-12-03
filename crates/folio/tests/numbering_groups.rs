@@ -466,3 +466,51 @@ fn an_outline_does_not_make_the_common_tree() {
     );
     assert!(made("#total(figure, \"marks\")\n\n= Forces\n\n#figure[A.]\n") > 0);
 }
+
+/// A render template chosen in a target overlay, or a `render` block in
+/// one, leaves out what it does not place, as `display: none` does (SPEC
+/// §5.3), but not from the common tree, which is styled without target
+/// overlays (SPEC §6.1, #481): the figures keep their numbers.
+#[test]
+fn a_template_in_a_target_overlay_does_not_change_shared_numbers() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\", \"pptx\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\", \"pptx\"]\n\n\
+                    [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                    shared-counters = [\"figure\"]\n";
+    let content = "#element example() {\n  kind: block\n  \
+                   body: slots(statement: blocks, solution: blocks)\n}\n\n\
+                   #example[\n  #statement[A ball is dropped.]\n  \
+                   #solution[#figure[Its path.]]\n]\n\n#figure[After.]\n";
+    for overlay in [
+        // A named template chosen in the overlay.
+        "render example as compact { body: slot(statement); }\n\
+         @target pptx { example { template: compact; } }\n",
+        // The element's default template given in the overlay.
+        "@target pptx { render example { body: slot(statement); } }\n",
+    ] {
+        let mut world = World::new(manifest).unwrap();
+        world
+            .set_source(
+                "styles/main.fsty",
+                &format!("figure {{ numbering: \"1\"; }}\n{overlay}"),
+            )
+            .unwrap();
+        world.set_source("main.fol", content).unwrap();
+        for variant in ["exam", "markscheme"] {
+            assert_eq!(
+                numbers_for(&world, Target::Pdf, variant),
+                ["figure: 1", "figure: 2"],
+                "{overlay}"
+            );
+            // The slides leave out the solution, and the figure after it
+            // keeps its number.
+            assert_eq!(
+                numbers_for(&world, Target::Pptx, variant),
+                ["figure: 2"],
+                "{overlay}"
+            );
+        }
+    }
+}
