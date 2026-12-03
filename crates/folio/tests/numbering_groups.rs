@@ -446,7 +446,7 @@ fn an_outline_does_not_make_the_common_tree() {
         let mut world = World::builder()
             .on_event(move |event| {
                 if let folio::Event::Execute { query } = event
-                    && query.to_string().contains("common_tree")
+                    && query.to_string().split('(').next() == Some("common_tree")
                 {
                     *sink.lock().unwrap() += 1;
                 }
