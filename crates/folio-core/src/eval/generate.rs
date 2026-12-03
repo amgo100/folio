@@ -475,7 +475,9 @@ impl GraphicCx for Cx<'_, '_> {
         };
         // Unmemoised: the sample points move with every edit of the plot
         // (#901).
-        let unmemoised = std::mem::replace(&mut self.vm.unmemoised, true);
+        // Only a closure is called so; a native's own calls are memoised.
+        let direct = matches!(func, Func::Closure(_));
+        let unmemoised = std::mem::replace(&mut self.vm.unmemoised, direct);
         let called = self.vm.call(func, args, self.span);
         self.vm.unmemoised = unmemoised;
         match called {

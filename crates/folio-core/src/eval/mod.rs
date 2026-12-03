@@ -378,9 +378,11 @@ pub(crate) fn call_closure(
 /// Calls a closure: the body of [`call_closure`], which a call made
 /// without its memo runs directly. A plot samples its functions so (#901):
 /// their sample points move with every edit of the plot, and each would
-/// add an entry that a long-lived world keeps. What the call costs, and
-/// the errors it recovers from, are the same either way, and the query
-/// that makes the call reads what the call reads.
+/// add an entry that a long-lived world keeps. The caller keeps each call
+/// it makes so for as long as it evaluates, so a repeat, or a second
+/// lookup of the same call, reuses it as it would a memo; what is charged
+/// against the limits, and the errors recovered from, are the same either
+/// way, and the query that makes the call reads what the call reads.
 pub(crate) fn run_closure(
     db: &dyn Db,
     project: Project,

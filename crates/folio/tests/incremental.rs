@@ -712,15 +712,30 @@ fn a_plot_samples_its_functions_without_memoising_each_sample() {
     // is memoised as any call is.)
     let main = "#plot(x: (0, 4), y: (-1, 2))[\n  \
                 #series(fn: t => calc.sin(t) + calc.exp(-t * t), domain: (0, 4))\n]\n";
-    let (world, counts) = counted(main);
-    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
-    assert!(compiled.output.is_some());
-    let calls = counts
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|(q, _)| q.split('(').next() == Some("call_closure"))
-        .map(|(_, n)| *n)
-        .sum::<usize>();
-    assert_eq!(calls, 0, "{:?}", counts.lock().unwrap());
+    let calls = |main: &str| {
+        let (world, counts) = counted(main);
+        let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+        assert!(compiled.output.is_some());
+        let calls = counts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(q, _)| q.split('(').next() == Some("call_closure"))
+            .map(|(_, n)| *n)
+            .sum::<usize>();
+        calls
+    };
+    assert_eq!(calls(main), 0);
+    // A helper the sampled function calls is memoised: one call per
+    // sample, of the helper alone.
+    let helper = "#let bump(t) = calc.exp(-t * t)\n\n\
+                  #plot(x: (0, 4), y: (-1, 2))[\n  \
+                  #series(fn: t => calc.sin(t) + bump(t), domain: (0, 4))\n]\n";
+    let sampled = calls(helper);
+    assert!(sampled > 0);
+    // A plot whose function is the helper itself calls it directly.
+    let direct = "#let bump(t) = calc.exp(-t * t)\n\n\
+                  #plot(x: (0, 4), y: (-1, 2))[\n  \
+                  #series(fn: bump, domain: (0, 4))\n]\n";
+    assert_eq!(calls(direct), 0);
 }
