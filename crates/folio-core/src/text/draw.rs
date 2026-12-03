@@ -413,21 +413,16 @@ impl Collector<'_> {
     /// Whether an element is one a component draws (SPEC §3.2): a drawing
     /// whose primitives its generator made.
     pub(super) fn is_generated(&self, name: &QualifiedName) -> bool {
-        let Some(namespace) = &name.namespace else {
-            return false;
-        };
         crate::db::component_host(self.db, self.project)
             .as_ref()
-            .and_then(|host| {
-                host.components()
-                    .find(|c| &c.manifest.namespace() == namespace)
-            })
-            .is_some_and(|c| {
-                c.declarations
-                    .generators
-                    .iter()
-                    .any(|g| g.element == name.name)
-            })
+            .is_some_and(|host| host.generates(name))
+    }
+
+    /// Whether `width` sizes an element: an image, a drawing, or a drawing
+    /// a component generates (SPEC §9.2, §13.3). Blocks and inline
+    /// instances alike are checked for `width` only otherwise.
+    pub(super) fn sized_by_width(&self, name: &QualifiedName) -> bool {
+        is_builtin(name, "image") || is_builtin(name, "draw") || self.is_generated(name)
     }
 
     /// A graphic primitive outside a drawing: drawn nowhere, with a warning.

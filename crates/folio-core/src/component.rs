@@ -156,6 +156,28 @@ impl ComponentHost {
             .filter_map(|c| Some((&c.registered, c.stylesheet.as_ref()?)))
     }
 
+    /// The component that generates a drawing for an element, as the plot
+    /// component does for `plot` (SPEC §3.2, §9.2, §13.3): the component of
+    /// the element's namespace, when it declares a generator for it. The
+    /// style stage, the text stage and evaluation all ask here, so that they
+    /// agree on which elements are drawings.
+    pub fn generator(&self, element: &QualifiedName) -> Option<&Registered> {
+        let namespace = element.namespace.as_ref()?;
+        self.components().find(|c| {
+            &c.manifest.namespace() == namespace
+                && c.declarations
+                    .generators
+                    .iter()
+                    .any(|g| g.element == element.name)
+        })
+    }
+
+    /// Whether a component generates a drawing for an element
+    /// ([`Self::generator`]).
+    pub fn generates(&self, element: &QualifiedName) -> bool {
+        self.generator(element).is_some()
+    }
+
     /// Resolves an element name, qualified (`exam.question`) or not
     /// (`question`).
     pub fn element(
