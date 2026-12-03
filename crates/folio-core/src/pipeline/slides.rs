@@ -318,7 +318,9 @@ pub(crate) fn split(
 ) -> Option<(Styled, Slides)> {
     let selectors = break_selectors(db, styled)?;
     // A document that holds no element a selector names has no slides: the
-    // initial `slide-break` names only `slide` (#967).
+    // initial `slide-break` names only `slide` (#967). Select keeps the
+    // names of the elements it changes, and the only element it adds,
+    // `script-number`, is inline, which starts no slide.
     let project = build.project(db);
     if let Some(uses) = crate::model::uses(
         db,

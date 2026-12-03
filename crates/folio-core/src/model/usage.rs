@@ -122,6 +122,7 @@ impl<'a> Walk<'a> {
 
     fn element(&mut self, element: &Element) {
         if !self.out.names.contains(&element.name) {
+            // Cloned only when new.
             self.out.names.insert(element.name.clone());
         }
         for (_, value) in element.fields.iter() {
@@ -130,7 +131,12 @@ impl<'a> Walk<'a> {
     }
 
     fn content(&mut self, content: &Content) {
-        for node in content.nodes() {
+        // Content a script places many times is shared, and looked at once.
+        let nodes = content.nodes();
+        if !self.seen.insert((nodes.as_ptr() as usize, nodes.len())) {
+            return;
+        }
+        for node in nodes {
             self.node(node);
         }
     }

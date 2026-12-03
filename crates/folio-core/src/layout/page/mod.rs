@@ -974,23 +974,30 @@ pub const SINGLE_LETTER_STEPS: u32 = 26;
 /// A build without slides gets its plain pages themselves, which are
 /// neither copied nor compared again (#967).
 pub fn deck_pages<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Pages> {
-    deck_steps(db, build)
-        .as_ref()
-        .or_else(|| pages(db, build).as_ref())
+    match deck_steps(db, build) {
+        Some(Some(steps)) => Some(steps),
+        Some(None) => pages(db, build).as_ref(),
+        None => None,
+    }
 }
 
-/// The pages of a deck's steps ([`deck_pages`]); `None` for a build without
-/// slides, whose pages are its plain ones, or that could not be laid out.
+/// The pages of a deck's steps ([`deck_pages`]): `Some(None)` for a build
+/// without slides, whose pages are its plain ones, and `None` for one that
+/// could not be laid out, a step of it included.
 #[salsa::tracked(returns(ref))]
-fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
+fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
     let plain = pages(db, build).as_ref()?;
     // The overflow check of live regions (SPEC §10.6), on the build of
     // the defaults.
     if !build.is_pass(db) {
         crate::live::check_overflow(db, build);
     }
-    let sequenced = crate::pipeline::sequence(db, build).as_ref()?;
-    let slides = sequenced.slides.clone()?;
+    let Some(sequenced) = crate::pipeline::sequence(db, build).as_ref() else {
+        return Some(None);
+    };
+    let Some(slides) = sequenced.slides.clone() else {
+        return Some(None);
+    };
     let flat = slides.flattened(&sequenced.styled);
     report_animation(db, &sequenced.styled, &slides);
     // A slide of one step with no step controls and no `:step` rule on it
@@ -1025,7 +1032,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             .zip(&plain_slide)
             .all(|((slide, &flat), &plain_slide)| plain_slide || (slide.steps == 1 && !flat))
     {
-        return Some(with_transitions(plain, &slides, &flat));
+        return Some(Some(with_transitions(plain, &slides, &flat)));
     }
 
     let mut laid: HashMap<u32, (&Pages, Vec<std::ops::Range<usize>>, &Styled)> = HashMap::new();
@@ -1217,17 +1224,17 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         }
     }
     if out.is_empty() {
-        return Some(with_transitions(plain, &slides, &flat));
+        return Some(Some(with_transitions(plain, &slides, &flat)));
     }
     // Every slide has a page, a blank one where it lays nothing out, so no
     // two slides start on the same page.
-    Some(Pages {
+    Some(Some(Pages {
         pages: out,
         hashes,
         labels,
         transitions,
         ..plain.clone()
-    })
+    }))
 }
 
 /// `pages`, the plain pages of a deck, with the transition of each slide
