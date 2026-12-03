@@ -412,6 +412,39 @@ fn own(
         .map(|r| &r.0)
         .collect();
     let mut foreign: HashSet<&Diagnostic> = HashSet::new();
+    // What the group's variants report styled without their target's
+    // overlays, as the common tree selects them (SPEC §6.1), belongs to no
+    // build unless the build's own variant reports it too: a token that
+    // only `@target` blocks define, say.
+    let untargeted: Vec<_> = if common {
+        world
+            .manifest()
+            .numbering_group(variant.as_ref().map_or("", Name::as_str))
+            .map(|g| g.variants.iter().map(|v| v.v.clone()).collect::<Vec<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|name| {
+                let each = folio_core::db::Build::versioned(
+                    db,
+                    project,
+                    target,
+                    Some(name),
+                    build.version(db).clone(),
+                );
+                folio_core::variants::common::has_target_overlays(db, each).then(|| {
+                    folio_core::pipeline::select::accumulated::<Reported>(
+                        db,
+                        each.without_target_overlays(db),
+                    )
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for reported in &untargeted {
+        foreign.extend(reported.iter().map(|r| &r.0).filter(|d| !mine.contains(d)));
+    }
     for name in world
         .manifest()
         .numbering_group(variant.as_ref().map_or("", Name::as_str))

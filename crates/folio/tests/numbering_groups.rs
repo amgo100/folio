@@ -217,7 +217,11 @@ fn target_overlays_do_not_change_shared_numbers() {
     world
         .set_source(
             "styles/main.fsty",
-            "figure { numbering: \"1\"; }\n@target docx { figure.print { display: none; } }\n",
+            // A token that only target overlays define: the common tree,
+            // styled without them, reports nothing of it.
+            "figure { numbering: \"1\"; color: $ink; }\n\
+             @target pdf { $ink: #202020; }\n\
+             @target docx { $ink: #000000; figure.print { display: none; } }\n",
         )
         .unwrap();
     world
@@ -238,15 +242,16 @@ fn target_overlays_do_not_change_shared_numbers() {
             numbers_for(&world, Target::Docx, variant),
             ["figure: 2", "figure: 3"]
         );
-        let diagnostics = folio::check(&world, Target::Docx, Some(&name(variant))).unwrap();
-        assert!(
-            diagnostics
+        for target in [Target::Pdf, Target::Docx] {
+            let checked = folio::check(&world, target, Some(&name(variant))).unwrap();
+            // DOCX has no writer yet, which its build says.
+            let said: Vec<_> = checked
                 .diagnostics
                 .iter()
-                .all(|d| !d.message.contains("numbering group")),
-            "{:?}",
-            diagnostics.diagnostics
-        );
+                .filter(|d| !d.message.starts_with("DOCX output is not implemented"))
+                .collect();
+            assert!(said.is_empty(), "{said:?}");
+        }
     }
 }
 

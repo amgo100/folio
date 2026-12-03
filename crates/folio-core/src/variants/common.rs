@@ -36,8 +36,8 @@ use crate::locate::StyledChildren;
 use crate::model::document;
 use crate::pipeline::{select, selected_root};
 use crate::resolve::{Target, count_common};
-use crate::style::{NodeName, PropId, Properties, StyledNode};
 use crate::style::cascade;
+use crate::style::{NodeName, PropId, Properties, StyledNode};
 
 /// What the common tree of a numbering group counts: each counted target
 /// (an element, or a line of an equation), the counter that counts it and
