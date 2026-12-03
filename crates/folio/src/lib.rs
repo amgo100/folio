@@ -61,7 +61,9 @@ pub use folio_core::eval;
 pub use folio_core::eval::Limits;
 pub use folio_core::fonts::{Face, FontRun, Fonts, Pin};
 pub use folio_core::layout;
-pub use folio_core::layout::{Line, LineRef, Lines, Page, PageMaster, Pages, ParagraphLayout};
+pub use folio_core::layout::{
+    Line, LineRef, Lines, Page, PageMaster, Pages, ParagraphLayout, Stats,
+};
 pub use folio_core::locate;
 pub use folio_core::model;
 pub use folio_core::pipeline::slides::{

@@ -78,12 +78,8 @@ pub(super) fn drawings(
             })
             .collect();
         let (laid, problems) = cache.drawing(drawing, labels.clone(), || {
-            let mut label = |index: usize| {
-                labels
-                    .iter()
-                    .find(|(i, _)| *i == index)
-                    .and_then(|(_, alone)| alone.clone())
-            };
+            let set: HashMap<usize, Option<Alone>> = labels.into_iter().collect();
+            let mut label = |index: usize| set.get(&index).cloned().flatten();
             lay_out(drawing, &mut label)
         });
         for problem in problems {

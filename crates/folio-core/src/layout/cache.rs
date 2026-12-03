@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::fmt::{self, Debug, Formatter};
-use std::hash::{Hash, Hasher};
+use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -84,7 +84,7 @@ pub struct Cache {
     grids: GridMemo,
     /// Drawings laid out (SPEC §9.4), each as a unit, by the drawing and
     /// its labels set, forgotten like paragraphs.
-    drawings: Mutex<HashMap<DrawingKey, (LaidDrawing, u64)>>,
+    drawings: Mutex<HashMap<DrawingKey, (LaidDrawing, u64), BuildHasherDefault<Fx>>>,
     drawing_hits: AtomicU64,
     drawing_misses: AtomicU64,
 }

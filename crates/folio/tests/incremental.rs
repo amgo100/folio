@@ -660,17 +660,26 @@ fn an_edit_outside_a_drawing_lays_no_drawing_out_again() {
                 #draw(unit: 1cm, alt: \"A slope.\")[\n  \
                 #shape(polygon((0, 0), (5, 0), (5, 2)))\n  \
                 #label((1, 0.3))[angle]\n]\n\n\
-                The slope is rough.\n";
+                The slope is rough.\n\n\
+                #draw(unit: 10cm, alt: \"Too large.\")[\n  \
+                #shape(rect((0, 0), (100, 100)))\n]\n";
     let (mut world, _) = counted(main);
+    // The file, and the drawings' warnings, which a drawing from the cache
+    // gives again.
     let build = |world: &World| {
-        folio::compile(world, Target::Pdf, None)
-            .unwrap()
-            .output
-            .expect("a PDF")
+        let compiled = folio::compile(world, Target::Pdf, None).unwrap();
+        let warnings: Vec<String> = compiled
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.contains("drawing"))
+            .map(|d| d.message.to_string())
+            .collect();
+        (compiled.output.expect("a PDF"), warnings)
     };
-    build(&world);
+    let (_, warnings) = build(&world);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
     let first = world.drawing_stats();
-    assert_eq!((first.hits, first.misses), (0, 2), "{first:?}");
+    assert_eq!((first.hits, first.misses), (0, 3), "{first:?}");
 
     let at = find(main, "Its weight").start;
     world
@@ -679,7 +688,7 @@ fn an_edit_outside_a_drawing_lays_no_drawing_out_again() {
     let edited = build(&world);
     let second = world.drawing_stats();
     assert_eq!(second.misses, first.misses, "{first:?} {second:?}");
-    assert!(second.hits >= first.hits + 2, "{first:?} {second:?}");
+    assert!(second.hits >= first.hits + 3, "{first:?} {second:?}");
 
     let main = main.replace("Its weight", "The weight");
     // What the cache gave is what a fresh world lays out.

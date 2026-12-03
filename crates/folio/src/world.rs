@@ -934,7 +934,7 @@ impl World {
 
     /// How often the world's layout cache had a drawing laid out (SPEC
     /// §9.4): `hits` the drawings it reused, `misses` those it laid out.
-    pub fn drawing_stats(&self) -> folio_core::layout::Stats {
+    pub fn drawing_stats(&self) -> crate::Stats {
         use folio_core::db::Db;
         self.db.layout_cache().drawing_stats()
     }
