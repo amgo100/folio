@@ -106,13 +106,19 @@ pub enum Mapping {
     /// A placeholder that names the element, with a warning: nothing else
     /// in the chain can show it.
     Placeholder,
+    /// Part of a drawing that a graphic generator draws (SPEC §3.2): the
+    /// generator's element or one of its component's elements inside it,
+    /// exported as the drawing's picture, as `#draw`'s drawings are
+    /// (D-948-1). It is not a fallback, and the component's `export` is
+    /// not called for it.
+    Drawing,
 }
 
 impl Mapping {
     /// Whether the mapping is one of the fallbacks rather than the
-    /// component's own.
+    /// component's own or a generated drawing's.
     pub fn is_fallback(self) -> bool {
-        self != Self::Component
+        !matches!(self, Self::Component | Self::Drawing)
     }
 }
 

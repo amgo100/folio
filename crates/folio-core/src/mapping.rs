@@ -12,9 +12,10 @@
 //! mapping never fails a build. The project's own elements (SPEC §4.3)
 //! have no mapping of their own either, and are exported by the same chain
 //! without a warning: they are the author's, and the generic export is all
-//! they ask for. A graphic generator's element and the elements inside
-//! its drawing are mapped by the drawing's export, a picture, as
-//! `#draw`'s drawings are, which is their own mapping (D-948-1).
+//! they ask for. A graphic generator's element and its component's
+//! elements inside it are part of a drawing ([`Mapping::Drawing`]),
+//! exported as the drawing's picture, as `#draw`'s drawings are, which is
+//! no fallback (D-948-1).
 //!
 //! A component's own output for an instance it maps itself
 //! ([`component_exports`], decision D-92-1) is ordinary content, which the
@@ -106,7 +107,7 @@ pub fn target_mappings(db: &dyn Db, build: Build<'_>) -> Option<TargetMappings> 
         spaces,
         content,
         reported: HashSet::new(),
-        drawing: false,
+        drawing: None,
         out: TargetMappings::default(),
         diagnostics: Vec::new(),
     };
@@ -128,28 +129,32 @@ struct Walk<'a> {
     content: HashMap<Location, bool>,
     /// The elements and mappings whose fallback has been reported.
     reported: HashSet<(QualifiedName, Mapping)>,
-    /// Whether the walk is inside a generated drawing (D-948-1).
-    drawing: bool,
+    /// The namespace of the component whose generated drawing the walk
+    /// is inside, if it is inside one (D-948-1).
+    drawing: Option<Name>,
     out: TargetMappings,
     diagnostics: Vec<Diagnostic>,
 }
 
 impl Walk<'_> {
     fn node(&mut self, node: &StyledNode) {
-        let outer = self.drawing;
+        let outer = self.drawing.clone();
         if let NodeName::Element(name) = &node.name
             && let Some(component) = self.component(name)
             && !self.spaces.contains(&node.location)
         {
             let element = name.name.as_str();
-            // A generator's element is a drawing, and so is what it holds
-            // inside the drawing: the writers export it as `#draw`'s
-            // drawings, its own mapping on every target (D-948-1).
-            if self.drawing || generates(component, element) {
-                self.drawing = true;
+            // A generator's element is a drawing, and so are its
+            // component's elements inside it: the writers export them as
+            // the drawing's picture, as `#draw`'s drawings (D-948-1). Other
+            // components' elements in it take their own chain.
+            let namespace = component.manifest.namespace();
+            let inside = self.drawing.as_ref() == Some(&namespace);
+            if inside || generates(component, element) {
+                self.drawing = Some(namespace);
                 let i = self.out.instances.len();
                 self.out.index.insert(node.location, i);
-                self.out.instances.push((node.location, Mapping::Component));
+                self.out.instances.push((node.location, Mapping::Drawing));
                 for child in &node.children {
                     self.node(child);
                 }
