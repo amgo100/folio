@@ -263,3 +263,27 @@ fn a_pdf_build_is_not_changed_by_the_template() {
         .unwrap();
     assert_eq!(on.output, pdf(&plain).output);
 }
+
+#[test]
+fn a_wrong_slide_size_is_not_also_said_to_be_replaced() {
+    let mut world = world(Some(template()));
+    world
+        .set_source(
+            "styles/main.fsty",
+            &STYLES.replace("slide-size: 16:9;", "slide-size: 0pt 0pt;"),
+        )
+        .unwrap();
+    let (_, diagnostics) = compile(&world);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|(s, m, _)| *s == Severity::Error && m.contains("slide-size")),
+        "{diagnostics:?}"
+    );
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|(_, m, _)| m.contains("template's size")),
+        "{diagnostics:?}"
+    );
+}

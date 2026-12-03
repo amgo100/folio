@@ -60,6 +60,12 @@ fn potx() -> Vec<u8> {
 
 /// The template, with the embedded object or without it.
 fn potx_with(ole: bool) -> Vec<u8> {
+    potx_edited(ole, |_| {})
+}
+
+/// The template, with the embedded object or without it, its parts then
+/// changed by `edit`.
+fn potx_edited(ole: bool, edit: impl FnOnce(&mut Vec<(&str, Vec<u8>)>)) -> Vec<u8> {
     let master = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><p:sldMaster xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{R}"><p:cSld><p:spTree>{}{}</p:spTree></p:cSld><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/></p:sldLayoutIdLst></p:sldMaster>"#,
         shape(
@@ -71,7 +77,7 @@ fn potx_with(ole: bool) -> Vec<u8> {
             Some((457200, 1600200, 8229600, 4525963))
         ),
     );
-    let parts: Vec<(&str, Vec<u8>)> = vec![
+    let mut parts: Vec<(&str, Vec<u8>)> = vec![
         ("[Content_Types].xml", br#"<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>"#.to_vec()),
         ("_rels/.rels", rels(&[("rId1", "officeDocument", "ppt/presentation.xml")]).into_bytes()),
         (
@@ -134,6 +140,7 @@ fn potx_with(ole: bool) -> Vec<u8> {
         ),
         ("ppt/media/logo.png", b"\x89PNG\r\n\x1a\nlogo".to_vec()),
     ];
+    edit(&mut parts);
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, data) in parts {
         zip.start_file(name, SimpleFileOptions::default()).unwrap();
@@ -336,4 +343,130 @@ fn a_template_with_an_embedded_object_is_not_copied() {
         ..Deck::default()
     };
     assert!(deck.write(&ZipOptions::default()).is_err());
+}
+
+/// Replaces a part's bytes.
+fn replace(parts: &mut [(&str, Vec<u8>)], name: &str, bytes: Vec<u8>) {
+    parts.iter_mut().find(|(n, _)| *n == name).unwrap().1 = bytes;
+}
+
+#[test]
+fn a_master_without_layouts_is_no_template() {
+    let file = potx_edited(false, |parts| {
+        let master = String::from_utf8(
+            parts
+                .iter()
+                .find(|(n, _)| *n == "ppt/slideMasters/slideMaster1.xml")
+                .unwrap()
+                .1
+                .clone(),
+        )
+        .unwrap();
+        let start = master.find("<p:sldLayoutIdLst>").unwrap();
+        let end = master.find("</p:sldLayoutIdLst>").unwrap() + "</p:sldLayoutIdLst>".len();
+        let emptied = format!("{}<p:sldLayoutIdLst/>{}", &master[..start], &master[end..]);
+        replace(
+            parts,
+            "ppt/slideMasters/slideMaster1.xml",
+            emptied.into_bytes(),
+        );
+    });
+    assert_eq!(
+        read_template(&file, Limits::default()),
+        Err(TemplateError::NotPresentation)
+    );
+}
+
+#[test]
+fn a_slide_size_outside_powerpoints_is_brought_within_it() {
+    let file = potx_edited(false, |parts| {
+        let presentation = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><p:presentation xmlns:p="{P}" xmlns:r="{R}"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldSz cx="0" cy="99999999999"/></p:presentation>"#
+        );
+        replace(parts, "ppt/presentation.xml", presentation.into_bytes());
+    });
+    let template = read_template(&file, Limits::default()).unwrap();
+    assert_eq!(template.size, (914_400, 51_206_400));
+}
+
+#[test]
+fn placeholders_inherit_as_powerpoint_inherits_them() {
+    // A centred title and a subtitle without frames of their own, and
+    // pictures listed out of the order of their indices, one without a
+    // frame.
+    let file = potx_edited(false, |parts| {
+        let shapes = [
+            shape(r#"<p:ph type="ctrTitle"/>"#, None),
+            shape(r#"<p:ph type="subTitle" idx="1"/>"#, None),
+            shape(r#"<p:ph type="pic" idx="14"/>"#, Some((0, 0, 100, 100))),
+            shape(r#"<p:ph type="pic" idx="12"/>"#, None),
+            shape(r#"<p:ph type="pic" idx="13"/>"#, Some((200, 0, 100, 100))),
+        ]
+        .concat();
+        replace(
+            parts,
+            "ppt/slideLayouts/slideLayout1.xml",
+            layout("Title Slide", &shapes).into_bytes(),
+        );
+    });
+    let template = read_template(&file, Limits::default()).unwrap();
+    let cover = &template.layouts[0];
+    let frame =
+        |kind: &str| template.frame(cover.placeholders.iter().find(|p| p.kind == kind).unwrap());
+    assert_eq!(frame("ctrTitle").map(|f| f.y), Some(274_638));
+    assert_eq!(frame("subTitle").map(|f| f.y), Some(1_600_200));
+    let pictures: Vec<u32> = template.pictures(cover).iter().map(|p| p.idx).collect();
+    assert_eq!(pictures, [13, 14]);
+}
+
+#[test]
+fn an_image_without_an_extension_is_named_by_its_bytes() {
+    let file = potx_edited(false, |parts| {
+        let rels = rels(&[
+            ("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"),
+            ("rId2", "slideLayout", "../slideLayouts/slideLayout2.xml"),
+            ("rId3", "theme", "../theme/theme1.xml"),
+            ("rId4", "image", "../media/image1"),
+            ("rId5", "hyperlink", "https://example.org/"),
+        ]);
+        replace(
+            parts,
+            "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+            rels.into_bytes(),
+        );
+        parts.push(("ppt/media/image1", b"\x89PNG\r\n\x1a\nlogo".to_vec()));
+    });
+    let template = read_template(&file, Limits::default()).unwrap();
+    let deck = Deck {
+        slides: vec![DeckSlide::new(0)],
+        layouts: vec![Layout {
+            name: "Title Slide".into(),
+            placeholders: Vec::new(),
+        }],
+        template: Some(Arc::new(template)),
+        ..Deck::default()
+    };
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let files = entries(&written.bytes);
+    assert!(
+        files.contains_key("ppt/media/template1.png"),
+        "{:?}",
+        files.keys()
+    );
+}
+
+#[test]
+fn a_limits_message_names_the_limit_in_force() {
+    let error = read_template(
+        &potx(),
+        Limits {
+            entries: 5,
+            ..Limits::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "the template is too large: it has more than 5 entries"
+    );
 }

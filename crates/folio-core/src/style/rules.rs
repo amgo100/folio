@@ -1997,11 +1997,13 @@ impl<'a> Compiler<'a> {
                 template = self.pptx_template(values, &declared, span).or(template);
                 continue;
             }
-            sized = Some(span);
             match compute(&declared, folio_component::Abs::pt(12.0))
                 .and_then(|v| checked_slide_size(&v))
             {
-                Ok(found) => size = found,
+                Ok(found) => {
+                    size = found;
+                    sized = Some(span);
+                }
                 Err(message) => {
                     self.error(span, eco_format!("wrong value for `slide-size`: {message}"));
                 }

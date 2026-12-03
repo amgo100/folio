@@ -46,6 +46,16 @@ pub(crate) fn load(
                 .with_hint("the slides are written on a master of Folio's own instead"),
         );
     };
+    // A file the project has but cannot read: why, at the declaration.
+    if let Some(file) = project.files(db).get(path)
+        && let Err(why) = file.content(db).try_load()
+    {
+        error(eco_format!(
+            "cannot read the template `{}`: {why}",
+            path.as_str()
+        ));
+        return None;
+    }
     let Some(file) = data_file(db, project, path.clone()) else {
         error(eco_format!(
             "the template `{}` does not exist",

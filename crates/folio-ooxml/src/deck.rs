@@ -968,6 +968,9 @@ impl Deck {
                 (master_rel, theme, layout_parts)
             }
         };
+        if layout_parts.is_empty() {
+            return Err(Error::Template("ppt/slideLayouts".into()));
+        }
         let layout_count = layout_parts.len().min(layouts.len()).max(1);
 
         let has_notes = self
@@ -1364,8 +1367,8 @@ impl Deck {
         let ph = |kind: &PlaceholderKind, nth: usize| {
             self.template
                 .as_ref()
-                .and_then(|t| t.layouts.get(layout_index))
-                .and_then(|l| template_ph(l, kind, nth))
+                .and_then(|t| Some((t, t.layouts.get(layout_index)?)))
+                .and_then(|(t, l)| template_ph(t, l, kind, nth))
         };
         let mut w = XmlWriter::new();
         start_part(&mut w, "p:sld", &[]);
@@ -1981,11 +1984,19 @@ fn placeholder_attrs(
 /// placeholder of the lowest index, the `nth` picture its `nth` `pic`.
 /// `None` where the layout has none of the kind.
 fn template_ph(
+    template: &crate::template::Template,
     layout: &crate::template::TemplateLayout,
     kind: &PlaceholderKind,
     nth: usize,
 ) -> Option<Vec<(&'static str, String)>> {
-    let phs = &layout.placeholders;
+    // Those with a frame, as the deck's layouts hold them, so that text
+    // is fitted to the frame of the placeholder it goes in.
+    let phs = || {
+        layout
+            .placeholders
+            .iter()
+            .filter(|p| template.frame(p).is_some())
+    };
     let attrs = |ph: &crate::template::TemplatePlaceholder| {
         let mut out = Vec::new();
         if ph.kind != "obj" {
@@ -1997,18 +2008,41 @@ fn template_ph(
         out
     };
     match kind {
-        PlaceholderKind::Title => phs
-            .iter()
-            .find(|p| matches!(p.kind.as_str(), "title" | "ctrTitle"))
+        PlaceholderKind::Title => phs()
+            .filter(|p| matches!(p.kind.as_str(), "title" | "ctrTitle"))
+            .min_by_key(|p| p.idx)
             .map(attrs),
-        PlaceholderKind::Body => phs
-            .iter()
+        PlaceholderKind::Body => phs()
             .filter(|p| matches!(p.kind.as_str(), "body" | "obj"))
             .min_by_key(|p| p.idx)
             .map(attrs),
-        PlaceholderKind::Picture => phs.iter().filter(|p| p.kind == "pic").nth(nth).map(attrs),
+        PlaceholderKind::Picture => template.pictures(layout).get(nth).copied().map(attrs),
         PlaceholderKind::Other(_) => None,
     }
+}
+
+/// The extension of a template's part, from its file name, or for an image
+/// stored without one, from its first bytes.
+fn media_ext(name: &str, bytes: &[u8]) -> String {
+    let file = name.rsplit('/').next().unwrap_or(name);
+    if let Some((_, ext)) = file.rsplit_once('.')
+        && !ext.is_empty()
+        && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+    {
+        return ext.to_ascii_lowercase();
+    }
+    let sniffed = if bytes.starts_with(b"\x89PNG") {
+        "png"
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "jpeg"
+    } else if bytes.starts_with(b"GIF8") {
+        "gif"
+    } else if bytes.starts_with(b"BM") {
+        "bmp"
+    } else {
+        "bin"
+    };
+    sniffed.to_owned()
 }
 
 /// Writes a template's master, layouts, theme and images into a package
@@ -2047,11 +2081,8 @@ fn write_template(
     }
     let mut themes = 0;
     let mut images = 0;
-    for name in template.others.keys() {
-        let ext = name
-            .rsplit_once('.')
-            .map_or("", |(_, e)| e)
-            .to_ascii_lowercase();
+    for (name, part) in &template.others {
+        let ext = media_ext(name, &part.bytes);
         let named = if name.contains("/theme/") || ext == "xml" {
             themes += 1;
             // The notes master's theme is `theme2.xml`.

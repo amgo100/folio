@@ -52,7 +52,7 @@ pub enum TemplateError {
     /// The file is not a zip file.
     NotZip,
     /// The file breaks a limit: which one.
-    Limit(&'static str),
+    Limit(String),
     /// A part the template needs is missing: its name.
     Missing(String),
     /// A part could not be read or is not well-formed XML: its name.
@@ -163,13 +163,27 @@ fn lent(kind: &str) -> bool {
 }
 
 impl Template {
+    /// A layout's picture placeholders that slides fill, in order: those
+    /// with a frame, by index.
+    pub fn pictures<'a>(&self, layout: &'a TemplateLayout) -> Vec<&'a TemplatePlaceholder> {
+        let mut out: Vec<_> = layout
+            .placeholders
+            .iter()
+            .filter(|p| p.kind == "pic" && self.frame(p).is_some())
+            .collect();
+        out.sort_by_key(|p| p.idx);
+        out
+    }
+
     /// A layout placeholder's frame: its own, or that of the master's
     /// placeholder it inherits from.
     pub fn frame(&self, ph: &TemplatePlaceholder) -> Option<Frame> {
-        // An untyped placeholder inherits from the master's body, as a
-        // body does; others from the master's placeholder of their type.
+        // As PowerPoint inherits: a centred title from the master's title,
+        // a subtitle and an untyped placeholder from its body, others from
+        // the master's placeholder of their type.
         let kind = match ph.kind.as_str() {
-            "obj" => "body",
+            "ctrTitle" => "title",
+            "obj" | "subTitle" => "body",
             kind => kind,
         };
         ph.frame.or_else(|| {
@@ -178,6 +192,15 @@ impl Template {
                 .find(|m| m.kind == kind)
                 .and_then(|m| m.frame)
         })
+    }
+}
+
+/// A size in bytes as a limit's message gives it: in MB where it is whole
+/// MB.
+fn size_text(n: u64) -> String {
+    match n % (1 << 20) {
+        0 => format!("{} MB", n >> 20),
+        _ => format!("{n} bytes"),
     }
 }
 
@@ -212,10 +235,16 @@ impl Archive {
             .map_err(|_| TemplateError::Malformed(name.to_owned()))?;
         let read = bytes.len() as u64;
         if read > left {
-            return Err(TemplateError::Limit("its parts unpack to more than 256 MB"));
+            return Err(TemplateError::Limit(format!(
+                "its parts unpack to more than {}",
+                size_text(self.limits.unpacked_bytes)
+            )));
         }
         if read > ratio_cap {
-            return Err(TemplateError::Limit("a part is compressed too far"));
+            return Err(TemplateError::Limit(format!(
+                "a part unpacks to more than {} times its packed size",
+                self.limits.ratio
+            )));
         }
         self.unpacked += read;
         Ok(Some(bytes))
@@ -246,12 +275,18 @@ impl Archive {
 /// Reads a template.
 pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateError> {
     if file.len() as u64 > limits.file_bytes {
-        return Err(TemplateError::Limit("the file is larger than 64 MB"));
+        return Err(TemplateError::Limit(format!(
+            "the file is larger than {}",
+            size_text(limits.file_bytes)
+        )));
     }
     let zip =
         zip::ZipArchive::new(Cursor::new(file.to_vec())).map_err(|_| TemplateError::NotZip)?;
     if zip.len() > limits.entries {
-        return Err(TemplateError::Limit("it has more than 2,000 entries"));
+        return Err(TemplateError::Limit(format!(
+            "it has more than {} entries",
+            limits.entries
+        )));
     }
     let mut archive = Archive {
         zip,
@@ -294,6 +329,10 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
             placeholders,
             part,
         });
+    }
+    // A master with no layout gives slides nothing to be on.
+    if layouts.is_empty() {
+        return Err(TemplateError::NotPresentation);
     }
     // The theme and images of the master and layouts, and what they name;
     // any other part they name is not copied, and recorded.
@@ -380,7 +419,10 @@ fn walk(
                 f(&path, &start, false);
                 path.push(local(&start).to_owned());
                 if path.len() > limits.depth {
-                    return Err(TemplateError::Limit("its XML nests too deeply"));
+                    return Err(TemplateError::Limit(format!(
+                        "its XML nests more than {} deep",
+                        limits.depth
+                    )));
                 }
             }
             Event::Empty(start) => f(&path, &start, true),
@@ -499,7 +541,10 @@ fn presentation_facts(
             _ => {}
         }
     })?;
-    let size = size.unwrap_or((12_192_000, 6_858_000));
+    // PowerPoint's slides are 1 to 56 inches a side, which an untrusted
+    // file may not keep to.
+    let side = |n: i64| n.clamp(914_400, 51_206_400);
+    let size = size.map_or((12_192_000, 6_858_000), |(cx, cy)| (side(cx), side(cy)));
     // A master's id is 2^31 or more; the first, where it gives none.
     let id = id.filter(|id| *id >= 1 << 31).unwrap_or(1 << 31);
     Ok((size, rid.ok_or(TemplateError::NotPresentation)?, id))

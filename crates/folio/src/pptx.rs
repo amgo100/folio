@@ -262,7 +262,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The master's styles as the writer reads them: the body's from the
     // document's own style where the master says nothing, as the body
     // placeholder styles the document (§11.3).
-    let body_master = fonts.refer(&merge(&body_style, &base));
+    // On a template, body text keeps what differs from the document's own
+    // style, the left-out body placeholder's included (D-903-2).
+    let body_master = match &template {
+        Some(_) => fonts.refer(&base),
+        None => fonts.refer(&merge(&body_style, &base)),
+    };
     let title_master = fonts.refer(&merge(&title_style, &body_master_plain(&base)));
     let slide_background = master_decl
         .filter(|_| template.is_none())
