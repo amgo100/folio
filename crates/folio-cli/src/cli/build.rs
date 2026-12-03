@@ -686,6 +686,7 @@ fn read_error(read: &FileRead) -> io::Error {
         FileKind::Stylesheet => "a stylesheet",
         FileKind::Data => "a data file",
         FileKind::Image => "an image",
+        FileKind::Template => "a PowerPoint template",
     };
     io::Error::other(format!("a build reads `{}` as {what}", read.path.as_str()))
 }

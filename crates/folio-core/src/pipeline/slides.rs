@@ -37,6 +37,7 @@ use super::steps::{ControlKind, Counter, Effect, Effects, StepControl};
 use crate::db::{Build, Db, Project};
 use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
+use crate::project::ProjectPath;
 use crate::style::{
     Child, Compound, Decl, Needs, NodeName, Restyler, Role, Selector, Styled, StyledNode,
     plain_view, slide_masters,
@@ -86,6 +87,12 @@ pub struct SlideMaster {
     pub span: Span,
     /// The size of its slides: `slide-size`, or [`DEFAULT_SLIDE_SIZE`].
     pub size: Size,
+    /// The `slide-size` declaration that set [`SlideMaster::size`], if one
+    /// did.
+    pub sized: Option<Span>,
+    /// The PowerPoint template whose master, layouts and theme a PPTX build
+    /// writes its slides on (SPEC §11.3, D-903-1): `pptx-template`.
+    pub template: Option<PptxTemplate>,
     /// Its declarations for the slide itself, other than `slide-size`:
     /// page properties, which the pages of its slides take, and the others,
     /// which the Office writer reads (`background`).
@@ -102,6 +109,16 @@ impl SlideMaster {
             .rev()
             .find(|p| p.name.as_str() == name)
     }
+}
+
+/// The PowerPoint template a slide master names: `pptx-template:
+/// "school.potx"`.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PptxTemplate {
+    /// The file, resolved against the stylesheet that names it.
+    pub path: ProjectPath,
+    /// The declaration.
+    pub span: Span,
 }
 
 /// A placeholder rule of a slide master: `title { font-size: 32pt; }`.

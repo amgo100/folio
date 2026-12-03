@@ -27,7 +27,8 @@ use crate::diag::{self, Diagnostic};
 use crate::eval;
 use crate::model::{builtin, builtins};
 use crate::pipeline::slides::{
-    Area, DEFAULT_SLIDE_SIZE, Placeholder, SlideLayout, SlideMaster, SlideSheet, checked_slide_size,
+    Area, DEFAULT_SLIDE_SIZE, Placeholder, PptxTemplate, SlideLayout, SlideMaster, SlideSheet,
+    checked_slide_size,
 };
 use crate::project::{Manifest, ProjectPath};
 
@@ -1974,9 +1975,14 @@ impl<'a> Compiler<'a> {
         master: ast::SlideMaster<'_>,
     ) -> Option<SlideMaster> {
         let mut size = DEFAULT_SLIDE_SIZE;
+        let mut sized = None;
+        let mut template = None;
         let mut own = Vec::new();
         for decl in master.declarations() {
-            if decl.namespace().is_some() || decl.property().get() != "slide-size" {
+            let property = decl.property().get();
+            if decl.namespace().is_some()
+                || !matches!(property.as_str(), "slide-size" | "pptx-template")
+            {
                 own.push(decl);
                 continue;
             }
@@ -1987,6 +1993,11 @@ impl<'a> Compiler<'a> {
             let Some(declared) = values.declaration(decl) else {
                 continue;
             };
+            if property == "pptx-template" {
+                template = self.pptx_template(values, &declared, span).or(template);
+                continue;
+            }
+            sized = Some(span);
             match compute(&declared, folio_component::Abs::pt(12.0))
                 .and_then(|v| checked_slide_size(&v))
             {
@@ -2040,9 +2051,38 @@ impl<'a> Compiler<'a> {
             name: master.name().get(),
             span: master.span(),
             size,
+            sized,
+            template,
             declarations,
             placeholders,
         })
+    }
+
+    /// The PowerPoint template a slide master names (SPEC §11.3, D-903-1):
+    /// `pptx-template: "school.potx"`, a path relative to the stylesheet
+    /// that must stay inside the project, as an import's does. `None`, with
+    /// an error at the declaration, for anything else.
+    fn pptx_template(
+        &self,
+        values: &Values<'_>,
+        declared: &Declared,
+        span: Span,
+    ) -> Option<PptxTemplate> {
+        let Declared::Value(eval::Value::Str(text)) = declared else {
+            self.error(
+                span,
+                "wrong value for `pptx-template`: it takes the path of a `.potx` file, as a string",
+            );
+            return None;
+        };
+        let Some(path) = values.file.join(text) else {
+            self.error(
+                span,
+                eco_format!("`pptx-template`: `{text}` is not a file of the project"),
+            );
+            return None;
+        };
+        Some(PptxTemplate { path, span })
     }
 
     /// Compiles a slide layout (SPEC §11.3): an area for each placeholder,

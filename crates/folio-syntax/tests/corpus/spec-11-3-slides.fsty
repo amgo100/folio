@@ -48,6 +48,8 @@ slide-layout "Title and Content" {
   slide {
     slide-fit-margin: 5%;
     slide-overflow: shrink;
+  }
+  slide-master "School" {
     pptx-template: "school.potx";
   }
 }

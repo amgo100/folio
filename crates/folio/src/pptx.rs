@@ -174,17 +174,26 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             one_slide(collected)
         }
     };
+    // The template the master names (SPEC §11.3, D-903-1), whose master,
+    // theme, slide size and layouts the deck is written on.
+    let master_decl = sheet.master();
+    let template = master_decl
+        .and_then(|m| m.template.as_ref())
+        .and_then(|t| Some((t, crate::pptx_template::load(db, build, t)?)));
     // PowerPoint's slides are 1 to 56 inches a side: a slide outside that
     // is written at the nearest size, and what layout places on it is
-    // scaled to fit (`scale`).
+    // scaled to fit (`scale`), as it is to a template's size.
     let side = |abs: Abs| emu(abs).clamp(914_400, 51_206_400);
-    let size = (side(slides.size.width), side(slides.size.height));
     let laid = (
         emu(slides.size.width).max(1),
         emu(slides.size.height).max(1),
     );
+    let size = match &template {
+        Some((_, read)) => read.size,
+        None => (side(slides.size.width), side(slides.size.height)),
+    };
     let scale = (size.0 as f64 / laid.0 as f64, size.1 as f64 / laid.1 as f64);
-    if size != laid {
+    if template.is_none() && size != laid {
         let span = sheet.master().map_or(styled.root.span, |m| m.span);
         diag::report(
             db,
@@ -199,7 +208,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
 
     // The master's text styles and the theme's fonts.
     let base = run_style(props, &styled.root.style);
-    let master_decl = sheet.master();
+    // On a template, these are left out with the rest of the master
+    // (D-903-2), but text still carries only what differs from them, so
+    // that it takes the template's master's styles.
     let (title_style, body_style) = match master_decl {
         Some(master) => (
             placeholder_style(props, master, "title", root_size),
@@ -219,6 +230,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // What the stylesheets map to the theme (SPEC §11.2) wins over the
     // fonts the master implies.
     let exported = &folio_core::style::cascade(db, build).theme;
+    // A template keeps its own theme: what the stylesheets map to one is
+    // left out, with a warning, and no colour or font refers to its slots.
+    let unmapped = folio_core::style::ExportTheme::default();
+    let exported = match (&template, master_decl) {
+        (Some((declared, read)), Some(master)) => {
+            crate::pptx_template::warn_replaced(db, props, master, declared, read, exported, laid);
+            theme.set_font(FontSlot::Major, "");
+            theme.set_font(FontSlot::Minor, "");
+            &unmapped
+        }
+        _ => exported,
+    };
     if let Some(major) = &exported.major_font {
         theme.set_font(FontSlot::Major, major);
     }
@@ -241,7 +264,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // placeholder styles the document (§11.3).
     let body_master = fonts.refer(&merge(&body_style, &base));
     let title_master = fonts.refer(&merge(&title_style, &body_master_plain(&base)));
-    let slide_background = master_decl.and_then(|m| background(props, m, root_size));
+    let slide_background = master_decl
+        .filter(|_| template.is_none())
+        .and_then(|m| background(props, m, root_size));
     if let Some(Color::Rgb(rgb)) = slide_background {
         cx.under = rgb;
     }
@@ -254,8 +279,21 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         body: body_master.clone(),
     };
 
-    // The layouts, by name, the last definition of each name winning.
-    let (layouts, layout_index) = layouts(&sheet.layouts, size);
+    // The layouts, by name, the last definition of each name winning; on a
+    // template, its own, matched by name (D-903-3).
+    let (layouts, layout_index) = match &template {
+        Some((_, read)) => (crate::pptx_template::layouts(read), HashMap::new()),
+        None => layouts(&sheet.layouts, size),
+    };
+    let mut matcher = template
+        .as_ref()
+        .map(|_| crate::pptx_template::Matcher::new(&layouts, &sheet.layouts));
+    let mut layout_of = |name: Option<&EcoString>| match &mut matcher {
+        Some(matcher) => matcher.index(db, name),
+        None => name
+            .and_then(|name| layout_index.get(name).copied())
+            .unwrap_or(0),
+    };
 
     // The speaker notes' elements, found in one walk of the document tree.
     let wanted_notes: HashSet<Location> = slides
@@ -297,11 +335,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             carried.extend(slide.notes.iter().copied());
             continue;
         }
-        let layout = slide
-            .layout
-            .as_ref()
-            .and_then(|name| layout_index.get(name).copied())
-            .unwrap_or(0);
+        let layout = layout_of(slide.layout.as_ref());
         let deck_layout = layouts.get(layout);
         // Speaker notes: plain text of the selected tree, which keeps them,
         // the same on every slide a slide's steps split into.
@@ -350,7 +384,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 let mut body = TextBody::default();
                 // The title part itself, which the body leaves out.
                 let part = cx.title_part.take();
-                cx.block(block, &title_master, &fonts, 0, &mut body, &mut free, false);
+                // On a template, whose master's title look Folio does not
+                // know, the title keeps only what its runs say beyond the
+                // title's own style: its emphasis (D-903-2).
+                let title_base = match &template {
+                    Some(_) => fonts.refer(&run_style(props, &block.style)),
+                    None => title_master.clone(),
+                };
+                cx.block(block, &title_base, &fonts, 0, &mut body, &mut free, false);
                 // A template's part takes the font, size and colour of the
                 // text around it; as a title it takes the master's title
                 // look, keeping only its own emphasis.
@@ -457,11 +498,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         && let Some((index, slide)) = notes_from
     {
         // On the layout the slide asked for.
-        let layout = slide
-            .layout
-            .as_ref()
-            .and_then(|name| layout_index.get(name).copied())
-            .unwrap_or(0);
+        let layout = layout_of(slide.layout.as_ref());
         deck_slides.push(Draft {
             out: DeckSlide::new(layout),
             elsewhere: Vec::new(),
@@ -602,6 +639,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let language = lang(db, build, styled, props);
     // The master's footer (SPEC §11.3).
     let footer = master_decl
+        .filter(|_| template.is_none())
         .map(|m| footer(db, build, m))
         .unwrap_or_default();
     let mut made = Made {
@@ -620,7 +658,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
             },
             footer,
-            template: None,
+            template: template.map(|(_, read)| read),
         },
         provenance: cx.provenance,
         groups,
