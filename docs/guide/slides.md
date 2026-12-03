@@ -242,8 +242,8 @@ alert {
 
 `transition` names how a slide comes in: `appear`, `fade`, `wipe`,
 `fly-in` or `zoom`, optionally with a side and a duration, such as
-`fade 300ms` or `wipe(from-left) 400ms`. An effect that names no duration
-takes the slide's `duration`. The PDF plays it
+`fade 300ms` or `wipe(from-left) 400ms`. A transition that names no duration
+takes the `duration` of the block that starts the slide. The PDF plays it
 on the slide's first page, in a viewer that shows page transitions.
 `entrance` and `exit` name effects for an element in the same way. Folio
 checks them, but no output plays them yet (see [Known
