@@ -7,7 +7,7 @@
 //! lends are read: the presentation's slide size, its first slide master,
 //! that master's layouts, in the master's order, its theme, and the media
 //! they name. Each part keeps its bytes and its relationships, so that a
-//! writer can copy it; external relationships are kept out and counted.
+//! writer can copy it; external relationships are kept with their addresses.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -78,18 +78,22 @@ impl fmt::Display for TemplateError {
 impl std::error::Error for TemplateError {}
 
 /// A relationship of a template's part to another part of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TemplateRel {
     /// Its id, as the part's markup names it.
     pub id: String,
     /// Its type.
     pub kind: String,
-    /// The part it points to, a path in the package without a leading `/`.
+    /// The part it points to, a path in the package without a leading `/`;
+    /// for an external relationship, the address.
     pub target: String,
+    /// Whether it points outside the package (a hyperlink), which a copy
+    /// keeps as it is.
+    pub external: bool,
 }
 
 /// A part of a template, as the file holds it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TemplatePart {
     /// Its path in the package, without a leading `/`.
     pub name: String,
@@ -100,7 +104,7 @@ pub struct TemplatePart {
 }
 
 /// A placeholder of a template's master or layout.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TemplatePlaceholder {
     /// Its type (`title`, `body`, `pic`, …), `obj` when it has none.
     pub kind: String,
@@ -111,7 +115,7 @@ pub struct TemplatePlaceholder {
 }
 
 /// A layout of a template.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TemplateLayout {
     /// Its name (`p:cSld/@name`).
     pub name: String,
@@ -122,10 +126,13 @@ pub struct TemplateLayout {
 }
 
 /// What a template lends a presentation.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Template {
     /// The slide size in EMU, width and height.
     pub size: (i64, i64),
+    /// The master's id in the presentation (`p:sldMasterId/@id`), which
+    /// its layouts' ids are told apart from.
+    pub master_id: u32,
     /// The slide master.
     pub master: TemplatePart,
     /// The master's placeholders.
@@ -135,7 +142,8 @@ pub struct Template {
     /// The parts the master and layouts name other than one another:
     /// the theme and media, with their own relationships, by name.
     pub others: BTreeMap<String, TemplatePart>,
-    /// The relationships left out because they point outside the package.
+    /// The relationships that point outside the package, such as
+    /// hyperlinks, which a copy keeps.
     pub external: usize,
     /// Whether the package holds macros (a `vbaProject` part), which are
     /// never copied.
@@ -263,7 +271,7 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
         .target
         .clone();
     let presentation = archive.part(&main)?;
-    let (size, master_rid) = presentation_facts(&presentation, limits)?;
+    let (size, master_rid, master_id) = presentation_facts(&presentation, limits)?;
     let master_name = presentation
         .rels
         .iter()
@@ -294,7 +302,9 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
         .rels
         .iter()
         .chain(layouts.iter().flat_map(|l| &l.part.rels))
-        .filter(|r| !r.kind.ends_with("/slideLayout") && !r.kind.ends_with("/slideMaster"))
+        .filter(|r| {
+            !r.external && !r.kind.ends_with("/slideLayout") && !r.kind.ends_with("/slideMaster")
+        })
         .cloned()
         .collect();
     let mut owned: Vec<TemplatePart> = Vec::new();
@@ -308,7 +318,7 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
             continue;
         }
         let part = archive.part(&rel.target)?;
-        queue.extend(part.rels.iter().cloned());
+        queue.extend(part.rels.iter().filter(|r| !r.external).cloned());
         owned.push(part);
     }
     for part in owned {
@@ -322,6 +332,7 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
     });
     Ok(Template {
         size,
+        master_id,
         master,
         master_placeholders,
         layouts,
@@ -429,10 +440,6 @@ fn parse_rels(
         if local(start) != "Relationship" {
             return;
         }
-        if attr(start, "TargetMode").as_deref() == Some("External") {
-            *external += 1;
-            return;
-        }
         let (Some(id), Some(kind), Some(target)) = (
             attr(start, "Id"),
             attr(start, "Type"),
@@ -440,8 +447,21 @@ fn parse_rels(
         ) else {
             return;
         };
-        if let Some(target) = resolve(dir, &target) {
-            rels.push(TemplateRel { id, kind, target });
+        if attr(start, "TargetMode").as_deref() == Some("External") {
+            *external += 1;
+            rels.push(TemplateRel {
+                id,
+                kind,
+                target,
+                external: true,
+            });
+        } else if let Some(target) = resolve(dir, &target) {
+            rels.push(TemplateRel {
+                id,
+                kind,
+                target,
+                external: false,
+            });
         }
     })?;
     Ok(rels)
@@ -451,9 +471,10 @@ fn parse_rels(
 fn presentation_facts(
     part: &TemplatePart,
     limits: Limits,
-) -> Result<((i64, i64), String), TemplateError> {
+) -> Result<((i64, i64), String, u32), TemplateError> {
     let mut size = None;
     let mut rid = None;
+    let mut id = None;
     walk(&part.bytes, &part.name, limits, |_, start, _| {
         match local(start) {
             "sldSz" => {
@@ -462,12 +483,26 @@ fn presentation_facts(
                     size = Some((cx, cy));
                 }
             }
-            "sldMasterId" if rid.is_none() => rid = relationship_id(start),
+            "sldMasterId" if rid.is_none() => {
+                rid = relationship_id(start);
+                id = start.attributes().flatten().find_map(|a| {
+                    (a.key.as_ref() == "id")
+                        .then(|| {
+                            a.normalized_value(XmlVersion::Implicit1_0)
+                                .ok()?
+                                .parse()
+                                .ok()
+                        })
+                        .flatten()
+                });
+            }
             _ => {}
         }
     })?;
     let size = size.unwrap_or((12_192_000, 6_858_000));
-    Ok((size, rid.ok_or(TemplateError::NotPresentation)?))
+    // A master's id is 2^31 or more; the first, where it gives none.
+    let id = id.filter(|id| *id >= 1 << 31).unwrap_or(1 << 31);
+    Ok((size, rid.ok_or(TemplateError::NotPresentation)?, id))
 }
 
 /// A master's or layout's name, placeholders, and (for a master) the

@@ -620,6 +620,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
             },
             footer,
+            template: None,
         },
         provenance: cx.provenance,
         groups,

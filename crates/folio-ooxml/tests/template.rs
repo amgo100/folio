@@ -3,8 +3,16 @@
 //! master, layouts with their placeholders, theme, an image) and what it
 //! must not bring along (macros, an embedded object, an external link).
 
-use std::io::{Cursor, Write};
+use std::collections::BTreeMap;
+use std::io::{Cursor, Read, Write};
+use std::sync::Arc;
 
+use folio_ooxml::ZipOptions;
+use folio_ooxml::deck::{
+    Deck, DeckRun, DeckSlide, Frame, Layout, LayoutPlaceholder, Paragraph, PlaceholderKind,
+    TextBody, TextStyle,
+};
+use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::template::{Limits, TemplateError, read_template};
 use zip::write::SimpleFileOptions;
 
@@ -47,6 +55,11 @@ fn layout(name: &str, shapes: &str) -> String {
 /// A 4:3 template: a master with a title and a body, two layouts, a theme,
 /// a logo, an external link, an embedded object in a layout and macros.
 fn potx() -> Vec<u8> {
+    potx_with(true)
+}
+
+/// The template, with the embedded object or without it.
+fn potx_with(ole: bool) -> Vec<u8> {
     let master = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><p:sldMaster xmlns:p="{P}" xmlns:a="{A}" xmlns:r="{R}"><p:cSld><p:spTree>{}{}</p:spTree></p:cSld><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/></p:sldLayoutIdLst></p:sldMaster>"#,
         shape(
@@ -104,10 +117,14 @@ fn potx() -> Vec<u8> {
         ),
         (
             "ppt/slideLayouts/_rels/slideLayout2.xml.rels",
-            rels(&[
-                ("rId1", "slideMaster", "../slideMasters/slideMaster1.xml"),
-                ("rId2", "oleObject", "../embeddings/oleObject1.bin"),
-            ])
+            if ole {
+                rels(&[
+                    ("rId1", "slideMaster", "../slideMasters/slideMaster1.xml"),
+                    ("rId2", "oleObject", "../embeddings/oleObject1.bin"),
+                ])
+            } else {
+                rels(&[("rId1", "slideMaster", "../slideMasters/slideMaster1.xml")])
+            }
             .into_bytes(),
         ),
         ("ppt/embeddings/oleObject1.bin", b"ole".to_vec()),
@@ -190,4 +207,133 @@ fn a_template_outside_the_limits_is_refused() {
         read_template(b"PK not really", Limits::default()),
         Err(TemplateError::NotZip)
     );
+}
+
+fn text(text: &str, id: u32) -> TextBody {
+    TextBody {
+        paragraphs: vec![Paragraph::new(vec![DeckRun {
+            text: text.to_owned(),
+            style: TextStyle::default(),
+            provenance: ProvenanceId(id),
+        }])],
+        shrink: None,
+    }
+}
+
+fn entries(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    (0..archive.len())
+        .map(|i| {
+            let mut file = archive.by_index(i).unwrap();
+            let name = file.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            (name, data)
+        })
+        .collect()
+}
+
+#[test]
+fn a_deck_is_written_on_a_templates_master_and_layouts() {
+    let template = read_template(&potx_with(false), Limits::default()).unwrap();
+    let frame = |y| Frame {
+        x: 457_200,
+        y,
+        width: 8_229_600,
+        height: 1_000_000,
+    };
+    let layouts = template
+        .layouts
+        .iter()
+        .map(|l| Layout {
+            name: l.name.clone(),
+            placeholders: vec![
+                LayoutPlaceholder {
+                    kind: PlaceholderKind::Title,
+                    frame: frame(300_000),
+                },
+                LayoutPlaceholder {
+                    kind: PlaceholderKind::Body,
+                    frame: frame(1_700_000),
+                },
+            ],
+        })
+        .collect();
+    let mut cover = DeckSlide::new(0);
+    cover.title = Some(text("Waves", 1));
+    let mut content = DeckSlide::new(1);
+    content.title = Some(text("Superposition", 2));
+    content.body = Some(text("Displacements add.", 3));
+    let deck = Deck {
+        size: template.size,
+        layouts,
+        slides: vec![cover, content],
+        template: Some(Arc::new(template)),
+        ..Deck::default()
+    };
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    assert_eq!(
+        written.bytes,
+        deck.write(&ZipOptions::default()).unwrap().bytes
+    );
+    let files = entries(&written.bytes);
+    let file = |name: &str| String::from_utf8(files[name].clone()).unwrap();
+    // The template's parts, under the package's own names, with their
+    // bytes; nothing of the deck's own master.
+    let names: Vec<&str> = files.keys().map(String::as_str).collect();
+    for name in [
+        "ppt/slideMasters/slideMaster1.xml",
+        "ppt/slideLayouts/slideLayout1.xml",
+        "ppt/slideLayouts/slideLayout2.xml",
+        "ppt/theme/theme1.xml",
+        "ppt/media/template1.png",
+    ] {
+        assert!(names.contains(&name), "{name} missing from {names:?}");
+    }
+    assert!(!names.iter().any(|n| n.contains("vbaProject")));
+    assert!(!names.contains(&"ppt/slideLayouts/slideLayout3.xml"));
+    assert!(file("ppt/theme/theme1.xml").contains(r#"name="School""#));
+    assert!(file("ppt/slideLayouts/slideLayout1.xml").contains(r#"name="Title Slide""#));
+    // The master keeps its relationship ids, its hyperlink outside the
+    // package included, so its markup still finds what it names.
+    let master_rels = file("ppt/slideMasters/_rels/slideMaster1.xml.rels");
+    for (id, target) in [
+        ("rId1", "../slideLayouts/slideLayout1.xml"),
+        ("rId2", "../slideLayouts/slideLayout2.xml"),
+        ("rId3", "../theme/theme1.xml"),
+        ("rId4", "../media/template1.png"),
+        ("rId5", "https://example.org/"),
+    ] {
+        assert!(
+            master_rels.contains(&format!(r#"Id="{id}""#))
+                && master_rels.contains(&format!(r#"Target="{target}""#)),
+            "{id} -> {target} in {master_rels}"
+        );
+    }
+    assert!(master_rels.contains(r#"TargetMode="External""#));
+    assert!(file("ppt/presentation.xml").contains(r#"<p:sldMasterId id="2147483648""#));
+    assert!(file("ppt/presentation.xml").contains(r#"cx="9144000" cy="6858000""#));
+    // Each slide relates to its template layout and takes its
+    // placeholders' types and indices.
+    let rels = |n| file(&format!("ppt/slides/_rels/slide{n}.xml.rels"));
+    assert!(rels(1).contains("slideLayout1.xml"));
+    assert!(rels(2).contains("slideLayout2.xml"));
+    assert!(file("ppt/slides/slide1.xml").contains(r#"<p:ph type="ctrTitle"/>"#));
+    let second = file("ppt/slides/slide2.xml");
+    assert!(second.contains(r#"<p:ph type="title"/>"#));
+    assert!(second.contains(r#"<p:ph idx="1"/>"#), "{second}");
+    let types = file("[Content_Types].xml");
+    assert!(types.contains("slideMaster1.xml"));
+    assert!(types.contains(r#"Extension="png""#) || types.contains("template1.png"));
+}
+
+#[test]
+fn a_template_with_an_embedded_object_is_not_copied() {
+    let template = read_template(&potx(), Limits::default()).unwrap();
+    let deck = Deck {
+        slides: vec![DeckSlide::new(0)],
+        template: Some(Arc::new(template)),
+        ..Deck::default()
+    };
+    assert!(deck.write(&ZipOptions::default()).is_err());
 }

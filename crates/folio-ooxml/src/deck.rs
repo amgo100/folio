@@ -23,6 +23,7 @@ use crate::report::ExportReport;
 use crate::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use crate::xml::XmlWriter;
 use crate::{Written, ns};
+use std::collections::BTreeMap;
 
 pub use crate::pptx::Frame;
 
@@ -461,6 +462,12 @@ pub struct Deck {
     /// The footer the master gives every slide, in order (SPEC §11.3):
     /// empty writes none.
     pub footer: Vec<FooterPiece>,
+    /// A template whose master, layouts, theme and images the deck is
+    /// written on (SPEC §11.3, `pptx-template`), in place of a master of
+    /// its own: [`Deck::layouts`] then stand for the template's, in its
+    /// order, and the slides' placeholders take the template layouts'
+    /// types and indices. `None` writes the deck's own master.
+    pub template: Option<std::sync::Arc<crate::template::Template>>,
 }
 
 /// A piece of the master's footer.
@@ -493,6 +500,7 @@ impl Default for Deck {
             slides: Vec::new(),
             metadata: Metadata::default(),
             footer: Vec::new(),
+            template: None,
         }
     }
 }
@@ -929,31 +937,38 @@ impl Deck {
             )?;
             pkg.relate_package(rel_type::CORE_PROPERTIES, core);
         }
-        let master = pkg.add_part(
-            "/ppt/slideMasters/slideMaster1.xml",
-            content_type::PPTX_SLIDE_MASTER,
-            Vec::new(),
-        )?;
-        let mut layout_parts = Vec::new();
-        let mut layout_rels = Vec::new();
-        for (i, layout) in layouts.iter().enumerate() {
-            let part = pkg.add_part(
-                &format!("/ppt/slideLayouts/slideLayout{}.xml", i + 1),
-                content_type::PPTX_SLIDE_LAYOUT,
-                self.layout_xml(layout),
-            )?;
-            layout_rels.push(pkg.relate(master, rel_type::SLIDE_LAYOUT, part));
-            pkg.relate(part, rel_type::SLIDE_MASTER, master);
-            layout_parts.push(part);
-        }
-        let theme = pkg.add_part(
-            "/ppt/theme/theme1.xml",
-            content_type::THEME,
-            self.theme.to_xml(),
-        )?;
-        let master_rel = pkg.relate(presentation, rel_type::SLIDE_MASTER, master);
-        pkg.relate(master, rel_type::THEME, theme);
-        pkg.set_data(master, self.master_xml(&layouts, &layout_rels));
+        let (master_rel, theme, layout_parts) = match &self.template {
+            Some(template) => write_template(&mut pkg, presentation, template)?,
+            None => {
+                let master = pkg.add_part(
+                    "/ppt/slideMasters/slideMaster1.xml",
+                    content_type::PPTX_SLIDE_MASTER,
+                    Vec::new(),
+                )?;
+                let mut layout_parts = Vec::new();
+                let mut layout_rels = Vec::new();
+                for (i, layout) in layouts.iter().enumerate() {
+                    let part = pkg.add_part(
+                        &format!("/ppt/slideLayouts/slideLayout{}.xml", i + 1),
+                        content_type::PPTX_SLIDE_LAYOUT,
+                        self.layout_xml(layout),
+                    )?;
+                    layout_rels.push(pkg.relate(master, rel_type::SLIDE_LAYOUT, part));
+                    pkg.relate(part, rel_type::SLIDE_MASTER, master);
+                    layout_parts.push(part);
+                }
+                let theme = pkg.add_part(
+                    "/ppt/theme/theme1.xml",
+                    content_type::THEME,
+                    self.theme.to_xml(),
+                )?;
+                let master_rel = pkg.relate(presentation, rel_type::SLIDE_MASTER, master);
+                pkg.relate(master, rel_type::THEME, theme);
+                pkg.set_data(master, self.master_xml(&layouts, &layout_rels));
+                (master_rel, theme, layout_parts)
+            }
+        };
+        let layout_count = layout_parts.len().min(layouts.len()).max(1);
 
         let has_notes = self
             .slides
@@ -984,7 +999,7 @@ impl Deck {
         for (i, slide) in self.slides.iter().enumerate() {
             let name = format!("/ppt/slides/slide{}.xml", i + 1);
             let part = pkg.add_part(&name, content_type::PPTX_SLIDE, Vec::new())?;
-            let index = slide.layout.min(layouts.len() - 1);
+            let index = slide.layout.min(layout_count - 1);
             pkg.relate(part, rel_type::SLIDE_LAYOUT, layout_parts[index]);
             let mut cx = SlideCx {
                 pkg: &mut pkg,
@@ -996,7 +1011,7 @@ impl Deck {
                     paragraph: 0,
                 },
             };
-            let xml = self.slide_xml(slide, i + 1, &layouts[index], &mut cx)?;
+            let xml = self.slide_xml(slide, i + 1, &layouts[index], index, &mut cx)?;
             pkg.set_data(part, xml);
             slide_rels.push(pkg.relate(presentation, rel_type::SLIDE, part));
             if let (Some((notes_master, _)), Some(notes)) = (&notes_master, &slide.notes)
@@ -1071,7 +1086,17 @@ impl Deck {
         w.start("p:sldMasterIdLst", &[]);
         w.empty(
             "p:sldMasterId",
-            &[("id", &MASTER_ID.to_string()), ("r:id", master.as_str())],
+            &[
+                (
+                    "id",
+                    &self
+                        .template
+                        .as_ref()
+                        .map_or(MASTER_ID, |t| t.master_id)
+                        .to_string(),
+                ),
+                ("r:id", master.as_str()),
+            ],
         );
         w.end("p:sldMasterIdLst");
         if let Some(notes) = notes {
@@ -1332,8 +1357,16 @@ impl Deck {
         slide: &DeckSlide,
         number: usize,
         layout: &Layout,
+        layout_index: usize,
         cx: &mut SlideCx<'_>,
     ) -> Result<Vec<u8>, Error> {
+        // On a template, placeholders as its layout types and numbers them.
+        let ph = |kind: &PlaceholderKind, nth: usize| {
+            self.template
+                .as_ref()
+                .and_then(|t| t.layouts.get(layout_index))
+                .and_then(|l| template_ph(l, kind, nth))
+        };
         let mut w = XmlWriter::new();
         start_part(&mut w, "p:sld", &[]);
         w.start("p:cSld", &[]);
@@ -1347,7 +1380,11 @@ impl Deck {
         if let Some(title) = &slide.title {
             if layout.frame(&PlaceholderKind::Title).is_some() {
                 let shape_id = next_id();
-                start_placeholder(&mut w, shape_id, "Title", &[("type", "title")]);
+                let attrs = ph(&PlaceholderKind::Title, 0)
+                    .unwrap_or_else(|| vec![("type", "title".into())]);
+                let attrs: Vec<(&str, &str)> =
+                    attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                start_placeholder(&mut w, shape_id, "Title", &attrs);
                 w.empty("p:spPr", &[]);
                 self.write_text_body(&mut w, title, cx, false);
                 w.end("p:sp");
@@ -1367,12 +1404,11 @@ impl Deck {
         if let Some(body) = &slide.body {
             if layout.frame(&PlaceholderKind::Body).is_some() {
                 let shape_id = next_id();
-                start_placeholder(
-                    &mut w,
-                    shape_id,
-                    "Content",
-                    &[("idx", &BODY_IDX.to_string())],
-                );
+                let attrs = ph(&PlaceholderKind::Body, 0)
+                    .unwrap_or_else(|| vec![("idx", BODY_IDX.to_string())]);
+                let attrs: Vec<(&str, &str)> =
+                    attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                start_placeholder(&mut w, shape_id, "Content", &attrs);
                 match slide.body_frame {
                     Some(frame) => {
                         w.start("p:spPr", &[]);
@@ -1411,7 +1447,9 @@ impl Deck {
             let shape_id = next_id();
             match picture_places.next() {
                 Some((i, area)) => {
-                    let idx = (OTHER_IDX + 100 + i).to_string();
+                    let idx = ph(&PlaceholderKind::Picture, i as usize)
+                        .and_then(|a| a.into_iter().find(|(k, _)| *k == "idx").map(|(_, v)| v))
+                        .unwrap_or_else(|| (OTHER_IDX + 100 + i).to_string());
                     let frame = fit(picture, area);
                     self.write_picture(&mut w, shape_id, frame, picture, Some(&idx), cx)?;
                 }
@@ -1935,6 +1973,144 @@ fn placeholder_attrs(
             )
         }
     }
+}
+
+/// The `p:ph` attributes of a slide's placeholder of a kind on a
+/// template's layout, by its type and index (SPEC §11.3): the title the
+/// layout's `title` or `ctrTitle`, the body its `body` or untyped
+/// placeholder of the lowest index, the `nth` picture its `nth` `pic`.
+/// `None` where the layout has none of the kind.
+fn template_ph(
+    layout: &crate::template::TemplateLayout,
+    kind: &PlaceholderKind,
+    nth: usize,
+) -> Option<Vec<(&'static str, String)>> {
+    let phs = &layout.placeholders;
+    let attrs = |ph: &crate::template::TemplatePlaceholder| {
+        let mut out = Vec::new();
+        if ph.kind != "obj" {
+            out.push(("type", ph.kind.clone()));
+        }
+        if ph.idx != 0 {
+            out.push(("idx", ph.idx.to_string()));
+        }
+        out
+    };
+    match kind {
+        PlaceholderKind::Title => phs
+            .iter()
+            .find(|p| matches!(p.kind.as_str(), "title" | "ctrTitle"))
+            .map(attrs),
+        PlaceholderKind::Body => phs
+            .iter()
+            .filter(|p| matches!(p.kind.as_str(), "body" | "obj"))
+            .min_by_key(|p| p.idx)
+            .map(attrs),
+        PlaceholderKind::Picture => phs.iter().filter(|p| p.kind == "pic").nth(nth).map(attrs),
+        PlaceholderKind::Other(_) => None,
+    }
+}
+
+/// Writes a template's master, layouts, theme and images into a package
+/// (SPEC §11.3), each under a name of the package's own and with the
+/// relationship ids its markup names, and relates the presentation to the
+/// master. Gives the relationship, the master's theme and the layouts in
+/// the template's order. A template whose parts name a part the writer
+/// does not copy, such as an embedded object, is an error.
+fn write_template(
+    pkg: &mut Package,
+    presentation: PartId,
+    template: &crate::template::Template,
+) -> Result<(RelId, PartId, Vec<PartId>), Error> {
+    use crate::template::TemplatePart;
+    if let Some(name) = template.unsupported.first() {
+        return Err(Error::Template(name.clone()));
+    }
+    // Names of the package's own, in a fixed order: the master, its
+    // layouts in order, then the other parts by their names.
+    let mut names: BTreeMap<&str, (String, &'static str)> = BTreeMap::new();
+    names.insert(
+        &template.master.name,
+        (
+            "/ppt/slideMasters/slideMaster1.xml".into(),
+            content_type::PPTX_SLIDE_MASTER,
+        ),
+    );
+    for (i, layout) in template.layouts.iter().enumerate() {
+        names.insert(
+            &layout.part.name,
+            (
+                format!("/ppt/slideLayouts/slideLayout{}.xml", i + 1),
+                content_type::PPTX_SLIDE_LAYOUT,
+            ),
+        );
+    }
+    let mut themes = 0;
+    let mut images = 0;
+    for name in template.others.keys() {
+        let ext = name
+            .rsplit_once('.')
+            .map_or("", |(_, e)| e)
+            .to_ascii_lowercase();
+        let named = if name.contains("/theme/") || ext == "xml" {
+            themes += 1;
+            // The notes master's theme is `theme2.xml`.
+            match themes {
+                1 => "/ppt/theme/theme1.xml".to_owned(),
+                n => format!("/ppt/theme/template{n}.xml"),
+            }
+        } else {
+            images += 1;
+            format!("/ppt/media/template{images}.{ext}")
+        };
+        let kind = match ext.as_str() {
+            "xml" => content_type::THEME,
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "svg" => "image/svg+xml",
+            "emf" => "image/x-emf",
+            "wmf" => "image/x-wmf",
+            "tif" | "tiff" => "image/tiff",
+            "bmp" => "image/bmp",
+            _ => "application/octet-stream",
+        };
+        names.insert(name, (named, kind));
+    }
+    let parts: Vec<&TemplatePart> = std::iter::once(&template.master)
+        .chain(template.layouts.iter().map(|l| &l.part))
+        .chain(template.others.values())
+        .collect();
+    let mut ids: BTreeMap<&str, PartId> = BTreeMap::new();
+    for part in &parts {
+        let (name, kind) = &names[part.name.as_str()];
+        ids.insert(&part.name, pkg.add_part(name, kind, part.bytes.clone())?);
+    }
+    for part in &parts {
+        let source = ids[part.name.as_str()];
+        for rel in &part.rels {
+            if rel.external {
+                pkg.relate_external_with_id(source, &rel.kind, &rel.target, &rel.id);
+            } else if let Some(&target) = ids.get(rel.target.as_str()) {
+                pkg.relate_with_id(source, &rel.kind, target, &rel.id);
+            }
+        }
+    }
+    let master = ids[template.master.name.as_str()];
+    let theme = template
+        .master
+        .rels
+        .iter()
+        .find(|r| r.kind.ends_with("/theme"))
+        .and_then(|r| ids.get(r.target.as_str()).copied())
+        .ok_or_else(|| Error::Template(format!("{} (its theme)", template.master.name)))?;
+    let layouts = template
+        .layouts
+        .iter()
+        .map(|l| ids[l.part.name.as_str()])
+        .collect();
+    let master_rel = pkg.relate(presentation, rel_type::SLIDE_MASTER, master);
+    Ok((master_rel, theme, layouts))
 }
 
 /// Opens a placeholder shape (`p:sp`) up to its `p:nvSpPr`.
