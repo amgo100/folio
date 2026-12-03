@@ -1112,3 +1112,123 @@ fn a_footer_s_look_and_missing_fields_are_warned_of() {
     let slide = part(&parts, "ppt/slides/slide1.xml");
     assert!(slide.contains("<a:t>x</a:t>"), "{slide}");
 }
+
+#[test]
+fn a_header_and_body_template_is_grouped_shapes() {
+    // SPEC §5.3: an element shown with a template of a header and a body
+    // is grouped shapes, its box and its header's, with their fills and
+    // borders, placed where layout puts it.
+    let styles = format!(
+        "{MASTER}\nexample {{ padding: 3mm 4mm; border-left: 1.5pt solid #1f5fa8; \
+         background: #e8eef7; }}\n\
+         example header {{ background: #1f5fa8; color: #ffffff; }}\n\
+         render example {{ header: row(strong(term() \" \" counter())); \
+         body: slot(statement) slot(solution); }}\n"
+    );
+    let world = world(
+        &styles,
+        "#element example() {\n  kind: block\n  body: slots(statement: blocks, solution: blocks)\n  \
+         counter: auto\n  ref-key: \"example\"\n  words: (en: \"Example\")\n}\n\n\
+         == Motion\n\nBefore.\n\n\
+         #example[\n  #statement[A ball is dropped.]\n  #solution[Use the equations of motion.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<p:grpSp>"), "{slide}");
+    assert!(
+        slide.contains(r#"name="project.example""#) || slide.contains(r#"name="example""#),
+        "{slide}"
+    );
+    // The header's text and fill, and the body's text, fill and left border.
+    let group = &slide[slide.find("<p:grpSp>").unwrap()..slide.find("</p:grpSp>").unwrap()];
+    assert!(group.contains("Example 1"), "{group}");
+    assert!(group.contains("A ball is dropped."), "{group}");
+    assert!(group.contains("Use the equations of motion."), "{group}");
+    assert!(group.contains(r#"<a:srgbClr val="E8EEF7"/>"#), "{group}");
+    assert!(group.contains(r#"<a:srgbClr val="1F5FA8"/>"#), "{group}");
+    assert!(group.contains(r#"<a:prstGeom prst="line">"#), "{group}");
+    // None of it is in the body placeholder.
+    let body = &slide[..slide.find("<p:grpSp>").unwrap()];
+    assert!(!body.contains("A ball is dropped."), "{body}");
+    assert!(body.contains("Before."), "{body}");
+    assert!(
+        !messages.iter().any(|m| m.contains("example")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn a_grouped_header_keeps_the_slide_title_and_transparency() {
+    // A transparent background is no fill, not white; and an element
+    // whose header holds the slide's title is not grouped (SPEC §11.3).
+    let element = "#element example() {\n  kind: block\n  body: slots(statement: blocks)\n  \
+                   counter: auto\n  ref-key: \"example\"\n  words: (en: \"Example\")\n}\n\n";
+    let template = "render example { header: row(strong(term() \" \" counter())); \
+                    body: slot(statement); }\n";
+    let styles = format!(
+        "{MASTER}\nexample {{ background: #e8eef7; border: 1pt dashed #1f5fa8; }}\n\
+         example header {{ background: #1f5fa800; }}\n{template}"
+    );
+    let plain = world(
+        &styles,
+        &format!("{element}== Motion\n\n#example[\n  #statement[A ball is dropped.]\n]\n"),
+    );
+    let (parts, _) = compile(&plain);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let group = &slide[slide.find("<p:grpSp>").expect(slide)..];
+    assert!(!group.contains(r#"val="FFFFFF""#), "{group}");
+    // The header has no fill and no line; the element's dashed border
+    // is its whole outline.
+    assert_eq!(group.matches("<a:noFill/>").count(), 2, "{group}");
+    assert!(group.contains(r#"<a:prstDash val="dash"/>"#), "{group}");
+
+    let styles = format!(
+        "{MASTER}\nexample {{ background: #e8eef7; }}\n\
+         doc {{ slide-break: example; }}\n\
+         example header row {{ slide-role: title; }}\n{template}"
+    );
+    let titled = world(
+        &styles,
+        &format!("{element}#example[\n  #statement[A ball is dropped.]\n]\n"),
+    );
+    let (parts, _) = compile(&titled);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(!slide.contains("<p:grpSp>"), "{slide}");
+}
+
+#[test]
+fn a_grouped_element_may_hold_a_table_and_stays_text_in_a_cell() {
+    // A table in a slot is the element's content, not its template's: the
+    // element is still grouped, the table placed over it. In a table cell,
+    // which holds text only, the element is its text.
+    let element = "#element example() {\n  kind: block\n  body: slots(statement: blocks)\n  \
+                   counter: auto\n  ref-key: \"example\"\n  words: (en: \"Example\")\n}\n\n";
+    let styles = format!(
+        "{MASTER}\nexample {{ background: #e8eef7; }}\n\
+         render example {{ header: row(strong(term() \" \" counter())); \
+         body: slot(statement); }}\n"
+    );
+    let with_table = world(
+        &styles,
+        &format!(
+            "{element}== Motion\n\n#example[\n  #statement[\n    Data:\n\n    \
+             #grid[\n      | t | s |\n      | 1 | 5 |\n    ]\n  ]\n]\n"
+        ),
+    );
+    let (parts, _) = compile(&with_table);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let group = slide.find("<p:grpSp>").expect(slide);
+    let table = slide.find("<p:graphicFrame>").expect(slide);
+    assert!(group < table, "{slide}");
+
+    let in_cell = world(
+        &styles,
+        &format!(
+            "{element}== Motion\n\n#grid[\n  | #example[#statement[A ball is dropped.]] | b |\n]\n"
+        ),
+    );
+    let (parts, _) = compile(&in_cell);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(!slide.contains("<p:grpSp>"), "{slide}");
+    assert!(slide.contains("A ball is dropped."), "{slide}");
+}

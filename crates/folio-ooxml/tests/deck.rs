@@ -442,3 +442,88 @@ fn a_footer_on_every_slide() {
         "{second}"
     );
 }
+
+#[test]
+fn a_group_of_panels_and_lines() {
+    // SPEC §5.3: a header-and-body template's grouped shapes: panels with
+    // fills, outlines and insets, and border lines, one of them rising.
+    use folio_ooxml::deck::{Line, Outline, Panel};
+    let mut deck = deck();
+    let accent = Color::Rgb(Rgb(0x1F, 0x5F, 0xA8));
+    let outline = Outline {
+        color: accent,
+        width: 19_050,
+        dash: None,
+    };
+    deck.slides[0].shapes.push(Shape::Group {
+        frame: frame(100, 200, 1000, 800),
+        name: "example".into(),
+        panels: vec![
+            Panel {
+                frame: frame(100, 200, 1000, 800),
+                fill: Some(Color::Rgb(Rgb(0xE8, 0xEE, 0xF7))),
+                outline: None,
+                insets: [10, 300, 10, 10],
+                body: body(&["The body."], 0),
+            },
+            Panel {
+                frame: frame(100, 200, 1000, 250),
+                fill: Some(accent),
+                outline: Some(outline),
+                insets: [5, 5, 5, 5],
+                body: body(&["The header."], 0),
+            },
+        ],
+        lines: vec![
+            Line {
+                from: (100, 200),
+                to: (100, 1000),
+                outline,
+            },
+            Line {
+                from: (100, 1000),
+                to: (1100, 200),
+                outline,
+            },
+        ],
+    });
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    let slide = part(&entries, "ppt/slides/slide1.xml");
+    well_formed("ppt/slides/slide1.xml", slide.as_bytes());
+    let group = &slide[slide.find("<p:grpSp>").unwrap()..];
+    assert!(
+        group.contains(r#"<p:cNvPr id="#) && group.contains(r#"name="example"/>"#),
+        "{group}"
+    );
+    assert!(
+        group.contains(r#"<a:chOff x="100" y="200"/><a:chExt cx="1000" cy="800"/>"#),
+        "{group}"
+    );
+    assert_eq!(group.matches("<p:sp>").count(), 2, "{group}");
+    assert_eq!(group.matches("<p:cxnSp>").count(), 2, "{group}");
+    assert!(group.contains(r#"tIns="300""#), "{group}");
+    assert!(
+        group.contains(r#"<a:ln w="19050"><a:solidFill><a:srgbClr val="1F5FA8"/>"#),
+        "{group}"
+    );
+    assert!(group.contains(r#"<a:ln><a:noFill/></a:ln>"#), "{group}");
+    // The rising line flips its frame.
+    assert_eq!(group.matches(r#"flipV="1""#).count(), 1, "{group}");
+    assert!(
+        group.contains("The header.") && group.contains("The body."),
+        "{group}"
+    );
+    // Shape ids stay unique on the slide.
+    let mut ids: Vec<&str> = slide
+        .match_indices(r#"<p:cNvPr id=""#)
+        .map(|(i, m)| {
+            let rest = &slide[i + m.len()..];
+            &rest[..rest.find('"').unwrap()]
+        })
+        .collect();
+    let n = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), n, "{slide}");
+}

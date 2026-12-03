@@ -1,3 +1,11 @@
+#element example() {
+  kind: block
+  body: slots(statement: blocks, solution: blocks)
+  counter: auto
+  ref-key: "example"
+  words: (en: "Example")
+}
+
 #doc(title: [Waves], subject: "Year 12 physics")
 
 == Describing a wave
@@ -51,4 +59,11 @@ $ v = f lambda $
   #only("3")[*Destructive* interference: crests meet troughs.]
 
   #alert("3")[Energy is conserved throughout.]
+]
+
+== A worked example
+
+#example[
+  #statement[A wave has a frequency of 50 Hz and a wavelength of 4 m. Find its speed.]
+  #solution[The speed is the frequency times the wavelength: 200 m/s.]
 ]
