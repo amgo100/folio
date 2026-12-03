@@ -983,6 +983,69 @@ fn notes_with_no_slide_to_go_with_are_kept() {
 }
 
 #[test]
+fn the_theme_comes_from_export_theme() {
+    // Tokens mapped to the Office theme (SPEC §11.2): the theme carries
+    // them, and text in a mapped colour refers to its slot.
+    let styles = format!(
+        "$accent: #c0392b;\n$heading: \"Source Serif 4\", \"Noto Serif\";\n\
+         @export theme {{ accent2: $accent; major-font: $heading; minor-font: \"Source Sans 3\"; }}\n\
+         {MASTER}\nstrong {{ color: $accent; }}\n"
+    );
+    let world = world(&styles, "== Waves\n\nA *wave* carries *energy*.\n");
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let theme = part(&parts, "ppt/theme/theme1.xml");
+    assert!(
+        theme.contains(r#"<a:accent2><a:srgbClr val="C0392B"/></a:accent2>"#),
+        "{theme}"
+    );
+    assert!(
+        theme.contains(r#"<a:majorFont><a:latin typeface="Source Serif 4"/>"#),
+        "{theme}"
+    );
+    assert!(
+        theme.contains(r#"<a:minorFont><a:latin typeface="Source Sans 3"/>"#),
+        "{theme}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains(r#"<a:schemeClr val="accent2"/>"#), "{slide}");
+    assert!(!slide.contains("C0392B"), "{slide}");
+}
+
+#[test]
+fn unknown_theme_slots_are_warned_of() {
+    let styles = format!(
+        "@export theme {{ accent9: #ff0000; dk1: 3pt; }}\n@export colours {{ a: #000000; }}\n{MASTER}"
+    );
+    let world = world(&styles, "== One\n\nText.\n");
+    let variant = Name::new("slides").unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
+    let messages: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("`accent9` is no slot of the Office theme")),
+        "{messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("`dk1` of the Office theme takes a colour")),
+        "{messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("`@export colours` exports nothing")),
+        "{messages:?}"
+    );
+}
+
+#[test]
 fn the_master_footer_is_on_every_slide() {
     // SPEC §11.3's master: its footer shows the document's title and the
     // slide's number, a field PowerPoint keeps up to date.
