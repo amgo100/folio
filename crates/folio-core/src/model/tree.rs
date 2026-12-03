@@ -121,13 +121,14 @@ struct Located {
 /// Locates a block of the document or of a section, `element`, inside an
 /// element whose content's origin is `outer`, from a fresh count.
 ///
-/// It reads the project's sources, which change only when a file is added
-/// or removed, for their durability: what a query interns, its keys and
-/// those of the calls it makes, salsa reclaims once stale only when the
-/// query read inputs of low durability (#956). `located` reads no other
-/// input, so without it the blocks it locates in a section, a plot's
-/// generated points among them, were kept after every edit for as long as
-/// the world lived.
+/// It reads the project's sources first, for their durability, before
+/// any call it makes: salsa reclaims the keys a query interns for its
+/// calls, once stale, only when the query has read an input of low
+/// durability by then (#956). `located` reads no other input, so without
+/// it the keys of the blocks it locates in a section, which hold the
+/// blocks, a plot's generated points among them, were kept after every
+/// edit for as long as the world lived. The sources change only when a
+/// file is added or removed, which locates every block again.
 #[salsa::tracked(returns(ref))]
 fn located(db: &dyn Db, project: Project, element: Element, outer: Origin) -> Located {
     let _ = project.sources(db);
