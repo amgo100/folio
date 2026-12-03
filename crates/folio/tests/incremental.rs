@@ -708,11 +708,10 @@ fn an_edit_outside_a_drawing_lays_no_drawing_out_again() {
 fn a_plot_samples_its_functions_without_memoising_each_sample() {
     // A plot's sample points move with every edit of the plot, so each
     // memoised sample would be an entry that a long-lived world keeps
-    // (#901): the samples are called directly, and a closure the sampled
-    // function calls is called directly too.
-    let main = "#let bump(t) = calc.exp(-t * t)\n\n\
-                #plot(x: (0, 4), y: (-1, 2))[\n  \
-                #series(fn: t => calc.sin(t) + bump(t), domain: (0, 4))\n]\n";
+    // (#901): the sampled function is called directly. (A closure it calls
+    // is memoised as any call is.)
+    let main = "#plot(x: (0, 4), y: (-1, 2))[\n  \
+                #series(fn: t => calc.sin(t) + calc.exp(-t * t), domain: (0, 4))\n]\n";
     let (world, counts) = counted(main);
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(compiled.output.is_some());

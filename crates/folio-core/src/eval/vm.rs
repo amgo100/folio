@@ -1,6 +1,7 @@
 //! The interpreter: evaluates markup, expressions and patterns in a scope.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Deref;
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -83,9 +84,11 @@ pub(crate) struct Vm<'a> {
     depth: u32,
     /// The deepest call or import made so far, at least `depth`.
     pub(crate) reached: u32,
-    /// Whether the closures it calls are called without the memo of
-    /// [`super::call_closure`] (#901): set while a plot samples its
-    /// functions.
+    /// Whether the closures it calls itself are called without the memo
+    /// of [`super::call_closure`] (#901): set while a plot samples its
+    /// functions, whose sample points move with every edit of the plot.
+    /// The calls those closures make are memoised as usual, so limits,
+    /// reruns and reuse are what they are elsewhere.
     pub(crate) unmemoised: bool,
     /// Whether this evaluates a file's own code rather than a call.
     pub(crate) file_level: bool,
@@ -1507,25 +1510,12 @@ impl<'a> Vm<'a> {
     /// when moved to `depth`, where it is the same, or else the one at
     /// `depth` itself, which fails where the limit is reached. Counts how
     /// deep it went.
-    fn exact<'m, T>(
+    fn exact<T, R: Deref<Target = Memo<T>>>(
         &mut self,
         key: u32,
         depth: u32,
-        run: impl Fn(u32) -> &'m Memo<T>,
-    ) -> &'m Memo<T> {
-        let moved = |memo: &Memo<T>| memo.reached - key + depth;
-        let mut memo = run(key);
-        if key != depth && moved(memo) > self.limits.depth {
-            memo = run(depth);
-            self.reached = self.reached.max(memo.reached);
-        } else {
-            self.reached = self.reached.max(moved(memo));
-        }
-        memo
-    }
-
-    /// [`Vm::exact`] for an evaluation made here, not taken from a memo.
-    fn exact_owned<T>(&mut self, key: u32, depth: u32, run: impl Fn(u32) -> Memo<T>) -> Memo<T> {
+        run: impl Fn(u32) -> R,
+    ) -> R {
         let moved = |memo: &Memo<T>| memo.reached - key + depth;
         let mut memo = run(key);
         if key != depth && moved(&memo) > self.limits.depth {
@@ -2537,24 +2527,33 @@ impl<'a> Vm<'a> {
         let key = self.depth_key(depth, false);
         let name = closure.name().cloned();
         let (db, project, mode) = (self.db, self.project, self.mode.clone());
-        let lookup = |args: &Args, depth: u32| {
-            let shared = super::call_closure(
-                db,
-                project,
-                closure.clone(),
-                args.clone(),
-                depth,
-                Mode::Shared,
-            );
-            match (&shared.outcome, &mode) {
-                (Err(Stop::NeedsVariant), Mode::Variant(..)) => super::call_closure(
+        let unmemoised = self.unmemoised;
+        // The call's memo, or the call made here where it is unmemoised:
+        // the same evaluation either way.
+        let call_in = |args: &Args, depth: u32, mode: Mode| -> MemoRef<'a, Value> {
+            match unmemoised {
+                false => MemoRef::Kept(super::call_closure(
                     db,
                     project,
                     closure.clone(),
                     args.clone(),
                     depth,
-                    mode.clone(),
-                ),
+                    mode,
+                )),
+                true => MemoRef::Made(Box::new(super::run_closure(
+                    db,
+                    project,
+                    closure.clone(),
+                    args.clone(),
+                    depth,
+                    mode,
+                ))),
+            }
+        };
+        let lookup = |args: &Args, depth: u32| {
+            let shared = call_in(args, depth, Mode::Shared);
+            match (&shared.outcome, &mode) {
+                (Err(Stop::NeedsVariant), Mode::Variant(..)) => call_in(args, depth, mode.clone()),
                 _ => shared,
             }
         };
@@ -2562,47 +2561,7 @@ impl<'a> Vm<'a> {
         // only its errors can show.
         let anywhere = args.without_spans();
         let call = call_key(&("call", &closure, &anywhere, &self.mode));
-        // Unmemoised, the call is made here, with what the memo's would
-        // give: the same lookups, with and without the arguments' spans.
-        let made;
-        let memo = if self.unmemoised {
-            let run = |args: &Args, depth: u32| {
-                let shared = super::run_closure(
-                    db,
-                    project,
-                    closure.clone(),
-                    args.clone(),
-                    depth,
-                    Mode::Shared,
-                    true,
-                );
-                match (&shared.outcome, &mode) {
-                    (Err(Stop::NeedsVariant), Mode::Variant(..)) => super::run_closure(
-                        db,
-                        project,
-                        closure.clone(),
-                        args.clone(),
-                        depth,
-                        mode.clone(),
-                        true,
-                    ),
-                    _ => shared,
-                }
-            };
-            made = if closure.has_sink() {
-                self.exact_owned(key, depth, |depth| run(&args, depth))
-            } else {
-                let memo = self.exact_owned(key, depth, |depth| run(&anywhere, depth));
-                let detached = matches!(&memo.outcome, Err(Stop::Error(error)) if error.has_detached_span())
-                    || memo.recovered.iter().any(EvalError::has_detached_span);
-                if detached {
-                    self.exact_owned(key, depth, |depth| run(&args, depth))
-                } else {
-                    memo
-                }
-            };
-            &made
-        } else if closure.has_sink() {
+        let memo = if closure.has_sink() {
             self.exact(key, depth, |depth| lookup(&args, depth))
         } else {
             let memo = self.exact(key, depth, |depth| lookup(&anywhere, depth));
@@ -2617,7 +2576,7 @@ impl<'a> Vm<'a> {
             }
         };
         self.take_on(&memo.recovered);
-        self.count_calls(call, memo, span)?;
+        self.count_calls(call, &memo, span)?;
         match &memo.outcome {
             // The memo is shared between call sites: what the call made
             // is anchored at this one (SPEC §2.3).
@@ -3875,6 +3834,25 @@ impl Args {
                 ..
             }) => bail!(*span, "unexpected argument: {name}"),
             Some(arg) => bail!(arg.span, "unexpected argument"),
+        }
+    }
+}
+
+/// A memo of an evaluation, or an evaluation made without one (#901).
+enum MemoRef<'m, T> {
+    /// The memo of a query.
+    Kept(&'m Memo<T>),
+    /// An evaluation made where it was asked for.
+    Made(Box<Memo<T>>),
+}
+
+impl<T> Deref for MemoRef<'_, T> {
+    type Target = Memo<T>;
+
+    fn deref(&self) -> &Memo<T> {
+        match self {
+            Self::Kept(memo) => memo,
+            Self::Made(memo) => memo,
         }
     }
 }
