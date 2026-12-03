@@ -137,6 +137,21 @@ pub struct Template {
     pub others: BTreeMap<String, TemplatePart>,
     /// The relationships left out because they point outside the package.
     pub external: usize,
+    /// Whether the package holds macros (a `vbaProject` part), which are
+    /// never copied.
+    pub macros: bool,
+    /// The parts the master, layouts or theme name that Folio does not
+    /// copy, such as embedded objects and controls: their names. A writer
+    /// cannot use a template with any, whose markup would name a part the
+    /// copy lacks.
+    pub unsupported: Vec<String>,
+}
+
+/// Whether a relationship's part is one a template lends: a theme or an
+/// image (or the master and layouts themselves, read on their own).
+fn lent(kind: &str) -> bool {
+    let kind = kind.rsplit('/').next().unwrap_or(kind);
+    matches!(kind, "theme" | "image" | "slideLayout" | "slideMaster")
 }
 
 impl Template {
@@ -272,22 +287,39 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
             part,
         });
     }
-    // The theme and media of the master and layouts, and what they name.
-    let mut queue: Vec<String> = master
+    // The theme and images of the master and layouts, and what they name;
+    // any other part they name is not copied, and recorded.
+    let mut unsupported = Vec::new();
+    let mut queue: Vec<TemplateRel> = master
         .rels
         .iter()
         .chain(layouts.iter().flat_map(|l| &l.part.rels))
         .filter(|r| !r.kind.ends_with("/slideLayout") && !r.kind.ends_with("/slideMaster"))
-        .map(|r| r.target.clone())
+        .cloned()
         .collect();
-    while let Some(name) = queue.pop() {
-        if others.contains_key(&name) {
+    let mut owned: Vec<TemplatePart> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(rel) = queue.pop() {
+        if !seen.insert(rel.target.clone()) {
             continue;
         }
-        let part = archive.part(&name)?;
-        queue.extend(part.rels.iter().map(|r| r.target.clone()));
-        others.insert(name, part);
+        if !lent(&rel.kind) {
+            unsupported.push(rel.target);
+            continue;
+        }
+        let part = archive.part(&rel.target)?;
+        queue.extend(part.rels.iter().cloned());
+        owned.push(part);
     }
+    for part in owned {
+        others.insert(part.name.clone(), part);
+    }
+    unsupported.sort();
+    let macros = (0..archive.zip.len()).any(|i| {
+        archive.zip.name_for_index(i).is_some_and(|name| {
+            name.is_ok_and(|n| n.to_ascii_lowercase().ends_with("vbaproject.bin"))
+        })
+    });
     Ok(Template {
         size,
         master,
@@ -295,6 +327,8 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
         layouts,
         others,
         external: archive.external,
+        macros,
+        unsupported,
     })
 }
 
