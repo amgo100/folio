@@ -97,11 +97,7 @@ pub fn common_tree(db: &dyn Db, build: Build<'_>) -> Option<CommonTree> {
             Some(name.v.clone()),
             build.version(db).clone(),
         );
-        // Styled without its target's overlays, where any apply.
-        let each = match has_target_overlays(db, own) {
-            true => own.without_target_overlays(db),
-            false => own,
-        };
+        let each = common_build(db, own);
         let root = selected_root(db, each)?;
         let selected = select(db, each).as_ref()?;
         props.get_or_insert(&selected.styled.properties);
@@ -168,6 +164,31 @@ pub fn common_numbers(db: &dyn Db, build: Build<'_>) -> Option<CommonNumbers> {
             .map(|n| (n.target, n.counter, n.values))
             .collect(),
     })
+}
+
+/// The build whose Select a numbering group's common tree takes a
+/// variant's tree from, for the variant's build `own` (SPEC §6.1): styled
+/// without target overlays, as one of the variant's builds where none
+/// applies to it (`own`, else its PDF build), so that their Style and
+/// Select results are reused, and otherwise the build styled without them
+/// ([`Build::without_target_overlays`]). Every format of a variant gets
+/// the same tree.
+pub fn common_build<'db>(db: &'db dyn Db, own: Build<'db>) -> Build<'db> {
+    let own = own.base(db);
+    if !has_target_overlays(db, own) {
+        return own;
+    }
+    let pdf = Build::versioned(
+        db,
+        own.project(db),
+        folio_component::Target::Pdf,
+        own.variant(db).clone(),
+        own.version(db).clone(),
+    );
+    match has_target_overlays(db, pdf) {
+        false => pdf,
+        true => pdf.without_target_overlays(db),
+    }
 }
 
 /// Whether a target overlay applies to `build`: an `@target` block of its

@@ -396,3 +396,33 @@ fn source_order_holds_across_included_files() {
     assert_eq!(numbers(&world, "exam"), ["figure: 1", "figure: 3"]);
     assert_eq!(numbers(&world, "markscheme"), ["figure: 2"]);
 }
+
+/// A target-scoped rule in content is a target overlay too: the common
+/// tree, styled without it, counts the figure it hides in DOCX.
+#[test]
+fn a_target_scoped_rule_does_not_change_shared_numbers() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                    [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                    shared-counters = [\"figure\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", "figure { numbering: \"1\"; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#rule @target docx figure.print { display: none; }\n\n\
+             #figure(class: \"print\")[A.]\n\n#figure[B.]\n",
+        )
+        .unwrap();
+    for variant in ["exam", "markscheme"] {
+        assert_eq!(
+            numbers_for(&world, Target::Pdf, variant),
+            ["figure: 1", "figure: 2"]
+        );
+        assert_eq!(numbers_for(&world, Target::Docx, variant), ["figure: 2"]);
+    }
+}

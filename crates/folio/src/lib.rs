@@ -393,69 +393,47 @@ fn own(
     // group; one that does not still reads their documents, for the
     // computed fields of its components' elements (D-794-1).
     let common = reads_common_tree(world, build);
-    let selected = |name: Option<Name>| {
-        if common {
-            let each = folio_core::db::Build::versioned(
-                db,
-                project,
-                target,
-                name,
-                build.version(db).clone(),
-            );
-            folio_core::pipeline::select::accumulated::<Reported>(db, each)
-        } else {
-            model::document::accumulated::<Reported>(db, project, name, build.version(db).clone())
-        }
+    let version = build.version(db).clone();
+    let build_of = |name: Option<Name>| {
+        folio_core::db::Build::versioned(db, project, target, name, version.clone())
     };
-    let mine: HashSet<&Diagnostic> = selected(variant.clone())
-        .into_iter()
-        .map(|r| &r.0)
-        .collect();
-    let mut foreign: HashSet<&Diagnostic> = HashSet::new();
-    // What the group's variants report styled without their target's
-    // overlays, as the common tree selects them (SPEC §6.1), belongs to no
-    // build unless the build's own variant reports it too: a token that
-    // only `@target` blocks define, say.
-    let untargeted: Vec<_> = if common {
-        world
-            .manifest()
-            .numbering_group(variant.as_ref().map_or("", Name::as_str))
-            .map(|g| g.variants.iter().map(|v| v.v.clone()).collect::<Vec<_>>())
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|name| {
-                let each = folio_core::db::Build::versioned(
-                    db,
-                    project,
-                    target,
-                    Some(name),
-                    build.version(db).clone(),
-                );
-                folio_core::variants::common::has_target_overlays(db, each).then(|| {
-                    folio_core::pipeline::select::accumulated::<Reported>(
-                        db,
-                        each.without_target_overlays(db),
-                    )
-                })
-            })
-            .collect()
+    // What the build's own variant reports up to Select (or evaluation,
+    // without the common tree).
+    let mine: HashSet<&Diagnostic> = if common {
+        folio_core::pipeline::select::accumulated::<Reported>(db, build_of(variant.clone()))
     } else {
-        Vec::new()
-    };
-    for reported in &untargeted {
-        foreign.extend(reported.iter().map(|r| &r.0).filter(|d| !mine.contains(d)));
+        model::document::accumulated::<Reported>(db, project, variant.clone(), version.clone())
     }
-    for name in world
+    .into_iter()
+    .map(|r| &r.0)
+    .collect();
+    // The common tree selects each variant of the group, its own included,
+    // through the build `common_build` picks: the variant's build for this
+    // target, its PDF build, or one styled without target overlays (SPEC
+    // §6.1). What those report and the build's own variant does not belongs
+    // to their builds, or to none: a token that only `@target` blocks
+    // define, say.
+    let names = world
         .manifest()
         .numbering_group(variant.as_ref().map_or("", Name::as_str))
         .map(|g| g.variants.iter().map(|v| v.v.clone()).collect::<Vec<_>>())
-        .unwrap_or_default()
-    {
-        if Some(&name) == variant.as_ref() {
+        .unwrap_or_default();
+    let mut foreign: HashSet<&Diagnostic> = HashSet::new();
+    for name in names {
+        let own_variant = Some(&name) == variant.as_ref();
+        let reported = if common {
+            let each = folio_core::variants::common::common_build(db, build_of(Some(name)));
+            if own_variant && each == build_of(variant.clone()) {
+                continue;
+            }
+            folio_core::pipeline::select::accumulated::<Reported>(db, each)
+        } else if own_variant {
             continue;
-        }
+        } else {
+            model::document::accumulated::<Reported>(db, project, Some(name), version.clone())
+        };
         foreign.extend(
-            selected(Some(name))
+            reported
                 .into_iter()
                 .map(|r| &r.0)
                 .filter(|d| !mine.contains(d)),
