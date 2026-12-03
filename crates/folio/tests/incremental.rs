@@ -716,14 +716,13 @@ fn a_plot_samples_its_functions_without_memoising_each_sample() {
         let (world, counts) = counted(main);
         let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
         assert!(compiled.output.is_some());
-        let calls = counts
+        counts
             .lock()
             .unwrap()
             .iter()
             .filter(|(q, _)| q.split('(').next() == Some("call_closure"))
             .map(|(_, n)| *n)
-            .sum::<usize>();
-        calls
+            .sum::<usize>()
     };
     assert_eq!(calls(main), 0);
     // A helper the sampled function calls is memoised: one call per
