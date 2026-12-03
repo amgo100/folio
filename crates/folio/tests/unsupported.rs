@@ -334,3 +334,21 @@ fn a_plot_is_sized_by_width_without_a_warning() {
         "{found:?}"
     );
 }
+
+/// Inline drawings, `#draw` and a component's generated drawing alike, are
+/// sized by `width` without a warning, as blocks are: the text stage asks
+/// the same question of both (#959).
+#[test]
+fn inline_drawings_are_sized_by_width_without_a_warning() {
+    let world = world(
+        "draw { width: 2cm; }\nplot { width: 3cm; }\n",
+        "Text #draw(alt: \"A line.\")[#path((0, 0), (1, 1))] and \
+         #plot(x: (0, 4), y: (0, 20))[#series(fn: t => 4.9 * t)] inline.\n",
+    );
+    let compiled = compile(&world, Target::Pdf);
+    let found = located(&world, &compiled);
+    assert!(
+        !found.iter().any(|(_, m, _)| m.contains("`width`")),
+        "{found:?}"
+    );
+}

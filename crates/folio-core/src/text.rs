@@ -939,10 +939,7 @@ impl Collector<'_> {
     /// Collects the paragraphs of an element and its descendants, in a
     /// block of the element's.
     fn element(&mut self, element: &Element, node: &StyledNode) {
-        if !is_builtin(&element.name, "image")
-            && !is_builtin(&element.name, "draw")
-            && !self.is_generated(&element.name)
-        {
+        if !self.sized_by_width(&element.name) {
             self.check_width(element, &node.style);
         }
         let space = match self.measuring {
@@ -2095,7 +2092,7 @@ impl Collector<'_> {
         anchored: &mut Vec<Anchored<'a>>,
     ) {
         let style = &node.style;
-        if !is_builtin(&element.name, "image") {
+        if !self.sized_by_width(&element.name) {
             self.check_width(element, style);
         }
         // A dynamic element whose `fallback` a stylesheet sets shows that

@@ -38,19 +38,13 @@ impl Vm<'_> {
     /// to its content, when the element is one a component draws; else
     /// the instance as it is.
     pub(super) fn generated(&mut self, element: Element) -> EvalResult<Element> {
-        let Some(namespace) = element.name.namespace.clone() else {
-            return Ok(element);
-        };
         let Some(host) = component_host(self.db, self.project) else {
             return Ok(element);
         };
-        let Some(component) = host.components().find(|c| {
-            c.manifest.namespace() == namespace
-                && c.declarations
-                    .generators
-                    .iter()
-                    .any(|g| g.element == element.name.name)
-        }) else {
+        let Some(component) = host.generator(&element.name) else {
+            return Ok(element);
+        };
+        let Some(namespace) = element.name.namespace.clone() else {
             return Ok(element);
         };
         let span = element.span;

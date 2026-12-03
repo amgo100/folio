@@ -1605,20 +1605,7 @@ impl<'a> Compiler<'a> {
     /// component does for `plot`: the text stage sizes it by `width` and
     /// `height` (SPEC §9.2, §13.3).
     fn generates_drawing(&self, element: &QualifiedName) -> bool {
-        let Some(namespace) = &element.namespace else {
-            return false;
-        };
-        self.host
-            .and_then(|host| {
-                host.components()
-                    .find(|c| &c.manifest.namespace() == namespace)
-            })
-            .is_some_and(|c| {
-                c.declarations
-                    .generators
-                    .iter()
-                    .any(|g| g.element == element.name)
-            })
+        self.host.is_some_and(|host| host.generates(element))
     }
 
     /// Whether every instance of an element is inline, by its schema:
