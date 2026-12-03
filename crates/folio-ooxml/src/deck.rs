@@ -364,13 +364,24 @@ pub struct Panel {
     pub body: TextBody,
 }
 
-/// A line's colour and width.
+/// A line's colour, width and dashes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Outline {
     /// Its colour.
     pub color: Color,
     /// Its width, in EMU.
     pub width: i64,
+    /// Its dashes, or `None` for a solid line.
+    pub dash: Option<LineDash>,
+}
+
+/// One of PowerPoint's dash patterns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LineDash {
+    /// Dashes (`dash`).
+    Dash,
+    /// Dots (`sysDot`).
+    Dot,
 }
 
 /// A straight line of a group, from one point of the slide to another.
@@ -570,6 +581,13 @@ fn write_color(w: &mut XmlWriter, color: Color) {
 fn write_outline(w: &mut XmlWriter, outline: Outline) {
     w.start("a:ln", &[("w", &outline.width.max(0).to_string())]);
     write_fill(w, outline.color);
+    if let Some(dash) = outline.dash {
+        let val = match dash {
+            LineDash::Dash => "dash",
+            LineDash::Dot => "sysDot",
+        };
+        w.empty("a:prstDash", &[("val", val)]);
+    }
     w.end("a:ln");
 }
 

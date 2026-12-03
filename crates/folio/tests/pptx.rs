@@ -1166,7 +1166,7 @@ fn a_grouped_header_keeps_the_slide_title_and_transparency() {
     let template = "render example { header: row(strong(term() \" \" counter())); \
                     body: slot(statement); }\n";
     let styles = format!(
-        "{MASTER}\nexample {{ background: #e8eef7; }}\n\
+        "{MASTER}\nexample {{ background: #e8eef7; border: 1pt dashed #1f5fa8; }}\n\
          example header {{ background: #1f5fa800; }}\n{template}"
     );
     let plain = world(
@@ -1177,7 +1177,10 @@ fn a_grouped_header_keeps_the_slide_title_and_transparency() {
     let slide = part(&parts, "ppt/slides/slide1.xml");
     let group = &slide[slide.find("<p:grpSp>").expect(slide)..];
     assert!(!group.contains(r#"val="FFFFFF""#), "{group}");
-    assert_eq!(group.matches("<a:noFill/>").count(), 3, "{group}");
+    // The header has no fill and no line; the element's dashed border
+    // is its whole outline.
+    assert_eq!(group.matches("<a:noFill/>").count(), 2, "{group}");
+    assert!(group.contains(r#"<a:prstDash val="dash"/>"#), "{group}");
 
     let styles = format!(
         "{MASTER}\nexample {{ background: #e8eef7; }}\n\

@@ -141,6 +141,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         parents: HashMap::new(),
         hiding: 0,
         grouping: false,
+        under: Rgb(0xFF, 0xFF, 0xFF),
         owners: None,
         away: Vec::new(),
         pieces: Vec::new(),
@@ -240,11 +241,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // placeholder styles the document (§11.3).
     let body_master = fonts.refer(&merge(&body_style, &base));
     let title_master = fonts.refer(&merge(&title_style, &body_master_plain(&base)));
+    let slide_background = master_decl.and_then(|m| background(props, m, root_size));
+    if let Some(Color::Rgb(rgb)) = slide_background {
+        cx.under = rgb;
+    }
     let master = Master {
         name: master_decl
             .map(|m| m.name.to_string())
             .unwrap_or_else(|| "Folio".to_owned()),
-        background: master_decl.and_then(|m| background(props, m, root_size)),
+        background: slide_background,
         title: title_master.clone(),
         body: body_master.clone(),
     };
@@ -1629,6 +1634,8 @@ struct Cx<'a> {
     /// Whether the blocks being written are those of grouped shapes, in
     /// which a template's row is a line of text, its cells side by side.
     grouping: bool,
+    /// The colour of the slides, which translucent fills show over.
+    under: Rgb,
     /// While the slide's body is written, the block each of its paragraphs
     /// is the content of, whose box measures it (SPEC §11.3).
     owners: Option<Vec<Location>>,
@@ -1802,9 +1809,16 @@ impl Look {
         };
         let outline = |side: &Option<folio_component::Stroke>| {
             side.as_ref().and_then(|s| {
+                // A dash pattern as PowerPoint's nearest: dots where the
+                // dashes are no longer than the line is wide.
+                let dash = s.dash.as_ref().map(|d| match d.array.first() {
+                    Some(on) if *on <= s.thickness => folio_ooxml::deck::LineDash::Dot,
+                    _ => folio_ooxml::deck::LineDash::Dash,
+                });
                 Some(folio_ooxml::deck::Outline {
                     color: solid(&s.paint)?,
                     width: emu(s.thickness),
+                    dash,
                 })
             })
         };
@@ -2339,13 +2353,12 @@ impl<'a> Cx<'a> {
         self.owners = owners;
         self.pending = pending;
         self.grouping = grouping;
-        // The element's box over the slide, taken as white; its header
-        // over the element's box.
-        let white = Rgb(0xFF, 0xFF, 0xFF);
-        let body_look = Look::of(self.props, block, white);
+        // The element's box over the slide's background; its header over
+        // the element's box.
+        let body_look = Look::of(self.props, block, self.under);
         let under = match body_look.fill {
             Some(Color::Rgb(rgb)) => rgb,
-            _ => white,
+            _ => self.under,
         };
         let header_look = Look::of(self.props, header, under);
         FreeKind::Group(Box::new(Grouped {
@@ -3221,11 +3234,16 @@ fn place(
                     header: (head, head_look),
                     body: (body, body_look),
                 } = *grouped;
-                // The header's box is the first box of the element's own
-                // that layout sets inside it; without a layout, a quarter
-                // of the place it is given.
-                let (frame, header_frame) = match laid {
-                    Some((frame, _, fragment)) => (
+                // The element's whole box, which it shares with nothing it
+                // holds. The header's box is the first box of the element's
+                // own that layout sets inside it (the header is set first);
+                // without one, a quarter of the element's inside its border
+                // and padding, and a header without text takes no room.
+                let whole = boxes
+                    .get(&location)
+                    .map(|(origin, size, fragment)| (frame_of(*origin, *size), fragment));
+                let (frame, header_frame) = match whole {
+                    Some((frame, fragment)) if !head.paragraphs.is_empty() => (
                         frame,
                         inner_box(fragment, location, folio_component::Point::zero())
                             // On a slide scaled to PowerPoint's sizes,
@@ -3236,25 +3254,27 @@ fn place(
                                 width: emu(size.width * scale.0),
                                 height: emu(size.height * scale.1),
                             })
-                            // The header, set first, is the first part's
-                            // box, inside the element's and shorter.
                             .filter(|h| {
-                                h.y >= frame.y
+                                h.x >= frame.x
+                                    && h.y >= frame.y
                                     && h.height < frame.height
+                                    && h.x + h.width <= frame.x + frame.width
                                     && h.y + h.height <= frame.y + frame.height
                             }),
                     ),
+                    Some((frame, _)) => (frame, None),
                     None => (cell, None),
                 };
-                // Without the header's box, a quarter of the element's
-                // inside its border and padding.
                 let header_frame = header_frame.unwrap_or_else(|| {
                     let [l, t, r, _] = body_look.padding;
                     Frame {
                         x: frame.x + l,
                         y: frame.y + t,
                         width: (frame.width - l - r).max(0),
-                        height: frame.height / 4,
+                        height: match head.paragraphs.is_empty() {
+                            true => 0,
+                            false => frame.height / 4,
+                        },
                     }
                 });
                 let mut lines = Vec::new();

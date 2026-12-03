@@ -453,6 +453,7 @@ fn a_group_of_panels_and_lines() {
     let outline = Outline {
         color: accent,
         width: 19_050,
+        dash: None,
     };
     deck.slides[0].shapes.push(Shape::Group {
         frame: frame(100, 200, 1000, 800),
