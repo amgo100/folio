@@ -1,0 +1,51 @@
+// The slide master and its layout, and how the slides are made from the
+// document: a slide at each level-2 heading, speaker notes from
+// footnotes, and list items that fade in one per step.
+$accent: #1f5fa8;
+
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title {
+    font: "Source Sans 3";
+    font-size: 32pt;
+    color: $accent;
+  }
+  body {
+    font: "Source Serif 4";
+    font-size: 22pt;
+  }
+}
+
+slide-layout "Title and Content" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 22%, 90%, 70%);
+}
+
+doc {
+  font: "Source Serif 4";
+  slide-break: heading[level=2], slide;
+}
+
+doc > title {
+  slide-role: title;
+  font: "Source Sans 3";
+  font-size: 40pt;
+  color: $accent;
+}
+
+heading {
+  slide-role: title;
+  transition: fade 300ms;
+}
+
+footnote {
+  slide-role: notes;
+}
+
+list {
+  reveal: true;
+}
+
+alert {
+  emphasis-effect: color(#c0392b);
+}

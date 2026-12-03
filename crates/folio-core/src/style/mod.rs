@@ -62,8 +62,8 @@ pub use self::selector::{
     Position, Pseudo, Role, Selector, Specificity, Subject,
 };
 pub use self::template::{
-    Arranged, Block as TemplateBlock, BlockKind, Expansion, HEADER_PART, OfficeClass, Piece,
-    Template,
+    Arranged, Block as TemplateBlock, BlockKind, Drawing as TemplateDrawing, Drawn, Expansion,
+    HEADER_PART, OfficeClass, Piece, Template,
 };
 pub(crate) use self::tree::master_view;
 pub(crate) use self::tree::{

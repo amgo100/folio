@@ -58,7 +58,9 @@ are built in.
 | `main.fol` | The content: the questions, their marks and their answers |
 | `styles/exam.fsty` | The stylesheet: the page size, the margins and the fonts |
 
-`folio new notes` makes a project for notes instead, with one output.
+`folio new notes` makes a project for notes instead, with one output, and
+`folio new slides` a lesson's slides, as a PDF and a PowerPoint deck (see
+[Slides](slides.md)).
 
 The manifest pins the version of Folio that builds the project, and
 declares two variants:
@@ -174,3 +176,4 @@ has the address with its token.
 - [The exam component](exam.md): questions, marks and mark schemes.
 - [Variants](variants.md): what each variant shows.
 - [Stylesheets](stylesheets.md): how the pages look.
+- [Slides](slides.md): a lesson's slides, steps and handout.

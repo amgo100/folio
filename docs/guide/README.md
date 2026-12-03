@@ -1,6 +1,7 @@
 # Folio user guide
 
-Folio turns one source into a question paper and its mark scheme, as PDF.
+Folio turns one source into a question paper and its mark scheme, as PDF,
+and a lesson into slides, as PDF and PowerPoint.
 This guide is for the teacher who writes the paper, and for the AI coding
 agent who helps them. It describes Folio today.
 
@@ -22,7 +23,10 @@ shows is what Folio does today.
    the mark scheme, its table and the paper's total.
 5. [Stylesheets](stylesheets.md): how a document looks: fonts, pages,
    spacing, numbering and the look of each variant.
-6. [The command line](cli.md): every `folio` command and its options.
+6. [Slides](slides.md): a lesson's slides, as PDF step pages and a
+   PowerPoint deck: masters and layouts, steps, speaker notes, timers and
+   controls, live regions and the handout.
+7. [The command line](cli.md): every `folio` command and its options.
 
 ## Words this guide uses
 

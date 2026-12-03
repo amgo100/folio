@@ -1,0 +1,83 @@
+// The slide master and its layouts, and how the document becomes slides.
+$accent: #1f5fa8;
+$warm: #c0392b;
+
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title {
+    font: "Source Sans 3";
+    font-size: 32pt;
+    color: $accent;
+  }
+  body {
+    font: "Source Serif 4";
+    font-size: 22pt;
+  }
+}
+
+slide-layout "Title and Content" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 22%, 90%, 70%);
+}
+
+slide-layout "Picture with Caption" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 25%, 40%, 65%);
+  picture: area(50%, 25%, 45%, 65%);
+}
+
+// A slide at each level-2 heading and each #slide. Text too long for a
+// slide shrinks in PowerPoint, keeping a twentieth of the body free.
+doc {
+  font: "Source Serif 4";
+  slide-break: heading[level=2], slide;
+  slide-overflow: auto;
+  slide-fit-margin: 5%;
+}
+
+doc > title {
+  slide-role: title;
+  font: "Source Sans 3";
+  font-size: 40pt;
+  color: $accent;
+}
+
+heading {
+  slide-role: title;
+  transition: fade 300ms;
+}
+
+footnote {
+  slide-role: notes;
+}
+
+figure.picture {
+  slide-role: picture;
+  slide-layout: "Picture with Caption";
+}
+
+// Steps.
+list {
+  reveal: true;
+}
+
+list-item {
+  entrance: fade 250ms;
+}
+
+figure.answer {
+  step: next;
+}
+
+alert {
+  emphasis-effect: color($warm);
+}
+
+// The drawing: the forces turn warm on the slide's second step.
+path.beam {
+  stroke-width: 3pt;
+}
+
+arrow.force:step(2-) {
+  stroke-color: $warm;
+}

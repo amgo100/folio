@@ -225,7 +225,7 @@ fn templates_record_their_office_class() {
     let style = format!(
         "{TEMPLATES}\n\
          render example as table {{ body: grid(slot(statement), slot(solution), columns: 2); }}\n\
-         render example as drawn {{ body: slot(statement) shape(); }}\n"
+         render example as drawn {{ body: slot(statement) shape(rect((0, 0), (1, 1))); }}\n"
     );
     let content = format!(
         "{CONTENT}\n#example(class: \"table\")[#statement[A]]\n\n\
@@ -251,13 +251,11 @@ fn templates_record_their_office_class() {
             OfficeClass::Graphic
         ]
     );
-    // Graphic primitives draw nothing yet, which is reported.
+    // Graphic primitives are drawn, without a word (#887).
     assert!(
         located(&world)
             .iter()
-            .any(|(severity, message, at)| *severity == Severity::Warning
-                && message.starts_with("graphic primitives are not drawn yet")
-                && at.starts_with("render example as drawn")),
+            .all(|(_, _, at)| !at.starts_with("render example as drawn")),
         "{:?}",
         located(&world)
     );

@@ -13,7 +13,7 @@ use ecow::{EcoString, eco_format};
 use folio_component::QualifiedName;
 use folio_syntax::Span;
 
-use super::error::{EvalResult, StrResult, bail};
+use super::error::{EvalError, EvalResult, Stop, StrResult, bail};
 use super::library::native as native_value;
 use super::ops::a_type;
 use super::value::{Arg, Args, Array, Dict, Value};
@@ -33,6 +33,38 @@ pub(super) fn geometry_function(name: &str) -> Option<Value> {
     })
 }
 
+/// The value a geometry function gives for `args`, for a render template,
+/// whose values no script evaluates (SPEC §5.3); `None` for a name that is
+/// no geometry function. Arguments it leaves are an error, as in content.
+pub(crate) fn geometry_value(name: &str, mut args: Args) -> Option<Result<Value, EvalError>> {
+    let span = args.span;
+    let value = match name {
+        "rect" => rect_of(&mut args),
+        "circle" => circle_of(&mut args),
+        "ellipse" => ellipse_of(&mut args),
+        "polygon" => polygon_of(&mut args),
+        "polyline" => polyline_of(&mut args),
+        _ => return None,
+    };
+    Some(
+        value
+            .and_then(|value| {
+                args.finish()?;
+                Ok(value)
+            })
+            .map_err(|stop| plain(stop, span)),
+    )
+}
+
+/// The error a geometry function or a primitive's check stops with: they
+/// read no file and no variant, so it is always an error of their own.
+fn plain(stop: Stop, span: Span) -> EvalError {
+    match stop {
+        Stop::Error(error) => *error,
+        Stop::Reported | Stop::NeedsVariant => EvalError::new(span, "this value cannot be drawn"),
+    }
+}
+
 /// The largest coordinate, radius or value a drawing takes, in its units.
 const MAX_COORDINATE: f64 = 1.0e6;
 
@@ -43,12 +75,20 @@ pub(crate) fn is_primitive(name: &QualifiedName) -> bool {
 
 /// `rect((0, 0), (3, 1.5))`: a rectangle between two opposite corners.
 fn rect(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    rect_of(args)
+}
+
+fn rect_of(args: &mut Args) -> EvalResult<Value> {
     let points = take_points(args, Some(2), "two corners")?;
     Ok(geometry("rect", points, None))
 }
 
 /// `circle((0, 0), 1)`: a circle by its centre and radius.
 fn circle(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    circle_of(args)
+}
+
+fn circle_of(args: &mut Args) -> EvalResult<Value> {
     let center = take_points(args, Some(1), "a centre")?;
     let radius = take_number(args, "a radius")?;
     Ok(geometry("circle", center, Some(("radius", radius))))
@@ -57,6 +97,10 @@ fn circle(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
 /// `ellipse((0, 0), 2, 1)`: an ellipse by its centre and its radii along
 /// `x` and `y`.
 fn ellipse(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    ellipse_of(args)
+}
+
+fn ellipse_of(args: &mut Args) -> EvalResult<Value> {
     let center = take_points(args, Some(1), "a centre")?;
     let rx = take_number(args, "a radius along x")?;
     let ry = take_number(args, "a radius along y")?;
@@ -70,6 +114,10 @@ fn ellipse(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
 
 /// `polygon((0, 0), (1, 0), (0, 1))`: a closed polygon by its corners.
 fn polygon(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    polygon_of(args)
+}
+
+fn polygon_of(args: &mut Args) -> EvalResult<Value> {
     let points = take_points(args, None, "three corners or more")?;
     if points.as_slice().len() < 3 {
         bail!(args.span, "a polygon needs three corners or more");
@@ -79,6 +127,10 @@ fn polygon(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
 
 /// `polyline((0, 0), (1, 1), (2, 0))`: an open line through its points.
 fn polyline(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    polyline_of(args)
+}
+
+fn polyline_of(args: &mut Args) -> EvalResult<Value> {
     let points = take_points(args, None, "two points or more")?;
     if points.as_slice().len() < 2 {
         bail!(args.span, "a polyline needs two points or more");
@@ -110,7 +162,7 @@ fn take_points(args: &mut Args, count: Option<usize>, what: &str) -> EvalResult<
             break;
         };
         let arg = args.items.remove(at);
-        out.push(point(arg.value).map_err(|e| super::error::EvalError::new(arg.span, e))?);
+        out.push(point(arg.value).map_err(|e| EvalError::new(arg.span, e))?);
     }
     if count.is_some_and(|n| out.as_slice().len() < n) {
         bail!(args.span, "missing argument: {what}");
@@ -159,10 +211,18 @@ fn point(value: Value) -> StrResult<Value> {
 
 impl Vm<'_> {
     /// The arguments of a primitive call with its geometry spread into
-    /// fields: a geometry function's value given to `shape` by position
-    /// becomes its `geometry`, `points` and radii, and the points given by
-    /// position to `path`, `arrow` and `axis` become their `points`.
+    /// fields ([`spread`]).
     pub(super) fn graphic_args(&mut self, name: &QualifiedName, args: Args) -> EvalResult<Args> {
+        Ok(spread(name, args))
+    }
+}
+
+/// The arguments of a primitive call with its geometry spread into fields:
+/// a geometry function's value given to `shape` by position becomes its
+/// `geometry`, `points` and radii, and the points given by position to
+/// `path`, `arrow` and `axis` become their `points`.
+fn spread(name: &QualifiedName, args: Args) -> Args {
+    {
         let mut items: Vec<Arg> = args.items.iter().cloned().collect();
         match name.name.as_str() {
             "shape" => {
@@ -215,8 +275,53 @@ impl Vm<'_> {
             }
             _ => {}
         }
-        Ok(Args::new(args.span, items.into_iter().collect()))
+        Args::new(args.span, items.into_iter().collect())
     }
+}
+
+/// The fields of a graphic primitive that a render template calls (SPEC
+/// §5.3), from its arguments, which the template's values already are:
+/// spread as content's are, checked against the primitive's schema, in its
+/// canonical order, and checked as a drawing's primitives are. `class` and
+/// the template's own arguments are not among them.
+pub(crate) fn template_fields(name: &QualifiedName, args: Args) -> Result<Dict, EvalError> {
+    let span = args.span;
+    fields_of(name, args).map_err(|stop| plain(stop, span))
+}
+
+fn fields_of(name: &QualifiedName, args: Args) -> EvalResult<Dict> {
+    let schema = &crate::model::builtin(name.name.as_str())
+        .expect("a graphic primitive is a built-in element")
+        .schema;
+    let span = args.span;
+    let args = spread(name, args);
+    let mut fields = Dict::new();
+    for arg in args.items.iter() {
+        let Some(key) = &arg.name else {
+            bail!(arg.span, "`{}` takes no more values by position", name.name);
+        };
+        let Some(decl) = schema
+            .fields
+            .iter()
+            .find(|decl| decl.name.as_str() == key.as_str())
+        else {
+            bail!(arg.span, "`{}` has no argument `{key}`", name.name);
+        };
+        if fields.get(key).is_some() {
+            bail!(arg.span, "`{key}` is given twice");
+        }
+        let value = super::element::coerce(&decl.ty, arg.value.clone(), arg.span)
+            .map_err(|message| EvalError::new(arg.span, message))?;
+        fields.insert(key.clone(), value);
+    }
+    for decl in &schema.fields {
+        if decl.default.is_none() && fields.get(decl.name.as_str()).is_none() {
+            bail!(span, "`{}` needs `{}`", name.name, decl.name);
+        }
+    }
+    let fields = super::element::canonical_fields(schema, fields);
+    check(name, &fields, span, false)?;
+    Ok(fields)
 }
 
 /// Checks the points of a primitive's fields: each a pair of numbers,

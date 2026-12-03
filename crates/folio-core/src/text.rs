@@ -1181,6 +1181,10 @@ impl Collector<'_> {
                     let b = builder.get_or_insert_with(|| self.builder());
                     b.object_with(style, element, element.location, None, image);
                 }
+                TemplatePiece::Drawing(drawing) => {
+                    let b = builder.get_or_insert_with(|| self.builder());
+                    self.template_drawing(element, drawing, b);
+                }
                 TemplatePiece::Slot {
                     name, only, except, ..
                 } => {
@@ -1344,6 +1348,7 @@ impl Collector<'_> {
                     let image = self.template_image(path, width, alt, *span);
                     out.object_with(style, element, element.location, None, image);
                 }
+                TemplatePiece::Drawing(drawing) => self.template_drawing(element, drawing, out),
                 TemplatePiece::Block(block) => {
                     self.inline_pieces(element, node, &block.children, out, anchored);
                 }

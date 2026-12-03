@@ -16,7 +16,8 @@
 //! those elements, and `badge`, `row`, `stack`, `box` and `rule` as parts
 //! of those names, so `example > header { .. }` and `example badge { .. }`
 //! style them. A `grid` and its cells are matched as `grid` and `cell`, so
-//! a template's grid looks like a table. Expansions are memoised per
+//! a template's grid looks like a table, and graphic primitives as the
+//! elements they are in content, with their classes (`example shape.dot`). Expansions are memoised per
 //! build by template, element context, style and the values of the fields
 //! the template reads.
 
@@ -42,7 +43,7 @@ const PRIMITIVES: &str = "`row`, `stack`, `grid`, `box`, `rule`, `slot`, `field`
                           and `align-start`, `align-center`, `align-end`";
 
 /// The graphic primitives of SPEC §9.1, which templates may use. A
-/// template does not draw them yet: a drawing in content does.
+/// template draws all but `label`, which it leaves out with a warning.
 const GRAPHICS: &[&str] = &["path", "shape", "arrow", "label", "axis", "group"];
 
 /// The names of the parts a template's primitives make, which selectors
@@ -144,10 +145,24 @@ enum Item {
     /// `image(path)`: an image of the project, with its width and its
     /// description if given.
     Image(EcoString, Option<Declared>, Option<EcoString>, Span),
-    /// A graphic primitive of SPEC §9, which draws nothing yet.
-    Graphic,
+    /// A graphic primitive of SPEC §9.1.
+    Graphic(Box<Graphic>),
     /// Items shown if a condition holds, else others.
     If(Cond, EcoVec<Item>, EcoVec<Item>),
+}
+
+/// A graphic primitive of a template (SPEC §5.3, §9.1), compiled: its
+/// fields as content's call would give them, checked against its schema,
+/// its classes, the unit it asks its drawing for, and the primitives a
+/// group holds.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Graphic {
+    name: Name,
+    fields: eval::Dict,
+    classes: EcoVec<EcoString>,
+    unit: Option<eval::Length>,
+    children: EcoVec<Graphic>,
+    span: Span,
 }
 
 /// An inline primitive.
@@ -294,8 +309,8 @@ pub(super) struct Compile<'a> {
     pub(super) values: &'a Values<'a>,
     /// The element's schema, which slots and fields are checked against.
     pub(super) schema: Option<&'a ElementSchema>,
-    /// Whether the template applies to the build: the warning that
-    /// graphic primitives are not drawn is given only then.
+    /// Whether the template applies to the build: the warning that it
+    /// leaves a `label` out is given only then.
     pub(super) applies: bool,
 }
 
@@ -388,19 +403,6 @@ impl Compile<'_> {
         for items in header.iter().chain(&body) {
             scan(items, &mut reads, &mut office);
         }
-        if office == OfficeClass::Graphic && self.applies {
-            self.report(
-                Diagnostic::warning(
-                    span,
-                    "graphic primitives are not drawn yet, so this template leaves them out, \
-                     with any slot or field inside them",
-                )
-                .with_hint(
-                    "templates do not draw graphics yet; a drawing in content, \
-                     `#draw[..]`, does (SPEC §9)",
-                ),
-            );
-        }
         // `slot(s, element)` takes from what the template's `slot(s)`
         // places, in its body (D-478-1): without them, the rest of the slot
         // would be kept but shown nowhere.
@@ -474,6 +476,17 @@ impl Compile<'_> {
         let mut reads = EcoVec::new();
         let mut office = OfficeClass::Block;
         scan(&items, &mut reads, &mut office);
+        // A trailer is text set at the end of a line (SPEC §5.2), which
+        // draws no graphics, as it shows no images.
+        if office == OfficeClass::Graphic && self.applies {
+            self.report(
+                Diagnostic::warning(
+                    span,
+                    "a trailer shows text, so its graphic primitives are left out",
+                )
+                .with_hint("draw them in a render template's header or body"),
+            );
+        }
         Some(Template {
             element,
             name: None,
@@ -593,6 +606,9 @@ impl Compile<'_> {
                     return false;
                 }
             }
+        }
+        if GRAPHICS.contains(&name) {
+            return self.graphic(name, span, &positional, &named, out);
         }
         let allowed: &[&str] = match name {
             "grid" => &["columns"],
@@ -835,7 +851,6 @@ impl Compile<'_> {
                 };
                 Item::Image(path, width, alt, span)
             }
-            graphic if GRAPHICS.contains(&graphic) => Item::Graphic,
             _ => {
                 self.error(
                     callee.span(),
@@ -847,6 +862,227 @@ impl Compile<'_> {
         };
         out.push(item);
         true
+    }
+
+    /// Compiles a call of a graphic primitive (SPEC §9.1): its arguments
+    /// evaluated as stylesheet values, geometry functions such as
+    /// `circle((0, 0), 1)` called, and the fields they give checked as
+    /// content's are; a group's arguments are the primitives it holds.
+    fn graphic(
+        &self,
+        name: &str,
+        span: Span,
+        positional: &[ast::Expr<'_>],
+        named: &[ast::Named<'_>],
+        out: &mut EcoVec<Item>,
+    ) -> bool {
+        if name == "label" {
+            if self.applies {
+                self.report(
+                    Diagnostic::warning(
+                        span,
+                        "a template does not draw `label` yet, so it is left out",
+                    )
+                    .with_hint(
+                        "write the text with the template's other primitives, beside the \
+                         drawing; a drawing in content, `#draw[..]`, draws labels (SPEC §9)",
+                    ),
+                );
+            }
+            return true;
+        }
+        let mut classes = EcoVec::new();
+        let mut unit = None;
+        let mut args = EcoVec::new();
+        for n in named {
+            let key = n.name().get();
+            let expr = n.expr();
+            match key.as_str() {
+                "class" => {
+                    let Some(Declared::Value(eval::Value::Str(text))) = self.values.single(expr)
+                    else {
+                        self.error(
+                            expr.span(),
+                            "`class` takes class names in quotes, such as `class: \"dot\"`",
+                            None,
+                        );
+                        return false;
+                    };
+                    classes.extend(text.split_whitespace().map(EcoString::from));
+                }
+                "unit" => {
+                    let Some(value) = self.values.single(expr) else {
+                        return false;
+                    };
+                    match value {
+                        Declared::Value(eval::Value::Length(length)) if unit_fits(&length) => {
+                            unit = Some(length);
+                        }
+                        _ => {
+                            self.error(
+                                expr.span(),
+                                "a drawing's `unit` is a positive length of at most 1000pt or \
+                                 100em, such as `1em`",
+                                None,
+                            );
+                            return false;
+                        }
+                    }
+                }
+                "label" => {
+                    self.error(
+                        n.name().span(),
+                        eco_format!("a template's `{name}` takes no `label` yet"),
+                        Some("write the label's text with the template's other primitives"),
+                    );
+                    return false;
+                }
+                _ if name == "group" => {
+                    self.error(
+                        n.name().span(),
+                        eco_format!("`group` has no argument `{key}`"),
+                        Some("a group takes the primitives it holds, `class` and `unit`"),
+                    );
+                    return false;
+                }
+                _ => {
+                    let Some(value) = self
+                        .values
+                        .single(expr)
+                        .and_then(|v| self.graphic_value(v, expr.span()))
+                    else {
+                        return false;
+                    };
+                    args.push(eval::Arg {
+                        span: n.span(),
+                        name: Some(key.clone()),
+                        scope: None,
+                        value,
+                        spelling: None,
+                    });
+                }
+            }
+        }
+        let mut children = EcoVec::new();
+        for &expr in positional {
+            if name == "group" {
+                // A group holds primitives, which may be given one after
+                // another as a template's items are.
+                let mut items = EcoVec::new();
+                if !self.push(expr, &mut items) {
+                    return false;
+                }
+                for item in items {
+                    match item {
+                        Item::Graphic(graphic) if graphic.unit.is_some() => {
+                            self.error(
+                                expr.span(),
+                                "a primitive in a group is drawn in the group's unit",
+                                Some("give `unit:` to the group"),
+                            );
+                            return false;
+                        }
+                        Item::Graphic(graphic) => children.push(*graphic),
+                        _ => {
+                            self.error(
+                                expr.span(),
+                                "a `group` holds graphic primitives only",
+                                Some("put text beside the group, in the template around it"),
+                            );
+                            return false;
+                        }
+                    }
+                }
+                continue;
+            }
+            let Some(value) = self
+                .values
+                .single(expr)
+                .and_then(|v| self.graphic_value(v, expr.span()))
+            else {
+                return false;
+            };
+            args.push(eval::Arg {
+                span: expr.span(),
+                name: None,
+                scope: None,
+                value,
+                spelling: None,
+            });
+        }
+        let primitive = QualifiedName::unqualified(Name::new(name).expect("an identifier"));
+        let fields = if name == "group" {
+            eval::Dict::new()
+        } else {
+            match eval::template_fields(&primitive, eval::Args::new(span, args)) {
+                Ok(fields) => fields,
+                Err(error) => {
+                    self.report(error.into());
+                    return false;
+                }
+            }
+        };
+        out.push(Item::Graphic(Box::new(Graphic {
+            name: primitive.name,
+            fields,
+            classes,
+            unit,
+            children,
+            span,
+        })));
+        true
+    }
+
+    /// A graphic primitive's argument as a value of the expression
+    /// language: a geometry function's call (`rect((0, 0), (1, 1))`) gives
+    /// the value it gives in content; a keyword is no value.
+    fn graphic_value(&self, value: Declared, span: Span) -> Option<eval::Value> {
+        match value {
+            Declared::Value(value) => Some(value),
+            Declared::List(items) => items
+                .into_iter()
+                .map(|item| self.graphic_value(item, span))
+                .collect::<Option<eval::Array>>()
+                .map(eval::Value::Array),
+            Declared::Call(function, args) => {
+                let mut items = EcoVec::new();
+                for arg in args {
+                    items.push(eval::Arg {
+                        span,
+                        name: None,
+                        scope: None,
+                        value: self.graphic_value(arg, span)?,
+                        spelling: None,
+                    });
+                }
+                match eval::geometry_value(function.as_str(), eval::Args::new(span, items)) {
+                    Some(Ok(value)) => Some(value),
+                    Some(Err(error)) => {
+                        self.report(error.into());
+                        None
+                    }
+                    None => {
+                        self.error(
+                            span,
+                            eco_format!("`{function}` is not a geometry function"),
+                            Some(
+                                "a shape's geometry is `rect`, `circle`, `ellipse`, `polygon` \
+                                 or `polyline`",
+                            ),
+                        );
+                        None
+                    }
+                }
+            }
+            Declared::Keyword(word) => {
+                self.error(
+                    span,
+                    eco_format!("`{word}` is no value a graphic primitive takes"),
+                    Some("points are written `(x, y)`, numbers as numbers"),
+                );
+                None
+            }
+        }
     }
 
     /// The value of an argument written as a stylesheet value: one item,
@@ -1348,7 +1584,7 @@ fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
                     scan(cell, reads, office);
                 }
             }
-            Item::Graphic => *office = OfficeClass::Graphic,
+            Item::Graphic(_) => *office = OfficeClass::Graphic,
             Item::If(cond, then, otherwise) => {
                 cond.reads(reads);
                 scan(then, reads, office);
@@ -1410,7 +1646,10 @@ impl Expansion {
                         }
                     }
                     Piece::Block(block) => walk(&block.children, out),
-                    Piece::Text { .. } | Piece::Counter { .. } | Piece::Image { .. } => {}
+                    Piece::Text { .. }
+                    | Piece::Counter { .. }
+                    | Piece::Image { .. }
+                    | Piece::Drawing(_) => {}
                 }
             }
         }
@@ -1488,8 +1727,47 @@ pub enum Piece {
         /// The primitive.
         span: Span,
     },
+    /// Graphic primitives drawn together, as one drawing in the line
+    /// (SPEC §5.3, §9.1).
+    Drawing(Drawing),
     /// A block.
     Block(Block),
+}
+
+/// The graphic primitives a template draws together: those that stand
+/// next to each other with one unit (D-887-2), on a coordinate system
+/// whose `y` grows upwards, laid out as one object of the line whose
+/// lowest point stands on its baseline, as a drawing in content does
+/// (D-887-3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Drawing {
+    /// Its primitives, in order, a group's in its place.
+    pub items: EcoVec<Drawn>,
+    /// The length of a unit: `unit:`, or 1em of the text it stands in
+    /// (D-887-1).
+    pub unit: folio_component::Abs,
+    /// How many primitives stand in it outside groups: the place the next
+    /// takes among its siblings, which picks its palette colour.
+    pub top: usize,
+    /// The style of the text it stands in.
+    pub style: ComputedStyle,
+    /// Its first primitive.
+    pub span: Span,
+}
+
+/// A graphic primitive of a template's drawing.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Drawn {
+    /// The primitive: `shape`, `path`, `arrow` or `axis`.
+    pub name: Name,
+    /// Its fields, as content's call of it would give them.
+    pub fields: eval::Dict,
+    /// Its computed style.
+    pub style: ComputedStyle,
+    /// Its place among its siblings, which picks its palette colour.
+    pub nth: usize,
+    /// The primitive.
+    pub span: Span,
 }
 
 /// A block a template makes.
@@ -1551,6 +1829,17 @@ pub(super) trait Restyle {
     fn restyle(
         &mut self,
         name: NodeName,
+        cx: Self::Cx,
+        parent: &ComputedStyle,
+        extra: EcoVec<Decl>,
+    ) -> (ComputedStyle, Self::Cx);
+
+    /// The style of a node the template makes, as [`Self::restyle`] gives
+    /// it, with `classes`: a graphic primitive's (SPEC §9.2).
+    fn restyle_classed(
+        &mut self,
+        name: NodeName,
+        classes: EcoVec<EcoString>,
         cx: Self::Cx,
         parent: &ComputedStyle,
         extra: EcoVec<Decl>,
@@ -1638,6 +1927,7 @@ pub(super) fn expand<R: Restyle>(
         element,
         name: &element.element.name,
         hidden: 0,
+        seam: true,
     };
     let header = template.header.as_ref().map(|items| {
         let part = NodeName::Part(Name::new(HEADER_PART).expect("an identifier"));
@@ -1705,6 +1995,10 @@ struct Expander<'r, 'e, R: Restyle> {
     /// block hiding leaves with nothing is left out, one empty for other
     /// reasons alone (an unset field) is kept.
     hidden: usize,
+    /// Whether an item other than a graphic primitive stood since the last
+    /// one, so that the next starts a drawing of its own (D-887-2), even
+    /// where the item showed nothing, as a field that is not set.
+    seam: bool,
 }
 
 /// Where items are expanded: the context of their nodes, the style of the
@@ -1735,6 +2029,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
     }
 
     fn item(&mut self, item: &Item, at: &At<R::Cx>, out: &mut EcoVec<Piece>) {
+        if !matches!(item, Item::Graphic(_) | Item::If(..)) {
+            self.seam = true;
+        }
         match item {
             Item::Text(text) => out.push(Piece::Text {
                 text: text.clone(),
@@ -1883,7 +2180,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     span: *span,
                 });
             }
-            Item::Graphic => {}
+            Item::Graphic(graphic) => self.drawing(graphic, at, out),
             Item::If(cond, then, otherwise) => {
                 let shown = if truthy(&cond.eval(self.element)) {
                     then
@@ -1895,6 +2192,74 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 }
             }
         }
+    }
+
+    /// A graphic primitive, drawn with those next to it that have its unit
+    /// (D-887-2): text, a field or a block between them starts a new
+    /// drawing.
+    fn drawing(&mut self, graphic: &Graphic, at: &At<R::Cx>, out: &mut EcoVec<Piece>) {
+        let size = self.font_size(&at.inline);
+        let unit = graphic
+            .unit
+            .map_or(size, |length| length.abs + length.em.at(size));
+        let joins =
+            !self.seam && matches!(out.last(), Some(Piece::Drawing(last)) if last.unit == unit);
+        let nth = match out.last() {
+            Some(Piece::Drawing(last)) if joins => last.top,
+            _ => 0,
+        };
+        let mut items = EcoVec::new();
+        // A group whose primitives are all hidden draws nothing either.
+        if !self.drawn(graphic, at.cx, &at.inline, nth, &mut items) || items.is_empty() {
+            return;
+        }
+        self.seam = false;
+        if joins && let Some(Piece::Drawing(last)) = out.make_mut().last_mut() {
+            last.items.extend(items);
+            last.top += 1;
+            return;
+        }
+        out.push(Piece::Drawing(Drawing {
+            items,
+            unit,
+            top: 1,
+            style: at.inline.clone(),
+            span: graphic.span,
+        }));
+    }
+
+    /// A primitive styled as content's is, by its name and classes under
+    /// `parent`, and the primitives a group holds under the group; `false`
+    /// when `display: none` hides it.
+    fn drawn(
+        &mut self,
+        graphic: &Graphic,
+        cx: R::Cx,
+        parent: &ComputedStyle,
+        nth: usize,
+        out: &mut EcoVec<Drawn>,
+    ) -> bool {
+        let name = NodeName::Element(QualifiedName::unqualified(graphic.name.clone()));
+        let (style, cx) =
+            self.restyle
+                .restyle_classed(name, graphic.classes.clone(), cx, parent, EcoVec::new());
+        if self.hides(&style) {
+            return false;
+        }
+        if graphic.name.as_str() == "group" {
+            for (i, child) in graphic.children.iter().enumerate() {
+                self.drawn(child, cx, &style, i, out);
+            }
+            return true;
+        }
+        out.push(Drawn {
+            name: graphic.name.clone(),
+            fields: graphic.fields.clone(),
+            style,
+            nth,
+            span: graphic.span,
+        });
+        true
     }
 
     /// Whether a style computes `display: none`, counting it as hidden.
@@ -2171,6 +2536,13 @@ impl<R: Restyle> Expander<'_, '_, R> {
     }
 }
 
+/// Whether a length can be a drawing's unit, as `#draw`'s `unit` can:
+/// positive, of at most 1000pt and 100em.
+fn unit_fits(length: &eval::Length) -> bool {
+    let (abs, em) = (length.abs.to_pt(), length.em.get());
+    abs >= 0.0 && em >= 0.0 && (abs > 0.0 || em > 0.0) && abs <= 1000.0 && em <= 100.0
+}
+
 /// The items of a cell with its conditions decided for an element.
 fn flatten<'a>(items: &'a [Item], element: &Fields<'_>, out: &mut Vec<&'a Item>) {
     for item in items {
@@ -2183,7 +2555,6 @@ fn flatten<'a>(items: &'a [Item], element: &Fields<'_>, out: &mut Vec<&'a Item>)
                 };
                 flatten(shown, element, out);
             }
-            Item::Graphic => {}
             other => out.push(other),
         }
     }

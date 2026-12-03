@@ -1,0 +1,14 @@
+// The handout: each slide once, as its last step shows it, with ruled
+// space in place of the answers, and no speaker notes.
+doc {
+  animation: flatten;
+}
+
+figure.answer {
+  display: answer-space;
+  rule-lines: 2;
+}
+
+footnote {
+  display: none;
+}

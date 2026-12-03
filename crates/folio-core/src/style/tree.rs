@@ -2086,10 +2086,21 @@ impl<'a> Restyle for Walker<'a> {
         parent: &ComputedStyle,
         extra: EcoVec<Decl>,
     ) -> (ComputedStyle, Self::Cx) {
+        self.restyle_classed(name, EcoVec::new(), cx, parent, extra)
+    }
+
+    fn restyle_classed(
+        &mut self,
+        name: NodeName,
+        classes: EcoVec<EcoString>,
+        cx: Self::Cx,
+        parent: &ComputedStyle,
+        extra: EcoVec<Decl>,
+    ) -> (ComputedStyle, Self::Cx) {
         let view = NodeView {
             subject: Subject {
                 name,
-                classes: EcoVec::new(),
+                classes,
                 label: None,
                 fields: EcoVec::new(),
             },
