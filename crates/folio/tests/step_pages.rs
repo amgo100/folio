@@ -36,19 +36,32 @@ fn variant(name: &str) -> Option<Name> {
     Some(Name::new(name).unwrap())
 }
 
-/// The text of a page's runs, each with its colour where it is not black,
-/// and whether its body is a copy.
-fn page_text(fragment: &Fragment) -> (String, bool) {
-    fn walk(fragment: &Fragment, out: &mut Vec<String>) {
+/// The text of a page's runs, each with its colour where it is not black;
+/// whether any of it is a copy (an artifact); and the text that is not,
+/// which a copy keeps tagged as the last page that shows it (#913).
+fn page_text(fragment: &Fragment) -> (String, bool, String) {
+    fn walk(
+        fragment: &Fragment,
+        artifact: bool,
+        out: &mut Vec<String>,
+        tagged: &mut Vec<String>,
+        copy: &mut bool,
+    ) {
         for (_, item) in &fragment.items {
             match item {
-                FragmentItem::Group(group) => walk(group, out),
+                FragmentItem::Group(group) => {
+                    *copy |= group.artifact;
+                    walk(group, artifact || group.artifact, out, tagged, copy);
+                }
                 FragmentItem::Text(run) => {
                     let text: String = run
                         .glyphs
                         .iter()
                         .map(|g| &run.text[g.range.start as usize..g.range.end as usize])
                         .collect();
+                    if !artifact {
+                        tagged.push(text.clone());
+                    }
                     match run.fill {
                         Paint::Solid(color) if color != folio_component::Color::BLACK => {
                             out.push(format!("{text} [{color:?}]"));
@@ -61,12 +74,10 @@ fn page_text(fragment: &Fragment) -> (String, bool) {
         }
     }
     let mut out = Vec::new();
-    walk(fragment, &mut out);
-    let copy = fragment
-        .items
-        .iter()
-        .any(|(_, item)| matches!(item, FragmentItem::Group(g) if g.artifact));
-    (out.join(" "), copy)
+    let mut tagged = Vec::new();
+    let mut copy = false;
+    walk(fragment, false, &mut out, &mut tagged, &mut copy);
+    (out.join(" "), copy, tagged.join(" "))
 }
 
 /// A build's pages, as the golden files write them: diagnostics, then each
@@ -94,8 +105,12 @@ fn dump(world: &World, name: &str) -> String {
             },
             None => (i + 1).to_string(),
         };
-        let (text, copy) = page_text(&page.fragment);
-        let copy = if copy { " (copy)" } else { "" };
+        let (text, copy, tagged) = page_text(&page.fragment);
+        let copy = match (copy, tagged.trim().is_empty()) {
+            (false, _) => String::new(),
+            (true, true) => " (copy)".into(),
+            (true, false) => format!(" (copy, tagged: {:?})", tagged.trim()),
+        };
         writeln!(out, "page {label}{copy}: {text}").unwrap();
     }
     out
@@ -338,4 +353,64 @@ fn text_after_a_pause_in_its_paragraph_waits_for_its_step() {
         "the paragraph runs over lines"
     );
     check("pause-in-paragraph", &dump(&world, "slides"));
+}
+
+/// Every element instance a deck's pages show is tagged on one page at
+/// least, outside a copy: `#only` content of earlier steps is tagged on
+/// the last page that shows it, so the structure holds all of the slide
+/// (SPEC §11.1, #913), also where that step runs over several pages.
+#[test]
+fn every_element_is_tagged_on_some_page() {
+    fn walk(
+        fragment: &Fragment,
+        artifact: bool,
+        all: &mut std::collections::HashSet<folio_component::Location>,
+        tagged: &mut std::collections::HashSet<folio_component::Location>,
+    ) {
+        let mut locations = vec![fragment.location()];
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => walk(group, artifact || group.artifact, all, tagged),
+                FragmentItem::Text(run) => {
+                    locations.extend((0..run.glyphs.len()).map(|i| run.instance(i)));
+                }
+                FragmentItem::Object(object) => locations.push(object.location),
+                FragmentItem::Image(image) => locations.push(image.location),
+                _ => {}
+            }
+        }
+        for location in locations {
+            if location != folio_component::Location::DETACHED {
+                all.insert(location);
+                if !artifact {
+                    tagged.insert(location);
+                }
+            }
+        }
+    }
+    let world = world(
+        EXAMPLE_SHEET,
+        &format!(
+            "{EXAMPLE}\n#slide[Shown #only(\"1\")[on one] then. #pause More.]\n\n\
+             #slide[#only(\"1\")[{}]\n\n#pause\n\nMore.]\n",
+            "A sentence long enough to fill a slide's lines. ".repeat(120)
+        ),
+    );
+    let pages = folio::deck_pages(&world, Target::Pdf, variant("slides").as_ref())
+        .unwrap()
+        .unwrap();
+    // The last slide's first step runs over two pages or more.
+    let first_steps = pages
+        .labels
+        .iter()
+        .filter(|label| label.slide == 4 && label.step == Some(1))
+        .count();
+    assert!(first_steps > 1, "the step overflows its slide");
+    let mut all = std::collections::HashSet::new();
+    let mut tagged = std::collections::HashSet::new();
+    for page in pages.pages.iter() {
+        walk(&page.fragment, false, &mut all, &mut tagged);
+    }
+    let untagged: Vec<_> = all.difference(&tagged).collect();
+    assert!(untagged.is_empty(), "shown but never tagged: {untagged:?}");
 }
