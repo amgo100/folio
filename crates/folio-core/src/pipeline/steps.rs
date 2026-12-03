@@ -744,7 +744,7 @@ pub(crate) fn at_step(
     let mut kept = HashSet::new();
     if handout {
         let mut keep = HashSet::new();
-        handout_keep(root, &mut keep);
+        handout_keep(root, &mut HashSet::new(), &mut keep);
         let flat = slides.flattened(styled);
         for (slide, _) in slides.slides.iter().zip(&flat).filter(|(_, flat)| **flat) {
             for control in &slide.controls {
@@ -800,32 +800,43 @@ pub(crate) fn at_step(
 }
 
 /// The elements of a document tree whose `handout` field is `keep`.
-fn handout_keep(element: &Element, out: &mut HashSet<Location>) {
+fn handout_keep(
+    element: &Element,
+    seen: &mut HashSet<(usize, usize)>,
+    out: &mut HashSet<Location>,
+) {
     if matches!(element.field("handout"), Some(crate::eval::Value::Str(word)) if word == "keep") {
         out.insert(element.location);
     }
     for (_, value) in element.fields.iter() {
-        keep_in(value, out);
+        keep_in(value, seen, out);
     }
 }
 
 /// [`handout_keep`] for the elements a field's value holds, in content,
-/// arrays and dictionaries, as the slides walk them.
-fn keep_in(value: &crate::eval::Value, out: &mut HashSet<Location>) {
+/// arrays and dictionaries, as the slides walk them: each shared list and
+/// dictionary once, by its storage (#491, #928).
+fn keep_in(
+    value: &crate::eval::Value,
+    seen: &mut HashSet<(usize, usize)>,
+    out: &mut HashSet<Location>,
+) {
     match value {
         crate::eval::Value::Content(content) => {
             for child in crate::style::content_elements(content) {
-                handout_keep(child, out);
+                handout_keep(child, seen, out);
             }
         }
-        crate::eval::Value::Array(items) => {
+        crate::eval::Value::Array(items) | crate::eval::Value::Call(_, items)
+            if seen.insert((items.storage(), items.len())) =>
+        {
             for item in items.iter() {
-                keep_in(item, out);
+                keep_in(item, seen, out);
             }
         }
-        crate::eval::Value::Dict(dict) => {
+        crate::eval::Value::Dict(dict) if seen.insert((dict.storage(), dict.len())) => {
             for (_, item) in dict.iter() {
-                keep_in(item, out);
+                keep_in(item, seen, out);
             }
         }
         _ => {}
