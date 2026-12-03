@@ -2028,3 +2028,31 @@ fn misplaced_elements_found_while_writing_drop_the_claim() {
     );
     assert!(!text(&written.bytes).contains("pdfuaid:part"));
 }
+
+/// A region of a page marked as an artifact, as a footer or a deck's copy
+/// step page is, is drawn as an artifact as a whole: its text is in no
+/// structure element, and the structure is the page's without it (SPEC
+/// §7.1, §10.4, §11.1, #942).
+#[test]
+fn an_artifact_region_of_a_page_is_an_artifact() {
+    let plain = [one_page()];
+    let mut pages = [one_page()];
+    let FragmentItem::Group(mut footer) = boxed(1, vec![run("Page 1", 1)]) else {
+        unreachable!()
+    };
+    footer.artifact = true;
+    pages[0].push(
+        Point::new(Abs::pt(50.0), Abs::pt(560.0)),
+        FragmentItem::Group(footer),
+    );
+    let structure = structure();
+    let written = write(&document(&pages, &structure)).unwrap();
+    assert!(written.pdf_ua, "{:?}", written.warnings);
+    assert_eq!(
+        tagged(&document(&pages, &structure)),
+        tagged(&document(&plain, &structure))
+    );
+    let artifacts = |pdf: &str| pdf.matches("/Artifact<</Type/Layout>>BDC").count();
+    let before = text(&write(&document(&plain, &structure)).unwrap().bytes);
+    assert_eq!(artifacts(&text(&written.bytes)), artifacts(&before) + 1);
+}
