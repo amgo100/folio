@@ -738,4 +738,9 @@ fn a_plot_samples_its_functions_without_memoising_each_sample() {
                   #plot(x: (0, 4), y: (-1, 2))[\n  \
                   #series(fn: bump, domain: (0, 4))\n]\n";
     assert_eq!(calls(direct), 0);
+    // So is a bound one.
+    let bound = "#let wave(t, k: 1) = calc.sin(k * t)\n\n\
+                 #plot(x: (0, 4), y: (-1, 2))[\n  \
+                 #series(fn: wave.with(k: 2), domain: (0, 4))\n]\n";
+    assert_eq!(calls(bound), 0);
 }

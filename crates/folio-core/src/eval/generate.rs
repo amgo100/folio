@@ -68,7 +68,7 @@ impl Vm<'_> {
                 failed: Vec::new(),
             };
             let graphic = component.generate(element.name.name.as_str(), &view, &mut cx);
-            (graphic, cx.fatal, cx.failed)
+            (graphic, cx.fatal.take(), std::mem::take(&mut cx.failed))
         };
         // What stops evaluation stops it here too: a function that reads
         // `variant` while the item is evaluated for every variant, or one
@@ -442,6 +442,13 @@ struct Cx<'a, 'v> {
     failed: Vec<(usize, EcoString)>,
 }
 
+impl Drop for Cx<'_, '_> {
+    /// The calls made while sampling are kept only while the plot samples.
+    fn drop(&mut self) {
+        self.vm.forget_made();
+    }
+}
+
 impl GraphicCx for Cx<'_, '_> {
     fn sample(&mut self, child: usize, field: &str, x: f64) -> Option<f64> {
         let Some(Value::Func(func)) = self.children.get(child)?.field(field) else {
@@ -475,8 +482,13 @@ impl GraphicCx for Cx<'_, '_> {
         };
         // Unmemoised: the sample points move with every edit of the plot
         // (#901).
-        // Only a closure is called so; a native's own calls are memoised.
-        let direct = matches!(func, Func::Closure(_));
+        // Only a closure, bound or not, is called so; a native's own
+        // calls are memoised.
+        let mut inner = &func;
+        while let Func::With(applied) = inner {
+            inner = applied.func();
+        }
+        let direct = matches!(inner, Func::Closure(_));
         let unmemoised = std::mem::replace(&mut self.vm.unmemoised, direct);
         let called = self.vm.call(func, args, self.span);
         self.vm.unmemoised = unmemoised;

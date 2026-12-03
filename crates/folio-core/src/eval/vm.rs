@@ -92,7 +92,7 @@ pub(crate) struct Vm<'a> {
     pub(crate) unmemoised: bool,
     /// The calls made without the memo, by their call, arguments, depth
     /// and mode, kept while this evaluation runs (#901).
-    made: Arc<std::sync::Mutex<std::collections::HashMap<u128, Arc<Memo<Value>>>>>,
+    made: Arc<std::sync::Mutex<Made>>,
     /// Whether this evaluates a file's own code rather than a call.
     pub(crate) file_level: bool,
     pub(super) globals: &'a Scope,
@@ -2546,7 +2546,7 @@ impl<'a> Vm<'a> {
                     mode,
                 )),
                 Some(made) => {
-                    let key = call_key(&(&closure, args, depth, &mode));
+                    let key = (closure.clone(), args.clone(), depth, mode.clone());
                     if let Some(found) = lock(made).get(&key) {
                         return MemoRef::Made(found.clone());
                     }
@@ -3868,6 +3868,18 @@ impl<T> Deref for MemoRef<'_, T> {
             Self::Kept(memo) => memo,
             Self::Made(memo) => memo,
         }
+    }
+}
+
+/// The calls made without the memo of [`super::call_closure`], by what the
+/// memo is keyed on: the closure, the arguments, the depth and the mode.
+type Made = std::collections::HashMap<(Closure, Args, u32, Mode), Arc<Memo<Value>>>;
+
+impl Vm<'_> {
+    /// Forgets the calls made without the memo (#901), once what made them,
+    /// a plot's sampling, is done.
+    pub(crate) fn forget_made(&mut self) {
+        lock(&self.made).clear();
     }
 }
 
