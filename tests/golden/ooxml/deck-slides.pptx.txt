@@ -166,6 +166,48 @@
           </a:p>
         </p:txBody>
       </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Footer Placeholder 4"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="6343650"/>
+            <a:ext cx="10972800" cy="342900"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+        <p:txBody>
+          <a:bodyPr anchor="ctr"/>
+          <a:lstStyle>
+            <a:lvl1pPr algn="ctr">
+              <a:defRPr sz="1200"/>
+            </a:lvl1pPr>
+          </a:lstStyle>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> · </a:t>
+            </a:r>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>‹#›</a:t>
+            </a:fld>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMap accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" bg1="lt1" bg2="lt2" folHlink="folHlink" hlink="hlink" tx1="dk1" tx2="dk2"/>
@@ -329,6 +371,18 @@
           </a:prstGeom>
         </p:spPr>
       </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Footer Placeholder 4"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -417,6 +471,18 @@
             <a:avLst/>
           </a:prstGeom>
         </p:spPr>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="5" name="Footer Placeholder 5"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
       </p:sp>
     </p:spTree>
   </p:cSld>
@@ -857,6 +923,36 @@
               <a:t>Both are measured in metres.</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Footer Placeholder 4"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr anchor="ctr"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> · </a:t>
+            </a:r>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>1</a:t>
+            </a:fld>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -1344,6 +1440,36 @@
           </a:graphicData>
         </a:graphic>
       </p:graphicFrame>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="5" name="Footer Placeholder 5"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr anchor="ctr"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> · </a:t>
+            </a:r>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>2</a:t>
+            </a:fld>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -1463,6 +1589,36 @@
           </a:prstGeom>
         </p:spPr>
       </p:pic>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="5" name="Footer Placeholder 5"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr anchor="ctr"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> · </a:t>
+            </a:r>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>3</a:t>
+            </a:fld>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -1663,6 +1819,36 @@
           </a:prstGeom>
         </p:spPr>
       </p:pic>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="5" name="Footer Placeholder 5"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr anchor="ctr"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> · </a:t>
+            </a:r>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>4</a:t>
+            </a:fld>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -1782,6 +1968,36 @@
           </a:prstGeom>
         </p:spPr>
       </p:pic>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="5" name="Footer Placeholder 5"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr anchor="ctr"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> · </a:t>
+            </a:r>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>5</a:t>
+            </a:fld>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -1907,6 +2123,36 @@
           </a:p>
         </p:txBody>
       </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Footer Placeholder 4"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr anchor="ctr"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> · </a:t>
+            </a:r>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>6</a:t>
+            </a:fld>
+          </a:p>
+        </p:txBody>
+      </p:sp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -2025,6 +2271,36 @@
               <a:t>Energy is conserved throughout.</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB"/>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Footer Placeholder 4"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr anchor="ctr"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> · </a:t>
+            </a:r>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>7</a:t>
+            </a:fld>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -2150,6 +2426,36 @@
                 <a:srgbClr val="C0392B"/>
               </a:solidFill>
             </a:endParaRPr>
+          </a:p>
+        </p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr>
+          <p:cNvPr id="4" name="Footer Placeholder 4"/>
+          <p:cNvSpPr>
+            <a:spLocks noGrp="1"/>
+          </p:cNvSpPr>
+          <p:nvPr>
+            <p:ph idx="11" sz="quarter" type="ftr"/>
+          </p:nvPr>
+        </p:nvSpPr>
+        <p:spPr/>
+        <p:txBody>
+          <a:bodyPr anchor="ctr"/>
+          <a:lstStyle/>
+          <a:p>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> · </a:t>
+            </a:r>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>8</a:t>
+            </a:fld>
           </a:p>
         </p:txBody>
       </p:sp>

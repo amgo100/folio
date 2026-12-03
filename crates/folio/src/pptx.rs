@@ -46,7 +46,7 @@ use folio_core::text::{
     Collected, CollectedParagraph, TableRole, TextBlock, TextFlow, collect_text,
 };
 use folio_ooxml::deck::{
-    Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, Frame, Layout,
+    Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame, Layout,
     LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Shrink, Table, TableCell,
     TextBody, TextStyle,
 };
@@ -581,6 +581,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
 
     let language = lang(db, build, styled, props);
+    // The master's footer (SPEC §11.3).
+    let footer = master_decl
+        .map(|m| footer(db, build, m))
+        .unwrap_or_default();
     Some(Made {
         deck: Deck {
             theme,
@@ -596,12 +600,91 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     subject: subject.map(|s| s.to_string()),
                 }
             },
+            footer,
         },
         provenance: cx.provenance,
         groups,
         exported: cx.render.exported,
         pieces: cx.pieces,
     })
+}
+
+/// The master's footer (SPEC §11.3): what its `footer` placeholder's
+/// `content` holds, `footer { content: field(doc.title) " · "
+/// slide-number(); }`: text, the document's title or subject
+/// (`field(doc.title)`, `field(doc.subject)`), and the slide's number
+/// (`slide-number()`, or `page-number()`, which a slide's page number is).
+/// `content: none`, or no footer, gives none; anything else is left out
+/// with a warning.
+fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiece> {
+    use folio_syntax::ast::{self, AstNode};
+    let Some(rule) = master
+        .placeholder("footer")
+        .and_then(|p| p.rule.cast::<ast::PlaceholderRule<'_>>())
+    else {
+        return Vec::new();
+    };
+    let Some(content) = rule
+        .declarations()
+        .filter(|d| d.namespace().is_none() && d.property().get() == "content")
+        .last()
+    else {
+        return Vec::new();
+    };
+    let (title, subject) = crate::pipeline::doc_metadata(db, build);
+    let mut out = Vec::new();
+    let unsupported = |span: Span| {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                span,
+                "a PowerPoint footer shows text, `field(doc.title)`, `field(doc.subject)` and \
+                 `slide-number()`, so this is left out of it",
+            ),
+        );
+    };
+    for expr in content.groups().into_iter().flatten() {
+        match expr {
+            ast::Expr::None(_) => return Vec::new(),
+            ast::Expr::Str(text) => out.push(FooterPiece::Text(text.get().to_string())),
+            ast::Expr::FuncCall(call) => {
+                let name = match call.callee() {
+                    ast::Expr::Ident(ident) => ident.get().clone(),
+                    _ => {
+                        unsupported(expr.span());
+                        continue;
+                    }
+                };
+                match name.as_str() {
+                    "slide-number" | "page-number" => out.push(FooterPiece::SlideNumber),
+                    "field" => {
+                        let field = call.args().items().next().and_then(|arg| match arg {
+                            ast::Arg::Pos(ast::Expr::FieldAccess(access)) => {
+                                match access.target() {
+                                    ast::Expr::Ident(of) if of.get() == "doc" => {
+                                        Some(access.field().get().clone())
+                                    }
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        });
+                        match field.as_deref() {
+                            Some("title") => {
+                                out.extend(title.as_ref().map(|t| FooterPiece::Text(t.to_string())))
+                            }
+                            Some("subject") => out
+                                .extend(subject.as_ref().map(|s| FooterPiece::Text(s.to_string()))),
+                            _ => unsupported(expr.span()),
+                        }
+                    }
+                    _ => unsupported(expr.span()),
+                }
+            }
+            _ => unsupported(expr.span()),
+        }
+    }
+    out
 }
 
 /// A slide being made: its parts before free content is placed and its

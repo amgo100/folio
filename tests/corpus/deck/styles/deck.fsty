@@ -7,6 +7,7 @@ slide-master "Lesson" {
   background: #f4f1ea;
   title { font: "Source Sans 3"; font-size: 32pt; color: $accent; }
   body  { font: "Source Serif 4"; font-size: 20pt; }
+  footer { content: field(doc.title) " \u{b7} " slide-number(); }
 }
 slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
 slide-layout "Picture with Caption" {

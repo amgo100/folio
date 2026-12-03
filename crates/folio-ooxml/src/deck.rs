@@ -394,6 +394,18 @@ pub struct Deck {
     /// from the document's own metadata; none writes no such part. No
     /// date is written (SPEC §2.4).
     pub metadata: Metadata,
+    /// The footer the master gives every slide, in order (SPEC §11.3):
+    /// empty writes none.
+    pub footer: Vec<FooterPiece>,
+}
+
+/// A piece of the master's footer.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum FooterPiece {
+    /// Text.
+    Text(String),
+    /// The slide's number, as PowerPoint's field, which it keeps up to date.
+    SlideNumber,
 }
 
 /// The document's metadata, as Office's core properties hold it.
@@ -416,6 +428,7 @@ impl Default for Deck {
             layouts: Vec::new(),
             slides: Vec::new(),
             metadata: Metadata::default(),
+            footer: Vec::new(),
         }
     }
 }
@@ -439,6 +452,11 @@ const MASTER_ID: u32 = 2_147_483_648;
 /// The placeholder index of the body; others count from [`OTHER_IDX`].
 const BODY_IDX: u32 = 1;
 const OTHER_IDX: u32 = 10;
+/// The index of the footer placeholder, as PowerPoint numbers it.
+const FOOTER_IDX: u32 = 11;
+/// The id of the slide-number field: fixed, so that the file is the same
+/// on every run (SPEC §2.4).
+const SLIDE_NUMBER_FIELD: &str = "{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}";
 
 /// The notes page: 7.5 by 10 inches, as PowerPoint makes it.
 const NOTES_SIZE: (i64, i64) = (6_858_000, 9_144_000);
@@ -891,7 +909,7 @@ impl Deck {
                     paragraph: 0,
                 },
             };
-            let xml = self.slide_xml(slide, &layouts[index], &mut cx)?;
+            let xml = self.slide_xml(slide, i + 1, &layouts[index], &mut cx)?;
             pkg.set_data(part, xml);
             slide_rels.push(pkg.relate(presentation, rel_type::SLIDE, part));
             if let (Some((notes_master, _)), Some(notes)) = (&notes_master, &slide.notes)
@@ -1046,6 +1064,9 @@ impl Deck {
             Some(body),
             Some(("t", "Click to edit Master text styles", &self.language)),
         );
+        if !self.footer.is_empty() {
+            self.write_footer(&mut w, 4, None);
+        }
         w.end("p:spTree");
         w.end("p:cSld");
         write_color_map(&mut w);
@@ -1109,6 +1130,18 @@ impl Deck {
             let (ph, name) = placeholder_attrs(&placeholder.kind, &mut others, &mut pictures);
             let attrs: Vec<(&str, &str)> = ph.iter().map(|(k, v)| (*k, v.as_str())).collect();
             write_placeholder_shape(&mut w, id, &name, &attrs, Some(placeholder.frame), None);
+        }
+        if !self.footer.is_empty() {
+            let id = layout.placeholders.len() as u32 + 2;
+            let idx = FOOTER_IDX.to_string();
+            write_placeholder_shape(
+                &mut w,
+                id,
+                &format!("Footer Placeholder {id}"),
+                &[("type", "ftr"), ("sz", "quarter"), ("idx", &idx)],
+                None,
+                None,
+            );
         }
         w.end("p:spTree");
         w.end("p:cSld");
@@ -1210,6 +1243,7 @@ impl Deck {
     fn slide_xml(
         &self,
         slide: &DeckSlide,
+        number: usize,
         layout: &Layout,
         cx: &mut SlideCx<'_>,
     ) -> Result<Vec<u8>, Error> {
@@ -1311,6 +1345,10 @@ impl Deck {
                 }
             }
         }
+        if !self.footer.is_empty() {
+            let shape_id = next_id();
+            self.write_footer(&mut w, shape_id, Some(number));
+        }
         w.end("p:spTree");
         w.end("p:cSld");
         w.start("p:clrMapOvr", &[]);
@@ -1318,6 +1356,66 @@ impl Deck {
         w.end("p:clrMapOvr");
         w.end("p:sld");
         Ok(w.finish())
+    }
+
+    /// The footer placeholder (SPEC §11.3): on the master, at the foot of
+    /// the slide, centred, in small text; on a slide (`number`), the
+    /// footer's text, its slide number a field PowerPoint keeps up to date.
+    fn write_footer(&self, w: &mut XmlWriter, id: u32, number: Option<usize>) {
+        let idx = FOOTER_IDX.to_string();
+        let ph: &[(&str, &str)] = &[("type", "ftr"), ("sz", "quarter"), ("idx", &idx)];
+        start_placeholder(w, id, &format!("Footer Placeholder {id}"), ph);
+        match number {
+            Some(_) => w.empty("p:spPr", &[]),
+            None => {
+                let (width, height) = self.size;
+                let frame = Frame {
+                    x: width / 20,
+                    y: height - height * 3 / 40,
+                    width: width - width / 10,
+                    height: height / 20,
+                };
+                w.start("p:spPr", &[]);
+                write_xfrm(w, "a:xfrm", frame);
+                write_rect(w);
+                w.end("p:spPr");
+            }
+        }
+        w.start("p:txBody", &[]);
+        w.empty("a:bodyPr", &[("anchor", "ctr")]);
+        match number {
+            Some(_) => w.empty("a:lstStyle", &[]),
+            None => {
+                w.start("a:lstStyle", &[]);
+                w.start("a:lvl1pPr", &[("algn", "ctr")]);
+                w.empty("a:defRPr", &[("sz", "1200")]);
+                w.end("a:lvl1pPr");
+                w.end("a:lstStyle");
+            }
+        }
+        w.start("a:p", &[]);
+        let props = |w: &mut XmlWriter| w.empty("a:rPr", &[("lang", &self.language)]);
+        for piece in &self.footer {
+            match piece {
+                FooterPiece::Text(text) => {
+                    w.start("a:r", &[]);
+                    props(w);
+                    w.text_element("a:t", &[], text);
+                    w.end("a:r");
+                }
+                FooterPiece::SlideNumber => {
+                    w.start("a:fld", &[("id", SLIDE_NUMBER_FIELD), ("type", "slidenum")]);
+                    props(w);
+                    let shown =
+                        number.map_or_else(|| "\u{2039}#\u{203a}".to_owned(), |n| n.to_string());
+                    w.text_element("a:t", &[], &shown);
+                    w.end("a:fld");
+                }
+            }
+        }
+        w.end("a:p");
+        w.end("p:txBody");
+        w.end("p:sp");
     }
 
     /// A placeholder's text body: its runs carry only their own formatting.

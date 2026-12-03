@@ -10,7 +10,7 @@ use std::io::{Cursor, Read};
 
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{
-    Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, Frame, Layout,
+    Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame, Layout,
     LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Shape, Shrink, Table,
     TableCell, TextBody, TextStyle,
 };
@@ -234,6 +234,7 @@ fn deck() -> Deck {
             title: Some("Waves".into()),
             subject: Some("Year 12 physics".into()),
         },
+        footer: Vec::new(),
     }
 }
 
@@ -404,5 +405,40 @@ fn deck_package() {
             .filter(|e| matches!(e.emitted, Emitted::Picture { .. }))
             .count(),
         2
+    );
+}
+
+#[test]
+fn a_footer_on_every_slide() {
+    // The master's footer (SPEC §11.3): text and the slide number as a
+    // field, on the master, each layout and each slide.
+    let mut deck = deck();
+    deck.footer = vec![
+        FooterPiece::Text("Waves \u{b7} ".into()),
+        FooterPiece::SlideNumber,
+    ];
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    for (name, data) in &entries {
+        if name.ends_with(".xml") {
+            well_formed(name, data);
+        }
+    }
+    let master = part(&entries, "ppt/slideMasters/slideMaster1.xml");
+    assert!(
+        master.contains(r#"<p:ph type="ftr" sz="quarter" idx="11"/>"#),
+        "{master}"
+    );
+    assert!(master.contains(r#"type="slidenum""#), "{master}");
+    let layout = part(&entries, "ppt/slideLayouts/slideLayout1.xml");
+    assert!(
+        layout.contains(r#"<p:ph type="ftr" sz="quarter" idx="11"/>"#),
+        "{layout}"
+    );
+    let second = part(&entries, "ppt/slides/slide2.xml");
+    assert!(second.contains("<a:t>Waves \u{b7} </a:t>"), "{second}");
+    assert!(
+        second.contains(r#"type="slidenum"><a:rPr lang="en-GB"/><a:t>2</a:t></a:fld>"#),
+        "{second}"
     );
 }
