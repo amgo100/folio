@@ -519,7 +519,9 @@ fn collect_value<'a>(
                 collect_elements(child, seen, out);
             }
         }
-        crate::eval::Value::Array(items) if seen.insert((items.storage(), items.len())) => {
+        crate::eval::Value::Array(items) | crate::eval::Value::Call(_, items)
+            if seen.insert((items.storage(), items.len())) =>
+        {
             for item in items.iter() {
                 collect_value(item, seen, out);
             }
