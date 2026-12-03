@@ -4953,7 +4953,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>15 m s⁻¹</a:t>
+              <a:t>15 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5116,7 +5116,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>15 m s⁻¹</a:t>
+              <a:t>15 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5275,7 +5275,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>15 m s⁻¹</a:t>
+              <a:t>15 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5430,7 +5430,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>15 m s⁻¹</a:t>
+              <a:t>15 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5726,7 +5726,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>12 m s⁻¹</a:t>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5858,7 +5858,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>12 m s⁻¹</a:t>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5986,7 +5986,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>12 m s⁻¹</a:t>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -6119,7 +6119,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>12 m s⁻¹</a:t>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -6256,7 +6256,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>12 m s⁻¹</a:t>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -6403,7 +6403,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>12 m s⁻¹</a:t>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -6623,7 +6623,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>12 m s⁻¹</a:t>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -6843,7 +6843,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>12 m s⁻¹</a:t>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
@@ -7594,7 +7594,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>8 m s⁻¹</a:t>
+              <a:t>8 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7602,7 +7602,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>20 m</a:t>
+              <a:t>20 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7839,7 +7839,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>8 m s⁻¹</a:t>
+              <a:t>8 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7847,7 +7847,7 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>20 m</a:t>
+              <a:t>20 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
