@@ -467,8 +467,8 @@ impl<'db> Build<'db> {
     /// numbering group's common tree is: its base build ([`Build::base`])
     /// with [`Build::untargeted`] set. Nothing of it may depend on a
     /// format, so its target is fixed, PDF, and every target of a variant
-    /// shares it: the common tree, which goes no further than Select, is
-    /// one for every format.
+    /// whose common tree needs it shares it
+    /// ([`crate::variants::common::common_build`]).
     pub fn without_target_overlays(self, db: &'db dyn Db) -> Self {
         let base = self.base(db);
         if base.untargeted(db) {

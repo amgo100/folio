@@ -16,12 +16,13 @@
 //! hides.
 //!
 //! SPEC §6.1 styles the common tree without target overlays, so that
-//! format-specific rules cannot change shared numbering: each variant's
-//! tree is the one its build styled without its target's overlays selects
-//! ([`Build::without_target_overlays`]). A variant to which no target
-//! overlay applies ([`has_target_overlays`]) is styled the same either
-//! way, so its tree is the one its own build selects, and the common tree
-//! reuses that build's Style and Select results.
+//! format-specific rules cannot change shared numbering. A build to which
+//! no target overlay applies ([`has_target_overlays`]) is styled the same
+//! either way, so each variant's tree is the one its own build selects
+//! where none applies to it, else its PDF build where none applies there,
+//! and only else a build styled without them
+//! ([`Build::without_target_overlays`]); [`common_build`] picks it. The
+//! common tree reuses the Style and Select results of the builds it picks.
 
 use std::collections::{HashMap, HashSet};
 
