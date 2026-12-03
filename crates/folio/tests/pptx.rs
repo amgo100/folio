@@ -1112,3 +1112,47 @@ fn a_footer_s_look_and_missing_fields_are_warned_of() {
     let slide = part(&parts, "ppt/slides/slide1.xml");
     assert!(slide.contains("<a:t>x</a:t>"), "{slide}");
 }
+
+#[test]
+fn a_header_and_body_template_is_grouped_shapes() {
+    // SPEC §5.3: an element shown with a template of a header and a body
+    // is grouped shapes, its box and its header's, with their fills and
+    // borders, placed where layout puts it.
+    let styles = format!(
+        "{MASTER}\nexample {{ padding: 3mm 4mm; border-left: 1.5pt solid #1f5fa8; \
+         background: #e8eef7; }}\n\
+         example header {{ background: #1f5fa8; color: #ffffff; }}\n\
+         render example {{ header: row(strong(term() \" \" counter())); \
+         body: slot(statement) slot(solution); }}\n"
+    );
+    let world = world(
+        &styles,
+        "#element example() {\n  kind: block\n  body: slots(statement: blocks, solution: blocks)\n  \
+         counter: auto\n  ref-key: \"example\"\n  words: (en: \"Example\")\n}\n\n\
+         == Motion\n\nBefore.\n\n\
+         #example[\n  #statement[A ball is dropped.]\n  #solution[Use the equations of motion.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<p:grpSp>"), "{slide}");
+    assert!(
+        slide.contains(r#"name="project.example""#) || slide.contains(r#"name="example""#),
+        "{slide}"
+    );
+    // The header's text and fill, and the body's text, fill and left border.
+    let group = &slide[slide.find("<p:grpSp>").unwrap()..slide.find("</p:grpSp>").unwrap()];
+    assert!(group.contains("Example 1"), "{group}");
+    assert!(group.contains("A ball is dropped."), "{group}");
+    assert!(group.contains("Use the equations of motion."), "{group}");
+    assert!(group.contains(r#"<a:srgbClr val="E8EEF7"/>"#), "{group}");
+    assert!(group.contains(r#"<a:srgbClr val="1F5FA8"/>"#), "{group}");
+    assert!(group.contains(r#"<a:prstGeom prst="line">"#), "{group}");
+    // None of it is in the body placeholder.
+    let body = &slide[..slide.find("<p:grpSp>").unwrap()];
+    assert!(!body.contains("A ball is dropped."), "{body}");
+    assert!(body.contains("Before."), "{body}");
+    assert!(
+        !messages.iter().any(|m| m.contains("example")),
+        "{messages:?}"
+    );
+}

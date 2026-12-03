@@ -140,6 +140,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         step: None,
         parents: HashMap::new(),
         hiding: 0,
+        grouping: false,
         owners: None,
         away: Vec::new(),
         pieces: Vec::new(),
@@ -669,6 +670,11 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
             }
         }
     };
+    let outline_scheme = |color: &mut Color| {
+        let mut some = Some(*color);
+        scheme(&mut some);
+        *color = some.unwrap_or(*color);
+    };
     scheme(&mut deck.master.background);
     scheme(&mut deck.master.title.color);
     scheme(&mut deck.master.body.color);
@@ -689,6 +695,18 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
                                 body(text);
                             }
                         }
+                    }
+                }
+                Shape::Group { panels, lines, .. } => {
+                    for panel in panels {
+                        body(&mut panel.body);
+                        scheme(&mut panel.fill);
+                        if let Some(outline) = &mut panel.outline {
+                            outline_scheme(&mut outline.color);
+                        }
+                    }
+                    for line in lines {
+                        outline_scheme(&mut line.outline.color);
                     }
                 }
                 _ => {}
@@ -1608,6 +1626,9 @@ struct Cx<'a> {
     parents: HashMap<Location, Location>,
     /// How deep the blocks being written lie inside a block a step hides.
     hiding: u32,
+    /// Whether the blocks being written are those of grouped shapes, in
+    /// which a template's row is a line of text, its cells side by side.
+    grouping: bool,
     /// While the slide's body is written, the block each of its paragraphs
     /// is the content of, whose box measures it (SPEC §11.3).
     owners: Option<Vec<Location>>,
@@ -1725,6 +1746,102 @@ enum FreeKind {
         alt: String,
         provenance: ProvenanceId,
     },
+    /// An element shown with a template of a header and a body (SPEC
+    /// §5.3): grouped shapes, the element's box with its body's text and
+    /// the header's box above it.
+    Group(Box<Grouped>),
+}
+
+/// What [`FreeKind::Group`] holds.
+struct Grouped {
+    /// What the element is, which names the group.
+    name: String,
+    /// The header's text and look.
+    header: (TextBody, Look),
+    /// The body's text and the element's look.
+    body: (TextBody, Look),
+}
+
+/// How a block's box looks: its background, borders and padding, in EMU.
+#[derive(Debug, Clone, Default)]
+struct Look {
+    fill: Option<Color>,
+    /// Top, right, bottom, left.
+    borders: [Option<folio_ooxml::deck::Outline>; 4],
+    /// Left, top, right, bottom.
+    padding: [i64; 4],
+}
+
+impl Look {
+    fn of(props: &Properties, block: &TextBlock) -> Self {
+        let boxed = folio_core::layout::BlockBox::of(
+            &block.style,
+            props,
+            block.span,
+            Abs::zero(),
+            Abs::zero(),
+        );
+        let solid = |paint: &folio_component::Paint| match paint {
+            folio_component::Paint::Solid(c) => Color::Rgb(Rgb(c.r, c.g, c.b)),
+        };
+        let outline = |side: &Option<folio_component::Stroke>| {
+            side.as_ref().map(|s| folio_ooxml::deck::Outline {
+                color: solid(&s.paint),
+                width: emu(s.thickness),
+            })
+        };
+        let b = &boxed.border;
+        let p = &boxed.padding;
+        Self {
+            fill: boxed.background.as_ref().map(solid),
+            borders: [
+                outline(&b.top),
+                outline(&b.right),
+                outline(&b.bottom),
+                outline(&b.left),
+            ],
+            padding: [emu(p.left), emu(p.top), emu(p.right), emu(p.bottom)],
+        }
+    }
+
+    /// A panel of this look at `frame`, with its text, its top inset
+    /// raised by `above`; borders that are not alike on all four sides
+    /// are lines along its edges.
+    fn panel(
+        &self,
+        frame: Frame,
+        above: i64,
+        body: TextBody,
+        lines: &mut Vec<folio_ooxml::deck::Line>,
+    ) -> folio_ooxml::deck::Panel {
+        let [top, right, bottom, left] = self.borders;
+        let whole = (top.is_some() && [right, bottom, left].iter().all(|s| *s == top))
+            .then_some(top)
+            .flatten();
+        if whole.is_none() {
+            let (x0, y0) = (frame.x, frame.y);
+            let (x1, y1) = (frame.x + frame.width, frame.y + frame.height);
+            let edges = [
+                (top, (x0, y0), (x1, y0)),
+                (right, (x1, y0), (x1, y1)),
+                (bottom, (x0, y1), (x1, y1)),
+                (left, (x0, y0), (x0, y1)),
+            ];
+            for (side, from, to) in edges {
+                if let Some(outline) = side {
+                    lines.push(folio_ooxml::deck::Line { from, to, outline });
+                }
+            }
+        }
+        let [l, t, r, b] = self.padding;
+        folio_ooxml::deck::Panel {
+            frame,
+            fill: self.fill,
+            outline: whole,
+            insets: [l, t + above, r, b],
+            body,
+        }
+    }
 }
 
 impl<'a> Cx<'a> {
@@ -1883,6 +2000,37 @@ impl<'a> Cx<'a> {
         {
             return;
         }
+        if self.grouping && is_row(block) {
+            // A template's row in grouped shapes: its cells' text on one
+            // line, a space between them.
+            let mut line: Option<Paragraph> = None;
+            for child in &block.children {
+                let TextFlow::Block(cell) = child else {
+                    continue;
+                };
+                let mut cell_body = TextBody::default();
+                self.block(cell, base, fonts, depth, &mut cell_body, free, lists);
+                for paragraph in cell_body.paragraphs {
+                    match &mut line {
+                        None => line = Some(paragraph),
+                        Some(line) => {
+                            if let Some(last) = line.runs.last().cloned() {
+                                line.runs.push(DeckRun {
+                                    text: " ".into(),
+                                    ..last
+                                });
+                            }
+                            line.hidden &= paragraph.hidden;
+                            line.runs.extend(paragraph.runs);
+                        }
+                    }
+                }
+            }
+            if let Some(line) = line {
+                self.push(body, line, block.location);
+            }
+            return;
+        }
         if let Some(TableRole::Grid { header_rows }) = &block.table {
             // A hidden table keeps its place by being left off the slide.
             if self.hiding > 0 {
@@ -1949,6 +2097,26 @@ impl<'a> Cx<'a> {
                 return;
             }
             _ => {}
+        }
+        // An element shown with a template of a header and a body: grouped
+        // shapes (SPEC §5.3).
+        if block.part.is_none()
+            && matches!(
+                self.mappings.and_then(|m| m.get(&block.location)),
+                None | Some(Mapping::Template(folio_component::ExportClass::HeaderBody))
+            )
+            && let Some(header) = self.grouped_header(block)
+        {
+            if self.hiding > 0 {
+                self.away.push(block.location);
+            } else {
+                let kind = self.group(block, header, fonts, free);
+                free.push(Free {
+                    location: block.location,
+                    kind,
+                });
+            }
+            return;
         }
         let element = block.element.name.as_str();
         let item = block.part.is_none()
@@ -2028,6 +2196,81 @@ impl<'a> Cx<'a> {
                 },
             });
         }
+    }
+
+    /// The header of an element's block that its template gives a header
+    /// and a body, which goes to PowerPoint as grouped shapes; `None`
+    /// where it has no header, the header is the slide's title, or the
+    /// template places a grid, which goes as a table.
+    fn grouped_header(&self, block: &'a TextBlock) -> Option<&'a TextBlock> {
+        // A grid, not a template's row, makes a template's class a grid's.
+        fn holds_grid(block: &TextBlock) -> bool {
+            block.children.iter().any(|c| match c {
+                TextFlow::Block(b) => {
+                    (matches!(b.table, Some(TableRole::Grid { .. })) && !is_row(b)) || holds_grid(b)
+                }
+                TextFlow::Paragraph(_) => false,
+            })
+        }
+        let header = block.children.iter().find_map(|c| match c {
+            TextFlow::Block(b)
+                if b.location == block.location
+                    && b.part.as_ref().map(|p| p.as_str())
+                        == Some(folio_core::style::HEADER_PART) =>
+            {
+                Some(b)
+            }
+            _ => None,
+        })?;
+        let title = self.title_part.is_some_and(|t| std::ptr::eq(t, header));
+        (!title && !holds_grid(block)).then_some(header)
+    }
+
+    /// The grouped shapes of an element shown with a template of a header
+    /// and a body: the header's text, and everything else the element
+    /// holds as the body's, each formatted directly as a table cell's is.
+    fn group(
+        &mut self,
+        block: &'a TextBlock,
+        header: &'a TextBlock,
+        fonts: &ThemeFonts,
+        free: &mut Vec<Free>,
+    ) -> FreeKind {
+        let base = TextStyle::default();
+        // The group's paragraphs are not the slide body's, and a list
+        // item's marker waits for a paragraph of the body.
+        let owners = self.owners.take();
+        let pending = self.pending.take();
+        let grouping = std::mem::replace(&mut self.grouping, true);
+        let mut head = TextBody::default();
+        let mut body = TextBody::default();
+        for child in &block.children {
+            match child {
+                TextFlow::Block(b) if std::ptr::eq(b, header) => {
+                    self.block(b, &base, fonts, 0, &mut head, free, true);
+                }
+                TextFlow::Block(b) => self.block(b, &base, fonts, 0, &mut body, free, true),
+                TextFlow::Paragraph(index) => {
+                    let paragraph = &self.collected.paragraphs[*index];
+                    let runs = self.runs(paragraph, &base, fonts, None, free);
+                    if !runs.is_empty() {
+                        let hidden = runs.iter().all(|r| r.style.hidden);
+                        body.paragraphs.push(Paragraph {
+                            hidden,
+                            ..Paragraph::new(runs)
+                        });
+                    }
+                }
+            }
+        }
+        self.owners = owners;
+        self.pending = pending;
+        self.grouping = grouping;
+        FreeKind::Group(Box::new(Grouped {
+            name: block.element.name.to_string(),
+            header: (head, Look::of(self.props, header)),
+            body: (body, Look::of(self.props, block)),
+        }))
     }
 
     /// A component's output for the instance whose block is `owner`: its
@@ -2838,6 +3081,7 @@ fn place(
         sharing.entry(item.location).or_insert((0, 0)).0 += 1;
     }
     for (i, item) in free.into_iter().enumerate() {
+        let location = item.location;
         let cell = Frame {
             y: area.y + share * i as i64,
             height: share,
@@ -2888,6 +3132,44 @@ fn place(
                 };
                 slide.shapes.push(Shape::Table { frame, table });
             }
+            FreeKind::Group(grouped) => {
+                let Grouped {
+                    name,
+                    header: (head, head_look),
+                    body: (body, body_look),
+                } = *grouped;
+                // The header's box is the first box of the element's own
+                // that layout sets inside it; without a layout, a quarter
+                // of the place it is given.
+                let (frame, header_frame) = match laid {
+                    Some((frame, _, fragment)) => (
+                        frame,
+                        inner_box(fragment, location, folio_component::Point::zero()).map(
+                            |(at, size)| Frame {
+                                x: frame.x + emu(at.x),
+                                y: frame.y + emu(at.y),
+                                width: emu(size.width),
+                                height: emu(size.height),
+                            },
+                        ),
+                    ),
+                    None => (cell, None),
+                };
+                let header_frame = header_frame.unwrap_or(Frame {
+                    height: frame.height / 4,
+                    ..frame
+                });
+                let mut lines = Vec::new();
+                let above = (header_frame.y + header_frame.height - frame.y).max(0);
+                let outer = body_look.panel(frame, above, body, &mut lines);
+                let top = head_look.panel(header_frame, 0, head, &mut lines);
+                slide.shapes.push(Shape::Group {
+                    frame,
+                    name,
+                    panels: vec![outer, top],
+                    lines,
+                });
+            }
             FreeKind::Laid { alt, provenance } => {
                 match laid.and_then(|(frame, _, fragment)| {
                     render.export(fragment, &alt).map(|image| (frame, image))
@@ -2920,6 +3202,30 @@ fn place(
             }
         }
     }
+}
+
+/// Whether a block is a template's `row`, which the text stage sets as a
+/// grid of one row.
+fn is_row(block: &TextBlock) -> bool {
+    matches!(block.table, Some(TableRole::Grid { .. }))
+        && block.part.as_ref().is_some_and(|p| p.as_str() == "row")
+}
+
+/// The first box inside `fragment`, depth first, of the instance at
+/// `location`, and where it is from the fragment's origin: the box of a
+/// part of the element whose box `fragment` is.
+fn inner_box(
+    fragment: &Fragment,
+    location: Location,
+    origin: folio_component::Point,
+) -> Option<(folio_component::Point, folio_component::Size)> {
+    fragment.items.iter().find_map(|(at, item)| match item {
+        FragmentItem::Group(group) if group.location() == location => {
+            Some((origin + *at, group.size))
+        }
+        FragmentItem::Group(group) => inner_box(group, location, origin + *at),
+        _ => None,
+    })
 }
 
 /// Sizes a table's columns and rows as layout set its cells: each track
@@ -3195,6 +3501,11 @@ mod samples {
                                 body(text);
                             }
                         }
+                    }
+                }
+                Shape::Group { panels, .. } => {
+                    for panel in panels {
+                        body(&mut panel.body);
                     }
                 }
             }
