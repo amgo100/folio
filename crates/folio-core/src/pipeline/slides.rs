@@ -341,7 +341,7 @@ pub(crate) fn split(
         counters: plan.slides.iter().map(|_| Counter::new()).collect(),
         slides: &mut plan.slides,
     };
-    collect_elements(root, &mut numbering.elements);
+    collect_elements(root, &mut HashSet::new(), &mut numbering.elements);
     numbering.visit(&styled.root, None, 1, false);
     for (slide, counter) in numbering.slides.iter_mut().zip(&numbering.counters) {
         slide.steps = counter.highest;
@@ -492,30 +492,41 @@ pub struct StepState {
 }
 
 /// Every element of a document tree, by location.
-fn collect_elements<'a>(element: &'a Element, out: &mut HashMap<Location, &'a Element>) {
+fn collect_elements<'a>(
+    element: &'a Element,
+    seen: &mut HashSet<(usize, usize)>,
+    out: &mut HashMap<Location, &'a Element>,
+) {
     out.insert(element.location, element);
     for (_, value) in element.fields.iter() {
-        collect_value(value, out);
+        collect_value(value, seen, out);
     }
 }
 
 /// The elements a field's value holds: content, or content in arrays and
-/// dictionaries.
-fn collect_value<'a>(value: &'a crate::eval::Value, out: &mut HashMap<Location, &'a Element>) {
+/// dictionaries. A value shares its parts, and `a = (a, a)` forty times is
+/// a list of 2^40 items (#491), so each list and dictionary is looked at
+/// once, by its storage, in `seen`: the elements it holds are the same
+/// wherever it is (#928).
+fn collect_value<'a>(
+    value: &'a crate::eval::Value,
+    seen: &mut HashSet<(usize, usize)>,
+    out: &mut HashMap<Location, &'a Element>,
+) {
     match value {
         crate::eval::Value::Content(content) => {
             for child in crate::style::content_elements(content) {
-                collect_elements(child, out);
+                collect_elements(child, seen, out);
             }
         }
-        crate::eval::Value::Array(items) => {
+        crate::eval::Value::Array(items) if seen.insert((items.storage(), items.len())) => {
             for item in items.iter() {
-                collect_value(item, out);
+                collect_value(item, seen, out);
             }
         }
-        crate::eval::Value::Dict(dict) => {
+        crate::eval::Value::Dict(dict) if seen.insert((dict.storage(), dict.len())) => {
             for (_, item) in dict.iter() {
-                collect_value(item, out);
+                collect_value(item, seen, out);
             }
         }
         _ => {}
