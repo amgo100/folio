@@ -2065,8 +2065,15 @@ impl Collector<'_> {
         };
         let outer = std::mem::replace(&mut out.within, within);
         let reserved = self.check_reserve(element, node);
+        // A quotation mark waiting before the element is written by its
+        // first text, at its start, but is not what it shows.
+        let quoted = out.quote.is_some();
         let start = out.text.len();
         self.inline_instance(element, node, out, anchored);
+        let start = match out.text[start..].chars().next() {
+            Some(mark) if quoted => start + mark.len_utf8(),
+            _ => start,
+        };
         // A dynamic element keeps the box `reserve` gives it, which what it
         // shows may not fill (SPEC §10.5).
         if let Some(reserved) = reserved {
@@ -2431,8 +2438,11 @@ impl Collector<'_> {
         node: &StyledNode,
     ) -> Option<crate::runtime::Reserved> {
         let style = &node.style;
-        // A fast path: only a component's element is dynamic.
-        if element.name.namespace.is_none() {
+        // A fast path: only a component's element with a runtime behaviour
+        // is dynamic.
+        if element.name.namespace.is_none()
+            || !crate::runtime::is_dynamic(self.db, self.project, element)
+        {
             return None;
         }
         let reserve = style.value(self.props, builtin_id!("reserve"));
@@ -2505,13 +2515,17 @@ impl Collector<'_> {
         reserved: &crate::runtime::Reserved,
     ) {
         // An element that shows nothing keeps no box.
-        if out.text.len() == start {
+        if out.text.len() <= start {
             return;
         }
+        // What it shows, measured where it is only text: the width of an
+        // object in it (a formula, an image) is not known here, so then no
+        // width is kept.
         let shown = self.measure_shown(element, node, out, start);
-        let width = reserved
-            .width
-            .map_or(Abs::zero(), |w| (w - shown).max(Abs::zero()));
+        let width = match (reserved.width, shown) {
+            (Some(w), Some(shown)) => (w - shown).max(Abs::zero()),
+            _ => Abs::zero(),
+        };
         let size = match node.style.value(self.props, builtin_id!("font-size")) {
             Some(Value::Length(size)) => *size,
             _ => Abs::pt(11.0),
@@ -2520,7 +2534,9 @@ impl Collector<'_> {
         if width <= Abs::zero() && height <= Abs::zero() {
             return;
         }
-        out.flush_quote(Some(OBJECT));
+        // A quotation mark the shown text ends with takes its form as at the
+        // end of text, not from the space after it.
+        out.flush_quote(None);
         let at = out.text.len();
         out.text.push(OBJECT);
         out.objects.push(TextObject {
@@ -2542,15 +2558,22 @@ impl Collector<'_> {
     }
 
     /// The width of the text of `out` from `start`, set in the styles of
-    /// its pieces: what a dynamic element shows. Its objects take no
-    /// width here.
+    /// its pieces: what a dynamic element shows, on one line. `None` where
+    /// it holds an object, whose width the text stage does not know.
     fn measure_shown(
         &mut self,
         element: &Element,
         node: &StyledNode,
         out: &Builder,
         start: usize,
-    ) -> Abs {
+    ) -> Option<Abs> {
+        if out
+            .pieces
+            .iter()
+            .any(|p| p.range.end > start && p.kind != PieceKind::Text)
+        {
+            return None;
+        }
         let before = self.pending.len();
         let markers = std::mem::take(&mut self.markers);
         self.open(&node.style, element, None);
@@ -2572,10 +2595,12 @@ impl Collector<'_> {
         self.blocks.pop();
         self.markers = markers;
         let measured: Vec<CollectedParagraph> = self.pending.drain(before..).collect();
-        self.widths(&measured)
-            .into_iter()
-            .next()
-            .unwrap_or(Abs::zero())
+        Some(
+            self.widths(&measured)
+                .into_iter()
+                .next()
+                .unwrap_or(Abs::zero()),
+        )
     }
 
     /// The widths of `texts`, each collected as a paragraph in the style of

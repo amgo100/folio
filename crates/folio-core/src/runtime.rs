@@ -511,6 +511,19 @@ const MAX_RENDERINGS: usize = 256;
 /// `None` for an element that is not dynamic or whose text does not depend
 /// on its values. States change paint only (§3.5), so one rendering
 /// stands for every state.
+/// Whether `element` is dynamic: whether its component gives it a runtime
+/// behaviour (SPEC §10.5).
+pub(crate) fn is_dynamic(db: &dyn Db, project: crate::db::Project, element: &Element) -> bool {
+    let Some(namespace) = element.name.namespace.as_ref() else {
+        return false;
+    };
+    component_host(db, project).as_ref().is_some_and(|host| {
+        host.components()
+            .find(|c| &c.manifest.namespace() == namespace)
+            .is_some_and(|c| c.runtime(element.name.name.as_str()).is_some())
+    })
+}
+
 pub(crate) fn renderings(
     db: &dyn Db,
     project: crate::db::Project,
