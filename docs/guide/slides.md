@@ -418,13 +418,10 @@ a PowerPoint deck show its last frame.
 - **No live presentations yet.** `folio present` answers "not yet
   supported", and a `live` target warns that it presents nothing. Timers,
   controls and live regions show their fallbacks.
-- **A slider warns in PowerPoint.** Its value reaches PowerPoint as an
-  inline formula, with the warning "PowerPoint gets inline formulas as
-  their reading" (#969). The `explore` example writes its slides as PDF
-  only for this reason.
 - **Inline formulas in PowerPoint** are written as their reading, in
   italics, with a warning; display formulas are pictures. PowerPoint
-  gets editable equations later.
+  gets editable equations later. A quantity or number alone (`#qty`,
+  `#num`, a control's value) is plain text there, with no warning.
 - **PDF slides do not fit their text.** Text too long for a slide goes on
   to another page of its master, with a `page-overflow` warning.
 - **PDF slides do not use the layouts' areas.** The PDF sets the title

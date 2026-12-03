@@ -125,6 +125,55 @@ impl Quantity {
         Row::new(out)
     }
 
+    /// The quantity as plain text, as [`Quantity::lower`] sets it, for an
+    /// output that has no formulas, such as a PowerPoint text run: numbers
+    /// in the format, a power of ten as `×10³`, an uncertainty after `±`,
+    /// and a unit after a thin space with its powers in superscript digits
+    /// (`9.81 m s⁻²`).
+    pub fn plain_text(&self, format: &NumberFormat) -> EcoString {
+        let mut out = EcoString::new();
+        if let Some(value) = &self.value {
+            match &self.pm {
+                None => value.plain_text(format, &mut out),
+                Some(pm) => {
+                    let shared = value.exponent.filter(|_| value.exponent == pm.exponent);
+                    let strip = |n: &Number| Number {
+                        exponent: if shared.is_some() { None } else { n.exponent },
+                        ..n.clone()
+                    };
+                    let bracket = shared.is_some() || self.unit.is_some();
+                    if bracket {
+                        out.push('(');
+                    }
+                    strip(value).plain_text(format, &mut out);
+                    out.push_str(" ± ");
+                    strip(pm).plain_text(format, &mut out);
+                    if bracket {
+                        out.push(')');
+                    }
+                    if let Some(exponent) = shared {
+                        plain_power_of_ten(exponent, &mut out);
+                    }
+                }
+            }
+        }
+        if let Some(unit) = &self.unit {
+            if self.value.is_some() && !unit.is_angle() {
+                out.push(THIN_SPACE);
+            }
+            for (i, factor) in unit.factors.iter().enumerate() {
+                if i > 0 {
+                    out.push(THIN_SPACE);
+                }
+                out.push_str(&factor.symbol);
+                if factor.power != 1 {
+                    superscript(factor.power, &mut out);
+                }
+            }
+        }
+        out
+    }
+
     /// A compact description, as [`Formula::repr`](crate::Formula::repr)
     /// writes it: `qty(9.81, pm: 0.02, unit: "m s^-2")`.
     pub(crate) fn write_repr(&self, out: &mut String) {
@@ -660,6 +709,18 @@ impl Number {
         out
     }
 
+    /// The number as plain text: a minus sign, the mantissa and its power
+    /// of ten (`−6.02×10²³`).
+    fn plain_text(&self, format: &NumberFormat, out: &mut EcoString) {
+        if self.negative {
+            out.push(MINUS);
+        }
+        out.push_str(&self.format_mantissa(format));
+        if let Some(exponent) = self.exponent {
+            plain_power_of_ten(exponent, out);
+        }
+    }
+
     /// The nodes of the number: a minus sign, the mantissa as one number,
     /// and its power of ten.
     fn lower(&self, format: &NumberFormat, span: Span, out: &mut Vec<Node>) {
@@ -724,6 +785,23 @@ pub(crate) fn group_frac(digits: &str, format: &NumberFormat, out: &mut EcoStrin
 }
 
 /// `× 10ⁿ`.
+/// A power of ten as plain text: `×10⁻³`.
+fn plain_power_of_ten(exponent: i32, out: &mut EcoString) {
+    out.push_str("×10");
+    superscript(exponent, out);
+}
+
+/// An integer in superscript digits: `⁻¹`.
+fn superscript(n: i32, out: &mut EcoString) {
+    const DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    if n < 0 {
+        out.push('⁻');
+    }
+    for b in n.unsigned_abs().to_string().bytes() {
+        out.push(DIGITS[usize::from(b - b'0')]);
+    }
+}
+
 fn power_of_ten(exponent: i32, span: Span, out: &mut Vec<Node>) {
     out.push(Node::symbol('×', span));
     out.push(Node::Attach(Arc::new(Attach {
@@ -1090,6 +1168,39 @@ mod tests {
 
     fn num(text: &str) -> Number {
         Number::parse(text).unwrap()
+    }
+
+    #[test]
+    fn plain_text_as_lower_sets_it() {
+        let q = |value: Option<&str>, pm: Option<&str>, unit: Option<&str>| Quantity {
+            value: value.map(num),
+            pm: pm.map(num),
+            unit: unit.map(|u| Unit::parse(u).unwrap()),
+            span: Span::detached(),
+        };
+        let text = |q: Quantity| q.plain_text(&NumberFormat::POINT).to_string();
+        assert_eq!(text(q(Some("12"), None, Some("m"))), "12\u{2009}m");
+        assert_eq!(
+            text(q(Some("9.81"), None, Some("m s^-2"))),
+            "9.81\u{2009}m\u{2009}s⁻²"
+        );
+        assert_eq!(text(q(Some("0.5"), None, None)), "0.5");
+        assert_eq!(text(q(Some("-6.02e23"), None, None)), "−6.02×10²³");
+        assert_eq!(text(q(Some("45"), None, Some("deg"))), "45°");
+        assert_eq!(text(q(None, None, Some("kg"))), "kg");
+        assert_eq!(
+            text(q(Some("9.81"), Some("0.02"), Some("m s^-2"))),
+            "(9.81 ± 0.02)\u{2009}m\u{2009}s⁻²"
+        );
+        assert_eq!(
+            text(q(Some("1.2e3"), Some("0.1e3"), None)),
+            "(1.2 ± 0.1)×10³"
+        );
+        assert_eq!(text(q(Some("12345.5"), None, None)), "12\u{202f}345.5");
+        assert_eq!(
+            q(Some("0.5"), None, None).plain_text(&NumberFormat::COMMA).as_str(),
+            "0,5"
+        );
     }
 
     #[test]

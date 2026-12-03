@@ -380,6 +380,39 @@ fn steps_split_into_slides() {
     }
 }
 
+/// A quantity alone, `#qty` and `#num` in text and the value a control's
+/// fallback shows, is upright text in PowerPoint, as it reads, with no
+/// warning; a formula that holds more is its reading, with one (D-969-1).
+#[test]
+fn quantities_are_text() {
+    let deck = world(
+        MASTER,
+        "#slide[\n  == Quantities\n\n  A ball falls at #qty(9.81, \"m s^-2\") for #num(0.5) s.\n\n  \
+         #slider(\"mass\", label: [Mass], min: 0, max: 2, step: 0.5, value: 1, unit: \"kg\")\n]\n",
+    );
+    let (parts, messages) = compile(&deck);
+    assert!(
+        !messages.iter().any(|m| m.contains("inline formulas")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(
+        slide.contains("<a:t>9.81\u{2009}m\u{2009}s⁻²</a:t>"),
+        "{slide}"
+    );
+    assert!(slide.contains("<a:t>0.5</a:t>"), "{slide}");
+    assert!(slide.contains("<a:t>1\u{2009}kg</a:t>"), "{slide}");
+    assert!(!slide.contains(r#" i="1""#), "{slide}");
+
+    // A formula that holds more than a quantity keeps its reading.
+    let formula = world(MASTER, "== Speed\n\nWe find $v = qty(3, \"m s^-1\")$.\n");
+    let (_, messages) = compile(&formula);
+    assert!(
+        messages.iter().any(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
+}
+
 #[test]
 fn pauses_hide_the_rest_of_their_paragraph() {
     let world = world(
