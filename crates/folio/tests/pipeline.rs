@@ -186,8 +186,6 @@ fn an_edit_to_one_paragraph_reruns_only_what_depends_on_it() {
             // The top-level section that holds it is styled again by its
             // own query; the others keep their styled nodes (#647).
             ("styled_block", 1),
-            // What the edited block uses is looked at again (#967).
-            ("block_uses", 1),
             (STAGES, 1),
         ])
     );

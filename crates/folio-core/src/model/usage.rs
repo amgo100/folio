@@ -5,10 +5,10 @@
 //! to skip their walks of the whole tree when there is nothing to find
 //! (#967).
 //!
-//! Each top-level block is looked at by a query of its own, so that an
-//! edit looks again only at the blocks it changed, and the document's
-//! answer, the union of its blocks', stays equal across an edit that adds
-//! no new kind of element, so the queries that read it are not run again.
+//! The document model records it as it locates the tree, each block with
+//! the block, so that an edit looks again only at the blocks it changed;
+//! the document's answer stays equal across an edit that adds no new kind
+//! of element, so the queries that read it are not run again.
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -46,7 +46,23 @@ impl Uses {
             .any(|n| n.namespace.as_ref() == Some(namespace))
     }
 
-    fn extend(&mut self, other: &Uses) {
+    /// Records an element, and what its fields hold other than content,
+    /// which the document model locates element by element.
+    pub(crate) fn add_element(&mut self, element: &Element) {
+        if !self.names.contains(&element.name) {
+            // Cloned only when new.
+            self.names.insert(element.name.clone());
+        }
+        let mut walk = Walk::new(self);
+        for (_, value) in element.fields.iter() {
+            if !matches!(value, Value::Content(_)) {
+                walk.value(value);
+            }
+        }
+    }
+
+    /// Records what another uses.
+    pub(crate) fn extend(&mut self, other: &Uses) {
         self.names.extend(other.names.iter().cloned());
         self.refs |= other.refs;
     }
@@ -54,7 +70,9 @@ impl Uses {
 
 /// What the document tree of a variant and a version uses, before Select:
 /// a superset of what any build of it shows. `None` when the document
-/// could not be built.
+/// could not be built. The document model finds it as it locates the
+/// tree, each block of the document and of its sections with the block
+/// ([`super::tree`]), so an edit looks again only at the blocks it changed.
 #[salsa::tracked(returns(ref))]
 pub fn uses(
     db: &dyn Db,
@@ -63,45 +81,7 @@ pub fn uses(
     version: Option<Name>,
 ) -> Option<Arc<Uses>> {
     let doc = document(db, project, variant, version).as_ref()?;
-    let root = &doc.root;
-    let mut out = Uses::default();
-    out.names.insert(root.name.clone());
-    let mut blocks = Vec::new();
-    {
-        let mut walk = Walk::new(&mut out);
-        for (_, value) in root.fields.iter() {
-            // The document's blocks each by their own query; anything else
-            // in its fields here.
-            match value {
-                Value::Content(content) => {
-                    for node in content.nodes() {
-                        match node {
-                            Node::Element(block) => blocks.push(block),
-                            node => walk.node(node),
-                        }
-                    }
-                }
-                value => walk.value(value),
-            }
-        }
-    }
-    for block in blocks {
-        out.extend(block_uses(db, project, block.clone()));
-    }
-    Some(Arc::new(out))
-}
-
-/// What a block of the document uses.
-///
-/// It reads the project's sources first, for their durability, as
-/// `located` does: salsa reclaims the keys a query interns, once stale,
-/// only when it has read an input of low durability (#956).
-#[salsa::tracked(returns(ref))]
-fn block_uses(db: &dyn Db, project: Project, element: Element) -> Uses {
-    let _ = project.sources(db);
-    let mut out = Uses::default();
-    Walk::new(&mut out).element(&element);
-    out
+    Some(doc.uses.clone())
 }
 
 /// A walk of everything an element holds.
