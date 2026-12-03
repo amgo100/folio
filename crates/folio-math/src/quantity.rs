@@ -126,7 +126,7 @@ impl Quantity {
     }
 
     /// The quantity as plain text, as [`Quantity::lower`] sets it, for an
-    /// output that has no formulas, such as speaker notes: numbers in the
+    /// output that has neither formulas nor raised text: numbers in the
     /// format, a power of ten as `×10³`, an uncertainty after `±`, and a
     /// unit with its powers in superscript digits (`9.81 m s⁻²`). Its
     /// spaces do not break, as the formula does not: a narrow no-break
