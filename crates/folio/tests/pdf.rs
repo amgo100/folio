@@ -2490,3 +2490,46 @@ fn step_pages_keep_each_slide_in_the_structure() {
 ";
     assert!(tree.contains(slide), "{tree}");
 }
+
+/// A table on a slide of several steps keeps the deck's PDF/UA-1 claim: a
+/// step page that is a copy is an artifact as a whole, its region drawn
+/// in no structure node, so the table is tagged once, on its last step
+/// (SPEC §10.4, §11.1, #942).
+#[test]
+fn a_table_on_a_stepped_slide_keeps_pdf_ua_1() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "slide-master \"L\" { slide-size: 16:9; }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Tables on steps])\n\n#slide[\n  == A table\n\n\
+             #grid(column-tracks: (auto, 1fr))[\n    | a | b |\n    |---|---|\n    | 1 | 2 |\n  ]\n\n\
+             #uncover(\"2\")[Then this.]\n]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build_variant(&world, Some(&Name::new("slides").unwrap()));
+    assert!(
+        !diagnostics.iter().any(|d| d.message.contains("PDF/UA-1")),
+        "{diagnostics:#?}"
+    );
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert_eq!(
+        tree.matches("Table").count(),
+        1,
+        "the table is tagged once: {tree}"
+    );
+    assert!(
+        tree.contains("TR") && tree.contains("TH") && tree.contains("TD"),
+        "{tree}"
+    );
+}

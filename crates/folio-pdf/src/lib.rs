@@ -1784,7 +1784,10 @@ impl Writer<'_> {
         }
         for (offset, item) in page.items.iter() {
             match item {
-                FragmentItem::Group(region) => {
+                // A region that is a copy, such as a deck's step page whose
+                // content a later step shows again (SPEC §10.4), is an
+                // artifact as a whole (#942).
+                FragmentItem::Group(region) if !region.artifact => {
                     self.fragment(surface, region, *offset, Tagger::TOP);
                 }
                 other => self.item(surface, other, *offset, Tagger::TOP),
