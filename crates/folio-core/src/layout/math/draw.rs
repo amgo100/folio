@@ -66,11 +66,26 @@ pub(super) fn drawings(
     let cache = db.layout_cache();
     for (location, drawing) in wanted {
         db.unwind_if_revision_cancelled();
-        let mut label = |index: usize| {
-            let paragraph: &TextParagraph = text.paragraphs.get(index)?;
-            set_alone(paragraph, props, &mut metrics, &maths, cache)
-        };
-        let (laid, problems) = lay_out(drawing, &mut label);
+        // Its labels set, whose lines come from the line-break cache; the
+        // drawing is laid out again only where they or it changed (SPEC
+        // §9.4).
+        let labels: Vec<(usize, Option<Alone>)> = drawing_labels(drawing)
+            .map(|index| {
+                let paragraph: Option<&TextParagraph> = text.paragraphs.get(index);
+                let alone =
+                    paragraph.and_then(|p| set_alone(p, props, &mut metrics, &maths, cache));
+                (index, alone)
+            })
+            .collect();
+        let (laid, problems) = cache.drawing(drawing, labels.clone(), || {
+            let mut label = |index: usize| {
+                labels
+                    .iter()
+                    .find(|(i, _)| *i == index)
+                    .and_then(|(_, alone)| alone.clone())
+            };
+            lay_out(drawing, &mut label)
+        });
         for problem in problems {
             diag::report(db, problem);
         }
@@ -83,22 +98,27 @@ pub(super) fn drawings(
 /// set on lines of their own, so the lines the `lines` query breaks them
 /// into at the body's width are not reported.
 pub(in crate::layout) fn label_paragraphs(text: &Text) -> HashSet<usize> {
-    let mut out = HashSet::new();
-    for paragraph in &text.paragraphs {
-        for drawing in paragraph
-            .objects
-            .iter()
-            .filter_map(|o| o.drawing.as_deref())
-        {
-            for item in &drawing.items {
-                out.extend(item.label.as_ref().map(|l| l.paragraph));
-                if let DrawKind::Axis { ticks, .. } = &item.kind {
-                    out.extend(ticks.iter().filter_map(|(_, p)| *p));
-                }
-            }
-        }
-    }
-    out
+    text.paragraphs
+        .iter()
+        .flat_map(|p| p.objects.iter().filter_map(|o| o.drawing.as_deref()))
+        .flat_map(drawing_labels)
+        .collect()
+}
+
+/// The paragraphs of a drawing's labels, by index, in the drawing's order:
+/// its primitives' labels and its axes' tick labels.
+fn drawing_labels(drawing: &TextDrawing) -> impl Iterator<Item = usize> + '_ {
+    drawing.items.iter().flat_map(|item| {
+        let ticks = match &item.kind {
+            DrawKind::Axis { ticks, .. } => ticks.iter().filter_map(|(_, p)| *p).collect(),
+            _ => Vec::new(),
+        };
+        item.label
+            .as_ref()
+            .map(|l| l.paragraph)
+            .into_iter()
+            .chain(ticks)
+    })
 }
 
 /// A label set, waiting for its place.

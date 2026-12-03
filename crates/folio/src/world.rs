@@ -932,6 +932,13 @@ impl World {
         self.nodes.span(id)
     }
 
+    /// How often the world's layout cache had a drawing laid out (SPEC
+    /// §9.4): `hits` the drawings it reused, `misses` those it laid out.
+    pub fn drawing_stats(&self) -> folio_core::layout::Stats {
+        use folio_core::db::Db;
+        self.db.layout_cache().drawing_stats()
+    }
+
     /// The variants and targets the manifest declares, in declaration order:
     /// every target of every variant. A project without variants is built
     /// once, for PDF.

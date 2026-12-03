@@ -17,12 +17,16 @@ use folio_math::layout::{DisplayMath, InlineMath, MathFont, MathOptions, SetText
 use folio_syntax::Span;
 use folio_text::{Glyph, Lang, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
+use super::flow::Alone;
 use super::grid::{GridKey, GridLayout};
+use super::math::LaidImage;
 use super::paragraph::{
     LineSlot, Measures, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
     SegmentMetrics, hyphen_glyphs, layout_paragraph, measure_paragraph,
 };
+use crate::diag::Diagnostic;
 use crate::hash::Fx;
+use crate::text::TextDrawing;
 
 /// How many calls of [`Cache::layout_all`] a paragraph's lines are kept
 /// without being asked for.
@@ -78,7 +82,23 @@ pub struct Cache {
     /// Grids laid out (SPEC §7.4), by what their layout depends on (#831),
     /// forgotten like paragraphs.
     grids: GridMemo,
+    /// Drawings laid out (SPEC §9.4), each as a unit, by the drawing and
+    /// its labels set, forgotten like paragraphs.
+    drawings: Mutex<HashMap<DrawingKey, (LaidDrawing, u64)>>,
+    drawing_hits: AtomicU64,
+    drawing_misses: AtomicU64,
 }
+
+/// A drawing and its labels set on their own lines, by the index of their
+/// paragraphs: what its layout depends on.
+#[derive(Clone, Eq, PartialEq, Hash)]
+struct DrawingKey {
+    drawing: TextDrawing,
+    labels: Vec<(usize, Option<Alone>)>,
+}
+
+/// A drawing laid out, with the warnings its layout gives.
+pub(super) type LaidDrawing = (LaidImage, Vec<Diagnostic>);
 
 /// Grids laid out, by a fingerprint of their keys, each with the clock
 /// when it was last asked for.
@@ -386,6 +406,7 @@ impl Cache {
             lock(&self.numbers).retain(|_, (_, used)| *used + MAX_AGE >= now);
             lock(&self.math_fonts).retain(|_, (_, used)| *used + MAX_AGE >= now);
             lock(&self.measures).retain(|_, (_, used)| *used + MAX_AGE >= now);
+            lock(&self.drawings).retain(|_, (_, used)| *used + MAX_AGE >= now);
             let mut grids = lock(&self.grids);
             for bucket in grids.values_mut() {
                 bucket.retain(|(_, _, used)| *used + MAX_AGE >= now);
@@ -607,6 +628,43 @@ impl Cache {
             .or_insert((laid, now))
             .0
             .clone()
+    }
+
+    /// A drawing laid out by `lay_out`, once per world for the drawing and
+    /// its labels set (`labels`, by their paragraphs' indices), with the
+    /// warnings its layout gives (SPEC §9.4).
+    pub(super) fn drawing(
+        &self,
+        drawing: &TextDrawing,
+        labels: Vec<(usize, Option<Alone>)>,
+        lay_out: impl FnOnce() -> LaidDrawing,
+    ) -> LaidDrawing {
+        let now = self.clock.load(Ordering::Relaxed);
+        let key = DrawingKey {
+            drawing: drawing.clone(),
+            labels,
+        };
+        if let Some((found, used)) = lock(&self.drawings).get_mut(&key) {
+            *used = now;
+            self.drawing_hits.fetch_add(1, Ordering::Relaxed);
+            return found.clone();
+        }
+        self.drawing_misses.fetch_add(1, Ordering::Relaxed);
+        let laid = lay_out();
+        lock(&self.drawings)
+            .entry(key)
+            .or_insert((laid, now))
+            .0
+            .clone()
+    }
+
+    /// How often the cache had a drawing laid out since it was made:
+    /// `hits` the drawings it had, `misses` those it laid out.
+    pub fn drawing_stats(&self) -> Stats {
+        Stats {
+            hits: self.drawing_hits.load(Ordering::Relaxed),
+            misses: self.drawing_misses.load(Ordering::Relaxed),
+        }
     }
 
     /// An equation's number set by `set`, once per world for its text,
