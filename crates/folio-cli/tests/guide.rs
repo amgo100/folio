@@ -1,8 +1,8 @@
 //! The user guide's examples (`docs/guide`): every example project of the
 //! pages this test covers builds with the `folio` binary without errors or
-//! warnings and passes the leak check, every page links its examples, the
-//! source a page quotes is taken from them, and the getting-started project
-//! is what `folio new exam` creates.
+//! warnings, to PDF or PowerPoint, and passes the leak check, every page
+//! links its examples, the source a page quotes is taken from them, and the
+//! getting-started project is what `folio new exam` creates.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 
 /// The pages this test covers, each with the folder of its examples under
 /// `docs/guide/examples` (named after the page).
-const PAGES: &[&str] = &["getting-started", "markup", "variants", "exam"];
+const PAGES: &[&str] = &["getting-started", "markup", "variants", "exam", "slides"];
 
 /// The pages the index links to besides [`PAGES`].
 const OTHER_PAGES: &[&str] = &["stylesheets", "cli"];
@@ -121,8 +121,13 @@ fn every_example_builds_without_errors_or_warnings() {
                 .collect();
             assert!(!written.is_empty(), "{example} wrote nothing:\n{text}");
             for path in written {
-                let pdf = fs::read(dir.path().join(path)).unwrap();
-                assert!(pdf.starts_with(b"%PDF-"), "{example}: {path}");
+                let bytes = fs::read(dir.path().join(path)).unwrap();
+                // A PDF, or a PowerPoint deck: a ZIP package.
+                let magic: &[u8] = match path.rsplit_once('.') {
+                    Some((_, "pptx")) => b"PK",
+                    _ => b"%PDF-",
+                };
+                assert!(bytes.starts_with(magic), "{example}: {path}");
             }
 
             let output = folio(dir.path(), &["check", "--leaks"]);

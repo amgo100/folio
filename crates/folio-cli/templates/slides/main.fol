@@ -1,0 +1,34 @@
+#doc(title: [Newton's laws], subject: "Year 11 physics")
+
+// The document's title and this line make the title slide. Each level-2
+// heading starts a slide, and its title.
+
+Forces and motion, lesson 3
+
+== Starter
+
+A book rests on a table. Which forces act on it? #pause
+
+Do they cancel?#footnote[Take answers from two pairs before revealing the question.]
+
+== The first law
+
+- An object at rest stays at rest.
+- A moving object keeps moving at a constant velocity.
+- Unless a resultant force acts on it.
+
+== The second law
+
+The resultant force on an object is its mass times its acceleration:
+
+$ F = m a $
+
+#uncover("2-")[A larger force gives a larger acceleration.]
+
+#uncover("3-")[A larger mass gives a smaller one.]
+
+== The third law
+
+When one object pushes on another, the second pushes back on the first, equally hard and in the opposite direction.#footnote[Push against the wall, then ask what pushes back.]
+
+#alert("2")[The two forces act on different objects.]

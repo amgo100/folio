@@ -1,0 +1,35 @@
+// The master and layout are as in the lesson example.
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title {
+    font: "Source Sans 3";
+    font-size: 32pt;
+  }
+  body {
+    font: "Source Serif 4";
+    font-size: 22pt;
+  }
+}
+
+slide-layout "Title and Content" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 22%, 90%, 70%);
+}
+
+doc {
+  font: "Source Serif 4";
+  slide-break: slide;
+}
+
+heading {
+  slide-role: title;
+}
+
+footnote {
+  slide-role: notes;
+}
+
+// On paper, the starter's countdown reads as words.
+countdown.starter {
+  fallback: text("3 minutes");
+}

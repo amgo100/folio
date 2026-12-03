@@ -1,0 +1,15 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/deck.fsty"]
+
+# The slides as step pages, and a handout. (A slider's value warns in
+# PowerPoint for now: see the guide's known limits.)
+[variants.slides]
+targets = ["pdf"]
+
+[variants.handout]
+targets = ["pdf"]
+styles = ["styles/handout.fsty"]

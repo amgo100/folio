@@ -1,0 +1,11 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "{compiler}"
+lang = "en-GB"
+styles = ["styles/deck.fsty"]
+
+# The lesson's slides: step pages in a PDF, and a PowerPoint deck whose
+# text restyles from its slide master.
+[variants.slides]
+targets = ["pdf", "pptx"]
