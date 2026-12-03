@@ -263,12 +263,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         major: theme.font(FontSlot::Major).to_owned(),
         minor: theme.font(FontSlot::Minor).to_owned(),
     };
-    // Speaker notes are set in the theme's body font, which on a template
-    // is the template's, unknown to Folio.
-    let notes_font = match &template {
-        Some(_) => None,
-        None => fonts.family(Some(&FontRef::Minor)),
-    };
+    // Speaker notes are set in the theme's body font. On a template it is
+    // the template's, unknown to Folio: the theme's slot is left empty
+    // above, so it names no family.
+    let notes_font = fonts.family(Some(&FontRef::Minor));
     // The master's styles as the writer reads them: the body's from the
     // document's own style where the master says nothing, as the body
     // placeholder styles the document (§11.3).

@@ -421,6 +421,16 @@ fn quantities_are_text() {
     assert!(slide.contains("<a:t>9.81\u{a0}m\u{a0}s</a:t>"), "{slide}");
     assert!(!slide.contains('\u{202f}'), "{slide}");
 
+    // A family Folio does not have is PowerPoint's to choose: the space is
+    // an ordinary no-break space, whatever fonts the machine has.
+    let unknown = world(
+        "doc { font: \"No Such Family\"; }\n",
+        "#slide[\n  == Quantities\n\n  It falls at #qty(9.81, \"m s^-2\").\n]\n",
+    );
+    let (parts, _) = compile(&unknown);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>9.81\u{a0}m\u{a0}s</a:t>"), "{slide}");
+
     // In speaker notes too, a quantity is its text and a formula its
     // reading.
     let noted = world(
@@ -437,6 +447,23 @@ fn quantities_are_text() {
         "{notes}"
     );
     assert!(notes.contains("v = g t"), "{notes}");
+
+    // A note that starts with a quantity starts with its text, and one
+    // that ends with a power ends with it.
+    let edges = world(
+        MASTER,
+        "== Falling\n\nIt falls.#sidenote[ #qty(9.81, \"m s^-2\") ]\n",
+    );
+    let (parts, _) = compile(&edges);
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    assert!(
+        notes.contains(
+            "<a:t>9.81\u{202f}m\u{202f}s</a:t></a:r>\
+             <a:r><a:rPr lang=\"en-GB\" baseline=\"30000\"/><a:t>−2</a:t></a:r>\
+             <a:endParaRPr"
+        ),
+        "{notes}"
+    );
 
     // A formula that holds more than a quantity keeps its reading.
     let formula = world(MASTER, "== Speed\n\nWe find $v = qty(3, \"m s^-1\")$.\n");
