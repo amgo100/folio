@@ -216,6 +216,40 @@ by hand, and a change to them is reviewed as a change to what a teacher
 sees. The M1 exit check of `scripts/bench.sh --wall` (`watch-edit`)
 previews its `exam` variant.
 
+## The acceptance lesson
+
+`tests/corpus/lesson` is the acceptance lesson of SPEC §15, which the M4
+exit criterion is judged on: a Year 12 lesson on projectile motion in
+twenty slides. It builds `slides` as step pages in PDF and as a PowerPoint
+deck, and `handout` as a PDF of one page per slide in its final state
+(`animation: flatten`), the two in one numbering group. Its slides use:
+
+- a slide master with a layout, a title slide made from the document's
+  title, slides broken at level-2 headings and at explicit `#slide`s, and
+  speaker notes from footnotes, which the handout leaves out;
+- `#pause`, `#only`, `#uncover` and `#alert`, lists revealed one item per
+  step (a scoped rule, `#rule list { reveal: true; }`), `step: next` on
+  the worked answers, a `:step` rule on a drawing's arrow, and `entrance`
+  and `transition` effects;
+- a `#draw` diagram whose arrows appear on later steps, and plots of
+  functions and of data from a CSV file (`assets/ranges.csv`), with
+  series inside `#only` and `#uncover` (#919);
+- an `#animate` of the ball's flight, which shows its final state;
+- countdowns started on a step and by a button, sliders, a choice and a
+  `#live` region whose graph the sliders redraw, with two samples: sample
+  pages in the slides, small multiples in the handout (`live-static:
+  grid`), where the sliders are hidden;
+- a slide with more text than its body holds, on purpose: PowerPoint gets
+  it shrunk to fit (SPEC §11.3), and the PDF continues it on a second page
+  of its master with a `page-overflow` warning (§7.1);
+- the worked answers as ruled answer space in the handout, which the leak
+  check keeps the answers out of (`crates/folio-cli/tests/leaks.rs`).
+
+It is checked as every corpus document is (layout dumps and page images,
+normalised PPTX, PDF/UA-1, determinism, the command line), and its PPTX
+by `tests/office/check.py`. Its golden pages are reviewed by hand, and a
+change to them is reviewed as a change to what a teacher sees.
+
 ## The strict project
 
 `tests/corpus/strict` is a worksheet on circuits and its mark scheme

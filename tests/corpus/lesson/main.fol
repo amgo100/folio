@@ -1,0 +1,240 @@
+#doc(title: [Projectile motion], subject: "Year 12 physics")
+
+// SPEC §15: the acceptance lesson. Twenty slides on projectile motion,
+// built up step by step (§10.1, §10.2), with a countdown and controls
+// (§13.4, §13.5), a slider-driven graph (§10.6), drawings and plots (§9,
+// §13.3) and an animation (§10.3), as step pages, a PowerPoint deck
+// (§11.3) and a handout (§10.4).
+
+#let g = 9.81
+#let rad(angle) = angle * calc.pi / 180
+#let height(x, u: 1, angle: 45) = {
+  let a = rad(angle)
+  x * calc.tan(a) - g * x * x / (2 * u * u * calc.cos(a) * calc.cos(a))
+}
+#let range-of(u, angle) = u * u * calc.sin(2 * rad(angle)) / g
+#let position(u: 1, angle: 45, at: 0s) = {
+  let t = at / 1s
+  let a = rad(angle)
+  (u * calc.cos(a) * t, u * calc.sin(a) * t - g * t * t / 2)
+}
+#let trajectory(u: 1, angle: 45, until: 0s) = range(0, 25).map(k => position(u: u, angle: angle, at: until * k / 24))
+
+// The document's title and this line make the title slide.
+
+Year 12 physics: mechanics, lesson 7
+
+#slide[
+  == Starter
+
+  A ball is thrown across a field. Sketch its path, and mark the forces on it at the top. #pause
+
+  Which of these stays the same all through the flight: its speed, its velocity, or its horizontal velocity?
+
+  #countdown(3min, start: on-step(1), warn-at: 30s)#footnote[Take answers from three pairs before you reveal the question. Most will say the speed is constant.]
+]
+
+#slide[
+  == Learning objectives
+
+  // Each objective appears on a step of its own.
+  #rule list { reveal: true; }
+
+  - Treat the horizontal and vertical motions of a projectile separately.
+  - Resolve a launch velocity into its components.
+  - Find the time of flight, the range and the greatest height.
+  - Explain why a launch at 45° gives the greatest range on level ground.
+]
+
+== Two independent motions
+
++ Horizontally, no force acts: the velocity is _constant_. #pause
++ Vertically, the weight acts: the acceleration is $g$, downwards. #pause
++ The two motions share only the _time_.
+
+#alert("3")[Treat each direction on its own, then join them through $t$.]
+
+== The forces on the ball
+
+#figure(caption: [The ball at the top of its flight.])[
+#draw(unit: 1cm, alt: "A ball moving to the right at the top of its path, with its weight acting straight down.")[
+  #path((0, 0), (2, 1.6), (4, 2), (6, 1.6), (8, 0), smooth: true, class: "trajectory")
+  #shape(circle((4, 2), 0.3), class: "ball")
+  #arrow((4, 2), (4, 0.4), class: "force", label: $W = m g$)
+  #arrow((4.4, 2.6), (6, 2.6), class: "velocity", label: $v_x$)
+]
+] <fig:forces>
+
+#uncover("2-")[Only its weight acts, so there is no horizontal force at all.]
+
+== Resolving the launch velocity
+
+#figure(caption: [The launch velocity and its components.])[
+#draw(unit: 1cm, alt: "A launch velocity u at an angle theta above the horizontal, resolved into a horizontal and a vertical component.")[
+  #arrow((0, 0), (4, 3), class: "velocity", label: $u$)
+  #only("2-")[#arrow((0, 0), (4, 0), class: "component", label: $u cos theta$)]
+  #only("3-")[#arrow((4, 0), (4, 3), class: "component", label: $u sin theta$)]
+  #label((1.6, 0.45))[$theta$]
+]
+] <fig:components>
+
+#uncover("2-")[The horizontal component is $u_x = u cos theta$.]
+
+#uncover("3-")[The vertical component is $u_y = u sin theta$.]
+
+== The equations of motion
+
+#grid(column-tracks: (auto, 1fr, 1fr))[
+  | Quantity     | Horizontal  | Vertical                |
+  |--------------|------------------|--------------------------------|
+  | Acceleration | $0$         | $-g$                    |
+  | Velocity     | $v_x = u_x$ | $v_y = u_y - g t$       |
+  | Displacement | $x = u_x t$ | $y = u_y t - 1/2 g t^2$ |
+]
+
+#alert("2")[The vertical equations are the _suvat_ equations with $a = -g$.]
+
+== Time of flight
+
+The ball lands when $y = 0$ again: #pause
+
+$ u_y t - 1/2 g t^2 = 0 $ <eq:land>
+
+#pause so, other than at $t = 0$,
+
+$ t = (2 u sin theta) / g $ <eq:flight>
+
+== The range
+
+The range is the horizontal distance travelled in the time of flight: #pause
+
+$ R = u_x t = (2 u^2 sin theta cos theta) / g = (u^2 sin 2 theta) / g $ <eq:range>
+
+#pause The range is greatest when $sin 2 theta = 1$, that is at $theta = 45 degree$.
+
+== Worked example
+
+A football is kicked at #qty(15, "m s^-1") at 40° to the level ground. Find
+
++ its time of flight,
++ its range,
++ its greatest height.
+
+#figure(class: "answer")[$t = (2 times 15 times sin 40 degree) / 9.81 = qty(1.97, "s")$]
+
+#figure(class: "answer")[$R = 15 cos 40 degree times 1.97 = qty(22.6, "m")$]
+
+#figure(class: "answer")[$h = (15 sin 40 degree)^2 / (2 times 9.81) = qty(4.74, "m")$]
+
+== The path is a parabola
+
+#animate(from: 0s, to: 2.4s, duration: 4s, start: on-step(1), t => [
+  #draw(unit: 0.5cm, alt: "The path of a ball launched at 50 degrees at 12 metres per second, until it lands.")[
+    #path(..trajectory(u: 12, angle: 50, until: t), class: "trajectory")
+    #shape(circle(position(u: 12, angle: 50, at: t), 0.3), class: "ball")
+  ]
+])
+
+Eliminating $t$ gives $y = x tan theta - (g x^2) / (2 u^2 cos^2 theta)$, a parabola.
+
+== Range and launch angle
+
+#figure(caption: [Paths at #qty(12, "m s^-1") for three launch angles.])[
+#plot(x: (0, 16, "x", "m"), y: (0, 6, "y", "m"), alt: "Three paths of a ball launched at 12 metres per second: at 30 degrees, at 45 degrees, which goes furthest, and at 60 degrees, which goes highest.")[
+  #series(fn: x => height(x, u: 12, angle: 30), domain: (0, range-of(12, 30)))
+  #only("2-")[#series(fn: x => height(x, u: 12, angle: 45), domain: (0, range-of(12, 45)))]
+  #uncover("3-")[#series(fn: x => height(x, u: 12, angle: 60), domain: (0, range-of(12, 60)))]
+]
+] <fig:angles>
+
+#only("3-")[Angles that add up to 90° give the same range.]
+
+== Measuring the range
+
+A class launched a ball at #qty(12, "m s^-1") from a spring launcher, five times at each angle, and took the mean range.
+
+#figure(caption: [Measured ranges against the model.])[
+#plot(x: (0, 90, "θ", "deg"), y: (0, 16, "R", "m"), alt: "Measured ranges at angles from 15 to 75 degrees, close to the curve of the model, which peaks at 45 degrees.")[
+  #series(data: csv("assets/ranges.csv"), x: "angle", y: "range", class: "measured")
+  #uncover("2-")[#series(fn: a => range-of(12, a), domain: (0, 90), class: "model")]
+]
+] <fig:measured>
+
+#slide[
+  == Explore: launch angle and speed
+
+  #slider("angle", label: [Launch angle], min: 10, max: 80, step: 1, value: 45, unit: "deg")
+
+  #slider("speed", label: [Launch speed], min: 5, max: 20, step: 0.5, value: 12, unit: "m s^-1")
+
+  #live(reserve: (100%, 8cm), samples: ((angle: 30), (angle: 60)), (angle, speed) => [
+    #plot(x: (0, 45, "x", "m"), y: (0, 22, "y", "m"), width: 6cm, alt: "The path of a ball launched at " + str(angle) + " degrees and " + str(speed) + " metres per second.")[
+      #series(fn: x => height(x, u: speed, angle: angle), domain: (0, range-of(speed, angle)))
+    ]
+
+    Range: $R = qty(#calc.round(range-of(speed, angle), digits: 1), "m")$
+  ])#footnote[Ask them to predict the angle of the greatest range before they move the slider.]
+]
+
+== Air resistance
+
+In air, a real ball loses energy as it flies.
+
+- Its path is no longer symmetrical: it comes down more steeply than it went up. #pause
+- Its range is shorter, and the best angle is less than 45°. #pause
+- A spinning ball can also be lifted or pushed down by the air.
+
+#alert("3")[We neglect air resistance in every question unless it is mentioned.]
+
+// Longer than its slide on purpose (SPEC §11.3): PowerPoint gets it
+// shrunk to fit, and the PDF continues it on a second page of the slide's
+// master, with a warning (§7.1).
+
+== Common mistakes
+
+- Using the launch speed $u$ in the horizontal equation instead of its component $u cos theta$; only the horizontal component of the velocity stays the same through the flight.
+- Writing the vertical acceleration as $+g$ while the upward velocity is positive; choose a positive direction first and keep to it for every vertical quantity.
+- Saying that the velocity at the top of the path is zero; only its vertical component is, and the ball still moves horizontally at $u cos theta$.
+- Forgetting that the time of flight links the two motions; find it from the vertical motion and then use it in the horizontal one.
+- Adding the horizontal and vertical displacements as if they were numbers; they are perpendicular, so the distance from the launch point needs Pythagoras' theorem.
+- Rounding the time of flight too early, which makes the range several centimetres out by the end of a long calculation; keep at least three significant figures until the final answer.
+- Taking the greatest height at half the range when the ball lands at a different height from the one it was launched at, where the path is no longer symmetrical about its middle.
+
+== Practice
+
+A stone is thrown horizontally at #qty(8, "m s^-1") from the top of a cliff #qty(20, "m") high. #pause
+
++ How long does it take to reach the sea?
++ How far from the foot of the cliff does it land?
++ At what speed does it hit the water?
+
+#countdown(5min, start: on-step(2), warn-at: 1min, class: "practice")#footnote[Students work in pairs. Stop them after five minutes and take the first answer from a pair that has not answered yet.]
+
+== Practice: answers
+
+#figure(class: "answer")[$t = sqrt((2 times 20) / 9.81) = qty(2.02, "s")$]
+
+#figure(class: "answer")[$x = 8 times 2.02 = qty(16.2, "m")$]
+
+#figure(class: "answer")[$v = sqrt(8^2 + (9.81 times 2.02)^2) = qty(21.4, "m s^-1")$]
+
+#slide[
+  == Summary
+
+  #rule list { reveal: true; }
+
+  - The horizontal velocity of a projectile is constant.
+  - Its vertical acceleration is $g$, downwards.
+  - The time of flight links the two motions.
+  - On level ground, the range is greatest at 45°.
+]
+
+#slide[
+  == Exit ticket
+
+  #choice("angle", label: [Which launch angle gives the greatest range on level ground?], options: ("30°", "45°", "60°"))
+
+  #button("done", label: [I have answered]) <done>
+
+  #countdown(1min, start: on(<done>), pausable: false)#footnote[Collect the answers on the way out and start the next lesson with the most common mistake.]
+]
