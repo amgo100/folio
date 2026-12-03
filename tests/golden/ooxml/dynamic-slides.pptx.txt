@@ -566,10 +566,10 @@
               <a:t>Launch angle: </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>45 °</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>45°</a:t>
             </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
@@ -580,10 +580,10 @@
               <a:t>Launch speed: </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>12 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
@@ -699,10 +699,10 @@
               <a:t>Launch angle: </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>45 °</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>45°</a:t>
             </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
@@ -713,10 +713,10 @@
               <a:t>Launch speed: </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>12 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
@@ -834,10 +834,10 @@
               <a:t>Launch angle: </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>30 °</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>30°</a:t>
             </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
@@ -848,10 +848,10 @@
               <a:t>Launch speed: </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>12 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
@@ -969,10 +969,10 @@
               <a:t>Launch angle: </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>60 °</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>60°</a:t>
             </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
@@ -983,10 +983,10 @@
               <a:t>Launch speed: </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>12 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>12 m s⁻¹</a:t>
             </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
+            <a:endParaRPr lang="en-GB"/>
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
