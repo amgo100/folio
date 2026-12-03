@@ -70,6 +70,9 @@ pub struct TextStyle {
     /// (`spc`): what makes up the width of a dynamic element's reserved
     /// box (SPEC §10.5).
     pub spacing: Option<i32>,
+    /// How far the text is raised, in thousandths of a percent of its size
+    /// (`baseline`): `30000` for a superscript, as a unit's power is set.
+    pub baseline: Option<i32>,
 }
 
 /// The slide master: its name, background and the text styles of its
@@ -650,6 +653,10 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
     if let Some(spacing) = &spacing {
         attrs.push(("spc", spacing));
     }
+    let baseline = style.baseline.map(|b| b.to_string());
+    if let Some(baseline) = &baseline {
+        attrs.push(("baseline", baseline));
+    }
     if style.color.is_none() && style.font.is_none() && !style.hidden {
         w.empty(name, &attrs);
         return;
@@ -721,10 +728,15 @@ fn write_paragraphs(
             write_run(w, run, language);
             log.run(run);
         }
+        // The paragraph's end takes its last run's formatting, but not a
+        // raise: text typed after a unit's power is not raised.
         let end = paragraph
             .runs
             .last()
-            .map(|r| r.style.clone())
+            .map(|r| TextStyle {
+                baseline: None,
+                ..r.style.clone()
+            })
             .unwrap_or_default();
         write_run_props(w, "a:endParaRPr", Some(language), &end);
         w.end("a:p");
@@ -869,6 +881,7 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         italic: style.italic,
         hidden: style.hidden,
         spacing: style.spacing,
+        baseline: style.baseline,
     }
 }
 
@@ -1908,6 +1921,7 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
         italic: over.italic.or(base.italic),
         hidden: over.hidden || base.hidden,
         spacing: over.spacing.or(base.spacing),
+        baseline: over.baseline.or(base.baseline),
     }
 }
 

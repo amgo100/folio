@@ -56,7 +56,7 @@ use std::sync::Arc;
 use ecow::{EcoString, EcoVec};
 use folio_syntax::Span;
 
-pub use self::quantity::{Number, NumberFormat, Quantity, Unit, UnitFactor};
+pub use self::quantity::{Number, NumberFormat, PlainPiece, Quantity, Unit, UnitFactor};
 pub use self::symbols::{is_symbol_base, operator, symbol};
 pub use unicode_math_class::MathClass;
 
