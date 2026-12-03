@@ -88,9 +88,11 @@ impl Logged {
 /// their shaping (memoised apart per paragraph); the check of the fonts the
 /// collected text is set in; line and page breaking, which read the text,
 /// and the deck's pages; and Emit, which reads the pages; and the view of
-/// the first-party components' instances that their lints read.
-const EVAL: &str = "eval_file evaluate document style_pass styles select lint_variant sequence resolve_counters resolve \
-                    step_style step_styles check_fonts collect_text text lines pages deck_pages build_svg_fonts pdf_input pdf_check \
+/// the first-party components' instances that their lints read; and what
+/// the document uses, and the edited block uses, which the checks of
+/// features read (#967).
+const EVAL: &str = "eval_file evaluate document uses block_uses style_pass styles select lint_variant sequence resolve_counters resolve \
+                    step_style step_styles check_fonts collect_text text lines pages deck_steps build_svg_fonts pdf_input pdf_check \
                     emit";
 
 /// A set of query names; an item may hold several, separated by spaces.
