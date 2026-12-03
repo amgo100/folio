@@ -703,3 +703,43 @@ fn an_edit_outside_a_drawing_lays_no_drawing_out_again() {
     let third = world.drawing_stats();
     assert_eq!(third.misses, second.misses + 1, "{second:?} {third:?}");
 }
+
+#[test]
+fn a_plot_samples_its_functions_without_memoising_each_sample() {
+    // A plot's sample points move with every edit of the plot, so each
+    // memoised sample would be an entry that a long-lived world keeps
+    // (#901): the sampled function is called directly. (A closure it calls
+    // is memoised as any call is.)
+    let main = "#plot(x: (0, 4), y: (-1, 2))[\n  \
+                #series(fn: t => calc.sin(t) + calc.exp(-t * t), domain: (0, 4))\n]\n";
+    let calls = |main: &str| {
+        let (world, counts) = counted(main);
+        let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+        assert!(compiled.output.is_some());
+        counts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(q, _)| q.split('(').next() == Some("call_closure"))
+            .map(|(_, n)| *n)
+            .sum::<usize>()
+    };
+    assert_eq!(calls(main), 0);
+    // A helper the sampled function calls is memoised: one call per
+    // sample, of the helper alone.
+    let helper = "#let bump(t) = calc.exp(-t * t)\n\n\
+                  #plot(x: (0, 4), y: (-1, 2))[\n  \
+                  #series(fn: t => calc.sin(t) + bump(t), domain: (0, 4))\n]\n";
+    let sampled = calls(helper);
+    assert!(sampled > 0);
+    // A plot whose function is the helper itself calls it directly.
+    let direct = "#let bump(t) = calc.exp(-t * t)\n\n\
+                  #plot(x: (0, 4), y: (-1, 2))[\n  \
+                  #series(fn: bump, domain: (0, 4))\n]\n";
+    assert_eq!(calls(direct), 0);
+    // So is a bound one.
+    let bound = "#let wave(t, k: 1) = calc.sin(k * t)\n\n\
+                 #plot(x: (0, 4), y: (-1, 2))[\n  \
+                 #series(fn: wave.with(k: 2), domain: (0, 4))\n]\n";
+    assert_eq!(calls(bound), 0);
+}
