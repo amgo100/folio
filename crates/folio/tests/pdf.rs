@@ -2560,10 +2560,9 @@ fn a_hidden_title_drops_pdf_ua_1_with_a_warning() {
     };
     let titled = "#doc(title: [Projectile motion])\n\nA ball falls.\n";
     let warned = |diagnostics: &[Diagnostic]| {
-        diagnostics.iter().any(|d| {
-            d.message
-                .contains("this variant hides the document's title")
-        })
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("the document's title is hidden"))
     };
     let (pdf, diagnostics) = build_with("doc > title { display: none; }\n", titled);
     assert!(warned(&diagnostics), "{diagnostics:#?}");
@@ -2578,6 +2577,13 @@ fn a_hidden_title_drops_pdf_ua_1_with_a_warning() {
     assert!(!warned(&diagnostics), "{diagnostics:#?}");
     assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
 
-    let (_, diagnostics) = build_with("", "A ball falls.\n");
-    assert!(!warned(&diagnostics), "{diagnostics:#?}");
+    for text in [
+        "A ball falls.\n",
+        "#doc(title: none)\n\nA ball falls.\n",
+        "#doc(title: [])\n\nA ball falls.\n",
+        "#doc(subject: \"Physics\")\n\nA ball falls.\n",
+    ] {
+        let (_, diagnostics) = build_with("", text);
+        assert!(!warned(&diagnostics), "{text:?}: {diagnostics:#?}");
+    }
 }

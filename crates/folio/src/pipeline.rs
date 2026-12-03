@@ -240,15 +240,25 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
             build.variant(db).clone(),
             build.version(db).clone(),
         );
-        if let Some(source) = source.as_ref()
-            && source.root.field("title").is_some()
+        // A title the source gives, which Select left out or replaced:
+        // not one that is `none` or empty, or shown without text.
+        let given = source
+            .as_ref()
+            .and_then(|s| s.root.field("title"))
+            .filter(|v| match v {
+                Value::Content(content) => !content.is_empty(),
+                Value::Str(text) => !text.trim().is_empty(),
+                _ => false,
+            });
+        if let (Some(given), Some(source)) = (given, source.as_ref())
+            && root.field("title") != Some(given)
         {
             diag::report(
                 db,
                 Diagnostic::warning(
                     source.root.span,
-                    "the PDF does not claim PDF/UA-1, because this variant hides the \
-                     document's title, which PDF/UA-1 asks for",
+                    "the PDF does not claim PDF/UA-1, because the document's title is hidden, \
+                     and PDF/UA-1 asks for one",
                 )
                 .with_hint(
                     "the file takes its title only from what the variant shows: show the title, \
