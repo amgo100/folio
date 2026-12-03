@@ -230,6 +230,43 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
             plain("title").and_then(clean)
         }
     };
+    // A title the source gives that the variant hides is no title of the
+    // file, as hidden content reaches no output (SPEC §6.4): without one
+    // the file cannot claim PDF/UA-1, which the build says (§11.1, #937).
+    if title.is_none() {
+        let source = folio_core::model::document(
+            db,
+            project,
+            build.variant(db).clone(),
+            build.version(db).clone(),
+        );
+        // A title the source gives, which Select left out or replaced:
+        // not one that is `none` or empty, or shown without text.
+        let given = source
+            .as_ref()
+            .and_then(|s| s.root.field("title"))
+            .filter(|v| match v {
+                Value::Content(content) => !content.is_empty(),
+                Value::Str(text) => !text.trim().is_empty(),
+                _ => false,
+            });
+        if let (Some(given), Some(source)) = (given, source.as_ref())
+            && root.field("title") != Some(given)
+        {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    source.root.span,
+                    "the PDF does not claim PDF/UA-1, because the document's title is hidden, \
+                     and PDF/UA-1 asks for one",
+                )
+                .with_hint(
+                    "the file takes its title only from what the variant shows: show the title, \
+                     styled as you wish, to claim PDF/UA-1",
+                ),
+            );
+        }
+    }
     let subject = plain("subject").and_then(clean);
     if subject.is_some() {
         field_provenance(root, "subject", &mut provenance);

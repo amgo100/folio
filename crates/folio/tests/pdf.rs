@@ -2543,3 +2543,47 @@ fn a_table_on_a_stepped_slide_keeps_pdf_ua_1() {
 ";
     assert!(tree.contains(table), "cells in their rows: {tree}");
 }
+
+/// A variant that hides the document's title writes a file without one,
+/// as hidden content reaches no output (SPEC §6.4), and so without the
+/// claim of PDF/UA-1, and the build says why, at `#doc` (§11.1, #937). A
+/// shown title, or no title at all, gives no warning.
+#[test]
+fn a_hidden_title_drops_pdf_ua_1_with_a_warning() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
+    let build_with = |sheet: &str, text: &str| {
+        let mut world = World::new(manifest).unwrap();
+        world.set_source("main.fsty", sheet).unwrap();
+        world.set_source("main.fol", text).unwrap();
+        build(&world)
+    };
+    let titled = "#doc(title: [Projectile motion])\n\nA ball falls.\n";
+    let warned = |diagnostics: &[Diagnostic]| {
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("the document's title is hidden"))
+    };
+    let (pdf, diagnostics) = build_with("doc > title { display: none; }\n", titled);
+    assert!(warned(&diagnostics), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(!text.contains("pdfuaid"));
+    assert!(
+        !text.contains("Projectile motion"),
+        "the hidden title reaches no output"
+    );
+
+    let (pdf, diagnostics) = build_with("", titled);
+    assert!(!warned(&diagnostics), "{diagnostics:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+
+    for text in [
+        "A ball falls.\n",
+        "#doc(title: none)\n\nA ball falls.\n",
+        "#doc(title: [])\n\nA ball falls.\n",
+        "#doc(subject: \"Physics\")\n\nA ball falls.\n",
+    ] {
+        let (_, diagnostics) = build_with("", text);
+        assert!(!warned(&diagnostics), "{text:?}: {diagnostics:#?}");
+    }
+}
