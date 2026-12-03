@@ -2528,8 +2528,18 @@ fn a_table_on_a_stepped_slide_keeps_pdf_ua_1() {
         1,
         "the table is tagged once: {tree}"
     );
-    assert!(
-        tree.contains("TR") && tree.contains("TH") && tree.contains("TD"),
-        "{tree}"
-    );
+    let table = "\
+      Table
+        TR
+          TH
+            P
+          TH
+            P
+        TR
+          TD
+            P
+          TD
+            P
+";
+    assert!(tree.contains(table), "cells in their rows: {tree}");
 }
