@@ -1415,6 +1415,19 @@ fn merge(over: &TextStyle, base: &TextStyle) -> TextStyle {
     }
 }
 
+/// The quantity a formula is, when it is one quantity alone and nothing
+/// else: what `qty` and `num` make in text, and what a control's fallback
+/// shows (D-969-1).
+fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity> {
+    match formula.lines() {
+        [line] if line.label.is_none() => match line.row.nodes() {
+            [folio_math::Node::Quantity(quantity)] => Some(quantity),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// What `style` says that `base` does not.
 fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
     TextStyle {
@@ -1616,12 +1629,16 @@ fn index_blocks<'a>(block: &'a TextBlock, index: &mut HashMap<Location, &'a Text
 /// for speaker notes. Values that are not content, such as lists, hold no
 /// text a note shows.
 fn plain_text(element: &Element, number: &folio_math::NumberFormat, out: &mut String) {
-    // A formula is its reading, as an inline formula on a slide is.
+    // A formula is what an inline formula on a slide is: a quantity alone
+    // its text (D-969-1), anything else its reading.
     if element.name.namespace.is_none()
         && element.name.name.as_str() == "math"
         && let Some(folio_core::eval::Value::Math(formula)) = element.field("tree")
     {
-        out.push_str(&formula.reading(number));
+        match lone_quantity(formula) {
+            Some(quantity) => out.push_str(&quantity.plain_text(number)),
+            None => out.push_str(&formula.reading(number)),
+        }
         return;
     }
     for (_, value) in element.fields.iter() {
@@ -2756,6 +2773,24 @@ impl<'a> Cx<'a> {
                             seen_math.push(chunk.formula);
                             let math = &self.collected.maths[chunk.formula];
                             let id = self.id(math.span, math.location);
+                            // A quantity alone (`#qty`, `#num`, a control's
+                            // value) is text, as it reads, upright and
+                            // without a warning (D-969-1).
+                            if let Some(quantity) = lone_quantity(&math.formula) {
+                                let text = quantity.plain_text(&math.settings.number);
+                                let mut style = fonts.refer(&run_style(self.props, &style.style));
+                                shown.apply(&mut style);
+                                self.piece(math.span, math.location, &text);
+                                push_run(
+                                    &mut runs,
+                                    DeckRun {
+                                        text: text.into(),
+                                        style: diff(&style, base),
+                                        provenance: id,
+                                    },
+                                );
+                                continue;
+                            }
                             self.warn_once(
                                 "inline-math",
                                 math.span,

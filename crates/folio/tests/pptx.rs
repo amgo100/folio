@@ -380,6 +380,52 @@ fn steps_split_into_slides() {
     }
 }
 
+/// A quantity alone, `#qty` and `#num` in text and the value a control's
+/// fallback shows, is upright text in PowerPoint, as it reads, with no
+/// warning; a formula that holds more is its reading, with one (D-969-1).
+#[test]
+fn quantities_are_text() {
+    let deck = world(
+        MASTER,
+        "#slide[\n  == Quantities\n\n  A ball falls at #qty(9.81, \"m s^-2\") for #num(0.5) s.\n\n  \
+         #slider(\"mass\", label: [Mass], min: 0, max: 2, step: 0.5, value: 1, unit: \"kg\")\n]\n",
+    );
+    let (parts, messages) = compile(&deck);
+    assert!(
+        !messages.iter().any(|m| m.contains("inline formulas")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(
+        slide.contains("<a:t>9.81\u{202f}m\u{202f}s⁻²</a:t>"),
+        "{slide}"
+    );
+    assert!(slide.contains("<a:t>0.5</a:t>"), "{slide}");
+    assert!(slide.contains("<a:t>1\u{202f}kg</a:t>"), "{slide}");
+    assert!(!slide.contains(r#" i="1""#), "{slide}");
+
+    // In speaker notes too, a quantity is its text and a formula its
+    // reading.
+    let noted = world(
+        MASTER,
+        "== Falling\n\nIt falls.#sidenote[Quote #qty(9.81, \"m s^-2\") and $v = g t$.]\n",
+    );
+    let (parts, _) = compile(&noted);
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    assert!(notes.contains("9.81\u{202f}m\u{202f}s⁻²"), "{notes}");
+    assert!(notes.contains("v = g t"), "{notes}");
+
+    // A formula that holds more than a quantity keeps its reading.
+    let formula = world(MASTER, "== Speed\n\nWe find $v = qty(3, \"m s^-1\")$.\n");
+    let (_, messages) = compile(&formula);
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
+}
+
 #[test]
 fn pauses_hide_the_rest_of_their_paragraph() {
     let world = world(
@@ -760,14 +806,9 @@ fn dynamic_elements_show_their_fallbacks() {
          #toggle(\"air\", label: [Air resistance])\n]\n",
     );
     let (parts, messages) = compile(&world);
-    // Each is the component's own mapping: no fallback is warned of, only
-    // the slider's value, a formula, as the writer gives formulas.
-    assert!(
-        messages
-            .iter()
-            .all(|m| m.contains("inline formulas as their reading")),
-        "{messages:?}"
-    );
+    // Each is the component's own mapping: no fallback is warned of, and
+    // the slider's value is text, not a formula (D-969-1).
+    assert!(messages.is_empty(), "{messages:?}");
     let slide = part(&parts, "ppt/slides/slide1.xml");
     for shown in [
         "Time left: ",
@@ -779,8 +820,9 @@ fn dynamic_elements_show_their_fallbacks() {
     ] {
         assert!(slide.contains(shown), "{shown:?} not in {slide}");
     }
-    // The slider's value is set as `qty` sets it: a formula.
-    assert!(slide.contains("45"), "{slide}");
+    // The slider's value is its text, upright.
+    assert!(slide.contains("<a:t>45°</a:t>"), "{slide}");
+    assert!(!slide.contains(r#" i="1""#), "{slide}");
 }
 
 /// A question of an exam, its mark scheme as a deck (SPEC §13.1).
@@ -906,12 +948,8 @@ fn live_samples_are_slides_of_their_own() {
          #slide[Next.]\n",
     );
     let (parts, messages) = compile(&world);
-    assert!(
-        messages
-            .iter()
-            .all(|m| m.contains("inline formulas as their reading")),
-        "{messages:?}"
-    );
+    // The slider's value is text, not a formula (D-969-1).
+    assert!(messages.is_empty(), "{messages:?}");
     // The text of a slide's runs, joined.
     let text = |n: usize| -> String {
         part(&parts, &format!("ppt/slides/slide{n}.xml"))

@@ -5,10 +5,9 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/deck.fsty"]
 
-# The slides as step pages, and a handout. (A slider's value warns in
-# PowerPoint for now: see the guide's known limits.)
+# The slides as step pages and a PowerPoint deck, and a handout.
 [variants.slides]
-targets = ["pdf"]
+targets = ["pdf", "pptx"]
 
 [variants.handout]
 targets = ["pdf"]

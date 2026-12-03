@@ -945,8 +945,8 @@
               <a:t>A cyclist rides along a straight, level road. She passes a marker post at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>4.0 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>4.0 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -961,16 +961,16 @@
               <a:t> at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.80 m s^(−2)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.80 m s⁻²</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> for </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>6.0 s</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>6.0 s</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1060,8 +1060,8 @@
               <a:t>(b) Show that she travels about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>38 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>38 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1131,8 +1131,8 @@
               <a:t>(c) The combined mass of the cyclist and her bicycle is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>85 kg</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>85 kg</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1373,8 +1373,8 @@
               <a:t>A cyclist rides along a straight, level road. She passes a marker post at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>4.0 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>4.0 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1389,16 +1389,16 @@
               <a:t> at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.80 m s^(−2)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.80 m s⁻²</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> for </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>6.0 s</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>6.0 s</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1470,8 +1470,8 @@
               <a:t>(b) Show that she travels about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>38 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>38 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1541,8 +1541,8 @@
               <a:t>(c) The combined mass of the cyclist and her bicycle is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>85 kg</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>85 kg</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1783,8 +1783,8 @@
               <a:t>A cyclist rides along a straight, level road. She passes a marker post at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>4.0 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>4.0 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1799,16 +1799,16 @@
               <a:t> at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.80 m s^(−2)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.80 m s⁻²</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> for </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>6.0 s</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>6.0 s</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1880,8 +1880,8 @@
               <a:t>(b) Show that she travels about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>38 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>38 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1935,8 +1935,8 @@
               <a:t>(c) The combined mass of the cyclist and her bicycle is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>85 kg</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>85 kg</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2177,8 +2177,8 @@
               <a:t>A cyclist rides along a straight, level road. She passes a marker post at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>4.0 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>4.0 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2193,16 +2193,16 @@
               <a:t> at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.80 m s^(−2)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.80 m s⁻²</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> for </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>6.0 s</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>6.0 s</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2274,8 +2274,8 @@
               <a:t>(b) Show that she travels about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>38 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>38 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2329,8 +2329,8 @@
               <a:t>(c) The combined mass of the cyclist and her bicycle is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>85 kg</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>85 kg</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2565,8 +2565,8 @@
               <a:t>A cyclist rides along a straight, level road. She passes a marker post at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>4.0 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>4.0 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2581,16 +2581,16 @@
               <a:t> at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.80 m s^(−2)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.80 m s⁻²</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> for </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>6.0 s</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>6.0 s</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2662,8 +2662,8 @@
               <a:t>(b) Show that she travels about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>38 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>38 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2717,8 +2717,8 @@
               <a:t>(c) The combined mass of the cyclist and her bicycle is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>85 kg</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>85 kg</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2945,16 +2945,16 @@
               <a:t>A ball is kicked from level ground with a velocity of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>18 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>18 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>35 °</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>35°</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -3070,8 +3070,8 @@
               <a:t>(b) Show that the ball is in the air for about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.1 s</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.1 s</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -3399,16 +3399,16 @@
               <a:t>A ball is kicked from level ground with a velocity of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>18 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>18 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>35 °</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>35°</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -3504,8 +3504,8 @@
               <a:t>(b) Show that the ball is in the air for about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.1 s</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.1 s</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -3833,16 +3833,16 @@
               <a:t>A ball is kicked from level ground with a velocity of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>18 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>18 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>35 °</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>35°</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -3938,8 +3938,8 @@
               <a:t>(b) Show that the ball is in the air for about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.1 s</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.1 s</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -4249,16 +4249,16 @@
               <a:t>A ball is kicked from level ground with a velocity of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>18 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>18 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>35 °</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>35°</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -4354,8 +4354,8 @@
               <a:t>(b) Show that the ball is in the air for about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.1 s</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.1 s</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -4649,16 +4649,16 @@
               <a:t>A ball is kicked from level ground with a velocity of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>18 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>18 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> at </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>35 °</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>35°</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -4754,8 +4754,8 @@
               <a:t>(b) Show that the ball is in the air for about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.1 s</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.1 s</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5055,8 +5055,8 @@
               <a:t> in the rope is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>40 N</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>40 N</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5071,8 +5071,8 @@
               <a:t> to the horizontal. The sledge has a mass of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>12 kg</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>12 kg</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5320,8 +5320,8 @@
               <a:t>(d) Calculate the work done by the tension in the rope as the sledge moves </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>25 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>25 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5592,8 +5592,8 @@
               <a:t> in the rope is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>40 N</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>40 N</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5608,8 +5608,8 @@
               <a:t> to the horizontal. The sledge has a mass of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>12 kg</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>12 kg</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -5851,8 +5851,8 @@
               <a:t>(d) Calculate the work done by the tension in the rope as the sledge moves </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>25 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>25 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -6119,8 +6119,8 @@
               <a:t> in the rope is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>40 N</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>40 N</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -6135,8 +6135,8 @@
               <a:t> to the horizontal. The sledge has a mass of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>12 kg</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>12 kg</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -6362,8 +6362,8 @@
               <a:t>(d) Calculate the work done by the tension in the rope as the sledge moves </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>25 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>25 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -6630,8 +6630,8 @@
               <a:t> in the rope is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>40 N</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>40 N</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -6646,8 +6646,8 @@
               <a:t> to the horizontal. The sledge has a mass of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>12 kg</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>12 kg</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -6853,8 +6853,8 @@
               <a:t>(d) Calculate the work done by the tension in the rope as the sledge moves </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>25 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>25 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7121,8 +7121,8 @@
               <a:t> in the rope is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>40 N</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>40 N</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7137,8 +7137,8 @@
               <a:t> to the horizontal. The sledge has a mass of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>12 kg</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>12 kg</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7344,8 +7344,8 @@
               <a:t>(d) Calculate the work done by the tension in the rope as the sledge moves </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>25 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>25 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7578,24 +7578,24 @@
               <a:t>A student makes a resistor from a wire of length </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>1.50 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>1.50 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> and cross-sectional area </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.20 mm^2</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.20 mm²</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>. The wire is made of constantan, a metal whose resistivity is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>4.9 × 10^(−7) Ω m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>4.9×10⁻⁷ Ω m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7612,8 +7612,8 @@
               <a:t>(a) Show that the resistance of the wire is about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>3.7 Ω</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>3.7 Ω</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7813,8 +7813,8 @@
               <a:t>(c) Calculate the number of electrons that pass through the wire in </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.0 min</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.0 min</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7957,24 +7957,24 @@
               <a:t>A student makes a resistor from a wire of length </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>1.50 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>1.50 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> and cross-sectional area </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.20 mm^2</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.20 mm²</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>. The wire is made of constantan, a metal whose resistivity is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>4.9 × 10^(−7) Ω m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>4.9×10⁻⁷ Ω m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7991,8 +7991,8 @@
               <a:t>(a) Show that the resistance of the wire is about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>3.7 Ω</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>3.7 Ω</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8176,8 +8176,8 @@
               <a:t>(c) Calculate the number of electrons that pass through the wire in </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.0 min</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.0 min</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8320,24 +8320,24 @@
               <a:t>A student makes a resistor from a wire of length </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>1.50 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>1.50 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> and cross-sectional area </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.20 mm^2</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.20 mm²</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>. The wire is made of constantan, a metal whose resistivity is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>4.9 × 10^(−7) Ω m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>4.9×10⁻⁷ Ω m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8354,8 +8354,8 @@
               <a:t>(a) Show that the resistance of the wire is about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>3.7 Ω</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>3.7 Ω</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8523,8 +8523,8 @@
               <a:t>(c) Calculate the number of electrons that pass through the wire in </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.0 min</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.0 min</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8667,24 +8667,24 @@
               <a:t>A student makes a resistor from a wire of length </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>1.50 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>1.50 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> and cross-sectional area </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.20 mm^2</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.20 mm²</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>. The wire is made of constantan, a metal whose resistivity is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>4.9 × 10^(−7) Ω m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>4.9×10⁻⁷ Ω m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8701,8 +8701,8 @@
               <a:t>(a) Show that the resistance of the wire is about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>3.7 Ω</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>3.7 Ω</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8862,8 +8862,8 @@
               <a:t>(c) Calculate the number of electrons that pass through the wire in </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.0 min</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.0 min</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9006,24 +9006,24 @@
               <a:t>A student makes a resistor from a wire of length </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>1.50 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>1.50 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> and cross-sectional area </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.20 mm^2</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.20 mm²</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t>. The wire is made of constantan, a metal whose resistivity is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>4.9 × 10^(−7) Ω m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>4.9×10⁻⁷ Ω m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9040,8 +9040,8 @@
               <a:t>(a) Show that the resistance of the wire is about </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>3.7 Ω</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>3.7 Ω</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9201,8 +9201,8 @@
               <a:t>(c) Calculate the number of electrons that pass through the wire in </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.0 min</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.0 min</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9337,16 +9337,16 @@
               <a:t> shows the trace on the screen. The time-base is set to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.50 ms</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.50 ms</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> per division and the Y-gain to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.0 V</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.0 V</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9482,8 +9482,8 @@
               <a:t>(c) The speed of sound in air is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>340 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>340 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9720,16 +9720,16 @@
               <a:t> shows the trace on the screen. The time-base is set to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.50 ms</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.50 ms</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> per division and the Y-gain to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.0 V</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.0 V</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9847,8 +9847,8 @@
               <a:t>(c) The speed of sound in air is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>340 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>340 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -10083,16 +10083,16 @@
               <a:t> shows the trace on the screen. The time-base is set to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.50 ms</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.50 ms</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> per division and the Y-gain to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.0 V</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.0 V</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -10202,8 +10202,8 @@
               <a:t>(c) The speed of sound in air is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>340 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>340 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -10438,16 +10438,16 @@
               <a:t> shows the trace on the screen. The time-base is set to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.50 ms</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.50 ms</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> per division and the Y-gain to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.0 V</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.0 V</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -10557,8 +10557,8 @@
               <a:t>(c) The speed of sound in air is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>340 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>340 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -10777,16 +10777,16 @@
               <a:t> shows the trace on the screen. The time-base is set to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.50 ms</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.50 ms</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> per division and the Y-gain to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>2.0 V</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>2.0 V</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -10896,8 +10896,8 @@
               <a:t>(c) The speed of sound in air is </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>340 m s^(−1)</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>340 m s⁻¹</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -11476,7 +11476,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -11484,9 +11484,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>633 nm</a:t>
+                        <a:t>633 nm</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -11551,7 +11551,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -11559,9 +11559,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>(0.25 ± 0.01) mm</a:t>
+                        <a:t>(0.25 ± 0.01) mm</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -11626,7 +11626,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -11634,9 +11634,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>2.40 m</a:t>
+                        <a:t>2.40 m</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -12099,7 +12099,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -12107,9 +12107,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>633 nm</a:t>
+                        <a:t>633 nm</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -12174,7 +12174,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -12182,9 +12182,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>(0.25 ± 0.01) mm</a:t>
+                        <a:t>(0.25 ± 0.01) mm</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -12249,7 +12249,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -12257,9 +12257,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>2.40 m</a:t>
+                        <a:t>2.40 m</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -12712,7 +12712,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -12720,9 +12720,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>633 nm</a:t>
+                        <a:t>633 nm</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -12787,7 +12787,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -12795,9 +12795,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>(0.25 ± 0.01) mm</a:t>
+                        <a:t>(0.25 ± 0.01) mm</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -12862,7 +12862,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -12870,9 +12870,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>2.40 m</a:t>
+                        <a:t>2.40 m</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -13297,7 +13297,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -13305,9 +13305,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>633 nm</a:t>
+                        <a:t>633 nm</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -13372,7 +13372,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -13380,9 +13380,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>(0.25 ± 0.01) mm</a:t>
+                        <a:t>(0.25 ± 0.01) mm</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -13447,7 +13447,7 @@
                         <a:buNone/>
                       </a:pPr>
                       <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:rPr lang="en-GB" sz="1100">
                           <a:solidFill>
                             <a:srgbClr val="000000"/>
                           </a:solidFill>
@@ -13455,9 +13455,9 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>2.40 m</a:t>
+                        <a:t>2.40 m</a:t>
                       </a:r>
-                      <a:endParaRPr i="1" lang="en-GB" sz="1100">
+                      <a:endParaRPr lang="en-GB" sz="1100">
                         <a:solidFill>
                           <a:srgbClr val="000000"/>
                         </a:solidFill>
@@ -13554,16 +13554,16 @@
               <a:t>A string of length </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.65 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.65 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> is stretched between two fixed points with a tension of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>52 N</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>52 N</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -13777,10 +13777,10 @@
               <a:t> to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB">
+              <a:rPr lang="en-GB">
                 <a:noFill/>
               </a:rPr>
-              <a:t>320 Hz</a:t>
+              <a:t>320 Hz</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB">
@@ -14382,16 +14382,16 @@
               <a:t>A string of length </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.65 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.65 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> is stretched between two fixed points with a tension of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>52 N</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>52 N</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -14581,10 +14581,10 @@
               <a:t> to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB">
+              <a:rPr lang="en-GB">
                 <a:noFill/>
               </a:rPr>
-              <a:t>320 Hz</a:t>
+              <a:t>320 Hz</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB">
@@ -15146,16 +15146,16 @@
               <a:t>A string of length </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.65 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.65 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> is stretched between two fixed points with a tension of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>52 N</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>52 N</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -15335,10 +15335,10 @@
               <a:t> to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB">
+              <a:rPr lang="en-GB">
                 <a:noFill/>
               </a:rPr>
-              <a:t>320 Hz</a:t>
+              <a:t>320 Hz</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB">
@@ -15900,16 +15900,16 @@
               <a:t>A string of length </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.65 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.65 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> is stretched between two fixed points with a tension of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>52 N</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>52 N</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -16079,8 +16079,8 @@
               <a:t> to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>320 Hz</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>320 Hz</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -16636,16 +16636,16 @@
               <a:t>A string of length </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>0.65 m</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>0.65 m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
               <a:t> is stretched between two fixed points with a tension of </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>52 N</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>52 N</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -16815,8 +16815,8 @@
               <a:t> to </a:t>
             </a:r>
             <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>320 Hz</a:t>
+              <a:rPr lang="en-GB"/>
+              <a:t>320 Hz</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>

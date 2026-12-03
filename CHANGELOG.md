@@ -117,7 +117,9 @@ published (SPEC §16.1).
   drawings and displayed formulas sit where they are on the PDF slides.
   A slide with steps becomes a slide per step that looks like one
   animated slide: what a step hides keeps its space, and alerts take
-  their colour. The file is the same bytes on every run.
+  their colour. Quantities and numbers (`#qty`, `#num`, a slider's value)
+  are plain text, as on the page. The file is the same bytes on every
+  run.
 - **Keep slide text inside its box in PowerPoint**: body text too long for
   its placeholder is shrunk to fit, and a slide whose text would need to
   be smaller than half its size is split into several slides with the
