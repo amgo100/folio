@@ -128,8 +128,10 @@ impl Quantity {
     /// The quantity as plain text, as [`Quantity::lower`] sets it, for an
     /// output that has no formulas, such as a PowerPoint text run: numbers
     /// in the format, a power of ten as `×10³`, an uncertainty after `±`,
-    /// and a unit after a thin space with its powers in superscript digits
-    /// (`9.81 m s⁻²`).
+    /// and a unit with its powers in superscript digits (`9.81 m s⁻²`).
+    /// Its spaces do not break, as the formula does not: a narrow no-break
+    /// space before the unit and between its factors, and no-break spaces
+    /// around `±`.
     pub fn plain_text(&self, format: &NumberFormat) -> EcoString {
         let mut out = EcoString::new();
         if let Some(value) = &self.value {
@@ -146,7 +148,7 @@ impl Quantity {
                         out.push('(');
                     }
                     strip(value).plain_text(format, &mut out);
-                    out.push_str(" ± ");
+                    out.push_str("\u{a0}±\u{a0}");
                     strip(pm).plain_text(format, &mut out);
                     if bracket {
                         out.push(')');
@@ -159,11 +161,11 @@ impl Quantity {
         }
         if let Some(unit) = &self.unit {
             if self.value.is_some() && !unit.is_angle() {
-                out.push(THIN_SPACE);
+                out.push(NARROW_NO_BREAK);
             }
             for (i, factor) in unit.factors.iter().enumerate() {
                 if i > 0 {
-                    out.push(THIN_SPACE);
+                    out.push(NARROW_NO_BREAK);
                 }
                 out.push_str(&factor.symbol);
                 if factor.power != 1 {
@@ -784,7 +786,10 @@ pub(crate) fn group_frac(digits: &str, format: &NumberFormat, out: &mut EcoStrin
     }
 }
 
-/// `× 10ⁿ`.
+/// The space of a quantity's plain text where its formula has a thin
+/// space: a narrow no-break space (U+202F), so it does not break.
+const NARROW_NO_BREAK: char = '\u{202F}';
+
 /// A power of ten as plain text: `×10⁻³`.
 fn plain_power_of_ten(exponent: i32, out: &mut EcoString) {
     out.push_str("×10");
@@ -802,6 +807,7 @@ fn superscript(n: i32, out: &mut EcoString) {
     }
 }
 
+/// `× 10ⁿ`.
 fn power_of_ten(exponent: i32, span: Span, out: &mut Vec<Node>) {
     out.push(Node::symbol('×', span));
     out.push(Node::Attach(Arc::new(Attach {
@@ -1179,10 +1185,10 @@ mod tests {
             span: Span::detached(),
         };
         let text = |q: Quantity| q.plain_text(&NumberFormat::POINT).to_string();
-        assert_eq!(text(q(Some("12"), None, Some("m"))), "12\u{2009}m");
+        assert_eq!(text(q(Some("12"), None, Some("m"))), "12\u{202f}m");
         assert_eq!(
             text(q(Some("9.81"), None, Some("m s^-2"))),
-            "9.81\u{2009}m\u{2009}s⁻²"
+            "9.81\u{202f}m\u{202f}s⁻²"
         );
         assert_eq!(text(q(Some("0.5"), None, None)), "0.5");
         assert_eq!(text(q(Some("-6.02e23"), None, None)), "−6.02×10²³");
@@ -1190,15 +1196,17 @@ mod tests {
         assert_eq!(text(q(None, None, Some("kg"))), "kg");
         assert_eq!(
             text(q(Some("9.81"), Some("0.02"), Some("m s^-2"))),
-            "(9.81 ± 0.02)\u{2009}m\u{2009}s⁻²"
+            "(9.81\u{a0}±\u{a0}0.02)\u{202f}m\u{202f}s⁻²"
         );
         assert_eq!(
             text(q(Some("1.2e3"), Some("0.1e3"), None)),
-            "(1.2 ± 0.1)×10³"
+            "(1.2\u{a0}±\u{a0}0.1)×10³"
         );
         assert_eq!(text(q(Some("12345.5"), None, None)), "12\u{202f}345.5");
         assert_eq!(
-            q(Some("0.5"), None, None).plain_text(&NumberFormat::COMMA).as_str(),
+            q(Some("0.5"), None, None)
+                .plain_text(&NumberFormat::COMMA)
+                .as_str(),
             "0,5"
         );
     }

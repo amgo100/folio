@@ -397,18 +397,20 @@ fn quantities_are_text() {
     );
     let slide = part(&parts, "ppt/slides/slide1.xml");
     assert!(
-        slide.contains("<a:t>9.81\u{2009}m\u{2009}s⁻²</a:t>"),
+        slide.contains("<a:t>9.81\u{202f}m\u{202f}s⁻²</a:t>"),
         "{slide}"
     );
     assert!(slide.contains("<a:t>0.5</a:t>"), "{slide}");
-    assert!(slide.contains("<a:t>1\u{2009}kg</a:t>"), "{slide}");
+    assert!(slide.contains("<a:t>1\u{202f}kg</a:t>"), "{slide}");
     assert!(!slide.contains(r#" i="1""#), "{slide}");
 
     // A formula that holds more than a quantity keeps its reading.
     let formula = world(MASTER, "== Speed\n\nWe find $v = qty(3, \"m s^-1\")$.\n");
     let (_, messages) = compile(&formula);
     assert!(
-        messages.iter().any(|m| m.contains("inline formulas as their reading")),
+        messages
+            .iter()
+            .any(|m| m.contains("inline formulas as their reading")),
         "{messages:?}"
     );
 }
@@ -793,14 +795,9 @@ fn dynamic_elements_show_their_fallbacks() {
          #toggle(\"air\", label: [Air resistance])\n]\n",
     );
     let (parts, messages) = compile(&world);
-    // Each is the component's own mapping: no fallback is warned of, only
-    // the slider's value, a formula, as the writer gives formulas.
-    assert!(
-        messages
-            .iter()
-            .all(|m| m.contains("inline formulas as their reading")),
-        "{messages:?}"
-    );
+    // Each is the component's own mapping: no fallback is warned of, and
+    // the slider's value is text, not a formula (D-969-1).
+    assert!(messages.is_empty(), "{messages:?}");
     let slide = part(&parts, "ppt/slides/slide1.xml");
     for shown in [
         "Time left: ",
@@ -812,8 +809,9 @@ fn dynamic_elements_show_their_fallbacks() {
     ] {
         assert!(slide.contains(shown), "{shown:?} not in {slide}");
     }
-    // The slider's value is set as `qty` sets it: a formula.
-    assert!(slide.contains("45"), "{slide}");
+    // The slider's value is its text, upright.
+    assert!(slide.contains("<a:t>45°</a:t>"), "{slide}");
+    assert!(!slide.contains(r#" i="1""#), "{slide}");
 }
 
 /// A question of an exam, its mark scheme as a deck (SPEC §13.1).
@@ -939,12 +937,8 @@ fn live_samples_are_slides_of_their_own() {
          #slide[Next.]\n",
     );
     let (parts, messages) = compile(&world);
-    assert!(
-        messages
-            .iter()
-            .all(|m| m.contains("inline formulas as their reading")),
-        "{messages:?}"
-    );
+    // The slider's value is text, not a formula (D-969-1).
+    assert!(messages.is_empty(), "{messages:?}");
     // The text of a slide's runs, joined.
     let text = |n: usize| -> String {
         part(&parts, &format!("ppt/slides/slide{n}.xml"))
