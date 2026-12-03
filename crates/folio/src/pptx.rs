@@ -1367,6 +1367,7 @@ fn merge(over: &TextStyle, base: &TextStyle) -> TextStyle {
         bold: over.bold.or(base.bold),
         italic: over.italic.or(base.italic),
         hidden: over.hidden || base.hidden,
+        spacing: over.spacing.or(base.spacing),
     }
 }
 
@@ -1385,6 +1386,7 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
             .then_some(style.italic)
             .flatten(),
         hidden: style.hidden,
+        spacing: style.spacing,
     }
 }
 
@@ -1430,6 +1432,7 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         bold,
         italic,
         hidden: false,
+        spacing: None,
     }
 }
 
@@ -2670,7 +2673,32 @@ impl<'a> Cx<'a> {
                         {
                             continue;
                         }
-                        if let Some(image) = &object.image {
+                        if let Some(spacer) = object.spacer {
+                            // The space a dynamic element keeps after what
+                            // it shows (SPEC §10.5): a no-break space whose
+                            // spacing makes up the width, at the box's
+                            // height where that is taller than its text.
+                            let mut style = fonts.refer(&run_style(self.props, &style.style));
+                            shown.apply(&mut style);
+                            let mut size = style.size.map_or(18.0, |s| f64::from(s) / 100.0);
+                            let height = spacer.height.to_pt();
+                            if height > size {
+                                size = height;
+                                style.size = Some((height * 100.0).round() as u32);
+                            }
+                            // A no-break space is about a quarter of an em
+                            // wide in the faces PowerPoint offers.
+                            let width = (spacer.width.to_pt() - size / 4.0).max(0.0);
+                            style.spacing = Some((width * 100.0).round() as i32);
+                            push_run(
+                                &mut runs,
+                                DeckRun {
+                                    text: "\u{a0}".into(),
+                                    style: diff(&style, base),
+                                    provenance: self.id(object.span, object.location),
+                                },
+                            );
+                        } else if let Some(image) = &object.image {
                             if let Some(picture) = self.picture(object.span, object.location, image)
                             {
                                 free.push(Free {

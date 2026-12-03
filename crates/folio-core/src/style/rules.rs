@@ -1449,7 +1449,8 @@ impl<'a> Compiler<'a> {
     /// Warns that a declaration of a rule cannot apply to what the rule's
     /// selectors match (SPEC §5.2, §7.9): a page property outside a `page`
     /// rule, another property in one, a block or extent property on an
-    /// element that is always inline, and `width` on an element other than an image.
+    /// element that is always inline, and `width` on an element other than an image or a
+    /// drawing (`#draw`, or one a component generates).
     /// Only a selector whose subject says enough is judged: `.note {
     /// page-size: A5; }` cannot match a page, but `.note { background: ..
     /// }` may match a block. A declaration of the initial value is not
@@ -1583,10 +1584,13 @@ impl<'a> Compiler<'a> {
                 }
                 _ => None,
             },
+            // `width` sizes images and drawings: `#draw`, and the drawings
+            // a component generates, such as a plot (SPEC §9.2, §13.3).
             Applies::Images => match &subject.name {
                 Some(NodeName::Element(element))
                     if !(element.namespace.is_none()
-                        && matches!(element.name.as_str(), "image" | "draw")) =>
+                        && matches!(element.name.as_str(), "image" | "draw"))
+                        && !self.generates_drawing(element) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))
                 }
@@ -1594,6 +1598,26 @@ impl<'a> Compiler<'a> {
             },
             Applies::Elements | Applies::Anywhere | Applies::Unjudged => None,
         }
+    }
+
+    /// Whether a component generates a drawing for an element, as the plot
+    /// component does for `plot`: the text stage sizes it by `width` and
+    /// `height` (SPEC §9.2, §13.3).
+    fn generates_drawing(&self, element: &QualifiedName) -> bool {
+        let Some(namespace) = &element.namespace else {
+            return false;
+        };
+        self.host
+            .and_then(|host| {
+                host.components()
+                    .find(|c| &c.manifest.namespace() == namespace)
+            })
+            .is_some_and(|c| {
+                c.declarations
+                    .generators
+                    .iter()
+                    .any(|g| g.element == element.name)
+            })
     }
 
     /// Whether every instance of an element is inline, by its schema:
@@ -2844,7 +2868,7 @@ enum Inapplicable {
     SomePages,
     /// A block property on elements that are always inline.
     Inline(Vec<QualifiedName>),
-    /// `width` on elements other than an image.
+    /// `width` on elements other than an image or a drawing.
     Width(Vec<QualifiedName>),
 }
 

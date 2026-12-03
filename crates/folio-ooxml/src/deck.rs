@@ -65,6 +65,10 @@ pub struct TextStyle {
     /// Hidden: the text keeps its space but shows nothing (`a:noFill`), as
     /// a step that has not uncovered it yet (SPEC §10.4).
     pub hidden: bool,
+    /// The space added after each character, in hundredths of a point
+    /// (`spc`): what makes up the width of a dynamic element's reserved
+    /// box (SPEC §10.5).
+    pub spacing: Option<i32>,
 }
 
 /// The slide master: its name, background and the text styles of its
@@ -631,6 +635,13 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
     if let Some(italic) = style.italic {
         attrs.push(("i", if italic { "1" } else { "0" }));
     }
+    // DrawingML's character spacing runs from -400,000 to 400,000.
+    let spacing = style
+        .spacing
+        .map(|s| s.clamp(-400_000, 400_000).to_string());
+    if let Some(spacing) = &spacing {
+        attrs.push(("spc", spacing));
+    }
     if style.color.is_none() && style.font.is_none() && !style.hidden {
         w.empty(name, &attrs);
         return;
@@ -849,6 +860,7 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         bold: style.bold,
         italic: style.italic,
         hidden: style.hidden,
+        spacing: style.spacing,
     }
 }
 
@@ -1854,6 +1866,7 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
         bold: over.bold.or(base.bold),
         italic: over.italic.or(base.italic),
         hidden: over.hidden || base.hidden,
+        spacing: over.spacing.or(base.spacing),
     }
 }
 

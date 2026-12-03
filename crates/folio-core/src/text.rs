@@ -385,6 +385,22 @@ pub struct TextObject {
     pub image: Option<TextImage>,
     /// For a drawing, the drawing, which layout lays out (SPEC §9).
     pub drawing: Option<Arc<TextDrawing>>,
+    /// For the space a dynamic element keeps beside what it shows, the
+    /// size of that space (SPEC §10.5).
+    pub spacer: Option<Spacer>,
+}
+
+/// The space a dynamic element keeps after what it shows on a static
+/// target, so that its box is the one `reserve` gives it (SPEC §10.5): it
+/// makes up the width its content does not fill and reaches the box's
+/// height above the baseline. It binds to the content before it and shows
+/// nothing.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct Spacer {
+    /// The width it makes up.
+    pub width: Abs,
+    /// How far it reaches above the baseline: the box's height, or zero.
+    pub height: Abs,
 }
 
 /// An image as an object of a paragraph: the image read, and what its
@@ -2048,7 +2064,21 @@ impl Collector<'_> {
             node.location
         };
         let outer = std::mem::replace(&mut out.within, within);
+        let reserved = self.check_reserve(element, node);
+        // A quotation mark waiting before the element is written by its
+        // first text, at its start, but is not what it shows.
+        let quoted = out.quote.is_some();
+        let start = out.text.len();
         self.inline_instance(element, node, out, anchored);
+        let start = match out.text[start..].chars().next() {
+            Some(mark) if quoted => start + mark.len_utf8(),
+            _ => start,
+        };
+        // A dynamic element keeps the box `reserve` gives it, which what it
+        // shows may not fill (SPEC §10.5).
+        if let Some(reserved) = reserved {
+            self.keep_box(element, node, out, start, &reserved);
+        }
         out.within = outer;
     }
 
@@ -2063,7 +2093,6 @@ impl Collector<'_> {
         if !is_builtin(&element.name, "image") {
             self.check_width(element, style);
         }
-        self.check_reserve(element, node);
         // A dynamic element whose `fallback` a stylesheet sets shows that
         // in place of its own (SPEC §10.5).
         match crate::runtime::static_fallback(
@@ -2399,16 +2428,24 @@ impl Collector<'_> {
 
     /// Checks a dynamic element's renderings at the extremes of its
     /// published values against the box `reserve` gives it (SPEC §10.5),
-    /// each set alone in the element's style. `reserve: auto` takes the
-    /// largest, which they all fit; layout does not keep the box yet.
-    fn check_reserve(&mut self, element: &Element, node: &StyledNode) {
+    /// each set alone in the element's style, and returns that box:
+    /// `reserve: auto` takes the largest rendering, which they all fit.
+    /// `None` for an element that is not dynamic, or whose renderings
+    /// cannot be set.
+    fn check_reserve(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+    ) -> Option<crate::runtime::Reserved> {
         let style = &node.style;
-        let reserve = style.value(self.props, builtin_id!("reserve"));
-        // A fast path: `auto`, the initial value, checks nothing, and only
-        // a component's element is dynamic.
-        if matches!(reserve, None | Some(Value::Auto)) || element.name.namespace.is_none() {
-            return;
+        // A fast path: only a component's element with a runtime behaviour
+        // is dynamic.
+        if element.name.namespace.is_none()
+            || !crate::runtime::is_dynamic(self.db, self.project, element)
+        {
+            return None;
         }
+        let reserve = style.value(self.props, builtin_id!("reserve"));
         // Numbers in the language of their text, as `qty` sets them; words
         // in the document's, as evaluation lowers them.
         let lang = self.settings(style, element.span).lang;
@@ -2417,13 +2454,10 @@ impl Collector<'_> {
             style.value(self.props, builtin_id!("decimal-marker")),
         );
         let language = self.project.manifest(self.db).project.lang.v.language();
-        let Some(mut texts) =
-            crate::runtime::renderings(self.db, self.project, element, &language, &format)
-        else {
-            return;
-        };
+        let mut texts =
+            crate::runtime::renderings(self.db, self.project, element, &language, &format)?;
         if texts.is_empty() {
-            return;
+            return None;
         }
         let string = match reserve {
             Some(Value::Str(s)) => {
@@ -2432,20 +2466,24 @@ impl Collector<'_> {
             }
             _ => false,
         };
-        let Some(widths) = self.measure(element, node, &texts) else {
-            return;
-        };
+        let widths = self.measure(element, node, &texts)?;
+        let shown = texts.len() - usize::from(string);
+        // The widest rendering, the first of them on a tie.
+        let widest = (0..shown).fold(0, |best, i| if widths[i] > widths[best] { i } else { best });
+        // `auto`: the box of the largest rendering, which every one fits.
+        if matches!(reserve, None | Some(Value::Auto)) {
+            return Some(crate::runtime::Reserved {
+                width: Some(widths[widest]),
+                height: None,
+            });
+        }
         let reserved =
-            crate::runtime::Reserved::of(reserve, string.then(|| widths[texts.len() - 1]));
-        let Some(reserved) = reserved else { return };
+            crate::runtime::Reserved::of(reserve, string.then(|| widths[texts.len() - 1]))?;
         let size = match style.value(self.props, builtin_id!("font-size")) {
             Some(Value::Length(size)) => *size,
             _ => Abs::pt(11.0),
         };
         let overflow = style.value(self.props, builtin_id!("overflow"));
-        let shown = texts.len() - usize::from(string);
-        // The widest rendering, the first of them on a tie.
-        let widest = (0..shown).fold(0, |best, i| if widths[i] > widths[best] { i } else { best });
         if let Some(diagnostic) = crate::runtime::overflow(
             element,
             &reserved,
@@ -2459,6 +2497,110 @@ impl Collector<'_> {
         {
             diag::report(self.db, diagnostic);
         }
+        Some(reserved)
+    }
+
+    /// Appends the space a dynamic element keeps after what it shows, the
+    /// text from `start` of `out`, so that its box is `reserved` (SPEC
+    /// §10.5): the width the shown text does not fill, measured in the
+    /// styles it is set in, and the box's height above the baseline. A
+    /// width that is a share of the body's, which the text stage does not
+    /// know, keeps no width. Nothing where the shown text fills the box.
+    fn keep_box(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        out: &mut Builder,
+        start: usize,
+        reserved: &crate::runtime::Reserved,
+    ) {
+        // An element that shows nothing keeps no box.
+        if out.text.len() <= start {
+            return;
+        }
+        // What it shows, measured where it is only text: the width of an
+        // object in it (a formula, an image) is not known here, so then no
+        // width is kept.
+        let shown = self.measure_shown(element, node, out, start);
+        let width = match (reserved.width, shown) {
+            (Some(w), Some(shown)) => (w - shown).max(Abs::zero()),
+            _ => Abs::zero(),
+        };
+        let size = match node.style.value(self.props, builtin_id!("font-size")) {
+            Some(Value::Length(size)) => *size,
+            _ => Abs::pt(11.0),
+        };
+        let height = reserved.height.filter(|h| *h > size).unwrap_or(Abs::zero());
+        if width <= Abs::zero() && height <= Abs::zero() {
+            return;
+        }
+        // A quotation mark the shown text ends with takes its form as at the
+        // end of text, not from the space after it.
+        out.flush_quote(None);
+        let at = out.text.len();
+        out.text.push(OBJECT);
+        out.objects.push(TextObject {
+            at,
+            element: element.name.clone(),
+            span: element.span,
+            location: node.location,
+            math: None,
+            image: None,
+            drawing: None,
+            spacer: Some(Spacer { width, height }),
+        });
+        out.extend(
+            at..out.text.len(),
+            &node.style,
+            PieceKind::Object,
+            element.span,
+        );
+    }
+
+    /// The width of the text of `out` from `start`, set in the styles of
+    /// its pieces: what a dynamic element shows, on one line. `None` where
+    /// it holds an object, whose width the text stage does not know.
+    fn measure_shown(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        out: &Builder,
+        start: usize,
+    ) -> Option<Abs> {
+        if out
+            .pieces
+            .iter()
+            .any(|p| p.range.end > start && p.kind != PieceKind::Text)
+        {
+            return None;
+        }
+        let before = self.pending.len();
+        let markers = std::mem::take(&mut self.markers);
+        self.open(&node.style, element, None);
+        let mut builder = Builder::default();
+        for piece in out.pieces.iter().filter(|p| p.kind == PieceKind::Text) {
+            let from = piece.range.start.max(start);
+            if from >= piece.range.end {
+                continue;
+            }
+            builder.push_part(
+                &out.text[from..piece.range.end],
+                &piece.style,
+                piece.span,
+                TextSource::WHOLE,
+                false,
+            );
+        }
+        self.finish_as(builder, &node.style, element.span, node.location);
+        self.blocks.pop();
+        self.markers = markers;
+        let measured: Vec<CollectedParagraph> = self.pending.drain(before..).collect();
+        Some(
+            self.widths(&measured)
+                .into_iter()
+                .next()
+                .unwrap_or(Abs::zero()),
+        )
     }
 
     /// The widths of `texts`, each collected as a paragraph in the style of
@@ -2485,39 +2627,43 @@ impl Collector<'_> {
         if measured.len() != texts.len() {
             return None;
         }
+        Some(self.widths(&measured))
+    }
+
+    /// The width of each paragraph of `measured`, shaped: the sum of its
+    /// glyphs' advances at their sizes.
+    fn widths(&self, measured: &[CollectedParagraph]) -> Vec<Abs> {
         let inputs: Vec<Paragraph> = measured.iter().map(|p| p.paragraph.clone()).collect();
         let shaped = self.db.text_cache().shape_all_checked(&inputs, &mut || {});
-        Some(
-            measured
-                .iter()
-                .zip(shaped)
-                .map(|(paragraph, shaped)| {
-                    let mut width = 0.0;
-                    for item in &shaped.items {
-                        let folio_text::ItemKind::Glyphs {
-                            glyphs,
-                            units_per_em,
-                        } = &item.kind
-                        else {
-                            continue;
-                        };
-                        let size = paragraph
-                            .segments
-                            .get(item.segment)
-                            .and_then(|s| {
-                                match s.style.value(self.props, builtin_id!("font-size")) {
-                                    Some(Value::Length(size)) => Some(size.to_pt()),
-                                    _ => None,
-                                }
-                            })
-                            .unwrap_or(11.0);
-                        let units: i64 = glyphs.iter().map(|g| i64::from(g.x_advance)).sum();
-                        width += units as f64 * size / f64::from(*units_per_em);
-                    }
-                    Abs::pt(width)
-                })
-                .collect(),
-        )
+        measured
+            .iter()
+            .zip(shaped)
+            .map(|(paragraph, shaped)| {
+                let mut width = 0.0;
+                for item in &shaped.items {
+                    let folio_text::ItemKind::Glyphs {
+                        glyphs,
+                        units_per_em,
+                    } = &item.kind
+                    else {
+                        continue;
+                    };
+                    let size = paragraph
+                        .segments
+                        .get(item.segment)
+                        .and_then(
+                            |s| match s.style.value(self.props, builtin_id!("font-size")) {
+                                Some(Value::Length(size)) => Some(size.to_pt()),
+                                _ => None,
+                            },
+                        )
+                        .unwrap_or(11.0);
+                    let units: i64 = glyphs.iter().map(|g| i64::from(g.x_advance)).sum();
+                    width += units as f64 * size / f64::from(*units_per_em);
+                }
+                Abs::pt(width)
+            })
+            .collect()
     }
 
     /// Warns, once per build and element, that an element other than an
@@ -2866,6 +3012,7 @@ impl Builder {
             math,
             image,
             drawing: None,
+            spacer: None,
         });
         let kind = math.map_or(PieceKind::Object, |m| PieceKind::Formula(m.formula));
         self.extend(start..self.text.len(), style, kind, element.span);

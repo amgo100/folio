@@ -426,3 +426,91 @@ fn a_target_scoped_rule_does_not_change_shared_numbers() {
         assert_eq!(numbers_for(&world, Target::Docx, variant), ["figure: 2"]);
     }
 }
+
+/// A build that lists with `#outline` but totals nothing reads its own
+/// tree, not the group's common tree, so it does not select the other
+/// variants, and what styling them reports stays theirs (#949); a
+/// `#total` does read it.
+#[test]
+fn an_outline_does_not_make_the_common_tree() {
+    use std::sync::{Arc, Mutex};
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n\n\
+                    [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                    shared-counters = []\n";
+    let made = |main: &str| -> usize {
+        let count = Arc::new(Mutex::new(0usize));
+        let sink = count.clone();
+        let mut world = World::builder()
+            .on_event(move |event| {
+                if let folio::Event::Execute { query } = event
+                    && query.as_ref().split('(').next() == Some("common_tree")
+                {
+                    *sink.lock().unwrap() += 1;
+                }
+            })
+            .build(manifest, None)
+            .unwrap();
+        world
+            .set_source("styles/main.fsty", "heading { numbering: \"1.\"; }\n")
+            .unwrap();
+        world.set_source("main.fol", main).unwrap();
+        folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+        *count.lock().unwrap()
+    };
+    assert_eq!(
+        made("#outline(heading)\n\n#list-of(figure)\n\n= Forces\n\n#figure[A.]\n"),
+        0
+    );
+    assert!(made("#total(figure, \"marks\")\n\n= Forces\n\n#figure[A.]\n") > 0);
+}
+
+/// A render template chosen in a target overlay, or a `render` block in
+/// one, leaves out what it does not place, as `display: none` does (SPEC
+/// §5.3), but not from the common tree, which is styled without target
+/// overlays (SPEC §6.1, #481): the figures keep their numbers.
+#[test]
+fn a_template_in_a_target_overlay_does_not_change_shared_numbers() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\", \"pptx\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\", \"pptx\"]\n\n\
+                    [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                    shared-counters = [\"figure\"]\n";
+    let content = "#element example() {\n  kind: block\n  \
+                   body: slots(statement: blocks, solution: blocks)\n}\n\n\
+                   #example[\n  #statement[A ball is dropped.]\n  \
+                   #solution[#figure[Its path.]]\n]\n\n#figure[After.]\n";
+    for overlay in [
+        // A named template chosen in the overlay.
+        "render example as compact { body: slot(statement); }\n\
+         @target pptx { example { template: compact; } }\n",
+        // The element's default template given in the overlay.
+        "@target pptx { render example { body: slot(statement); } }\n",
+    ] {
+        let mut world = World::new(manifest).unwrap();
+        world
+            .set_source(
+                "styles/main.fsty",
+                &format!("figure {{ numbering: \"1\"; }}\n{overlay}"),
+            )
+            .unwrap();
+        world.set_source("main.fol", content).unwrap();
+        for variant in ["exam", "markscheme"] {
+            assert_eq!(
+                numbers_for(&world, Target::Pdf, variant),
+                ["figure: 1", "figure: 2"],
+                "{overlay}"
+            );
+            // The slides leave out the solution, and the figure after it
+            // keeps its number.
+            assert_eq!(
+                numbers_for(&world, Target::Pptx, variant),
+                ["figure: 2"],
+                "{overlay}"
+            );
+        }
+    }
+}
