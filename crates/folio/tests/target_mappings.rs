@@ -193,3 +193,46 @@ fn project_elements_fall_back_quietly() {
         .unwrap();
     assert_eq!(mapping_warnings(&world, Target::Pptx), Vec::<String>::new());
 }
+
+/// A plot is a drawing: the Office writers export it, the series it holds
+/// and the gridlines it draws as one picture, as they export `#draw`'s
+/// drawings, so nothing falls back (D-948-1). Another component's element
+/// written inside it takes its own chain.
+#[test]
+fn generated_drawings_map_as_drawings() {
+    let manifest = MANIFEST.replace("widgets = { version = \"0.0.0\" }", "");
+    let mut world = World::new(&manifest).unwrap();
+    let plot = "#plot(x: (0, 4), y: (0, 16), alt: \"A parabola.\")[\n  \
+                #series(fn: x => x * x, domain: (0, 4))\n  \
+                #only(\"2-\")[#series(fn: x => 2 * x, domain: (0, 4))]\n]\n";
+    world.set_source("main.fol", plot).unwrap();
+    for target in [Target::Pptx, Target::Docx] {
+        assert_eq!(mapping_warnings(&world, target), Vec::<String>::new());
+    }
+    // The deck shows the plot as a picture with its description.
+    let compiled = folio::compile(&world, Target::Pptx, Some(&name("slides"))).unwrap();
+    let bytes = compiled.output.expect("a PPTX build writes a file");
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut slide = String::new();
+    std::io::Read::read_to_string(
+        &mut archive.by_name("ppt/slides/slide1.xml").unwrap(),
+        &mut slide,
+    )
+    .unwrap();
+    assert!(slide.contains("<p:pic>"), "{slide}");
+    assert!(slide.contains("descr=\"A parabola.\""), "{slide}");
+
+    // The exam component maps nothing to Word: its aggregate inside the
+    // plot still falls back there, with its warning.
+    let inside = plot.replace("\n]\n", "\n  #exam.total-marks()\n]\n");
+    world.set_source("main.fol", &inside).unwrap();
+    let warnings = mapping_warnings(&world, Target::Docx);
+    assert!(
+        warnings.iter().any(|w| w.contains("`exam.total-marks`")),
+        "{warnings:?}"
+    );
+    assert!(
+        !warnings.iter().any(|w| w.contains("`plot.")),
+        "{warnings:?}"
+    );
+}
