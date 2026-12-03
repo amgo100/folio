@@ -1784,6 +1784,17 @@ impl Writer<'_> {
         }
         for (offset, item) in page.items.iter() {
             match item {
+                // A region marked as an artifact is drawn as one whole: a
+                // deck's step page whose content a later step shows again
+                // (SPEC §10.4, #942), headers and footers (§7.1) and the
+                // markers of moved margin notes (§7.6). It leaves the
+                // tagger where it was, so the body that continues a node
+                // from the page before still does.
+                FragmentItem::Group(region) if region.artifact => {
+                    self.in_artifact += 1;
+                    self.fragment(surface, region, *offset, Tagger::TOP);
+                    self.in_artifact -= 1;
+                }
                 FragmentItem::Group(region) => {
                     self.fragment(surface, region, *offset, Tagger::TOP);
                 }
