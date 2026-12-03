@@ -970,20 +970,27 @@ pub const SINGLE_LETTER_STEPS: u32 = 26;
 /// Every step is a build laid out in full; the page cache serves each
 /// slide that a step leaves as it was, so each distinct layout of a slide
 /// is laid out once.
+///
+/// A build without slides gets its plain pages themselves, which are
+/// neither copied nor compared again (#967).
+pub fn deck_pages<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Pages> {
+    deck_steps(db, build)
+        .as_ref()
+        .or_else(|| pages(db, build).as_ref())
+}
+
+/// The pages of a deck's steps ([`deck_pages`]); `None` for a build without
+/// slides, whose pages are its plain ones, or that could not be laid out.
 #[salsa::tracked(returns(ref))]
-pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
+fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let plain = pages(db, build).as_ref()?;
     // The overflow check of live regions (SPEC §10.6), on the build of
     // the defaults.
     if !build.is_pass(db) {
         crate::live::check_overflow(db, build);
     }
-    let Some(sequenced) = crate::pipeline::sequence(db, build).as_ref() else {
-        return Some(plain.clone());
-    };
-    let Some(slides) = sequenced.slides.clone() else {
-        return Some(plain.clone());
-    };
+    let sequenced = crate::pipeline::sequence(db, build).as_ref()?;
+    let slides = sequenced.slides.clone()?;
     let flat = slides.flattened(&sequenced.styled);
     report_animation(db, &sequenced.styled, &slides);
     // A slide of one step with no step controls and no `:step` rule on it

@@ -285,7 +285,7 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         })
         .unwrap_or_default();
     // The step pages of a deck are labelled 4a, 4b … (SPEC §10.1).
-    if let Some(deck) = deck_pages(db, build).as_ref() {
+    if let Some(deck) = deck_pages(db, build) {
         navigation.page_labels = deck
             .labels
             .iter()
@@ -664,7 +664,7 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
 #[salsa::tracked(returns(ref))]
 pub(crate) fn pdf_check(db: &dyn Db, build: Build<'_>) -> Option<Preflight> {
     // A deck with steps shows each slide once per step (SPEC §10.4).
-    let pages = deck_pages(db, build).as_ref()?;
+    let pages = deck_pages(db, build)?;
     let input = pdf_input(db, build).as_ref()?;
     let fonts = FontTable(fonts(db, build.project(db)));
     // An edit stops the query between pages (SPEC §2.3).
@@ -709,7 +709,7 @@ pub(crate) fn emit(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
     match build.target(db) {
         Target::Pdf => {
             let checked = pdf_check(db, build).as_ref()?;
-            let pages = deck_pages(db, build).as_ref()?;
+            let pages = deck_pages(db, build)?;
             let input = pdf_input(db, build).as_ref()?;
             let fonts = FontTable(fonts(db, build.project(db)));
             let document = input.document(pages, &fonts);

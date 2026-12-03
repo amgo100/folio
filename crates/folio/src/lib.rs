@@ -888,7 +888,7 @@ pub fn deck_pages(
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
-        layout::deck_pages(db, build).clone()
+        layout::deck_pages(db, build).cloned()
     })
 }
 

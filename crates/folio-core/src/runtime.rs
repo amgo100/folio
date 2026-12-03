@@ -39,6 +39,29 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
     let Some(host) = component_host(db, project).as_ref() else {
         return;
     };
+    // Nothing to check in a document without triggers, references, live
+    // regions, dynamic elements or inputs (#967).
+    let Some(uses) = crate::model::uses(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    ) else {
+        return;
+    };
+    let runtime = |name: &folio_component::QualifiedName| {
+        name.namespace.as_ref().is_some_and(|namespace| {
+            host.components()
+                .find(|c| &c.manifest.namespace() == namespace)
+                .is_some_and(|c| {
+                    c.runtime_decl(name.name.as_str()).is_some()
+                        || c.is_input_scope(name.name.as_str())
+                })
+        })
+    };
+    if !uses.refs && !uses.builtin("live") && !uses.names.iter().any(runtime) {
+        return;
+    }
     let dynamic = |element: &Element| -> Option<&Registered> {
         let namespace = element.name.namespace.as_ref()?;
         host.components()

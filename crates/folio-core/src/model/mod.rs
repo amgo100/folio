@@ -14,6 +14,7 @@
 mod builtins;
 mod link;
 mod tree;
+mod usage;
 
 use folio_component::{ElementSchema, QualifiedName};
 
@@ -21,6 +22,7 @@ pub use self::builtins::{Builtin, GRAPHIC_PRIMITIVES, builtin, builtins, is_bloc
 pub use self::link::{link_text, reading};
 pub(crate) use self::tree::visit_origins;
 pub use self::tree::{Document, document};
+pub use self::usage::{Uses, uses};
 
 use crate::db::{Db, Project, component_host};
 
