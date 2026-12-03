@@ -143,38 +143,37 @@ impl<'a> Walk<'a> {
             && let Some(component) = self.component(name)
         {
             let element = name.name.as_str();
-            let project = component.name().as_str() == PROJECT;
-            let (targets, fallback) = match project {
-                // The project's elements have no mapping of their own.
-                true => (&[][..], component.mapping(element).1),
-                false => component.mapping(element),
-            };
             // A generator's element is a drawing, and so are its
-            // component's elements inside it: unless the component maps
-            // them to the target itself, the writers export them as the
-            // drawing's picture, as `#draw`'s drawings (D-948-1). Other
-            // components' elements in it take their own chain. What the
-            // variant shows as a space is still the drawing's, inside.
+            // component's elements inside it: the writers export them as
+            // the drawing's picture, as `#draw`'s drawings, whatever
+            // targets the component declares (D-948-1). Other components'
+            // elements in it take their own chain.
             let namespace = component.manifest.namespace();
-            let drawn = !targets.contains(&self.target)
-                && (self.drawing.as_ref() == Some(&namespace) || generates(component, element));
-            if drawn {
+            if self.drawing.as_ref() == Some(&namespace) || generates(component, element) {
+                // A drawing the variant shows as a space is that space,
+                // with nothing inside it written.
+                if self.spaces.contains(&node.location) {
+                    return;
+                }
                 self.drawing = Some(namespace);
-            }
-            if !self.spaces.contains(&node.location) {
-                let mapping = if drawn {
-                    Mapping::Drawing
-                } else {
-                    // An aggregate's element shows its value as text
-                    // (D-72-1).
-                    let content = component.aggregate_decl(element).is_some()
-                        || self.content.get(&node.location).copied().unwrap_or(false);
-                    let facts = MappingFacts::new(
-                        node.template.as_ref().map(|t| export_class(t.office)),
-                        content,
-                    );
-                    resolve_mapping(self.target, targets, fallback, facts)
+                let i = self.out.instances.len();
+                self.out.index.insert(node.location, i);
+                self.out.instances.push((node.location, Mapping::Drawing));
+            } else if !self.spaces.contains(&node.location) {
+                let project = component.name().as_str() == PROJECT;
+                let (targets, fallback) = match project {
+                    // The project's elements have no mapping of their own.
+                    true => (&[][..], component.mapping(element).1),
+                    false => component.mapping(element),
                 };
+                // An aggregate's element shows its value as text (D-72-1).
+                let content = component.aggregate_decl(element).is_some()
+                    || self.content.get(&node.location).copied().unwrap_or(false);
+                let facts = MappingFacts::new(
+                    node.template.as_ref().map(|t| export_class(t.office)),
+                    content,
+                );
+                let mapping = resolve_mapping(self.target, targets, fallback, facts);
                 let i = self.out.instances.len();
                 self.out.index.insert(node.location, i);
                 self.out.instances.push((node.location, mapping));

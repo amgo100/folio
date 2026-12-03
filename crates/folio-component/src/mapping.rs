@@ -108,8 +108,8 @@ pub enum Mapping {
     Placeholder,
     /// Part of a drawing that a graphic generator draws (SPEC §3.2): the
     /// generator's element or one of its component's elements inside it,
-    /// on a target the component does not map it to, exported as the
-    /// drawing's picture, as `#draw`'s drawings are (D-948-1). It is not a
+    /// exported as the drawing's picture, as `#draw`'s drawings are, on
+    /// every target written from the styled tree (D-948-1). It is not a
     /// fallback, and the component's `export` is not called for it.
     Drawing,
 }
