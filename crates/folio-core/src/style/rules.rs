@@ -156,6 +156,11 @@ pub struct Cascade {
     pub slides: Arc<SlideSheet>,
     /// What the stylesheets map to the Office theme (SPEC §11.2).
     pub theme: Arc<super::ExportTheme>,
+    /// Whether an `@target` block of the build's stylesheets, or of a
+    /// component's default stylesheet, applies to it: whether the build
+    /// styled without its target's overlays may differ in its rules (SPEC
+    /// §6.1).
+    pub target_overlays: bool,
     /// The rules that the `title` placeholder of the build's slide master
     /// makes, by their index in [`Self::rules`]: no selector matches them,
     /// and the style walk applies them to the elements whose `slide-role`
@@ -260,6 +265,9 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     let host = component_host(db, project).as_ref();
     let variant = build.variant(db).clone();
     let target = build.target(db);
+    // The target whose overlays apply: none for a build styled without
+    // them, as a numbering group's common tree is (SPEC §6.1).
+    let overlays = (!build.untargeted(db)).then_some(target);
 
     // The stylesheets the build names, in cascade order.
     let mut roots: Vec<(&ProjectPath, Origin)> = manifest
@@ -284,7 +292,8 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         project,
         manifest,
         variant,
-        target,
+        target: overlays,
+        targeted: false,
         origins: HashMap::new(),
         component: None,
         seen: HashSet::new(),
@@ -333,15 +342,18 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     // The base stylesheet's rules, compiled ahead of time.
     let mut rules = super::base::rules(db, &properties, host);
     // And the components' default sheets compiled ahead of time.
+    let mut targeted = gather.targeted;
     for &(sheet, offset) in &gather.precompiled {
-        rules.extend(super::base::component_rules(
+        let (sheet_rules, sheet_targeted) = super::base::component_rules(
             db,
             &properties,
             sheet,
             offset,
             gather.variant.as_ref(),
             gather.target,
-        ));
+        );
+        rules.extend(sheet_rules);
+        targeted |= sheet_targeted;
     }
     let mut step_rules = Vec::new();
     // The default stylesheet of a component, by its namespace (#386).
@@ -559,6 +571,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         theme: Arc::new(theme),
         slide_title,
         slide_body,
+        target_overlays: targeted,
     }
 }
 
@@ -849,7 +862,11 @@ struct Gather<'a> {
     project: Project,
     manifest: &'a Manifest,
     variant: Option<Name>,
-    target: Target,
+    /// The target whose `@target` blocks apply; `None` for a build styled
+    /// without its target's overlays.
+    target: Option<Target>,
+    /// Whether an `@target` block applies to the build.
+    targeted: bool,
     /// The highest origin each stylesheet is reached at (SPEC §5.1): a
     /// file is gathered there, once.
     origins: HashMap<ProjectPath, Origin>,
@@ -1027,6 +1044,9 @@ impl Gather<'_> {
                 }
                 StyleItem::Overlay(overlay) => {
                     let (inner, matches) = self.overlay(overlay, origin);
+                    self.targeted |= applies
+                        && matches
+                        && overlay.scopes().any(|scope| scope.kind() == "target");
                     let inner_items: Vec<_> = overlay.items().collect();
                     self.items(path, &inner_items, inner, applies && matches);
                 }
@@ -1125,7 +1145,7 @@ impl Gather<'_> {
                     let mut any = false;
                     for name in names {
                         match Target::from_name(name.get()) {
-                            Some(target) => any |= target == self.target,
+                            Some(target) => any |= Some(target) == self.target,
                             None if component => {}
                             None => diag::report(
                                 self.db,

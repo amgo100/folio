@@ -32,7 +32,8 @@ published (SPEC §16.1).
   component: questions and parts with their marks, totals that add up,
   ruled answer lines, and the answers and marking notes
   that only the mark scheme shows. The exam and the mark scheme share
-  their question, figure and page numbers.
+  their question, figure and page numbers, in every format: what one
+  format hides (`@target docx { .. }`) does not renumber the others.
 - **Make several outputs from one source**: variants (such as `exam` and
   `markscheme`), versions of a paper (A and B), and content shown only in
   some of them. A leak check stops a build when content meant for one
