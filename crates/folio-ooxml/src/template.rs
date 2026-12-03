@@ -515,27 +515,29 @@ mod tests {
             width: 8_229_600,
             height: 1_000_000,
         };
-        let mut deck = Deck::default();
-        deck.layouts = vec![
-            Layout {
-                name: "Title and Content".into(),
-                placeholders: vec![
-                    LayoutPlaceholder {
-                        kind: PlaceholderKind::Title,
-                        frame: frame(300_000),
-                    },
-                    LayoutPlaceholder {
-                        kind: PlaceholderKind::Body,
-                        frame: frame(1_500_000),
-                    },
-                ],
-            },
-            Layout {
-                name: "Blank".into(),
-                placeholders: Vec::new(),
-            },
-        ];
-        deck.slides = vec![DeckSlide::new(0)];
+        let deck = Deck {
+            layouts: vec![
+                Layout {
+                    name: "Title and Content".into(),
+                    placeholders: vec![
+                        LayoutPlaceholder {
+                            kind: PlaceholderKind::Title,
+                            frame: frame(300_000),
+                        },
+                        LayoutPlaceholder {
+                            kind: PlaceholderKind::Body,
+                            frame: frame(1_500_000),
+                        },
+                    ],
+                },
+                Layout {
+                    name: "Blank".into(),
+                    placeholders: Vec::new(),
+                },
+            ],
+            slides: vec![DeckSlide::new(0)],
+            ..Deck::default()
+        };
         deck.write(&crate::ZipOptions::default()).unwrap().bytes
     }
 
