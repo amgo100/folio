@@ -426,13 +426,13 @@ fn a_footer_on_every_slide() {
     }
     let master = part(&entries, "ppt/slideMasters/slideMaster1.xml");
     assert!(
-        master.contains(r#"<p:ph type="ftr" sz="quarter" idx="11"/>"#),
+        master.contains(r#"<p:ph type="ftr" sz="quarter" idx="9"/>"#),
         "{master}"
     );
     assert!(master.contains(r#"type="slidenum""#), "{master}");
     let layout = part(&entries, "ppt/slideLayouts/slideLayout1.xml");
     assert!(
-        layout.contains(r#"<p:ph type="ftr" sz="quarter" idx="11"/>"#),
+        layout.contains(r#"<p:ph type="ftr" sz="quarter" idx="9"/>"#),
         "{layout}"
     );
     let second = part(&entries, "ppt/slides/slide2.xml");

@@ -452,8 +452,9 @@ const MASTER_ID: u32 = 2_147_483_648;
 /// The placeholder index of the body; others count from [`OTHER_IDX`].
 const BODY_IDX: u32 = 1;
 const OTHER_IDX: u32 = 10;
-/// The index of the footer placeholder, as PowerPoint numbers it.
-const FOOTER_IDX: u32 = 11;
+/// The index of the footer placeholder: below the layouts' named areas
+/// ([`OTHER_IDX`] up) and pictures, so that it is no other placeholder's.
+const FOOTER_IDX: u32 = 9;
 /// The id of the slide-number field: fixed, so that the file is the same
 /// on every run (SPEC §2.4).
 const SLIDE_NUMBER_FIELD: &str = "{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}";

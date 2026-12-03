@@ -173,7 +173,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr>
@@ -378,7 +378,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr/>
@@ -479,7 +479,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr/>
@@ -933,7 +933,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr/>
@@ -1447,7 +1447,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr/>
@@ -1596,7 +1596,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr/>
@@ -1826,7 +1826,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr/>
@@ -1975,7 +1975,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr/>
@@ -2130,7 +2130,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr/>
@@ -2281,7 +2281,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr/>
@@ -2436,7 +2436,7 @@
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
           <p:nvPr>
-            <p:ph idx="11" sz="quarter" type="ftr"/>
+            <p:ph idx="9" sz="quarter" type="ftr"/>
           </p:nvPr>
         </p:nvSpPr>
         <p:spPr/>

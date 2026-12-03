@@ -624,23 +624,36 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
     else {
         return Vec::new();
     };
+    let warn = |span: Span, message: &str| {
+        diag::report(
+            db,
+            Diagnostic::warning(span, message).with_code("pptx-footer-unsupported"),
+        );
+    };
+    // The footer takes the master's look; its own properties are not
+    // written yet.
+    for decl in rule.declarations() {
+        if decl.namespace().is_some() || decl.property().get() != "content" {
+            warn(
+                decl.span(),
+                "a PowerPoint footer takes its look from the master, so this declaration has \
+                 no effect on it",
+            );
+        }
+    }
     let Some(content) = rule
         .declarations()
-        .filter(|d| d.namespace().is_none() && d.property().get() == "content")
-        .last()
+        .rfind(|d| d.namespace().is_none() && d.property().get() == "content")
     else {
         return Vec::new();
     };
     let (title, subject) = crate::pipeline::doc_metadata(db, build);
     let mut out = Vec::new();
     let unsupported = |span: Span| {
-        diag::report(
-            db,
-            Diagnostic::warning(
-                span,
-                "a PowerPoint footer shows text, `field(doc.title)`, `field(doc.subject)` and \
-                 `slide-number()`, so this is left out of it",
-            ),
+        warn(
+            span,
+            "a PowerPoint footer shows text, `field(doc.title)`, `field(doc.subject)` and \
+             `slide-number()`, so this is left out of it",
         );
     };
     for expr in content.groups().into_iter().flatten() {
@@ -669,13 +682,21 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
                             }
                             _ => None,
                         });
-                        match field.as_deref() {
-                            Some("title") => {
-                                out.extend(title.as_ref().map(|t| FooterPiece::Text(t.to_string())))
+                        let value = match field.as_deref() {
+                            Some("title") => &title,
+                            Some("subject") => &subject,
+                            _ => {
+                                unsupported(expr.span());
+                                continue;
                             }
-                            Some("subject") => out
-                                .extend(subject.as_ref().map(|s| FooterPiece::Text(s.to_string()))),
-                            _ => unsupported(expr.span()),
+                        };
+                        match value {
+                            Some(text) => out.push(FooterPiece::Text(text.to_string())),
+                            None => warn(
+                                expr.span(),
+                                "the document gives no such field (`#doc(title: ..)`, \
+                                 `#doc(subject: ..)`), so the footer shows nothing for it",
+                            ),
                         }
                     }
                     _ => unsupported(expr.span()),
