@@ -105,7 +105,7 @@ const MAX_AGE: u64 = 16;
 const EPSILON: f64 = 1e-6;
 
 /// A build's pages.
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone)]
 pub struct Pages {
     /// The master every page is made from.
     pub master: PageMaster,
@@ -144,6 +144,57 @@ pub struct Pages {
     /// Office writers lay pages out, whatever master the page that shows
     /// one has in PDF (SPEC §7.1).
     pub spaces: EcoVec<SpaceHeight>,
+}
+
+/// Equal when every field is: the pages' content hashes first, which a
+/// page's content decides, so that pages an edit changed tell themselves
+/// apart without a comparison of the pages before them, glyph by glyph, as
+/// the query that lays them out compares them with what it gave before
+/// (#973).
+impl PartialEq for Pages {
+    fn eq(&self, other: &Self) -> bool {
+        // Every field, by name, so that a new one breaks the build here.
+        let Pages {
+            master,
+            pages,
+            labels,
+            transitions,
+            hashes,
+            page_refs,
+            spaces,
+        } = self;
+        *hashes == other.hashes
+            && *master == other.master
+            && *pages == other.pages
+            && *labels == other.labels
+            && *transitions == other.transitions
+            && *page_refs == other.page_refs
+            && *spaces == other.spaces
+    }
+}
+
+impl Eq for Pages {}
+
+impl Hash for Pages {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // As the derive did, every field by name in declaration order.
+        let Pages {
+            master,
+            pages,
+            labels,
+            transitions,
+            hashes,
+            page_refs,
+            spaces,
+        } = self;
+        master.hash(state);
+        pages.hash(state);
+        labels.hash(state);
+        transitions.hash(state);
+        hashes.hash(state);
+        page_refs.hash(state);
+        spaces.hash(state);
+    }
 }
 
 /// The most `answer-scale` multiplies an answer's height by: more is
