@@ -429,10 +429,24 @@ impl<'a> Tagger<'a> {
             self.nodes[node].cursor = Some(index);
             return entered;
         }
+        // A box of a child behind the cursor, as a deck's later step page
+        // draws the slide's content that a copy page went past with what it
+        // showed last (SPEC §11.1, #913): one entered before goes on in its
+        // node, and one not yet entered opens without moving the cursor,
+        // in document order.
+        let earlier = || {
+            children[..from]
+                .iter()
+                .position(|child| is_box_of(child, location))
+        };
         let (index, moves) = match found {
             Some(index) => (index, true),
             None => match behind() {
                 Some(index) => (index, false),
+                None if let Some(index) = earlier() => match self.nodes[node].entered[index] {
+                    Some(entered) => return entered,
+                    None => (index, false),
+                },
                 None => {
                     // A note anchored deeper than its box is drawn, as in a
                     // cell of a table, is found through the nodes entered
