@@ -12,7 +12,9 @@
 //! mapping never fails a build. The project's own elements (SPEC §4.3)
 //! have no mapping of their own either, and are exported by the same chain
 //! without a warning: they are the author's, and the generic export is all
-//! they ask for.
+//! they ask for. A graphic generator's element and the elements inside
+//! its drawing are mapped by the drawing's export, a picture, as
+//! `#draw`'s drawings are, which is their own mapping (D-948-1).
 //!
 //! A component's own output for an instance it maps itself
 //! ([`component_exports`], decision D-92-1) is ordinary content, which the
@@ -104,6 +106,7 @@ pub fn target_mappings(db: &dyn Db, build: Build<'_>) -> Option<TargetMappings> 
         spaces,
         content,
         reported: HashSet::new(),
+        drawing: false,
         out: TargetMappings::default(),
         diagnostics: Vec::new(),
     };
@@ -125,17 +128,34 @@ struct Walk<'a> {
     content: HashMap<Location, bool>,
     /// The elements and mappings whose fallback has been reported.
     reported: HashSet<(QualifiedName, Mapping)>,
+    /// Whether the walk is inside a generated drawing (D-948-1).
+    drawing: bool,
     out: TargetMappings,
     diagnostics: Vec<Diagnostic>,
 }
 
 impl Walk<'_> {
     fn node(&mut self, node: &StyledNode) {
+        let outer = self.drawing;
         if let NodeName::Element(name) = &node.name
             && let Some(component) = self.component(name)
             && !self.spaces.contains(&node.location)
         {
             let element = name.name.as_str();
+            // A generator's element is a drawing, and so is what it holds
+            // inside the drawing: the writers export it as `#draw`'s
+            // drawings, its own mapping on every target (D-948-1).
+            if self.drawing || generates(component, element) {
+                self.drawing = true;
+                let i = self.out.instances.len();
+                self.out.index.insert(node.location, i);
+                self.out.instances.push((node.location, Mapping::Component));
+                for child in &node.children {
+                    self.node(child);
+                }
+                self.drawing = outer;
+                return;
+            }
             let project = component.name().as_str() == PROJECT;
             let (targets, fallback) = match project {
                 // The project's elements have no mapping of their own.
@@ -194,6 +214,15 @@ impl Walk<'_> {
              the instances of it exported this way"
         ))
     }
+}
+
+/// Whether `element` is one of the elements `component` draws (SPEC §3.2).
+fn generates(component: &Registered, element: &str) -> bool {
+    component
+        .declarations
+        .generators
+        .iter()
+        .any(|g| g.element.as_str() == element)
 }
 
 /// Records, for each instance of a component's element in `element` and

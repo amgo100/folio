@@ -193,3 +193,23 @@ fn project_elements_fall_back_quietly() {
         .unwrap();
     assert_eq!(mapping_warnings(&world, Target::Pptx), Vec::<String>::new());
 }
+
+/// A plot is a drawing: the Office writers export it, the series it holds
+/// and the gridlines it draws as a picture, as they export `#draw`'s
+/// drawings, which is its own mapping, so nothing falls back (D-948-1).
+#[test]
+fn generated_drawings_map_themselves() {
+    let manifest = MANIFEST.replace("widgets = { version = \"0.0.0\" }", "");
+    let mut world = World::new(&manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#plot(x: (0, 4), y: (0, 16), alt: \"A parabola.\")[\n  \
+             #series(fn: x => x * x, domain: (0, 4))\n  \
+             #only(\"2-\")[#series(fn: x => 2 * x, domain: (0, 4))]\n]\n",
+        )
+        .unwrap();
+    for target in [Target::Pptx, Target::Docx] {
+        assert_eq!(mapping_warnings(&world, target), Vec::<String>::new());
+    }
+}
