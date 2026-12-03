@@ -551,7 +551,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     lifted = Some(below);
                 }
             }
-            place(&mut out, free, body_frame, &boxes, &mut cx.render);
+            place(&mut out, free, body_frame, &boxes, scale, &mut cx.render);
             steps.push((out, owners, elsewhere));
         }
         if let Some(lifted) = lifted {
@@ -1785,18 +1785,21 @@ impl Look {
         // A translucent colour as it shows over white, PowerPoint's
         // nearest without transparency.
         let solid = |paint: &folio_component::Paint| match paint {
+            folio_component::Paint::Solid(c) if c.a == 0 => None,
             folio_component::Paint::Solid(c) => {
                 let over = |v: u8| {
                     ((u32::from(v) * u32::from(c.a) + 255 * (255 - u32::from(c.a)) + 127) / 255)
                         as u8
                 };
-                Color::Rgb(Rgb(over(c.r), over(c.g), over(c.b)))
+                Some(Color::Rgb(Rgb(over(c.r), over(c.g), over(c.b))))
             }
         };
         let outline = |side: &Option<folio_component::Stroke>| {
-            side.as_ref().map(|s| folio_ooxml::deck::Outline {
-                color: solid(&s.paint),
-                width: emu(s.thickness),
+            side.as_ref().and_then(|s| {
+                Some(folio_ooxml::deck::Outline {
+                    color: solid(&s.paint)?,
+                    width: emu(s.thickness),
+                })
             })
         };
         let b = &boxed.border;
@@ -1806,7 +1809,7 @@ impl Look {
             emu(pad) + side.as_ref().map_or(0, |s| emu(s.thickness))
         };
         Self {
-            fill: boxed.background.as_ref().map(solid),
+            fill: boxed.background.as_ref().and_then(solid),
             borders: [
                 outline(&b.top),
                 outline(&b.right),
@@ -1837,27 +1840,42 @@ impl Look {
         let whole = (top.is_some() && [right, bottom, left].iter().all(|s| *s == top))
             .then_some(top)
             .flatten();
+        // Layout draws a border inside the box and PowerPoint centres a
+        // line on its path: each line runs half its width inside the edge.
         if whole.is_none() {
             let (x0, y0) = (frame.x, frame.y);
             let (x1, y1) = (frame.x + frame.width, frame.y + frame.height);
-            let edges = [
-                (top, (x0, y0), (x1, y0)),
-                (right, (x1, y0), (x1, y1)),
-                (bottom, (x0, y1), (x1, y1)),
-                (left, (x0, y0), (x0, y1)),
-            ];
-            for (side, from, to) in edges {
-                if let Some(outline) = side {
-                    lines.push(folio_ooxml::deck::Line { from, to, outline });
-                }
+            let half = |o: &folio_ooxml::deck::Outline| o.width / 2;
+            for (i, side) in [top, right, bottom, left].into_iter().enumerate() {
+                let Some(outline) = side else {
+                    continue;
+                };
+                let h = half(&outline);
+                let (from, to) = match i {
+                    0 => ((x0, y0 + h), (x1, y0 + h)),
+                    1 => ((x1 - h, y0), (x1 - h, y1)),
+                    2 => ((x0, y1 - h), (x1, y1 - h)),
+                    _ => ((x0 + h, y0), (x0 + h, y1)),
+                };
+                lines.push(folio_ooxml::deck::Line { from, to, outline });
             }
         }
+        // A whole outline: the shape drawn half its width inside the box,
+        // its insets that much smaller.
+        let half = whole.map_or(0, |o| o.width / 2);
+        let frame = Frame {
+            x: frame.x + half,
+            y: frame.y + half,
+            width: (frame.width - 2 * half).max(0),
+            height: (frame.height - 2 * half).max(0),
+        };
         let [l, t, r, b] = self.padding;
+        let inset = |v: i64| (v - half).max(0);
         folio_ooxml::deck::Panel {
             frame,
             fill: self.fill,
             outline: whole,
-            insets: [l, above.unwrap_or(t), r, b],
+            insets: [inset(l), inset(above.unwrap_or(t)), inset(r), inset(b)],
             body,
         }
     }
@@ -2036,7 +2054,11 @@ impl<'a> Cx<'a> {
                             if let Some(last) = line.runs.last().cloned() {
                                 line.runs.push(DeckRun {
                                     text: " ".into(),
-                                    ..last
+                                    style: TextStyle {
+                                        hidden: false,
+                                        ..last.style
+                                    },
+                                    provenance: last.provenance,
                                 });
                             }
                             line.hidden &= paragraph.hidden;
@@ -2129,11 +2151,17 @@ impl<'a> Cx<'a> {
             if self.hiding > 0 {
                 self.away.push(block.location);
             } else {
+                // The group is drawn below what it holds that is placed
+                // on its own (a picture, a table, another group).
+                let at = free.len();
                 let kind = self.group(block, header, fonts, free);
-                free.push(Free {
-                    location: block.location,
-                    kind,
-                });
+                free.insert(
+                    at,
+                    Free {
+                        location: block.location,
+                        kind,
+                    },
+                );
             }
             return;
         }
@@ -2241,7 +2269,16 @@ impl<'a> Cx<'a> {
             }
             _ => None,
         })?;
-        let title = self.title_part.is_some_and(|t| std::ptr::eq(t, header));
+        // The slide's title, the header or a part inside it, stays the
+        // title, and the element is not grouped.
+        fn holds(block: &TextBlock, part: &TextBlock) -> bool {
+            std::ptr::eq(block, part)
+                || block.children.iter().any(|c| match c {
+                    TextFlow::Block(b) => holds(b, part),
+                    TextFlow::Paragraph(_) => false,
+                })
+        }
+        let title = self.title_part.is_some_and(|t| holds(header, t));
         (!title && !holds_grid(block)).then_some(header)
     }
 
@@ -3077,6 +3114,7 @@ fn place(
     free: Vec<Free>,
     body: Frame,
     boxes: &Boxes,
+    scale: (f64, f64),
     render: &mut Render<'_>,
 ) {
     if free.is_empty() {
@@ -3164,16 +3202,21 @@ fn place(
                     Some((frame, _, fragment)) => (
                         frame,
                         inner_box(fragment, location, folio_component::Point::zero())
+                            // On a slide scaled to PowerPoint's sizes,
+                            // scaled as the element's box is.
                             .map(|(at, size)| Frame {
-                                x: frame.x + emu(at.x),
-                                y: frame.y + emu(at.y),
-                                width: emu(size.width),
-                                height: emu(size.height),
+                                x: frame.x + emu(at.x * scale.0),
+                                y: frame.y + emu(at.y * scale.1),
+                                width: emu(size.width * scale.0),
+                                height: emu(size.height * scale.1),
                             })
                             // The header's box is the first inside the
                             // element's border and padding; a box lower
                             // down is another part's.
-                            .filter(|h| h.y - frame.y <= body_look.padding[1] + emu(Abs::pt(1.0))),
+                            .filter(|h| {
+                                let room = body_look.padding[1] + emu(Abs::pt(1.0));
+                                h.y - frame.y <= (room as f64 * scale.1).round() as i64
+                            }),
                     ),
                     None => (cell, None),
                 };

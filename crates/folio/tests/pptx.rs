@@ -1156,3 +1156,39 @@ fn a_header_and_body_template_is_grouped_shapes() {
         "{messages:?}"
     );
 }
+
+#[test]
+fn a_grouped_header_keeps_the_slide_title_and_transparency() {
+    // A transparent background is no fill, not white; and an element
+    // whose header holds the slide's title is not grouped (SPEC §11.3).
+    let element = "#element example() {\n  kind: block\n  body: slots(statement: blocks)\n  \
+                   counter: auto\n  ref-key: \"example\"\n  words: (en: \"Example\")\n}\n\n";
+    let template = "render example { header: row(strong(term() \" \" counter())); \
+                    body: slot(statement); }\n";
+    let styles = format!(
+        "{MASTER}\nexample {{ background: #e8eef7; }}\n\
+         example header {{ background: #1f5fa800; }}\n{template}"
+    );
+    let plain = world(
+        &styles,
+        &format!("{element}== Motion\n\n#example[\n  #statement[A ball is dropped.]\n]\n"),
+    );
+    let (parts, _) = compile(&plain);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let group = &slide[slide.find("<p:grpSp>").expect(slide)..];
+    assert!(!group.contains(r#"val="FFFFFF""#), "{group}");
+    assert_eq!(group.matches("<a:noFill/>").count(), 3, "{group}");
+
+    let styles = format!(
+        "{MASTER}\nexample {{ background: #e8eef7; }}\n\
+         doc {{ slide-break: example; }}\n\
+         example header row {{ slide-role: title; }}\n{template}"
+    );
+    let titled = world(
+        &styles,
+        &format!("{element}#example[\n  #statement[A ball is dropped.]\n]\n"),
+    );
+    let (parts, _) = compile(&titled);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(!slide.contains("<p:grpSp>"), "{slide}");
+}

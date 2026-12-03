@@ -2667,7 +2667,7 @@
           </p:nvCxnSpPr>
           <p:spPr>
             <a:xfrm>
-              <a:off x="609600" y="1167536"/>
+              <a:off x="619125" y="1167536"/>
               <a:ext cx="0" cy="1999452"/>
             </a:xfrm>
             <a:prstGeom prst="line">
