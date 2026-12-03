@@ -703,3 +703,61 @@ fn an_edit_outside_a_drawing_lays_no_drawing_out_again() {
     let third = world.drawing_stats();
     assert_eq!(third.misses, second.misses + 1, "{second:?} {third:?}");
 }
+
+#[test]
+fn a_plot_samples_its_functions_without_memoising_each_sample() {
+    // A plot's sample points move with every edit of the plot, so each
+    // memoised sample would be an entry that a long-lived world keeps
+    // (#901): the sampled function is called directly. (A closure it calls
+    // is memoised as any call is.)
+    let main = "#plot(x: (0, 4), y: (-1, 2))[\n  \
+                #series(fn: t => calc.sin(t) + calc.exp(-t * t), domain: (0, 4))\n]\n";
+    let calls = |main: &str| {
+        let (world, counts) = counted(main);
+        let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+        assert!(compiled.output.is_some());
+        counts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(q, _)| q.split('(').next() == Some("call_closure"))
+            .map(|(_, n)| *n)
+            .sum::<usize>()
+    };
+    assert_eq!(calls(main), 0);
+    // A helper the sampled function calls is memoised: one call per
+    // sample, of the helper alone.
+    let helper = "#let bump(t) = calc.exp(-t * t)\n\n\
+                  #plot(x: (0, 4), y: (-1, 2))[\n  \
+                  #series(fn: t => calc.sin(t) + bump(t), domain: (0, 4))\n]\n";
+    let sampled = calls(helper);
+    assert!(sampled > 0);
+    // A plot whose function is the helper itself calls it directly.
+    let direct = "#let bump(t) = calc.exp(-t * t)\n\n\
+                  #plot(x: (0, 4), y: (-1, 2))[\n  \
+                  #series(fn: bump, domain: (0, 4))\n]\n";
+    assert_eq!(calls(direct), 0);
+    // So is a bound one.
+    let bound = "#let wave(t, k: 1) = calc.sin(k * t)\n\n\
+                 #plot(x: (0, 4), y: (-1, 2))[\n  \
+                 #series(fn: wave.with(k: 2), domain: (0, 4))\n]\n";
+    assert_eq!(calls(bound), 0);
+}
+
+#[test]
+fn locating_a_section_reads_the_sources_so_its_blocks_are_reclaimed() {
+    // The blocks a section's `located` locates are interned at the
+    // durability of what it read first, the project's sources, so salsa
+    // reclaims them once stale in a long-lived world (#956). Adding a file
+    // changes the sources and so locates the blocks again: without that
+    // read, it would not, and every edit of a block would keep its copy.
+    let main = "= Section\n\nOne paragraph.\n\nAnother paragraph.\n";
+    let (mut world, counts) = counted(main);
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    let located = |counts: &Counts| counts.lock().unwrap().get("located").copied().unwrap_or(0);
+    let before = located(&counts);
+    assert!(before > 0);
+    world.set_source("notes.fol", "Notes.\n").unwrap();
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(located(&counts) > before, "{:?}", counts.lock().unwrap());
+}

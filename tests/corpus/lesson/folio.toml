@@ -1,0 +1,24 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/deck.fsty"]
+
+# SPEC §15: the acceptance lesson, the exit check of M4 (#104). A Year 12
+# lesson on projectile motion in twenty slides, built up step by step,
+# with a countdown, a slider-driven graph, drawings, plots and an
+# animation: the slides as step pages and as a PowerPoint presentation,
+# and a handout of one page per slide, in its final state, for students.
+[variants.slides]
+targets = ["pdf", "pptx"]
+
+[variants.handout]
+targets = ["pdf"]
+styles = ["styles/handout.fsty"]
+
+# The slides and the handout number their figures alike, and the leak
+# check keeps the worked answers out of the handout.
+[numbering-groups.lesson]
+variants = ["slides", "handout"]
+shared-counters = ["figure", "equation"]

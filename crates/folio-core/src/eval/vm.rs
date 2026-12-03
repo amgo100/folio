@@ -1,6 +1,7 @@
 //! The interpreter: evaluates markup, expressions and patterns in a scope.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Deref;
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -83,6 +84,15 @@ pub(crate) struct Vm<'a> {
     depth: u32,
     /// The deepest call or import made so far, at least `depth`.
     pub(crate) reached: u32,
+    /// Whether the closures it calls itself are called without the memo
+    /// of [`super::call_closure`] (#901): set while a plot samples its
+    /// functions, whose sample points move with every edit of the plot.
+    /// The calls those closures make are memoised as usual, so limits,
+    /// reruns and reuse are what they are elsewhere.
+    pub(crate) unmemoised: bool,
+    /// The calls made without the memo, by their call, arguments, depth
+    /// and mode, kept while this evaluation runs (#901).
+    made: Arc<std::sync::Mutex<Made>>,
     /// Whether this evaluates a file's own code rather than a call.
     pub(crate) file_level: bool,
     pub(super) globals: &'a Scope,
@@ -234,6 +244,8 @@ impl<'a> Vm<'a> {
             mode,
             depth,
             reached: depth,
+            unmemoised: false,
+            made: Arc::default(),
             file_level: false,
             globals: globals(db, project),
             scopes: Scopes {
@@ -1502,19 +1514,19 @@ impl<'a> Vm<'a> {
     /// when moved to `depth`, where it is the same, or else the one at
     /// `depth` itself, which fails where the limit is reached. Counts how
     /// deep it went.
-    fn exact<'m, T>(
+    fn exact<T, R: Deref<Target = Memo<T>>>(
         &mut self,
         key: u32,
         depth: u32,
-        run: impl Fn(u32) -> &'m Memo<T>,
-    ) -> &'m Memo<T> {
+        run: impl Fn(u32) -> R,
+    ) -> R {
         let moved = |memo: &Memo<T>| memo.reached - key + depth;
         let mut memo = run(key);
-        if key != depth && moved(memo) > self.limits.depth {
+        if key != depth && moved(&memo) > self.limits.depth {
             memo = run(depth);
             self.reached = self.reached.max(memo.reached);
         } else {
-            self.reached = self.reached.max(moved(memo));
+            self.reached = self.reached.max(moved(&memo));
         }
         memo
     }
@@ -2519,24 +2531,42 @@ impl<'a> Vm<'a> {
         let key = self.depth_key(depth, false);
         let name = closure.name().cloned();
         let (db, project, mode) = (self.db, self.project, self.mode.clone());
-        let lookup = |args: &Args, depth: u32| {
-            let shared = super::call_closure(
-                db,
-                project,
-                closure.clone(),
-                args.clone(),
-                depth,
-                Mode::Shared,
-            );
-            match (&shared.outcome, &mode) {
-                (Err(Stop::NeedsVariant), Mode::Variant(..)) => super::call_closure(
+        let unmemoised = self.unmemoised.then(|| self.made.clone());
+        // The call's memo, or where it is unmemoised the call made here,
+        // once per evaluation and kept only for it (`made`): the same
+        // evaluation either way, which a repeat reuses as it reuses a memo.
+        let call_in = |args: &Args, depth: u32, mode: Mode| -> MemoRef<'a, Value> {
+            match &unmemoised {
+                None => MemoRef::Kept(super::call_closure(
                     db,
                     project,
                     closure.clone(),
                     args.clone(),
                     depth,
-                    mode.clone(),
-                ),
+                    mode,
+                )),
+                Some(made) => {
+                    let key = (closure.clone(), args.clone(), depth, mode.clone());
+                    if let Some(found) = lock(made).get(&key) {
+                        return MemoRef::Made(found.clone());
+                    }
+                    let memo = Arc::new(super::run_closure(
+                        db,
+                        project,
+                        closure.clone(),
+                        args.clone(),
+                        depth,
+                        mode,
+                    ));
+                    lock(made).insert(key, memo.clone());
+                    MemoRef::Made(memo)
+                }
+            }
+        };
+        let lookup = |args: &Args, depth: u32| {
+            let shared = call_in(args, depth, Mode::Shared);
+            match (&shared.outcome, &mode) {
+                (Err(Stop::NeedsVariant), Mode::Variant(..)) => call_in(args, depth, mode.clone()),
                 _ => shared,
             }
         };
@@ -2559,7 +2589,7 @@ impl<'a> Vm<'a> {
             }
         };
         self.take_on(&memo.recovered);
-        self.count_calls(call, memo, span)?;
+        self.count_calls(call, &memo, span)?;
         match &memo.outcome {
             // The memo is shared between call sites: what the call made
             // is anchored at this one (SPEC §2.3).
@@ -3819,4 +3849,41 @@ impl Args {
             Some(arg) => bail!(arg.span, "unexpected argument"),
         }
     }
+}
+
+/// A memo of an evaluation, or an evaluation made without one (#901).
+enum MemoRef<'m, T> {
+    /// The memo of a query.
+    Kept(&'m Memo<T>),
+    /// An evaluation made where it was asked for, kept for the evaluation
+    /// that asked.
+    Made(Arc<Memo<T>>),
+}
+
+impl<T> Deref for MemoRef<'_, T> {
+    type Target = Memo<T>;
+
+    fn deref(&self) -> &Memo<T> {
+        match self {
+            Self::Kept(memo) => memo,
+            Self::Made(memo) => memo,
+        }
+    }
+}
+
+/// The calls made without the memo of [`super::call_closure`], by what the
+/// memo is keyed on: the closure, the arguments, the depth and the mode.
+type Made = std::collections::HashMap<(Closure, Args, u32, Mode), Arc<Memo<Value>>>;
+
+impl Vm<'_> {
+    /// Forgets the calls made without the memo (#901), once what made them,
+    /// a plot's sampling, is done.
+    pub(crate) fn forget_made(&mut self) {
+        lock(&self.made).clear();
+    }
+}
+
+/// Locks a mutex, whose map stays whole if a thread panicked holding it.
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
