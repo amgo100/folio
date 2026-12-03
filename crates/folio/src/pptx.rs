@@ -632,18 +632,22 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
     };
     // The footer takes the master's look; its own properties are not
     // written yet.
-    for decl in rule.declarations() {
+    // A declaration with a syntax error is reported by the parser.
+    let declarations = || {
+        rule.declarations()
+            .filter(|d| !d.to_untyped().diagnosis().errors)
+    };
+    for decl in declarations() {
         if decl.namespace().is_some() || decl.property().get() != "content" {
             warn(
                 decl.span(),
-                "a PowerPoint footer takes its look from the master, so this declaration has \
-                 no effect on it",
+                "a PowerPoint footer shows only its `content` and takes its look from the \
+                 master, so this declaration has no effect on it",
             );
         }
     }
-    let Some(content) = rule
-        .declarations()
-        .rfind(|d| d.namespace().is_none() && d.property().get() == "content")
+    let Some(content) =
+        declarations().rfind(|d| d.namespace().is_none() && d.property().get() == "content")
     else {
         return Vec::new();
     };
@@ -656,9 +660,17 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
              `slide-number()`, so this is left out of it",
         );
     };
-    for expr in content.groups().into_iter().flatten() {
+    let mut groups = content.groups().into_iter();
+    let first = groups.next().unwrap_or_default();
+    // `content: none` alone is no footer.
+    if let [ast::Expr::None(_)] = first.as_slice() {
+        return Vec::new();
+    }
+    for expr in groups.flatten() {
+        unsupported(expr.span());
+    }
+    for expr in first {
         match expr {
-            ast::Expr::None(_) => return Vec::new(),
             ast::Expr::Str(text) => out.push(FooterPiece::Text(text.get().to_string())),
             ast::Expr::FuncCall(call) => {
                 let name = match call.callee() {
