@@ -1232,3 +1232,37 @@ fn a_grouped_element_may_hold_a_table_and_stays_text_in_a_cell() {
     assert!(!slide.contains("<p:grpSp>"), "{slide}");
     assert!(slide.contains("A ball is dropped."), "{slide}");
 }
+
+/// A dynamic element keeps its reserved box in PowerPoint too (SPEC
+/// §10.5, #915): after what it shows, a no-break space whose character
+/// spacing makes up the box's width, at the box's height where that is
+/// taller than its text.
+#[test]
+fn a_dynamic_element_keeps_its_reserved_box() {
+    let world = world(
+        "countdown { reserve: (4cm, 30pt); }\n",
+        "#slide[\n  Left #countdown(5min) right.\n]\n",
+    );
+    let (parts, _) = compile(&world);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let spacer = slide
+        .split("<a:r>")
+        .find(|run| run.contains("<a:t>\u{a0}</a:t>"))
+        .unwrap_or_else(|| panic!("no spacer run in {slide}"));
+    assert!(spacer.contains("sz=\"3000\""), "the box's height: {spacer}");
+    let spc: f64 = spacer
+        .split("spc=\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("no spacing in {spacer}"));
+    // 4cm, less `05:00` and the no-break space itself: between 2cm and 4cm.
+    assert!(spc > 5_669.0 && spc < 11_339.0, "spacing {spc}");
+    // Without a box larger than its text, no spacer.
+    let (parts, _) = compile(&world_plain());
+    assert!(!part(&parts, "ppt/slides/slide1.xml").contains("<a:t>\u{a0}</a:t>"));
+}
+
+fn world_plain() -> World {
+    world("", "#slide[\n  Left #countdown(5min) right.\n]\n")
+}

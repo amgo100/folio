@@ -61,7 +61,7 @@ Applies to blocks that hold text, and inherits into them.
 
 ## Block
 
-Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `link`, `cite`, `image` …) takes none of these: Folio does not draw boxes around inline content yet. `raw`, `math` and `styled` are blocks where they stand alone (a raw block, a display, a styled block), so rules naming them are not judged. `width` applies to images only so far.
+Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `link`, `cite`, `image` …) takes none of these: Folio does not draw boxes around inline content yet. `raw`, `math` and `styled` are blocks where they stand alone (a raw block, a display, a styled block), so rules naming them are not judged. `width` applies to images and drawings only so far: `#draw`, and a component's drawings such as `#plot`.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
