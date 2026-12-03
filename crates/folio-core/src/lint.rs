@@ -350,16 +350,27 @@ fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
     // The checks of dynamic elements and inputs, over the same tree (SPEC
     // §10.5, §10.6).
     crate::runtime::check(db, build, root);
+    // What the document uses, so that a component none of whose elements it
+    // holds gets its empty view without a walk of the tree (#967).
+    let uses = crate::model::uses(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    );
     for component in host.components().filter(|c| has_elements(c)) {
         let namespace = component.manifest.namespace();
         let mut spans = HashMap::new();
         let lint_reads = &component.declarations.lint_reads;
-        let view = view(
-            component,
-            root,
-            &|field| lint_reads.reads(field),
-            &mut spans,
-        );
+        let view = match uses {
+            Some(uses) if !uses.namespace(&namespace) => InstanceTree::new(Vec::new()),
+            _ => view(
+                component,
+                root,
+                &|field| lint_reads.reads(field),
+                &mut spans,
+            ),
+        };
         for found in run_lint(db, project, namespace.clone(), view).iter() {
             diag::report(db, diagnostic(&namespace, found, &spans));
         }

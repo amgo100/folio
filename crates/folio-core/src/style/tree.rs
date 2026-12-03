@@ -956,19 +956,23 @@ impl<'a> Walker<'a> {
         // In a build of slides, the `doc` element takes the style of the
         // slide master's `body` placeholder, and a slide's title that of its
         // `title` placeholder, where the master stands in the cascade (SPEC
-        // §11.3).
-        let placeholder = if context.is_none() && breaks_slides(&style, self.props()) {
-            &self.cascade.slide_body
-        } else if self
-            .root_style
-            .as_ref()
-            .is_some_and(|root| breaks_slides(root, self.props()))
-            && is_slide_title(&style, self.props())
-        {
-            &self.cascade.slide_title
-        } else {
-            &EcoVec::new()
-        };
+        // §11.3). A master that styles neither costs no look at a property
+        // (#967).
+        let placeholder =
+            if self.cascade.slide_body.is_empty() && self.cascade.slide_title.is_empty() {
+                &EcoVec::new()
+            } else if context.is_none() && breaks_slides(&style, self.props()) {
+                &self.cascade.slide_body
+            } else if self
+                .root_style
+                .as_ref()
+                .is_some_and(|root| breaks_slides(root, self.props()))
+                && is_slide_title(&style, self.props())
+            {
+                &self.cascade.slide_title
+            } else {
+                &EcoVec::new()
+            };
         if !placeholder.is_empty() {
             let mut with: EcoVec<u32> = matched.iter().copied().collect();
             with.extend(placeholder.iter().copied());

@@ -9,6 +9,9 @@ use folio_component::{
 };
 use folio_syntax::Span;
 
+use std::sync::Arc;
+
+use super::usage::Uses;
 use super::{is_block, schema};
 use crate::db::{Db, Project, source_file};
 use crate::diag::{self, Diagnostic};
@@ -32,6 +35,8 @@ use crate::locate::{Counted, Locator, Made, Origin};
 pub struct Document {
     /// The `doc` element.
     pub root: Element,
+    /// What the tree uses ([`super::uses`]), found as it was located.
+    pub uses: Arc<Uses>,
 }
 
 impl Document {
@@ -70,15 +75,20 @@ pub fn document(
         top: false,
     };
     let mut root = model.root(content, span);
+    let mut uses = Uses::default();
     locate(
         db,
         project,
         &mut Locator::default(),
+        &mut uses,
         &mut root,
         Origin::ROOT,
     );
     check_labels(db, &root);
-    Some(Document { root })
+    Some(Document {
+        root,
+        uses: Arc::new(uses),
+    })
 }
 
 struct Model<'a> {
@@ -116,6 +126,7 @@ fn model_element(db: &dyn Db, project: Project, element: Element) -> Element {
 struct Located {
     element: Element,
     counted: Counted,
+    uses: Uses,
 }
 
 /// Locates a block of the document or of a section, `element`, inside an
@@ -133,11 +144,13 @@ struct Located {
 fn located(db: &dyn Db, project: Project, element: Element, outer: Origin) -> Located {
     let _ = project.sources(db);
     let mut locator = Locator::default();
+    let mut uses = Uses::default();
     let mut element = element;
-    locate(db, project, &mut locator, &mut element, outer);
+    locate(db, project, &mut locator, &mut uses, &mut element, outer);
     Located {
         element,
         counted: locator.counted(),
+        uses,
     }
 }
 
@@ -509,14 +522,17 @@ fn made<'f>(name: &str, fields: impl IntoIterator<Item = (&'f str, Value)>, span
 /// Gives an element and every element in its content fields their
 /// locations, in document order: an element before the elements of its
 /// fields, and those in the order of the fields. `outer` is the origin of
-/// the element around it ([`Origin::ROOT`] for the root).
+/// the element around it ([`Origin::ROOT`] for the root). Records in `uses`
+/// what the element and all it holds use ([`super::uses`]).
 fn locate(
     db: &dyn Db,
     project: Project,
     locator: &mut Locator,
+    uses: &mut Uses,
     element: &mut Element,
     outer: Origin,
 ) {
+    uses.add_element(element);
     let made = made_by(&element.name);
     let (own, inner) = origins(element, outer);
     element.location = locator.locate(element.span, made, own);
@@ -546,10 +562,11 @@ fn locate(
                         let block = located(db, project, child.clone(), inner);
                         if locator.adopt(&block.counted) {
                             child.clone_from(&block.element);
+                            uses.extend(&block.uses);
                             continue;
                         }
                     }
-                    locate(db, project, locator, child, inner);
+                    locate(db, project, locator, uses, child, inner);
                 }
             }
         });

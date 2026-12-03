@@ -104,9 +104,10 @@ fn counts(items: &[(&str, usize)]) -> BTreeMap<String, usize> {
 
 /// The stages a build runs from Style to Emit (SPEC §2.1), and the build
 /// queries around them; `lint_variant` makes the view of the first-party
-/// components' instances that their lints read.
-const STAGES: &str = "style_pass styles select lint_variant sequence resolve_counters resolve step_style step_styles collect_text \
-                      text lines pages deck_pages build_svg_fonts pdf_input pdf_check emit";
+/// components' instances that their lints read, after `uses`, what the
+/// document uses (#967); `deck_steps` gives a deck's step pages.
+const STAGES: &str = "uses style_pass styles select lint_variant sequence resolve_counters resolve step_style step_styles collect_text \
+                      text lines pages deck_steps build_svg_fonts pdf_input pdf_check emit";
 
 #[test]
 fn compiles_end_to_end_to_pdf() {

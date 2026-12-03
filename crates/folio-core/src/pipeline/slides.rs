@@ -317,13 +317,28 @@ pub(crate) fn split(
     root: &Element,
 ) -> Option<(Styled, Slides)> {
     let selectors = break_selectors(db, styled)?;
+    // A document that holds no element a selector names has no slides: the
+    // initial `slide-break` names only `slide` (#967). Select keeps the
+    // names of the elements it changes, and the only element it adds,
+    // `script-number`, is inline, which starts no slide.
+    let project = build.project(db);
+    if let Some(uses) = crate::model::uses(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    ) && selectors.iter().all(|s| {
+        matches!(&s.subject().name, Some(NodeName::Element(name)) if !uses.names.contains(name))
+    }) {
+        return None;
+    }
     let mut needs = Needs::default();
     for selector in &selectors {
         needs.add(selector);
     }
     let mut find = Find {
         db,
-        project: build.project(db),
+        project,
         selectors: &selectors,
         needs: &needs,
         starts: HashSet::new(),

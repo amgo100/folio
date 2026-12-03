@@ -696,8 +696,20 @@ pub fn select(
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
-        folio_core::pipeline::selected_root(db, build)
-            .map(|root| model::Document { root: root.clone() })
+        // What the document before Select uses: a superset of what the
+        // selected tree uses.
+        let uses = model::uses(
+            db,
+            world.project(),
+            build.variant(db).clone(),
+            build.version(db).clone(),
+        )
+        .clone()
+        .unwrap_or_default();
+        folio_core::pipeline::selected_root(db, build).map(|root| model::Document {
+            root: root.clone(),
+            uses,
+        })
     })
 }
 
@@ -888,7 +900,7 @@ pub fn deck_pages(
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
-        layout::deck_pages(db, build).clone()
+        layout::deck_pages(db, build).cloned()
     })
 }
 

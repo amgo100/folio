@@ -260,6 +260,16 @@ pub fn check_overflow(db: &dyn Db, build: Build<'_>) {
     use ecow::eco_format;
     let layout = build.base(db);
     let project = layout.project(db);
+    // A document without live regions has nothing to check (#967).
+    if let Some(uses) = crate::model::uses(
+        db,
+        project,
+        layout.variant(db).clone(),
+        layout.version(db).clone(),
+    ) && !uses.builtin("live")
+    {
+        return;
+    }
     let Some(doc) = document(
         db,
         project,
