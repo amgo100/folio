@@ -504,6 +504,19 @@ pub fn static_fallback(
 /// their defaults beyond (SPEC §10.5).
 const MAX_RENDERINGS: usize = 256;
 
+/// Whether `element` is dynamic: whether its component gives it a runtime
+/// behaviour (SPEC §10.5).
+pub(crate) fn is_dynamic(db: &dyn Db, project: crate::db::Project, element: &Element) -> bool {
+    let Some(namespace) = element.name.namespace.as_ref() else {
+        return false;
+    };
+    component_host(db, project).as_ref().is_some_and(|host| {
+        host.components()
+            .find(|c| &c.manifest.namespace() == namespace)
+            .is_some_and(|c| c.runtime(element.name.name.as_str()).is_some())
+    })
+}
+
 /// The texts a dynamic element shows at the extremes of its published
 /// values, its words in the document's language `lang`, as evaluation
 /// lowers them, and its numbers in the format `format` of its text, as

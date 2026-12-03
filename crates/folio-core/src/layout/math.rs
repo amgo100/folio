@@ -124,6 +124,21 @@ impl Maths {
         &self,
         object: &TextObject,
     ) -> Option<(ObjectMetrics, &EcoVec<(Point, FragmentItem)>)> {
+        // The space a dynamic element keeps beside what it shows (SPEC
+        // §10.5): it binds to the text before it and draws nothing.
+        if let Some(spacer) = object.spacer {
+            static NOTHING: std::sync::LazyLock<EcoVec<(Point, FragmentItem)>> =
+                std::sync::LazyLock::new(EcoVec::new);
+            let metrics = ObjectMetrics {
+                width: spacer.width,
+                ascent: spacer.height,
+                descent: Abs::zero(),
+                shift: Abs::zero(),
+                binds: true,
+                after: None,
+            };
+            return Some((metrics, &NOTHING));
+        }
         if object.image.is_some() {
             let laid = self.images.0.get(&object.location)?;
             return Some((laid.metrics, &laid.items));
@@ -269,7 +284,10 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
 /// Whether layout sizes an object: a chunk of a formula, an image or a
 /// drawing.
 pub(super) fn sized(object: &TextObject) -> bool {
-    object.math.is_some() || object.image.is_some() || object.drawing.is_some()
+    object.math.is_some()
+        || object.image.is_some()
+        || object.drawing.is_some()
+        || object.spacer.is_some()
 }
 
 /// The images of a build's paragraphs sized in the lines of their

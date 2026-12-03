@@ -317,3 +317,94 @@ fn a_reserve_of_a_share_of_the_width_checks_the_height() {
         diagnostics(&w)
     );
 }
+
+/// The box a countdown keeps on a static target, by layout: from the left
+/// of its text to the right of the space it keeps after it (SPEC §10.5,
+/// #915), with the height of the line it is on. One for each countdown, in
+/// order.
+fn boxes(world: &World) -> Vec<(f64, f64)> {
+    use folio::{Fragment, FragmentItem, Point};
+    use folio_component::Location;
+    fn walk(
+        fragment: &Fragment,
+        at: Point,
+        runs: &mut Vec<(Location, f64)>,
+        spaces: &mut Vec<(Location, f64, f64)>,
+    ) {
+        for (pos, item) in &fragment.items {
+            let p = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(group) if group.items.is_empty() => spaces.push((
+                    group.location(),
+                    (p.x + group.size.width).to_pt(),
+                    group.size.height.to_pt(),
+                )),
+                FragmentItem::Group(group) => walk(group, p, runs, spaces),
+                FragmentItem::Text(run) => {
+                    for i in 0..run.glyphs.len() {
+                        runs.push((run.instance(i), p.x.to_pt()));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    let mut runs = Vec::new();
+    let mut spaces = Vec::new();
+    for page in pages.pages.iter() {
+        walk(&page.fragment, Point::zero(), &mut runs, &mut spaces);
+    }
+    spaces
+        .iter()
+        .map(|(location, right, height)| {
+            let left = runs
+                .iter()
+                .filter(|(l, _)| l == location)
+                .map(|(_, x)| *x)
+                .fold(f64::INFINITY, f64::min);
+            (right - left, *height)
+        })
+        .collect()
+}
+
+/// Layout keeps the box `reserve` gives a countdown, which its time does
+/// not fill: a size, a string, and `auto`, the widest rendering, which a
+/// countdown that shows its widest time fills already (#915).
+#[test]
+fn layout_keeps_the_reserved_box() {
+    // A size: 4cm wide, 30pt tall, though `05:00` is narrower and lower.
+    let w = world(
+        "countdown { reserve: (4cm, 30pt); }\n",
+        "#slide[Left #countdown(5min) right.]\n",
+    );
+    let found = boxes(&w);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        (found[0].0 - 113.385_826_771_653_55).abs() < 0.01,
+        "{found:?}"
+    );
+    assert!((found[0].1 - 30.0).abs() < 0.01, "{found:?}");
+    // A string: as wide as `00:00:00` set in the countdown's style.
+    let w = world(
+        "countdown { reserve: \"00:00:00\"; }\n",
+        "#slide[Left #countdown(5min) right.]\n",
+    );
+    let string = boxes(&w);
+    assert_eq!(string.len(), 1, "{string:?}");
+    assert!(string[0].0 > 0.0, "{string:?}");
+    let w = world(
+        "countdown { reserve: \"00:00:00\"; }\n",
+        "#slide[Left #countdown(90min) right.]\n",
+    );
+    // `1:30:00` is narrower than `00:00:00` in tabular figures, by one.
+    let wide = boxes(&w);
+    assert_eq!(wide.len(), 1, "{wide:?}");
+    assert!(
+        (wide[0].0 - string[0].0).abs() < 0.01,
+        "same box: {wide:?} {string:?}"
+    );
+    // `auto`: the widest rendering, which `05:00` is, keeps no more.
+    let w = world("", "#slide[Left #countdown(5min) right.]\n");
+    assert!(boxes(&w).is_empty(), "{:?}", boxes(&w));
+}
