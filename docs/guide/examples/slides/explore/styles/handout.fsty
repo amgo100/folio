@@ -1,0 +1,13 @@
+// The handout shows the graph at its default and its samples side by side,
+// and leaves out the controls, which do nothing on paper.
+live {
+  live-static: grid;
+}
+
+slider {
+  display: none;
+}
+
+footnote {
+  display: none;
+}

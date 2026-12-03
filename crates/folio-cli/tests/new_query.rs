@@ -71,19 +71,28 @@ fn new_notes_builds() {
 }
 
 #[test]
+fn new_slides_builds() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = folio(dir.path(), &["new", "slides", "lesson"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let project = dir.path().join("lesson");
+    let output = folio(&project, &["build"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!stderr(&output).contains("warning"), "{}", stderr(&output));
+    let pdf = fs::read(project.join("out/main-slides.pdf")).unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    let pptx = fs::read(project.join("out/main-slides.pptx")).unwrap();
+    assert!(pptx.starts_with(b"PK"));
+}
+
+#[test]
 fn new_refuses_what_it_cannot_make() {
     let dir = tempfile::tempdir().unwrap();
-    let output = folio(dir.path(), &["new", "slides"]);
-    assert_eq!(output.status.code(), Some(2));
-    assert!(
-        stderr(&output).contains("comes with slides"),
-        "{}",
-        stderr(&output)
-    );
     let output = folio(dir.path(), &["new", "poster"]);
     assert_eq!(output.status.code(), Some(2));
     assert!(
-        stderr(&output).contains("no template `poster`"),
+        stderr(&output).contains("no template `poster`")
+            && stderr(&output).contains("`exam`, `notes` and `slides`"),
         "{}",
         stderr(&output)
     );

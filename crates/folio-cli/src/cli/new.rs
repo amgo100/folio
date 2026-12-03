@@ -2,7 +2,8 @@
 //! manifest, its content and its stylesheet, pinned to this compiler.
 //!
 //! The templates are `exam`, a question paper with its mark scheme written
-//! with the exam component, and `notes` (decision recorded: D-74-2 = A).
+//! with the exam component, `notes` (decision recorded: D-74-2 = A), and
+//! `slides`, a lesson's slides as step pages and a PowerPoint deck.
 //! They use only bundled fonts and first-party components, so they need no
 //! `folio.lock`, and build without a network. `folio new <template> [dir]`
 //! writes into `dir`, by default a directory named after the template. The
@@ -22,8 +23,8 @@ use super::{FAILURE, USAGE};
 /// The arguments of `folio new`.
 #[derive(Debug, Args)]
 pub(crate) struct NewArgs {
-    /// The template: `exam` (a question paper and its mark scheme) or
-    /// `notes`
+    /// The template: `exam` (a question paper and its mark scheme), `notes`
+    /// or `slides` (a lesson's slides, as PDF and PowerPoint)
     #[arg(value_name = "TEMPLATE")]
     pub(crate) template: String,
 
@@ -73,24 +74,38 @@ const TEMPLATES: &[Template] = &[
             ),
         ],
     },
+    Template {
+        name: "slides",
+        what: "a lesson's slides",
+        files: &[
+            (
+                "folio.toml",
+                include_str!("../../templates/slides/folio.toml"),
+            ),
+            ("main.fol", include_str!("../../templates/slides/main.fol")),
+            (
+                "styles/deck.fsty",
+                include_str!("../../templates/slides/styles/deck.fsty"),
+            ),
+        ],
+    },
 ];
 
 /// The names of the templates, for messages.
 fn names() -> String {
     let names: Vec<_> = TEMPLATES.iter().map(|t| format!("`{}`", t.name)).collect();
-    names.join(" and ")
+    match names.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
 }
 
 /// Runs `folio new`.
 pub(crate) fn new(args: &NewArgs) -> ExitCode {
     let Some(template) = TEMPLATES.iter().find(|t| t.name == args.template) else {
-        if args.template == "slides" {
-            errln!("error: the `slides` template comes with slides, in milestone M4");
-            errln!("  = hint: the templates are {} now", names());
-        } else {
-            errln!("error: there is no template `{}`", args.template);
-            errln!("  = hint: the templates are {}", names());
-        }
+        errln!("error: there is no template `{}`", args.template);
+        errln!("  = hint: the templates are {}", names());
         return ExitCode::from(USAGE);
     };
     let dir = args

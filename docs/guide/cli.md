@@ -158,16 +158,17 @@ Creates a project from a template:
 ```sh
 folio new exam physics-test
 folio new notes
+folio new slides lesson
 ```
 
 | Argument | Meaning |
 | --- | --- |
-| `<TEMPLATE>` | `exam` (a question paper and its mark scheme) or `notes` |
+| `<TEMPLATE>` | `exam` (a question paper and its mark scheme), `notes` or `slides` (a lesson's slides, as PDF and PowerPoint) |
 | `[DIR]` | The folder to create the project in [default: one named after the template, in the current folder] |
 
-- The project uses only bundled fonts and the exam component, so it builds at once, without a network.
+- The project uses only bundled fonts and components that come with Folio, so it builds at once, without a network.
 - The folder may already hold other files, but `folio new` refuses, writing nothing, if it holds a `folio.toml` or a file it would write (exit code 1).
-- `folio new slides` answers that slides come in a later milestone (exit code 2).
+- `slides` writes `out/main-slides.pdf` and `out/main-slides.pptx` (see [Slides](slides.md)). Any other template name is an error (exit code 2).
 
 ## `folio query`
 

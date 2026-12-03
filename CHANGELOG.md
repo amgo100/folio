@@ -17,8 +17,12 @@ published (SPEC §16.1).
 
 ### What you can do
 
-- **Start a project** with `folio new exam` or `folio new notes`: a
-  `folio.toml` manifest, a content file and a stylesheet you can change.
+- **Start a project** with `folio new exam`, `folio new notes` or
+  `folio new slides`: a `folio.toml` manifest, a content file and a
+  stylesheet you can change. `folio new slides` makes a short lesson deck
+  that builds to PDF and PowerPoint, and the user guide's
+  [Slides](docs/guide/slides.md) page shows how to write one, from steps
+  and speaker notes to timers, live graphs and a handout.
 - **Write content that says what things are**: headings, paragraphs,
   lists, emphasis, footnotes, figures with captions, tables, and
   references to labelled questions, figures, tables and equations. Content

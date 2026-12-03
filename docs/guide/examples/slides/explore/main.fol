@@ -1,0 +1,38 @@
+#doc(title: [Springs], subject: "Year 11 physics")
+
+Forces and materials, lesson 2
+
+// The spring constant, in newtons per metre.
+#let k = 25
+
+#slide[
+  == Starter
+
+  Hang a mass on a spring and measure how far it stretches.
+
+  #countdown(3min, start: on-step(1), warn-at: 30s, class: "starter")#footnote[Start the countdown when the groups have their springs.]
+]
+
+#slide[
+  == Stretching a spring
+
+  #slider("mass", label: [Mass in kg], min: 0, max: 1, step: 0.05, value: 0.5)
+
+  #live(reserve: (100%, 10cm), samples: ((mass: 0.2), (mass: 0.8)), mass => [
+    #plot(x: (0, 1, "m", "kg"), y: (0, 0.4, "x", "m"), width: 7cm, alt: "The extension of the spring against the mass hung on it, up to " + str(mass) + " kilograms.")[
+      #series(fn: m => m * 9.81 / k, domain: (0, mass))
+    ]
+
+    Extension: #qty(calc.round(mass * 9.81 / k, digits: 2), "m")
+  ])
+]
+
+#slide[
+  == Exit ticket
+
+  #choice("law", label: [The extension is proportional to], options: ("the force", "the length", "the mass of the spring"))
+
+  #button("done", label: [I have answered]) <done>
+
+  #countdown(1min, start: on(<done>), pausable: false)
+]
