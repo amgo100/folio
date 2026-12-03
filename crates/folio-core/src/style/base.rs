@@ -53,7 +53,8 @@ pub(super) fn rules(db: &dyn Db, props: &Properties, host: Option<&ComponentHost
         origin: Origin::Base,
         offset: 0,
         variant: None,
-        target: Target::Pdf,
+        target: Some(Target::Pdf),
+        targeted: false,
         out: Vec::new(),
     };
     generated::rules(&mut builder);
@@ -105,15 +106,17 @@ pub fn base_items() -> u32 {
 
 /// The rules of a component's precompiled default stylesheet for a build
 /// of `variant` for `target`, their source order following `offset`: those
-/// in no block and in the blocks that apply to the build.
+/// in no block and in the blocks that apply to the build. A build styled
+/// without its target's overlays has no `target`, and no `@target` block
+/// applies to it.
 pub(super) fn component_rules(
     db: &dyn Db,
     props: &Properties,
     sheet: &Precompiled,
     offset: u32,
     variant: Option<&Name>,
-    target: Target,
-) -> Vec<Rule> {
+    target: Option<Target>,
+) -> (Vec<Rule>, bool) {
     let mut builder = Builder {
         db,
         props,
@@ -122,10 +125,11 @@ pub(super) fn component_rules(
         offset,
         variant,
         target,
+        targeted: false,
         out: Vec::new(),
     };
     (sheet.rules)(&mut builder);
-    builder.out
+    (builder.out, builder.targeted)
 }
 
 /// What the generated code builds rules with.
@@ -139,7 +143,10 @@ pub(super) struct Builder<'a> {
     /// The source order the rules' own orders follow.
     offset: u32,
     variant: Option<&'a Name>,
-    target: Target,
+    /// The target whose `@target` blocks apply; `None` for none.
+    target: Option<Target>,
+    /// Whether a rule in an `@target` block applied.
+    targeted: bool,
     out: Vec<Rule>,
 }
 
@@ -165,6 +172,7 @@ impl Builder<'_> {
         {
             return;
         }
+        self.targeted |= blocks.iter().any(|&(kind, _)| kind == "target");
         if let Some(host) = self.host {
             let mut ignored = false;
             for (_, compound) in selector.steps.make_mut() {
@@ -236,7 +244,7 @@ impl Builder<'_> {
                 .is_some_and(|v| names.iter().any(|n| v.as_str() == *n)),
             "target" => names
                 .iter()
-                .any(|n| Target::from_name(n) == Some(self.target)),
+                .any(|n| self.target.is_some() && Target::from_name(n) == self.target),
             _ => false,
         }
     }
