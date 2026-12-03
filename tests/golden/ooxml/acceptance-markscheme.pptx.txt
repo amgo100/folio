@@ -946,7 +946,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>4.0 m s⁻¹</a:t>
+              <a:t>4.0 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -962,7 +966,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>0.80 m s⁻²</a:t>
+              <a:t>0.80 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−2</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1374,7 +1382,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>4.0 m s⁻¹</a:t>
+              <a:t>4.0 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1390,7 +1402,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>0.80 m s⁻²</a:t>
+              <a:t>0.80 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−2</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1784,7 +1800,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>4.0 m s⁻¹</a:t>
+              <a:t>4.0 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -1800,7 +1820,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>0.80 m s⁻²</a:t>
+              <a:t>0.80 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−2</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2178,7 +2202,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>4.0 m s⁻¹</a:t>
+              <a:t>4.0 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2194,7 +2222,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>0.80 m s⁻²</a:t>
+              <a:t>0.80 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−2</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2566,7 +2598,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>4.0 m s⁻¹</a:t>
+              <a:t>4.0 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2582,7 +2618,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>0.80 m s⁻²</a:t>
+              <a:t>0.80 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−2</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -2946,7 +2986,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>18 m s⁻¹</a:t>
+              <a:t>18 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -3400,7 +3444,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>18 m s⁻¹</a:t>
+              <a:t>18 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -3834,7 +3882,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>18 m s⁻¹</a:t>
+              <a:t>18 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -4250,7 +4302,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>18 m s⁻¹</a:t>
+              <a:t>18 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -4650,7 +4706,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>18 m s⁻¹</a:t>
+              <a:t>18 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7587,7 +7647,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>0.20 mm²</a:t>
+              <a:t>0.20 mm</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>2</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7595,7 +7659,15 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>4.9×10⁻⁷ Ω m</a:t>
+              <a:t>4.9×10</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−7</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> Ω m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7966,7 +8038,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>0.20 mm²</a:t>
+              <a:t>0.20 mm</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>2</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -7974,7 +8050,15 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>4.9×10⁻⁷ Ω m</a:t>
+              <a:t>4.9×10</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−7</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> Ω m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8329,7 +8413,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>0.20 mm²</a:t>
+              <a:t>0.20 mm</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>2</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8337,7 +8425,15 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>4.9×10⁻⁷ Ω m</a:t>
+              <a:t>4.9×10</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−7</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> Ω m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8676,7 +8772,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>0.20 mm²</a:t>
+              <a:t>0.20 mm</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>2</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -8684,7 +8784,15 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>4.9×10⁻⁷ Ω m</a:t>
+              <a:t>4.9×10</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−7</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> Ω m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9015,7 +9123,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>0.20 mm²</a:t>
+              <a:t>0.20 mm</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>2</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9023,7 +9135,15 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>4.9×10⁻⁷ Ω m</a:t>
+              <a:t>4.9×10</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−7</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t> Ω m</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9483,7 +9603,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>340 m s⁻¹</a:t>
+              <a:t>340 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -9848,7 +9972,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>340 m s⁻¹</a:t>
+              <a:t>340 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -10203,7 +10331,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>340 m s⁻¹</a:t>
+              <a:t>340 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -10558,7 +10690,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>340 m s⁻¹</a:t>
+              <a:t>340 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
@@ -10897,7 +11033,11 @@
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>340 m s⁻¹</a:t>
+              <a:t>340 m s</a:t>
+            </a:r>
+            <a:r>
+              <a:rPr baseline="30000" lang="en-GB"/>
+              <a:t>−1</a:t>
             </a:r>
             <a:r>
               <a:rPr lang="en-GB"/>

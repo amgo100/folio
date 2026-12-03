@@ -421,7 +421,8 @@ a PowerPoint deck show its last frame.
 - **Inline formulas in PowerPoint** are written as their reading, in
   italics, with a warning; display formulas are pictures. PowerPoint
   gets editable equations later. A quantity or number alone (`#qty`,
-  `#num`, a control's value) is plain text there, with no warning.
+  `#num`, a control's value) is plain text there, with no warning, and
+  a unit's powers are PowerPoint superscripts.
 - **PDF slides do not fit their text.** Text too long for a slide goes on
   to another page of its master, with a `page-overflow` warning.
 - **PDF slides do not use the layouts' areas.** The PDF sets the title

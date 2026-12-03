@@ -148,7 +148,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         opened: HashMap::new(),
         enclosing: Vec::new(),
         title_part: None,
+        title_font: None,
+        on_template: false,
         number,
+        faces: folio_core::fonts::fonts(db, build.project(db)),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -180,6 +183,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let template = master_decl
         .and_then(|m| m.template.as_ref())
         .and_then(|t| Some((t, crate::pptx_template::load(db, build, t)?)));
+    cx.on_template = template.is_some();
     // PowerPoint's slides are 1 to 56 inches a side: a slide outside that
     // is written at the nearest size, and what layout places on it is
     // scaled to fit (`scale`), as it is to a template's size.
@@ -259,6 +263,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         major: theme.font(FontSlot::Major).to_owned(),
         minor: theme.font(FontSlot::Minor).to_owned(),
     };
+    // Speaker notes are set in the theme's body font. On a template it is
+    // the template's, unknown to Folio: the theme's slot is left empty
+    // above, so it names no family.
+    let notes_font = fonts.family(Some(&FontRef::Minor));
     // The master's styles as the writer reads them: the body's from the
     // document's own style where the master says nothing, as the body
     // placeholder styles the document (§11.3).
@@ -396,16 +404,25 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     Some(_) => fonts.refer(&run_style(props, &block.style)),
                     None => title_master.clone(),
                 };
+                if part.is_some() {
+                    cx.title_font = Some(match &template {
+                        Some(_) => None,
+                        None => fonts.family(title_master.font.as_ref()),
+                    });
+                }
                 cx.block(block, &title_base, &fonts, 0, &mut body, &mut free, false);
+                cx.title_font = None;
                 // A template's part takes the font, size and colour of the
                 // text around it; as a title it takes the master's title
-                // look, keeping only its own emphasis.
+                // look, keeping only its own emphasis and a unit's raised
+                // powers.
                 if part.is_some() {
                     for run in body.paragraphs.iter_mut().flat_map(|p| &mut p.runs) {
                         run.style = TextStyle {
                             bold: run.style.bold,
                             italic: run.style.italic,
                             hidden: run.style.hidden,
+                            baseline: run.style.baseline,
                             ..TextStyle::default()
                         };
                     }
@@ -466,7 +483,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             if !body.is_empty() {
                 out.body = Some(body);
             }
-            let notes = cx.notes(&note_elements, &notes_of);
+            let notes = cx.notes(&note_elements, &notes_of, notes_font.as_deref());
             if !notes.is_empty() {
                 out.notes = Some(notes);
             }
@@ -521,7 +538,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     if !carried.is_empty() {
         for made in &mut deck_slides[last_slide..] {
-            let more = cx.notes(&note_elements, &carried);
+            let more = cx.notes(&note_elements, &carried, notes_font.as_deref());
             made.out
                 .notes
                 .get_or_insert_with(TextBody::default)
@@ -1382,6 +1399,17 @@ struct ThemeFonts {
 }
 
 impl ThemeFonts {
+    /// The family a font refers to, where it is known: a theme slot's
+    /// font, or a family by name.
+    fn family(&self, font: Option<&FontRef>) -> Option<String> {
+        let family = match font? {
+            FontRef::Major => &self.major,
+            FontRef::Minor => &self.minor,
+            FontRef::Family(family) => family,
+        };
+        (!family.is_empty()).then(|| family.clone())
+    }
+
     fn refer(&self, style: &TextStyle) -> TextStyle {
         let mut style = style.clone();
         if let Some(FontRef::Family(family)) = &style.font {
@@ -1412,6 +1440,7 @@ fn merge(over: &TextStyle, base: &TextStyle) -> TextStyle {
         italic: over.italic.or(base.italic),
         hidden: over.hidden || base.hidden,
         spacing: over.spacing.or(base.spacing),
+        baseline: over.baseline.or(base.baseline),
     }
 }
 
@@ -1444,8 +1473,13 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
             .flatten(),
         hidden: style.hidden,
         spacing: style.spacing,
+        baseline: style.baseline,
     }
 }
+
+/// How far a unit's power is raised, in thousandths of a percent of the
+/// text's size: PowerPoint's own superscript.
+const SUPERSCRIPT: i32 = 30_000;
 
 /// The formatting a computed style gives text.
 fn run_style(props: &Properties, style: &ComputedStyle) -> TextStyle {
@@ -1490,6 +1524,7 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         italic,
         hidden: false,
         spacing: None,
+        baseline: None,
     }
 }
 
@@ -1625,40 +1660,38 @@ fn index_blocks<'a>(block: &'a TextBlock, index: &mut HashMap<Location, &'a Text
     }
 }
 
-/// The text of an element's content fields, with spaces and line breaks,
-/// for speaker notes. Values that are not content, such as lists, hold no
-/// text a note shows.
-fn plain_text(element: &Element, number: &folio_math::NumberFormat, out: &mut String) {
-    // A formula is what an inline formula on a slide is: a quantity alone
-    // its text (D-969-1), anything else its reading.
-    if element.name.namespace.is_none()
-        && element.name.name.as_str() == "math"
-        && let Some(folio_core::eval::Value::Math(formula)) = element.field("tree")
-    {
-        match lone_quantity(formula) {
-            Some(quantity) => out.push_str(&quantity.plain_text(number)),
-            None => out.push_str(&formula.reading(number)),
-        }
-        return;
-    }
-    for (_, value) in element.fields.iter() {
-        if let folio_core::eval::Value::Content(content) = value {
-            plain_content(content, number, out);
-        }
-    }
-}
+/// The text of speaker notes as it is gathered: pieces, each raised or
+/// not.
+#[derive(Default)]
+struct NoteText(Vec<(String, bool)>);
 
-fn plain_content(content: &Content, number: &folio_math::NumberFormat, out: &mut String) {
-    for node in content.nodes() {
-        match node {
-            Node::Text { text, .. } => out.push_str(text),
-            Node::Space(_) => out.push(' '),
-            Node::Linebreak(_) | Node::Parbreak(_) => out.push('\n'),
-            Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
-            Node::Element(element) => plain_text(element, number, out),
-            Node::Slot(slot) => plain_content(&slot.body, number, out),
-            _ => {}
+impl NoteText {
+    fn push(&mut self, text: &str, raised: bool) {
+        match self.0.last_mut() {
+            Some((last, r)) if *r == raised => last.push_str(text),
+            _ => self.0.push((text.to_owned(), raised)),
         }
+    }
+
+    /// The pieces without the white space at either end, and without the
+    /// pieces left empty.
+    fn trimmed(mut self) -> Vec<(String, bool)> {
+        while let Some((first, _)) = self.0.first_mut() {
+            *first = first.trim_start().to_owned();
+            if !first.is_empty() {
+                break;
+            }
+            self.0.remove(0);
+        }
+        while let Some((last, _)) = self.0.last_mut() {
+            *last = last.trim_end().to_owned();
+            if !last.is_empty() {
+                break;
+            }
+            self.0.pop();
+        }
+        self.0.retain(|(text, _)| !text.is_empty());
+        self.0
     }
 }
 
@@ -1716,9 +1749,19 @@ struct Cx<'a> {
     /// The part of a template that is the slide's title, which its body
     /// leaves out.
     title_part: Option<&'a TextBlock>,
+    /// While a template's part is written as the slide's title, the
+    /// family its runs take: the master's title font, or `None` where a
+    /// template's master sets one Folio does not know.
+    title_font: Option<Option<String>>,
+    /// Whether the deck is made on a template, whose fonts Folio does not
+    /// know.
+    on_template: bool,
     /// The number format of the document's text, for the formulas of the
     /// speaker notes.
     number: folio_math::NumberFormat,
+    /// The faces the project can use, whose coverage chooses the spaces of
+    /// a quantity's text.
+    faces: &'a folio_core::fonts::Fonts,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -2035,31 +2078,134 @@ impl<'a> Cx<'a> {
             .min()
     }
 
-    /// The speaker notes of note elements, a paragraph each, as plain text.
+    /// The speaker notes of note elements, a paragraph each, as plain
+    /// text, in `font`, the theme's body font where Folio knows it: a
+    /// quantity's powers raised.
     fn notes(
         &mut self,
         elements: &HashMap<Location, &Element>,
         locations: &[Location],
+        font: Option<&str>,
     ) -> TextBody {
         let mut notes = TextBody::default();
         for location in locations {
             if let Some(element) = elements.get(location).copied() {
                 let id = self.id(element.span, element.location);
-                let mut text = String::new();
-                plain_text(element, &self.number, &mut text);
-                let text = text.trim();
-                if !text.is_empty() {
-                    self.piece(element.span, element.location, text);
+                let mut text = NoteText::default();
+                self.plain_text(element, font, &mut text);
+                let pieces = text.trimmed();
+                if !pieces.is_empty() {
+                    let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
+                    self.piece(element.span, element.location, &text);
                     self.piece(Span::detached(), Location::DETACHED, "");
-                    notes.paragraphs.push(Paragraph::new(vec![DeckRun {
-                        text: text.to_owned(),
-                        style: TextStyle::default(),
-                        provenance: id,
-                    }]));
+                    let runs = pieces
+                        .into_iter()
+                        .map(|(text, raised)| DeckRun {
+                            text,
+                            style: TextStyle {
+                                baseline: raised.then_some(SUPERSCRIPT),
+                                ..TextStyle::default()
+                            },
+                            provenance: id,
+                        })
+                        .collect();
+                    notes.paragraphs.push(Paragraph::new(runs));
                 }
             }
         }
         notes
+    }
+
+    /// The text of an element's content fields, with spaces and line
+    /// breaks, for speaker notes in `font`. Values that are not content,
+    /// such as lists, hold no text a note shows.
+    fn plain_text(&self, element: &Element, font: Option<&str>, out: &mut NoteText) {
+        // A formula is what an inline formula on a slide is: a quantity
+        // alone its text (D-969-1), anything else its reading.
+        if element.name.namespace.is_none()
+            && element.name.name.as_str() == "math"
+            && let Some(folio_core::eval::Value::Math(formula)) = element.field("tree")
+        {
+            match lone_quantity(formula) {
+                Some(quantity) => {
+                    let pieces =
+                        self.quantity_pieces(quantity, &self.number, font, &TextStyle::default());
+                    for (text, raised) in pieces {
+                        out.push(&text, raised);
+                    }
+                }
+                None => out.push(&formula.reading(&self.number), false),
+            }
+            return;
+        }
+        for (_, value) in element.fields.iter() {
+            if let folio_core::eval::Value::Content(content) = value {
+                self.plain_content(content, font, out);
+            }
+        }
+    }
+
+    fn plain_content(&self, content: &Content, font: Option<&str>, out: &mut NoteText) {
+        for node in content.nodes() {
+            match node {
+                Node::Text { text, .. } => out.push(text, false),
+                Node::Space(_) => out.push(" ", false),
+                Node::Linebreak(_) | Node::Parbreak(_) => out.push("\n", false),
+                Node::Quote { double, .. } => out.push(if *double { "\"" } else { "'" }, false),
+                Node::Element(element) => self.plain_text(element, font, out),
+                Node::Slot(slot) => self.plain_content(&slot.body, font, out),
+                _ => {}
+            }
+        }
+    }
+
+    /// A quantity's text as runs set it, in pieces, each raised or not
+    /// (D-969-1, #975): its powers raised in ordinary digits, and its
+    /// narrow no-break spaces ordinary no-break spaces unless the face of
+    /// `family` in `style` is a pinned one known to have them, so that
+    /// PowerPoint sets neither in another font.
+    fn quantity_pieces(
+        &self,
+        quantity: &folio_math::Quantity,
+        number: &folio_math::NumberFormat,
+        family: Option<&str>,
+        style: &TextStyle,
+    ) -> Vec<(String, bool)> {
+        const NARROW: &str = "\u{202F}";
+        // The face PowerPoint sets the run in: it knows bold and italic
+        // alone, so it picks among the regular, bold, italic and bold
+        // italic faces, which `select` finds, pinned faces first.
+        let narrow = family.is_some_and(|family| {
+            let variant = folio_fonts::FontVariant {
+                weight: if style.bold == Some(true) { 700 } else { 400 },
+                style: if style.italic == Some(true) {
+                    folio_fonts::FontStyle::Italic
+                } else {
+                    folio_fonts::FontStyle::Normal
+                },
+                ..folio_fonts::FontVariant::NORMAL
+            };
+            // Only a face the project pins decides, so that the output
+            // does not depend on the machine's fonts (SPEC §2.4).
+            self.faces
+                .select(family, variant)
+                .map(|i| &self.faces.faces()[i])
+                .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
+                .and_then(|face| face.font())
+                .is_some_and(|font| font.has_char('\u{202F}'))
+        });
+        quantity
+            .plain_pieces(number)
+            .into_iter()
+            .map(|piece| {
+                let text = if narrow {
+                    piece.text.to_string()
+                } else {
+                    piece.text.replace(NARROW, "\u{a0}").to_string()
+                };
+                (text, piece.raised)
+            })
+            .collect()
     }
 
     fn warn_once(&mut self, key: &'static str, span: Span, message: EcoString) {
@@ -2146,6 +2292,7 @@ impl<'a> Cx<'a> {
                                     text: " ".into(),
                                     style: TextStyle {
                                         hidden,
+                                        baseline: None,
                                         ..last.style
                                     },
                                     provenance,
@@ -2777,18 +2924,43 @@ impl<'a> Cx<'a> {
                             // value) is text, as it reads, upright and
                             // without a warning (D-969-1).
                             if let Some(quantity) = lone_quantity(&math.formula) {
-                                let text = quantity.plain_text(&math.settings.number);
                                 let mut style = fonts.refer(&run_style(self.props, &style.style));
                                 shown.apply(&mut style);
-                                self.piece(math.span, math.location, &text);
-                                push_run(
-                                    &mut runs,
-                                    DeckRun {
-                                        text: text.into(),
-                                        style: diff(&style, base),
-                                        provenance: id,
-                                    },
+                                // The face the run is set in: its own
+                                // font, or the one it takes from `base`,
+                                // which on a template is the template's.
+                                let set = merge(&style, base);
+                                let family = match &self.title_font {
+                                    Some(family) => family.clone(),
+                                    None if self.on_template
+                                        && diff(&style, base).font.is_none() =>
+                                    {
+                                        None
+                                    }
+                                    None => fonts.family(set.font.as_ref()),
+                                };
+                                let pieces = self.quantity_pieces(
+                                    quantity,
+                                    &math.settings.number,
+                                    family.as_deref(),
+                                    &set,
                                 );
+                                let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
+                                self.piece(math.span, math.location, &text);
+                                for (text, raised) in pieces {
+                                    let mut style = style.clone();
+                                    if raised {
+                                        style.baseline = Some(SUPERSCRIPT);
+                                    }
+                                    push_run(
+                                        &mut runs,
+                                        DeckRun {
+                                            text,
+                                            style: diff(&style, base),
+                                            provenance: id,
+                                        },
+                                    );
+                                }
                                 continue;
                             }
                             self.warn_once(

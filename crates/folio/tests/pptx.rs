@@ -396,13 +396,40 @@ fn quantities_are_text() {
         "{messages:?}"
     );
     let slide = part(&parts, "ppt/slides/slide1.xml");
+    // A unit's power is raised, in ordinary digits, as PowerPoint sets a
+    // superscript (#975).
     assert!(
-        slide.contains("<a:t>9.81\u{202f}m\u{202f}s⁻²</a:t>"),
+        slide.contains(
+            "<a:t>9.81\u{202f}m\u{202f}s</a:t></a:r>\
+             <a:r><a:rPr lang=\"en-GB\" baseline=\"30000\"/><a:t>−2</a:t>"
+        ),
         "{slide}"
     );
     assert!(slide.contains("<a:t>0.5</a:t>"), "{slide}");
     assert!(slide.contains("<a:t>1\u{202f}kg</a:t>"), "{slide}");
     assert!(!slide.contains(r#" i="1""#), "{slide}");
+    assert!(!slide.contains('⁻') && !slide.contains('²'), "{slide}");
+
+    // In a font without the narrow no-break space, the space is an
+    // ordinary no-break space, which every font has.
+    let modern = world(
+        "doc { font: \"New Computer Modern\"; }\n",
+        "#slide[\n  == Quantities\n\n  It falls at #qty(9.81, \"m s^-2\").\n]\n",
+    );
+    let (parts, _) = compile(&modern);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>9.81\u{a0}m\u{a0}s</a:t>"), "{slide}");
+    assert!(!slide.contains('\u{202f}'), "{slide}");
+
+    // A family Folio does not have is PowerPoint's to choose: the space is
+    // an ordinary no-break space, whatever fonts the machine has.
+    let unknown = world(
+        "doc { font: \"No Such Family\"; }\n",
+        "#slide[\n  == Quantities\n\n  It falls at #qty(9.81, \"m s^-2\").\n]\n",
+    );
+    let (parts, _) = compile(&unknown);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>9.81\u{a0}m\u{a0}s</a:t>"), "{slide}");
 
     // In speaker notes too, a quantity is its text and a formula its
     // reading.
@@ -412,8 +439,32 @@ fn quantities_are_text() {
     );
     let (parts, _) = compile(&noted);
     let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
-    assert!(notes.contains("9.81\u{202f}m\u{202f}s⁻²"), "{notes}");
+    assert!(
+        notes.contains(
+            "<a:t>Quote 9.81\u{202f}m\u{202f}s</a:t></a:r>\
+             <a:r><a:rPr lang=\"en-GB\" baseline=\"30000\"/><a:t>−2</a:t>"
+        ),
+        "{notes}"
+    );
     assert!(notes.contains("v = g t"), "{notes}");
+
+    // A note that starts with a quantity starts with its text, and one
+    // that ends with a power ends with it.
+    let edges = world(
+        MASTER,
+        "== Falling\n\nIt falls.#sidenote[ #qty(9.81, \"m s^-2\") ]\n",
+    );
+    let (parts, _) = compile(&edges);
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    assert!(
+        notes.contains(
+            "<a:buNone/></a:pPr><a:r><a:rPr lang=\"en-GB\"/>\
+             <a:t>9.81\u{202f}m\u{202f}s</a:t></a:r>\
+             <a:r><a:rPr lang=\"en-GB\" baseline=\"30000\"/><a:t>−2</a:t></a:r>\
+             <a:endParaRPr"
+        ),
+        "{notes}"
+    );
 
     // A formula that holds more than a quantity keeps its reading.
     let formula = world(MASTER, "== Speed\n\nWe find $v = qty(3, \"m s^-1\")$.\n");
@@ -424,6 +475,43 @@ fn quantities_are_text() {
             .any(|m| m.contains("inline formulas as their reading")),
         "{messages:?}"
     );
+}
+
+/// Every character of a quantity's runs is one the run's font has, in
+/// each bundled text family, so PowerPoint sets none in another font
+/// (#975).
+#[test]
+fn quantities_are_in_their_own_font() {
+    let text = "#slide[\n  == Q\n\n  #qty(9.81, \"m s^-2\") #qty(-6.02e23, \"mol^-1\") \
+                #qty(9.81, pm: 0.02, \"m s^-2\") #num(1.2e3, pm: 0.1e3) #num(12345.5) \
+                #qty(4.7, \"kohm\") #qty(3, \"micro m\") #qty(45, \"deg\") #qty(20, \"degC\")\n]\n";
+    for family in [
+        "New Computer Modern",
+        "Source Serif 4",
+        "Source Sans 3",
+        "Source Code Pro",
+        "STIX Two Text",
+    ] {
+        let face = folio_fonts::bundled()
+            .iter()
+            .flat_map(|file| file.faces().unwrap().iter().cloned())
+            .find(|font| {
+                font.info().family == family
+                    && font.info().variant == folio_fonts::FontVariant::NORMAL
+            })
+            .unwrap_or_else(|| panic!("a regular face of {family}"));
+        let deck = world(&format!("doc {{ font: \"{family}\"; }}\n"), text);
+        let (parts, messages) = compile(&deck);
+        assert!(messages.is_empty(), "{family}: {messages:?}");
+        let slide = part(&parts, "ppt/slides/slide1.xml");
+        let missing: Vec<char> = slide
+            .split("<a:t>")
+            .skip(1)
+            .flat_map(|t| t.split("</a:t>").next().unwrap().chars())
+            .filter(|&c| !face.has_char(c))
+            .collect();
+        assert!(missing.is_empty(), "{family} lacks {missing:?}");
+    }
 }
 
 #[test]

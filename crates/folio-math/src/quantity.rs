@@ -126,17 +126,36 @@ impl Quantity {
     }
 
     /// The quantity as plain text, as [`Quantity::lower`] sets it, for an
-    /// output that has no formulas, such as a PowerPoint text run: numbers
-    /// in the format, a power of ten as `×10³`, an uncertainty after `±`,
-    /// and a unit with its powers in superscript digits (`9.81 m s⁻²`).
-    /// Its spaces do not break, as the formula does not: a narrow no-break
+    /// output that has neither formulas nor raised text: numbers in the
+    /// format, a power of ten as `×10³`, an uncertainty after `±`, and a
+    /// unit with its powers in superscript digits (`9.81 m s⁻²`). Its
+    /// spaces do not break, as the formula does not: a narrow no-break
     /// space before the unit and between its factors, and no-break spaces
     /// around `±`.
     pub fn plain_text(&self, format: &NumberFormat) -> EcoString {
         let mut out = EcoString::new();
+        for piece in self.plain_pieces(format) {
+            if piece.raised {
+                for c in piece.text.chars() {
+                    out.push(superscript_char(c));
+                }
+            } else {
+                out.push_str(&piece.text);
+            }
+        }
+        out
+    }
+
+    /// The quantity as [`Quantity::plain_text`] writes it, with its powers
+    /// as pieces of their own, raised, in ordinary digits and minus signs,
+    /// for an output that raises text, such as a PowerPoint run with a
+    /// `baseline` (`9.81 m s`, raised `−2`). An output whose font lacks the
+    /// superscript digits then sets them in that font.
+    pub fn plain_pieces(&self, format: &NumberFormat) -> Vec<PlainPiece> {
+        let mut out = Pieces::default();
         if let Some(value) = &self.value {
             match &self.pm {
-                None => value.plain_text(format, &mut out),
+                None => value.plain_pieces(format, &mut out),
                 Some(pm) => {
                     let shared = value.exponent.filter(|_| value.exponent == pm.exponent);
                     let strip = |n: &Number| Number {
@@ -145,13 +164,13 @@ impl Quantity {
                     };
                     let bracket = shared.is_some() || self.unit.is_some();
                     if bracket {
-                        out.push('(');
+                        out.push_str("(");
                     }
-                    strip(value).plain_text(format, &mut out);
+                    strip(value).plain_pieces(format, &mut out);
                     out.push_str("\u{a0}±\u{a0}");
-                    strip(pm).plain_text(format, &mut out);
+                    strip(pm).plain_pieces(format, &mut out);
                     if bracket {
-                        out.push(')');
+                        out.push_str(")");
                     }
                     if let Some(exponent) = shared {
                         plain_power_of_ten(exponent, &mut out);
@@ -169,11 +188,11 @@ impl Quantity {
                 }
                 out.push_str(&factor.symbol);
                 if factor.power != 1 {
-                    superscript(factor.power, &mut out);
+                    out.raise(factor.power);
                 }
             }
         }
-        out
+        out.0
     }
 
     /// A compact description, as [`Formula::repr`](crate::Formula::repr)
@@ -711,9 +730,9 @@ impl Number {
         out
     }
 
-    /// The number as plain text: a minus sign, the mantissa and its power
-    /// of ten (`−6.02×10²³`).
-    fn plain_text(&self, format: &NumberFormat, out: &mut EcoString) {
+    /// The number as plain pieces: a minus sign, the mantissa and its
+    /// power of ten (`−6.02×10`, raised `23`).
+    fn plain_pieces(&self, format: &NumberFormat, out: &mut Pieces) {
         if self.negative {
             out.push(MINUS);
         }
@@ -790,20 +809,62 @@ pub(crate) fn group_frac(digits: &str, format: &NumberFormat, out: &mut EcoStrin
 /// space: a narrow no-break space (U+202F), so it does not break.
 const NARROW_NO_BREAK: char = '\u{202F}';
 
-/// A power of ten as plain text: `×10⁻³`.
-fn plain_power_of_ten(exponent: i32, out: &mut EcoString) {
+/// A power of ten as plain pieces: `×10`, raised `−3`.
+fn plain_power_of_ten(exponent: i32, out: &mut Pieces) {
     out.push_str("×10");
-    superscript(exponent, out);
+    out.raise(exponent);
 }
 
-/// An integer in superscript digits: `⁻¹`.
-fn superscript(n: i32, out: &mut EcoString) {
-    const DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
-    if n < 0 {
-        out.push('⁻');
+/// A piece of a quantity's plain text (see [`Quantity::plain_pieces`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PlainPiece {
+    /// Its text.
+    pub text: EcoString,
+    /// Whether it is raised: a power, in ordinary digits and minus signs.
+    pub raised: bool,
+}
+
+/// The pieces of a quantity's plain text as they are written, a piece
+/// running on while it is raised or not as the last.
+#[derive(Default)]
+struct Pieces(Vec<PlainPiece>);
+
+impl Pieces {
+    fn piece(&mut self, raised: bool) -> &mut EcoString {
+        if self.0.last().is_none_or(|last| last.raised != raised) {
+            self.0.push(PlainPiece {
+                text: EcoString::new(),
+                raised,
+            });
+        }
+        &mut self.0.last_mut().unwrap().text
     }
-    for b in n.unsigned_abs().to_string().bytes() {
-        out.push(DIGITS[usize::from(b - b'0')]);
+
+    fn push(&mut self, c: char) {
+        self.piece(false).push(c);
+    }
+
+    fn push_str(&mut self, text: &str) {
+        self.piece(false).push_str(text);
+    }
+
+    /// An integer, raised: `−1`.
+    fn raise(&mut self, n: i32) {
+        let piece = self.piece(true);
+        if n < 0 {
+            piece.push(MINUS);
+        }
+        piece.push_str(&n.unsigned_abs().to_string());
+    }
+}
+
+/// The superscript form of a digit or minus sign of a raised piece: `⁻¹`.
+fn superscript_char(c: char) -> char {
+    const DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    match c {
+        MINUS => '⁻',
+        '0'..='9' => DIGITS[usize::from(c as u8 - b'0')],
+        c => c,
     }
 }
 
@@ -1209,6 +1270,38 @@ mod tests {
                 .as_str(),
             "0,5"
         );
+    }
+
+    #[test]
+    fn plain_pieces_raise_powers() {
+        let pieces = |value: &str, unit: Option<&str>| {
+            Quantity {
+                value: Some(num(value)),
+                pm: None,
+                unit: unit.map(|u| Unit::parse(u).unwrap()),
+                span: Span::detached(),
+            }
+            .plain_pieces(&NumberFormat::POINT)
+            .into_iter()
+            .map(|p| (p.text.to_string(), p.raised))
+            .collect::<Vec<_>>()
+        };
+        let piece = |text: &str, raised| (text.to_owned(), raised);
+        assert_eq!(
+            pieces("9.81", Some("m s^-2")),
+            [piece("9.81\u{202f}m\u{202f}s", false), piece("−2", true)]
+        );
+        assert_eq!(
+            pieces("-6.02e23", Some("mol^-1 kg")),
+            [
+                piece("−6.02×10", false),
+                piece("23", true),
+                piece("\u{202f}mol", false),
+                piece("−1", true),
+                piece("\u{202f}kg", false),
+            ]
+        );
+        assert_eq!(pieces("12", Some("m")), [piece("12\u{202f}m", false)]);
     }
 
     #[test]
