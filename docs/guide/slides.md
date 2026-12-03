@@ -202,8 +202,8 @@ Stylesheets add steps too:
   }
   ```
 
-  A rule in the content, `#rule list { reveal: true; }`, does it for one
-  list only.
+  A rule in the content, `#rule list { reveal: true; }`, does it for the
+  lists of the slide or section it stands in only.
 - `step: next` makes an element appear on the step after the last one its
   slide has named. Worked answers appear one after another:
 
@@ -230,8 +230,8 @@ Stylesheets add steps too:
   A `:step` rule cannot add steps: the slide needs a control that reaches
   step 2, here `#uncover("2-")`.
 
-`emphasis-effect` sets how `#alert` emphasises. In the PDF, the colour
-of `color(..)` is what shows:
+`emphasis-effect` sets how `#alert` emphasises. `color(..)` and `bold`
+show in the PDF and in PowerPoint; `grow` and `pulse` do not show yet:
 
 ```fsty
 alert {
@@ -239,9 +239,12 @@ alert {
 }
 ```
 
-`entrance`, `exit` and `transition` name effects such as
-`fade 250ms`. Folio checks them, but no output plays them yet (see
-[Known limits](#known-limits-at-present)).
+`transition` names how a slide comes in: `appear`, `fade`, `wipe`,
+`fly-in` or `zoom`, with a duration, such as `fade 300ms`. The PDF plays it
+on the slide's first page, in a viewer that shows page transitions.
+`entrance` and `exit` name effects for an element in the same way. Folio
+checks them, but no output plays them yet (see [Known
+limits](#known-limits-at-present)).
 
 ## PDF and PowerPoint
 
@@ -405,10 +408,10 @@ a PowerPoint deck show its last frame.
 
 ## Known limits at present
 
-- **No effects play yet.** `entrance`, `exit`, `emphasis-effect` and
-  `transition` are checked and stored, but neither the PDF nor the
-  PowerPoint deck plays them. Only the colour of `emphasis-effect:
-  color(..)` shows.
+- **Few effects play yet.** `entrance` and `exit` are checked and stored,
+  but neither the PDF nor the PowerPoint deck plays them, nor the `grow`
+  and `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet;
+  the PDF does.
 - **No live presentations yet.** `folio present` answers "not yet
   supported", and a `live` target warns that it presents nothing. Timers,
   controls and live regions show their fallbacks.
