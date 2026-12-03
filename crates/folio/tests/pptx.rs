@@ -1044,3 +1044,71 @@ fn unknown_theme_slots_are_warned_of() {
         "{messages:?}"
     );
 }
+
+#[test]
+fn the_master_footer_is_on_every_slide() {
+    // SPEC §11.3's master: its footer shows the document's title and the
+    // slide's number, a field PowerPoint keeps up to date.
+    let styles = MASTER.replace(
+        "body  { font-size: 20pt; }",
+        "body  { font-size: 20pt; }\n  footer { content: field(doc.title) \" \u{b7} \" slide-number(); }",
+    );
+    let world = world(
+        &styles,
+        "#doc(title: [Waves])\n\n== One\n\nText.\n\n== Two\n\nMore text.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
+    assert!(
+        master.contains(r#"<p:ph type="ftr" sz="quarter" idx="9"/>"#),
+        "{master}"
+    );
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    assert!(slide.contains("<a:t>Waves</a:t>"), "{slide}");
+    assert!(slide.contains("<a:t> \u{b7} </a:t>"), "{slide}");
+    assert!(
+        slide.contains(r#"type="slidenum"><a:rPr lang="en-GB"/><a:t>2</a:t>"#),
+        "{slide}"
+    );
+}
+
+#[test]
+fn what_a_footer_cannot_show_is_warned_of() {
+    let styles = MASTER.replace(
+        "body  { font-size: 20pt; }",
+        "body  { font-size: 20pt; }\n  footer { content: \"Page \" counter(slide); }",
+    );
+    let world = world(&styles, "== One\n\nText.\n");
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("a PowerPoint footer shows text")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>Page </a:t>"), "{slide}");
+}
+
+#[test]
+fn a_footer_s_look_and_missing_fields_are_warned_of() {
+    let styles = MASTER.replace(
+        "body  { font-size: 20pt; }",
+        "body  { font-size: 20pt; }\n  footer { font-size: 9pt; content: field(doc.subject) \"x\"; }",
+    );
+    let world = world(&styles, "== One\n\nText.\n");
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("takes its look from the master")),
+        "{messages:?}"
+    );
+    assert!(
+        messages.iter().any(|m| m.contains("gives no such field")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("<a:t>x</a:t>"), "{slide}");
+}
