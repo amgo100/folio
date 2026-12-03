@@ -547,10 +547,11 @@ mod tests {
         assert_eq!(names, ["Title and Content", "Blank"]);
         let first = &template.layouts[0];
         let kinds: Vec<&str> = first.placeholders.iter().map(|p| p.kind.as_str()).collect();
-        assert!(
-            kinds.contains(&"title") && kinds.contains(&"body"),
-            "{kinds:?}"
-        );
+        // The body is untyped (`obj`), as Folio writes it.
+        assert_eq!(kinds, ["title", "obj"]);
+        let body = &first.placeholders[1];
+        assert_eq!(body.idx, 1);
+        assert_eq!(template.frame(body).map(|f| f.y), Some(1_500_000));
         let title = first
             .placeholders
             .iter()
