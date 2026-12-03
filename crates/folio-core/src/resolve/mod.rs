@@ -1576,8 +1576,20 @@ impl Walk<'_> {
             return;
         }
         let group = crate::variants::common::group_build(self.db, self.build);
-        let common =
-            group.and_then(|group| crate::variants::common::common_tree(self.db, group).as_ref());
+        // Only totals and aggregates read the group's common tree; outlines
+        // and figure lists read the variant's own. So Resolve makes the
+        // common tree, which selects the group's other variants, only for
+        // a build that totals: what their Style and Select report is no
+        // part of a build that only lists (#949).
+        let totals = pending.iter().any(|q| {
+            matches!(
+                q.kind,
+                query::Kind::Total { .. } | query::Kind::Aggregate { .. }
+            )
+        });
+        let common = group
+            .filter(|_| totals)
+            .and_then(|group| crate::variants::common::common_tree(self.db, group).as_ref());
         // Only the instances the build styled are shown, so only they are
         // listed.
         let mut shown = HashSet::new();
