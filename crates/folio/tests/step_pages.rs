@@ -303,3 +303,39 @@ fn transitions_take_duration_and_skip_handouts() {
     assert!(!slides.contains("/S/Box"), "the empty slide's zoom");
     assert!(!pdf("handout").contains("/Type/Trans"));
 }
+
+/// Text after a `#pause` in its paragraph is left out on the steps before
+/// the pause, on its line and on later lines, with the text before it
+/// kept (#910): in a paragraph that runs over several lines, in a loop
+/// whose text repeats one node, with a variable shown before and after the
+/// pause, in a list item, with a variable whose text has a combining mark
+/// or runs from right to left, and with one of a single glyph shown twice
+/// in a row.
+#[test]
+fn text_after_a_pause_in_its_paragraph_waits_for_its_step() {
+    let long = "And a long sentence that runs on past the end of its line. ".repeat(6);
+    let world = world(
+        "slide.he { font: \"New Computer Modern\"; }\n",
+        &format!(
+            "#let x = [hi]\n\n\
+             #slide[A. #pause B. #pause C. {long}]\n\n\
+             #slide[#for i in range(3) [Item #pause ]]\n\n\
+             #slide[#x #pause #x]\n\n\
+             #slide[- One #pause two.]\n\n\
+             #let e = [Cafe\u{301}]\n\n\
+             #slide[#e #pause #e]\n\n\
+             #let h = [שלום עולם]\n\n\
+             #slide(class: \"he\")[#h #pause #h]\n\n\
+             #let a = [a]\n\n\
+             #slide[#a#a #pause #a]\n"
+        ),
+    );
+    let pages = folio::deck_pages(&world, Target::Pdf, variant("slides").as_ref())
+        .unwrap()
+        .unwrap();
+    assert!(
+        pages.pages[2].lines.len() > 1,
+        "the paragraph runs over lines"
+    );
+    check("pause-in-paragraph", &dump(&world, "slides"));
+}

@@ -373,9 +373,14 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     // Slide masters and layouts (SPEC §11.3). Those of other variants and
     // targets are compiled too, so that their errors are reported.
     let mut slides = PendingSlides::default();
+    // What a slide master sets beyond its pages' properties is not shown
+    // on the slides Folio lays out yet, so it is warned of in PDF and live
+    // builds; the PowerPoint writer shows it, and Word has no slides, so a
+    // PPTX or DOCX build is not warned (#902).
+    let lays_out = matches!(target, Target::Pdf | Target::Live);
     for pending in &gather.slides {
         let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
-        cx.applies.set(pending.applies);
+        cx.applies.set(pending.applies && lays_out);
         if let Some(master) = pending.node.cast::<ast::SlideMaster<'_>>() {
             if let Some(master) = cx.slide_master(&values, master)
                 && pending.applies
@@ -1166,7 +1171,9 @@ pub(super) struct Compiler<'a> {
     pub(super) parts: &'a BTreeSet<Name>,
     pub(super) values: ValuesCx<'a>,
     /// Whether the rule being compiled applies to the build: the warnings
-    /// that a feature is not implemented yet are given only then.
+    /// that a feature is not implemented yet are given only then. For a
+    /// slide master, also whether the build lays slides out (PDF, live),
+    /// the only builds its warnings concern (#902).
     pub(super) applies: Cell<bool>,
     /// The namespace of the component whose default stylesheet holds the
     /// rule being compiled: its unqualified names resolve there first, then
