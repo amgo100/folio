@@ -70,7 +70,13 @@ pub fn document(
         top: false,
     };
     let mut root = model.root(content, span);
-    locate(db, &mut Locator::default(), &mut root, Origin::ROOT);
+    locate(
+        db,
+        project,
+        &mut Locator::default(),
+        &mut root,
+        Origin::ROOT,
+    );
     check_labels(db, &root);
     Some(Document { root })
 }
@@ -114,11 +120,21 @@ struct Located {
 
 /// Locates a block of the document or of a section, `element`, inside an
 /// element whose content's origin is `outer`, from a fresh count.
+///
+/// It reads the project's sources first, for their durability, before
+/// any call it makes: salsa reclaims the keys a query interns for its
+/// calls, once stale, only when the query has read an input of low
+/// durability by then (#956). `located` reads no other input, so without
+/// it the keys of the blocks it locates in a section, which hold the
+/// blocks, a plot's generated points among them, were kept after every
+/// edit for as long as the world lived. The sources change only when a
+/// file is added or removed, which locates every block again.
 #[salsa::tracked(returns(ref))]
-fn located(db: &dyn Db, element: Element, outer: Origin) -> Located {
+fn located(db: &dyn Db, project: Project, element: Element, outer: Origin) -> Located {
+    let _ = project.sources(db);
     let mut locator = Locator::default();
     let mut element = element;
-    locate(db, &mut locator, &mut element, outer);
+    locate(db, project, &mut locator, &mut element, outer);
     Located {
         element,
         counted: locator.counted(),
@@ -494,7 +510,13 @@ fn made<'f>(name: &str, fields: impl IntoIterator<Item = (&'f str, Value)>, span
 /// locations, in document order: an element before the elements of its
 /// fields, and those in the order of the fields. `outer` is the origin of
 /// the element around it ([`Origin::ROOT`] for the root).
-fn locate(db: &dyn Db, locator: &mut Locator, element: &mut Element, outer: Origin) {
+fn locate(
+    db: &dyn Db,
+    project: Project,
+    locator: &mut Locator,
+    element: &mut Element,
+    outer: Origin,
+) {
     let made = made_by(&element.name);
     let (own, inner) = origins(element, outer);
     element.location = locator.locate(element.span, made, own);
@@ -521,13 +543,13 @@ fn locate(db: &dyn Db, locator: &mut Locator, element: &mut Element, outer: Orig
             {
                 for child in content.elements_mut() {
                     if blocks {
-                        let block = located(db, child.clone(), inner);
+                        let block = located(db, project, child.clone(), inner);
                         if locator.adopt(&block.counted) {
                             child.clone_from(&block.element);
                             continue;
                         }
                     }
-                    locate(db, locator, child, inner);
+                    locate(db, project, locator, child, inner);
                 }
             }
         });

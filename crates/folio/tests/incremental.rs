@@ -743,3 +743,21 @@ fn a_plot_samples_its_functions_without_memoising_each_sample() {
                  #series(fn: wave.with(k: 2), domain: (0, 4))\n]\n";
     assert_eq!(calls(bound), 0);
 }
+
+#[test]
+fn locating_a_section_reads_the_sources_so_its_blocks_are_reclaimed() {
+    // The blocks a section's `located` locates are interned at the
+    // durability of what it read first, the project's sources, so salsa
+    // reclaims them once stale in a long-lived world (#956). Adding a file
+    // changes the sources and so locates the blocks again: without that
+    // read, it would not, and every edit of a block would keep its copy.
+    let main = "= Section\n\nOne paragraph.\n\nAnother paragraph.\n";
+    let (mut world, counts) = counted(main);
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    let located = |counts: &Counts| counts.lock().unwrap().get("located").copied().unwrap_or(0);
+    let before = located(&counts);
+    assert!(before > 0);
+    world.set_source("notes.fol", "Notes.\n").unwrap();
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(located(&counts) > before, "{:?}", counts.lock().unwrap());
+}
