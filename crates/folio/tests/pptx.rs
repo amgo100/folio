@@ -458,7 +458,8 @@ fn quantities_are_text() {
     let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
     assert!(
         notes.contains(
-            "<a:t>9.81\u{202f}m\u{202f}s</a:t></a:r>\
+            "<a:buNone/></a:pPr><a:r><a:rPr lang=\"en-GB\"/>\
+             <a:t>9.81\u{202f}m\u{202f}s</a:t></a:r>\
              <a:r><a:rPr lang=\"en-GB\" baseline=\"30000\"/><a:t>−2</a:t></a:r>\
              <a:endParaRPr"
         ),

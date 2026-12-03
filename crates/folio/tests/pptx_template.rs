@@ -287,3 +287,35 @@ fn a_wrong_slide_size_is_not_also_said_to_be_replaced() {
         "{diagnostics:?}"
     );
 }
+
+/// On a template, text takes the template's fonts, which Folio does not
+/// know, so a quantity's narrow spaces are ordinary no-break spaces, on
+/// the slide and in its notes (#975).
+#[test]
+fn quantities_on_a_template_keep_to_spaces_every_font_has() {
+    let mut world = world(Some(template()));
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!(
+                "{STYLES}doc {{ font: \"Source Sans 3\"; }}\nsidenote {{ slide-role: notes; }}\n"
+            ),
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "== Falling\n\nIt falls at #qty(9.81, \"m s^-2\").#sidenote[Quote #qty(2, \"m\").]\n",
+        )
+        .unwrap();
+    let (parts, diagnostics) = compile(&world);
+    assert!(
+        diagnostics.iter().all(|(s, ..)| *s != Severity::Error),
+        "{diagnostics:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("9.81\u{a0}m\u{a0}s</a:t>"), "{slide}");
+    assert!(!slide.contains('\u{202f}'), "{slide}");
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    assert!(notes.contains("Quote 2\u{a0}m."), "{notes}");
+}
