@@ -115,6 +115,10 @@ published (SPEC §16.1).
   $accent; major-font: $heading-font; }` maps your tokens to the Office
   theme, and text in those colours follows the theme when you change it in
   PowerPoint.
+- **Boxed examples in PowerPoint**: an element shown with a template of a
+  header and a body, such as a worked example, becomes a group of shapes
+  on its slide, its header bar and its shaded box with their colours and
+  borders, placed where the PDF slide has it.
 - **A footer on every slide in PowerPoint**: the slide master's `footer {
   content: field(doc.title) " · " slide-number(); }` becomes PowerPoint's
   footer, its slide number one PowerPoint keeps up to date.

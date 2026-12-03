@@ -646,3 +646,60 @@ fn a_document_of_one_section_reuses_the_blocks_inside_it() {
     assert!(second.reused > first.reused, "{first:?} {second:?}");
     assert_eq!(after, paginate(&world, &folio::layout::PageCache::new()));
 }
+
+#[test]
+fn an_edit_outside_a_drawing_lays_no_drawing_out_again() {
+    // SPEC §9.4: each drawing is memoised as a unit. An edit to the text
+    // around two drawings finds both in the layout cache; an edit to one
+    // drawing's label lays only that one out again.
+    let main = "= Forces\n\nA block rests on a table.\n\n\
+                #draw(unit: 1cm, alt: \"A block and its weight.\")[\n  \
+                #shape(rect((0, 0), (3, 1.5)))\n  \
+                #arrow((1.5, 0), (1.5, -1.5), label: [W])\n]\n\n\
+                Its weight acts down.\n\n\
+                #draw(unit: 1cm, alt: \"A slope.\")[\n  \
+                #shape(polygon((0, 0), (5, 0), (5, 2)))\n  \
+                #label((1, 0.3))[angle]\n]\n\n\
+                The slope is rough.\n\n\
+                #draw(unit: 10cm, alt: \"Too large.\")[\n  \
+                #shape(rect((0, 0), (100, 100)))\n]\n";
+    let (mut world, _) = counted(main);
+    // The file, and the drawings' warnings, which a drawing from the cache
+    // gives again.
+    let build = |world: &World| {
+        let compiled = folio::compile(world, Target::Pdf, None).unwrap();
+        let warnings: Vec<String> = compiled
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.contains("drawing"))
+            .map(|d| d.message.to_string())
+            .collect();
+        (compiled.output.expect("a PDF"), warnings)
+    };
+    let (_, warnings) = build(&world);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let first = world.drawing_stats();
+    assert_eq!((first.hits, first.misses), (0, 3), "{first:?}");
+
+    let at = find(main, "Its weight").start;
+    world
+        .edit_source("main.fol", at..at + "Its".len(), "The")
+        .unwrap();
+    let edited = build(&world);
+    let second = world.drawing_stats();
+    assert_eq!(second.misses, first.misses, "{first:?} {second:?}");
+    assert!(second.hits >= first.hits + 3, "{first:?} {second:?}");
+
+    let main = main.replace("Its weight", "The weight");
+    // What the cache gave is what a fresh world lays out.
+    let (fresh, _) = counted(&main);
+    assert_eq!(edited, build(&fresh));
+
+    let at = find(&main, "angle").start;
+    world
+        .edit_source("main.fol", at..at + "angle".len(), "theta")
+        .unwrap();
+    build(&world);
+    let third = world.drawing_stats();
+    assert_eq!(third.misses, second.misses + 1, "{second:?} {third:?}");
+}
