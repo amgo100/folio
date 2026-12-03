@@ -148,6 +148,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         opened: HashMap::new(),
         enclosing: Vec::new(),
         title_part: None,
+        title_font: None,
+        on_template: false,
         number,
         faces: folio_core::fonts::fonts(db, build.project(db)),
     };
@@ -181,6 +183,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let template = master_decl
         .and_then(|m| m.template.as_ref())
         .and_then(|t| Some((t, crate::pptx_template::load(db, build, t)?)));
+    cx.on_template = template.is_some();
     // PowerPoint's slides are 1 to 56 inches a side: a slide outside that
     // is written at the nearest size, and what layout places on it is
     // scaled to fit (`scale`), as it is to a template's size.
@@ -397,16 +400,25 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     Some(_) => fonts.refer(&run_style(props, &block.style)),
                     None => title_master.clone(),
                 };
+                if part.is_some() {
+                    cx.title_font = Some(match &template {
+                        Some(_) => None,
+                        None => fonts.family(title_master.font.as_ref()),
+                    });
+                }
                 cx.block(block, &title_base, &fonts, 0, &mut body, &mut free, false);
+                cx.title_font = None;
                 // A template's part takes the font, size and colour of the
                 // text around it; as a title it takes the master's title
-                // look, keeping only its own emphasis.
+                // look, keeping only its own emphasis and a unit's raised
+                // powers.
                 if part.is_some() {
                     for run in body.paragraphs.iter_mut().flat_map(|p| &mut p.runs) {
                         run.style = TextStyle {
                             bold: run.style.bold,
                             italic: run.style.italic,
                             hidden: run.style.hidden,
+                            baseline: run.style.baseline,
                             ..TextStyle::default()
                         };
                     }
@@ -1383,6 +1395,17 @@ struct ThemeFonts {
 }
 
 impl ThemeFonts {
+    /// The family a font refers to, where it is known: a theme slot's
+    /// font, or a family by name.
+    fn family(&self, font: Option<&FontRef>) -> Option<String> {
+        let family = match font? {
+            FontRef::Major => &self.major,
+            FontRef::Minor => &self.minor,
+            FontRef::Family(family) => family,
+        };
+        (!family.is_empty()).then(|| family.clone())
+    }
+
     fn refer(&self, style: &TextStyle) -> TextStyle {
         let mut style = style.clone();
         if let Some(FontRef::Family(family)) = &style.font {
@@ -1714,6 +1737,13 @@ struct Cx<'a> {
     /// The part of a template that is the slide's title, which its body
     /// leaves out.
     title_part: Option<&'a TextBlock>,
+    /// While a template's part is written as the slide's title, the
+    /// family its runs take: the master's title font, or `None` where a
+    /// template's master sets one Folio does not know.
+    title_font: Option<Option<String>>,
+    /// Whether the deck is made on a template, whose fonts Folio does not
+    /// know.
+    on_template: bool,
     /// The number format of the document's text, for the formulas of the
     /// speaker notes.
     number: folio_math::NumberFormat,
@@ -2123,8 +2153,8 @@ impl<'a> Cx<'a> {
     /// A quantity's text as runs set it, in pieces, each raised or not
     /// (D-969-1, #975): its powers raised in ordinary digits, and its
     /// narrow no-break spaces ordinary no-break spaces unless the face of
-    /// `family` in `style` is known to have them, so that every character
-    /// is the run's font's own.
+    /// `family` in `style` is known to have them, so that PowerPoint sets
+    /// neither in another font.
     fn quantity_pieces(
         &self,
         quantity: &folio_math::Quantity,
@@ -2249,6 +2279,7 @@ impl<'a> Cx<'a> {
                                     text: " ".into(),
                                     style: TextStyle {
                                         hidden,
+                                        baseline: None,
                                         ..last.style
                                     },
                                     provenance,
@@ -2880,15 +2911,27 @@ impl<'a> Cx<'a> {
                             // value) is text, as it reads, upright and
                             // without a warning (D-969-1).
                             if let Some(quantity) = lone_quantity(&math.formula) {
-                                let own = run_style(self.props, &style.style);
+                                let mut style = fonts.refer(&run_style(self.props, &style.style));
+                                shown.apply(&mut style);
+                                // The face the run is set in: its own
+                                // font, or the one it takes from `base`,
+                                // which on a template is the template's.
+                                let set = merge(&style, base);
+                                let family = match &self.title_font {
+                                    Some(family) => family.clone(),
+                                    None if self.on_template
+                                        && diff(&style, base).font.is_none() =>
+                                    {
+                                        None
+                                    }
+                                    None => fonts.family(set.font.as_ref()),
+                                };
                                 let pieces = self.quantity_pieces(
                                     quantity,
                                     &math.settings.number,
-                                    family(&own).as_deref(),
-                                    &own,
+                                    family.as_deref(),
+                                    &set,
                                 );
-                                let mut style = fonts.refer(&own);
-                                shown.apply(&mut style);
                                 let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
                                 self.piece(math.span, math.location, &text);
                                 for (text, raised) in pieces {
