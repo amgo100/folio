@@ -1774,7 +1774,9 @@ struct Look {
 }
 
 impl Look {
-    fn of(props: &Properties, block: &TextBlock) -> Self {
+    /// The look of a block's box, its colours as they show over `under`,
+    /// the opaque colour beneath it.
+    fn of(props: &Properties, block: &TextBlock, under: Rgb) -> Self {
         let boxed = folio_core::layout::BlockBox::of(
             &block.style,
             props,
@@ -1782,16 +1784,20 @@ impl Look {
             Abs::zero(),
             Abs::zero(),
         );
-        // A translucent colour as it shows over white, PowerPoint's
-        // nearest without transparency.
+        // A translucent colour is written as it shows over what is under
+        // it, so the text on it reads as it does in the PDF.
         let solid = |paint: &folio_component::Paint| match paint {
             folio_component::Paint::Solid(c) if c.a == 0 => None,
             folio_component::Paint::Solid(c) => {
-                let over = |v: u8| {
-                    ((u32::from(v) * u32::from(c.a) + 255 * (255 - u32::from(c.a)) + 127) / 255)
-                        as u8
+                let a = u32::from(c.a);
+                let over = |v: u8, u: u8| {
+                    ((u32::from(v) * a + u32::from(u) * (255 - a) + 127) / 255) as u8
                 };
-                Some(Color::Rgb(Rgb(over(c.r), over(c.g), over(c.b))))
+                Some(Color::Rgb(Rgb(
+                    over(c.r, under.0),
+                    over(c.g, under.1),
+                    over(c.b, under.2),
+                )))
             }
         };
         let outline = |side: &Option<folio_component::Stroke>| {
@@ -2052,13 +2058,19 @@ impl<'a> Cx<'a> {
                         None => line = Some(paragraph),
                         Some(line) => {
                             if let Some(last) = line.runs.last().cloned() {
+                                // A space between cells, hidden where both
+                                // sides are, that names no node.
+                                let next = paragraph.runs.first();
+                                let hidden =
+                                    last.style.hidden && next.is_none_or(|r| r.style.hidden);
+                                let provenance = self.id(Span::detached(), Location::DETACHED);
                                 line.runs.push(DeckRun {
                                     text: " ".into(),
                                     style: TextStyle {
-                                        hidden: false,
+                                        hidden,
                                         ..last.style
                                     },
-                                    provenance: last.provenance,
+                                    provenance,
                                 });
                             }
                             line.hidden &= paragraph.hidden;
@@ -2142,6 +2154,9 @@ impl<'a> Cx<'a> {
         // An element shown with a template of a header and a body: grouped
         // shapes (SPEC §5.3).
         if block.part.is_none()
+            // Only on the slide: in a table cell, which holds text only,
+            // and inside another group, its text.
+            && self.owners.is_some()
             && matches!(
                 self.mappings.and_then(|m| m.get(&block.location)),
                 None | Some(Mapping::Template(folio_component::ExportClass::HeaderBody))
@@ -2251,12 +2266,14 @@ impl<'a> Cx<'a> {
     /// template places a grid, which goes as a table.
     fn grouped_header(&self, block: &'a TextBlock) -> Option<&'a TextBlock> {
         // A grid, not a template's row, makes a template's class a grid's.
+        // Only what the template places counts: the element's own parts,
+        // not the elements in its slots.
         fn holds_grid(block: &TextBlock) -> bool {
             block.children.iter().any(|c| match c {
-                TextFlow::Block(b) => {
+                TextFlow::Block(b) if b.location == block.location && b.part.is_some() => {
                     (matches!(b.table, Some(TableRole::Grid { .. })) && !is_row(b)) || holds_grid(b)
                 }
-                TextFlow::Paragraph(_) => false,
+                _ => false,
             })
         }
         let header = block.children.iter().find_map(|c| match c {
@@ -2322,10 +2339,19 @@ impl<'a> Cx<'a> {
         self.owners = owners;
         self.pending = pending;
         self.grouping = grouping;
+        // The element's box over the slide, taken as white; its header
+        // over the element's box.
+        let white = Rgb(0xFF, 0xFF, 0xFF);
+        let body_look = Look::of(self.props, block, white);
+        let under = match body_look.fill {
+            Some(Color::Rgb(rgb)) => rgb,
+            _ => white,
+        };
+        let header_look = Look::of(self.props, header, under);
         FreeKind::Group(Box::new(Grouped {
             name: block.element.name.to_string(),
-            header: (head, Look::of(self.props, header)),
-            body: (body, Look::of(self.props, block)),
+            header: (head, header_look),
+            body: (body, body_look),
         }))
     }
 
@@ -3210,19 +3236,26 @@ fn place(
                                 width: emu(size.width * scale.0),
                                 height: emu(size.height * scale.1),
                             })
-                            // The header's box is the first inside the
-                            // element's border and padding; a box lower
-                            // down is another part's.
+                            // The header, set first, is the first part's
+                            // box, inside the element's and shorter.
                             .filter(|h| {
-                                let room = body_look.padding[1] + emu(Abs::pt(1.0));
-                                h.y - frame.y <= (room as f64 * scale.1).round() as i64
+                                h.y >= frame.y
+                                    && h.height < frame.height
+                                    && h.y + h.height <= frame.y + frame.height
                             }),
                     ),
                     None => (cell, None),
                 };
-                let header_frame = header_frame.unwrap_or(Frame {
-                    height: frame.height / 4,
-                    ..frame
+                // Without the header's box, a quarter of the element's
+                // inside its border and padding.
+                let header_frame = header_frame.unwrap_or_else(|| {
+                    let [l, t, r, _] = body_look.padding;
+                    Frame {
+                        x: frame.x + l,
+                        y: frame.y + t,
+                        width: (frame.width - l - r).max(0),
+                        height: frame.height / 4,
+                    }
                 });
                 let mut lines = Vec::new();
                 let above = (header_frame.y + header_frame.height - frame.y).max(0);
