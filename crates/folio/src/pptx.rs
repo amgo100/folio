@@ -263,6 +263,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         major: theme.font(FontSlot::Major).to_owned(),
         minor: theme.font(FontSlot::Minor).to_owned(),
     };
+    // Speaker notes are set in the theme's body font, which on a template
+    // is the template's, unknown to Folio.
+    let notes_font = match &template {
+        Some(_) => None,
+        None => fonts.family(Some(&FontRef::Minor)),
+    };
     // The master's styles as the writer reads them: the body's from the
     // document's own style where the master says nothing, as the body
     // placeholder styles the document (§11.3).
@@ -479,7 +485,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             if !body.is_empty() {
                 out.body = Some(body);
             }
-            let notes = cx.notes(&note_elements, &notes_of, &fonts.minor);
+            let notes = cx.notes(&note_elements, &notes_of, notes_font.as_deref());
             if !notes.is_empty() {
                 out.notes = Some(notes);
             }
@@ -534,7 +540,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     if !carried.is_empty() {
         for made in &mut deck_slides[last_slide..] {
-            let more = cx.notes(&note_elements, &carried, &fonts.minor);
+            let more = cx.notes(&note_elements, &carried, notes_font.as_deref());
             made.out
                 .notes
                 .get_or_insert_with(TextBody::default)
@@ -1672,11 +1678,19 @@ impl NoteText {
     /// The pieces without the white space at either end, and without the
     /// pieces left empty.
     fn trimmed(mut self) -> Vec<(String, bool)> {
-        if let Some((first, _)) = self.0.first_mut() {
+        while let Some((first, _)) = self.0.first_mut() {
             *first = first.trim_start().to_owned();
+            if !first.is_empty() {
+                break;
+            }
+            self.0.remove(0);
         }
-        if let Some((last, _)) = self.0.last_mut() {
+        while let Some((last, _)) = self.0.last_mut() {
             *last = last.trim_end().to_owned();
+            if !last.is_empty() {
+                break;
+            }
+            self.0.pop();
         }
         self.0.retain(|(text, _)| !text.is_empty());
         self.0
@@ -2067,12 +2081,13 @@ impl<'a> Cx<'a> {
     }
 
     /// The speaker notes of note elements, a paragraph each, as plain
-    /// text, in `font`, the theme's body font: a quantity's powers raised.
+    /// text, in `font`, the theme's body font where Folio knows it: a
+    /// quantity's powers raised.
     fn notes(
         &mut self,
         elements: &HashMap<Location, &Element>,
         locations: &[Location],
-        font: &str,
+        font: Option<&str>,
     ) -> TextBody {
         let mut notes = TextBody::default();
         for location in locations {
@@ -2106,7 +2121,7 @@ impl<'a> Cx<'a> {
     /// The text of an element's content fields, with spaces and line
     /// breaks, for speaker notes in `font`. Values that are not content,
     /// such as lists, hold no text a note shows.
-    fn plain_text(&self, element: &Element, font: &str, out: &mut NoteText) {
+    fn plain_text(&self, element: &Element, font: Option<&str>, out: &mut NoteText) {
         // A formula is what an inline formula on a slide is: a quantity
         // alone its text (D-969-1), anything else its reading.
         if element.name.namespace.is_none()
@@ -2115,12 +2130,8 @@ impl<'a> Cx<'a> {
         {
             match lone_quantity(formula) {
                 Some(quantity) => {
-                    let pieces = self.quantity_pieces(
-                        quantity,
-                        &self.number,
-                        Some(font),
-                        &TextStyle::default(),
-                    );
+                    let pieces =
+                        self.quantity_pieces(quantity, &self.number, font, &TextStyle::default());
                     for (text, raised) in pieces {
                         out.push(&text, raised);
                     }
@@ -2136,7 +2147,7 @@ impl<'a> Cx<'a> {
         }
     }
 
-    fn plain_content(&self, content: &Content, font: &str, out: &mut NoteText) {
+    fn plain_content(&self, content: &Content, font: Option<&str>, out: &mut NoteText) {
         for node in content.nodes() {
             match node {
                 Node::Text { text, .. } => out.push(text, false),
@@ -2153,8 +2164,8 @@ impl<'a> Cx<'a> {
     /// A quantity's text as runs set it, in pieces, each raised or not
     /// (D-969-1, #975): its powers raised in ordinary digits, and its
     /// narrow no-break spaces ordinary no-break spaces unless the face of
-    /// `family` in `style` is known to have them, so that PowerPoint sets
-    /// neither in another font.
+    /// `family` in `style` is a pinned one known to have them, so that
+    /// PowerPoint sets neither in another font.
     fn quantity_pieces(
         &self,
         quantity: &folio_math::Quantity,
@@ -2176,9 +2187,13 @@ impl<'a> Cx<'a> {
                 },
                 ..folio_fonts::FontVariant::NORMAL
             };
+            // Only a face the project pins decides, so that the output
+            // does not depend on the machine's fonts (SPEC §2.4).
             self.faces
                 .select(family, variant)
-                .and_then(|i| self.faces.faces()[i].font())
+                .map(|i| &self.faces.faces()[i])
+                .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
+                .and_then(|face| face.font())
                 .is_some_and(|font| font.has_char('\u{202F}'))
         });
         quantity
