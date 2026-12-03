@@ -413,9 +413,12 @@ impl Collector<'_> {
     /// Whether an element is one a component draws (SPEC §3.2): a drawing
     /// whose primitives its generator made.
     pub(super) fn is_generated(&self, name: &QualifiedName) -> bool {
-        crate::db::component_host(self.db, self.project)
-            .as_ref()
-            .is_some_and(|host| host.generates(name))
+        // A built-in element is drawn by no component: answered without a
+        // look at the host, which records a read for each element (#973).
+        name.namespace.is_some()
+            && crate::db::component_host(self.db, self.project)
+                .as_ref()
+                .is_some_and(|host| host.generates(name))
     }
 
     /// Whether `width` sizes an element: an image, a drawing, or a drawing
