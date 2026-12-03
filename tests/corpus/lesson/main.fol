@@ -92,7 +92,11 @@ Year 12 physics: mechanics, lesson 7
   | Displacement | $x = u_x t$ | $y = u_y t - 1/2 g t^2$ |
 ]
 
-#alert("2")[The vertical equations are the _suvat_ equations with $a = -g$.]
+// One step: a table on a slide with several steps loses the PDF its
+// PDF/UA-1 claim (#942), so this line is not an alert on step 2 until
+// that is fixed.
+
+The vertical equations are the _suvat_ equations with $a = -g$.
 
 == Time of flight
 
