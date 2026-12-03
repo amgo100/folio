@@ -568,9 +568,11 @@ impl Numbering<'_> {
                     effect
                 });
         }
+        // A node that is not an element, such as a part, passes on whether
+        // its parent's items are revealed (#920).
         let NodeName::Element(name) = &node.name else {
             for child in &node.children {
-                self.visit(child, slide, from, false);
+                self.visit(child, slide, from, revealed);
             }
             return;
         };
@@ -634,7 +636,11 @@ impl Numbering<'_> {
                 Err(message) => diag::report(self.db, Diagnostic::error(node.span, message)),
             }
         }
-        if revealed && name.name.as_str().ends_with("-item") {
+        // Only the built-in items of a revealed list are steps (SPEC §10.1).
+        if revealed
+            && builtin
+            && matches!(name.name.as_str(), "list-item" | "enum-item" | "terms-item")
+        {
             match self.counters[s].resolve("+-") {
                 Ok(steps) => self.record(s, node, ControlKind::Reveal, steps),
                 Err(message) => diag::report(self.db, Diagnostic::error(node.span, message)),
