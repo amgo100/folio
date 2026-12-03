@@ -1190,6 +1190,11 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
                     } else if let Some(image) = &object.image {
                         (Role::Figure, image.alt.clone().and_then(clean))
                     } else if let Some(drawing) = &object.drawing {
+                        // A template's drawing decorates its element, as
+                        // its rules do: an artifact, in no structure node.
+                        if drawing.decorative {
+                            return None;
+                        }
                         // A drawing is a figure, its labels read by its
                         // description (SPEC §9.4).
                         (Role::Figure, drawing.alt.clone().and_then(clean))

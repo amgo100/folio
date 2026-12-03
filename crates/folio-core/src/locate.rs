@@ -321,6 +321,15 @@ pub(crate) fn item_key(item: &crate::eval::Value) -> u64 {
     hasher.finish()
 }
 
+/// A location of something an element's render template makes for it,
+/// told apart from the element's own and from each other's by `key`.
+pub(crate) fn derived(location: Location, key: u64) -> Location {
+    Location {
+        source: location.source,
+        instance: pair(location.instance, key),
+    }
+}
+
 /// Mixes a word into a key: SplitMix64's finaliser of the two, a
 /// bijection of the word for a given state, so different words give
 /// different keys for one state.

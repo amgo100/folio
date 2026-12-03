@@ -846,6 +846,7 @@ mod tests {
                 }),
             ]),
             alt: None,
+            decorative: false,
         };
         let (laid, problems) = lay_out(&drawing, &mut |_| None);
         assert!(problems.is_empty());
@@ -876,6 +877,7 @@ mod tests {
                 }),
             ]),
             alt: None,
+            decorative: false,
         };
         // 4 units across, 25pt each; the circle reaches 25pt above and
         // below its centre, so the path's 2 units take the other 75pt.
@@ -903,6 +905,7 @@ mod tests {
                 smooth: false,
             })]),
             alt: None,
+            decorative: false,
         };
         let frame = frame(&drawing);
         assert!((frame.unit_x - 25.0).abs() < 1e-9);

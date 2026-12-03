@@ -506,3 +506,241 @@ fn a_footnote_in_a_label() {
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].starts_with("a drawing's label cannot hold a footnote"));
 }
+
+/// An element of a project, shown with a render template that draws (SPEC
+/// §5.3): a title and a body.
+const EXAMPLE: &str = "#doc(title: [Drawn templates])\n\n\
+     #element example(title: content = none, subtitle: content = none) {\n  kind: block\n  body: blocks\n}\n\n\
+     #example(title: [Ball])[A ball falls.]\n";
+
+/// The shapes a template draws, with what [`diagnostics`] reports.
+fn template_shapes(style: &str) -> (Vec<Drawn>, Vec<(f64, f64)>, Vec<Diagnostic>) {
+    let w = world(style, EXAMPLE);
+    let diagnostics = diagnostics(&w);
+    let (shapes, runs) = drawn(&w);
+    (shapes, runs, diagnostics)
+}
+
+/// The template of #887's example: a dot before the title, styled through
+/// its class, drawn on the baseline of the title, one unit 1em.
+#[test]
+fn a_template_draws_its_primitives() {
+    let (shapes, runs, diagnostics) = template_shapes(
+        "$accent: #1f5fa8;\n\
+         render example { header: row(shape(circle((0, 0), 0.3), class: \"dot\") field(title)); }\n\
+         example shape.dot { fill: $accent; }\n",
+    );
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    // Its fill, and its line in the default stroke.
+    assert_eq!(shapes.len(), 2, "{shapes:#?}");
+    let dot = &shapes[0];
+    assert!(dot.fill.contains("r: 31, g: 95, b: 168"), "{dot:?}");
+    // 0.6em across at the default 11pt.
+    let ((x0, x1), (y0, y1)) = span(&dot.points);
+    assert!((x1 - x0 - 6.6).abs() < 1e-6, "{}", x1 - x0);
+    assert!((y1 - y0 - 6.6).abs() < 1e-6, "{}", y1 - y0);
+    // Its lowest point, its line's included, on the baseline of the
+    // title after it: the run that starts first after it on the page.
+    let (_, baseline) = runs
+        .iter()
+        .copied()
+        .filter(|&(x, y)| x >= x1 - 1e-6 && y > y0)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .expect("the title");
+    // Its fill stops half its 0.6pt line above it.
+    assert!(
+        (baseline - y1 - 0.3).abs() < 1e-6,
+        "{y1} {baseline} {runs:?}"
+    );
+}
+
+/// Primitives next to each other are one drawing, and text between them
+/// starts another; `unit:` sets a drawing's unit.
+#[test]
+fn a_template_draws_primitives_together() {
+    let w = world(
+        "render example { header: row(shape(rect((0, 0), (1, 1))) \
+           path((0, 0), (1, 1), unit: 1em) field(title) arrow((0, 0), (2, 0), unit: 5pt)); }\n",
+        EXAMPLE,
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let text = folio::text(&w, Target::Pdf, None).unwrap().unwrap();
+    let drawings: Vec<_> = text
+        .paragraphs
+        .iter()
+        .flat_map(|p| &p.objects)
+        .filter_map(|o| o.drawing.as_deref())
+        .collect();
+    assert_eq!(drawings.len(), 2, "{drawings:#?}");
+    assert_eq!(drawings[0].items.len(), 2);
+    assert_eq!(drawings[0].unit.to_pt(), 11.0);
+    assert_eq!(drawings[1].items.len(), 1);
+    assert_eq!(drawings[1].unit.to_pt(), 5.0);
+    assert!(drawings.iter().all(|d| d.decorative));
+    // Both are laid out: the arrow, its line and its head, is 10pt long.
+    let (shapes, _) = drawn(&w);
+    assert_eq!(shapes.len(), 4, "{shapes:#?}");
+    let arrow: Vec<(f64, f64)> = shapes[2..].iter().flat_map(|s| s.points.clone()).collect();
+    let ((x0, x1), _) = span(&arrow);
+    assert!((x1 - x0 - 10.0).abs() < 1e-6, "{}", x1 - x0);
+}
+
+/// A field between two primitives starts a new drawing, even when it is
+/// not set.
+#[test]
+fn a_field_between_primitives_parts_them() {
+    let w = world(
+        "render example { header: row(shape(rect((0, 0), (1, 1))) field(subtitle) \
+           shape(rect((0, 0), (1, 1))) field(title)); }\n",
+        EXAMPLE,
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let text = folio::text(&w, Target::Pdf, None).unwrap().unwrap();
+    let drawings = text
+        .paragraphs
+        .iter()
+        .flat_map(|p| &p.objects)
+        .filter(|o| o.drawing.is_some())
+        .count();
+    assert_eq!(drawings, 2);
+}
+
+/// A trailer shows text: its graphic primitives are left out, with a
+/// warning.
+#[test]
+fn a_trailer_does_not_draw() {
+    let w = world(
+        "example { trailer: shape(circle((0, 0), 0.3)) \"!\"; }\n",
+        EXAMPLE,
+    );
+    let messages: Vec<String> = diagnostics(&w)
+        .into_iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        ["a trailer shows text, so its graphic primitives are left out"]
+    );
+}
+
+/// A group's style reaches the primitives it holds, and `display: none`
+/// leaves a primitive out.
+#[test]
+fn a_template_styles_groups_and_hides() {
+    let (shapes, _, diagnostics) = template_shapes(
+        "render example { header: row(group(shape(rect((0, 0), (1, 1))), \
+           shape(circle((0, 0), 1), class: \"gone\"), class: \"keys\") field(title)); }\n\
+         example group.keys { fill: #ff0000; }\n\
+         example shape.gone { display: none; }\n",
+    );
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    // The square's fill and its line; no circle.
+    assert_eq!(shapes.len(), 2, "{shapes:#?}");
+    assert!(shapes[0].fill.contains("r: 255, g: 0, b: 0"), "{shapes:?}");
+    assert_eq!(span(&shapes[0].points), span(&shapes[1].points));
+}
+
+/// A template's drawing decorates its element: the PDF stays PDF/UA-1,
+/// the drawing an artifact, an axis's tick numbers included.
+#[test]
+fn a_template_drawing_keeps_pdf_ua() {
+    let w = world(
+        "render example { header: row(shape(circle((0, 0), 0.3)) field(title) \
+           axis((0, 0), (4, 0), step: 1, unit: 0.5em)); }\n",
+        EXAMPLE,
+    );
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    fn artifacts(fragment: &Fragment, out: &mut (usize, usize)) {
+        for (_, item) in &fragment.items {
+            if let FragmentItem::Group(group) = item {
+                if group.artifact {
+                    out.0 += 1;
+                    out.1 += group
+                        .items
+                        .iter()
+                        .filter(|(_, i)| matches!(i, FragmentItem::Text(_)))
+                        .count();
+                } else {
+                    artifacts(group, out);
+                }
+            }
+        }
+    }
+    let mut found = (0, 0);
+    artifacts(&pages.pages[0].fragment, &mut found);
+    // Both drawings, and the axis's five numbers in the second.
+    assert_eq!(found, (2, 5));
+    let compiled = folio::compile(&w, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let pdf = compiled.output.clone().expect("a PDF");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"));
+    assert!(!text.contains("/S/Figure"));
+}
+
+/// A template's primitives are checked as content's are, at the call.
+#[test]
+fn template_primitives_are_checked() {
+    let cases = [
+        ("shape(frob((0, 0)))", "`frob` is not a geometry function"),
+        ("shape(circle((0, 0)))", "missing argument: a radius"),
+        ("shape()", "`shape` needs `geometry`"),
+        (
+            "path((0, 0), smooth: 3)",
+            "expected a boolean, found an int",
+        ),
+        ("arrow((0, 0))", "an arrow needs two points or more, not 1"),
+        (
+            "shape(rect((0, 0), (1, 1)), label: \"x\")",
+            "a template's `shape` takes no `label` yet",
+        ),
+        (
+            "shape(rect((0, 0), (1, 1)), unit: 0pt)",
+            "a drawing's `unit` is a positive length",
+        ),
+        (
+            "group(field(title))",
+            "a `group` holds graphic primitives only",
+        ),
+        (
+            "group(shape(rect((0, 0), (1, 1)), unit: 5pt))",
+            "a primitive in a group is drawn in the group's unit",
+        ),
+        (
+            "shape(rect((0, 0), (1, 1)), class: \"a\", class: \"b\")",
+            "duplicate argument: class",
+        ),
+    ];
+    for (call, expected) in cases {
+        let w = world(
+            &format!("render example {{ header: row({call} field(title)); }}\n"),
+            EXAMPLE,
+        );
+        let errors: Vec<String> = diagnostics(&w)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| d.message.to_string())
+            .collect();
+        assert!(
+            errors.iter().any(|e| e.starts_with(expected)),
+            "{call}: {errors:?}"
+        );
+    }
+    // A label is not drawn yet, with a warning.
+    let w = world(
+        "render example { header: row(label((0, 0)) field(title)); }\n",
+        EXAMPLE,
+    );
+    let warnings: Vec<String> = diagnostics(&w)
+        .into_iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        warnings,
+        ["a template does not draw `label` yet, so it is left out"]
+    );
+}
