@@ -334,7 +334,7 @@ fn a_running_mark_no_style_picks_out_is_left_out() {
 fn components_furniture_is_left_out_with_a_warning() {
     let world = world(
         "page footer { content: \"Page \" page-number() \"\u{2003}\" turn-over(); }\n",
-        "#import \"@folio/exam\": question, part\n\n#question[What is a wave?]\n",
+        "#question[What is a wave?]\n",
     );
     let (parts, messages) = compile(&world);
     assert!(
@@ -374,4 +374,21 @@ fn furniture_keeps_its_look_beside_an_export_name_of_its_name() {
         .find(|s| s.contains(&format!("w:styleId=\"{id}\"")))
         .unwrap();
     assert!(style.contains(r#"<w:sz w:val="16"/>"#), "{style}");
+}
+
+#[test]
+fn a_named_masters_trailers_stand_at_its_own_margin() {
+    let world = world(
+        "page.landscape { page-size: A5 landscape; }\n\
+         question { break-before: page(landscape); }\n",
+        "Before.\n\n\
+         #question[Waves.\n\n#part(marks: 2)[State what a wave transfers.]]\n\nAfter.\n",
+    );
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    // A5 landscape less 25mm and 15mm: 11906 - 1417 - 850 twips.
+    assert!(
+        document.contains(r#"<w:tab w:val="right" w:pos="9639"/>"#),
+        "{document}"
+    );
 }

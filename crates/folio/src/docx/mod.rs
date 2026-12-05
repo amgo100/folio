@@ -165,7 +165,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         enclosing: Vec::new(),
         faces: folio_core::fonts::fonts(db, build.project(db)),
         page,
-        sections: sections::Tracker::default(),
+        sections: sections::Tracker::new(styled),
         omitted: Vec::new(),
         furniture_looks: Vec::new(),
         width: folio_core::layout::PageMaster::of(&styled.page, props)

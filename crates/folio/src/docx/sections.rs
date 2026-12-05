@@ -79,18 +79,46 @@ fn setup(master: &PageMaster, style: &MasterStyle, styled: &Styled) -> PageSetup
 
 /// What the walk of the body records for sections: where masters change
 /// and which blocks may set running marks.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Tracker<'a> {
+    /// The styled document, whose masters give the page of the blocks
+    /// being written.
+    styled: &'a Styled,
     /// The named masters of the blocks being written, outermost first.
     stack: Vec<EcoString>,
     /// From the draft at each index on: the master (`None` for the
     /// document's own), and whether a section starts there on an odd or
     /// even page.
     changes: Vec<(usize, Option<EcoString>, Option<SectionStart>)>,
-    /// The blocks that may set running marks, with the drafts they wrote.
-    marks: Vec<(&'a TextBlock, usize, usize)>,
+    /// The blocks that may set running marks, with the draft of their
+    /// first paragraph of text.
+    marks: Vec<(&'a TextBlock, usize)>,
     /// The index in the body of each draft's first block.
     pub(super) block_of: Vec<usize>,
+}
+
+impl<'a> Tracker<'a> {
+    /// A tracker of the blocks of a styled document.
+    pub(super) fn new(styled: &'a Styled) -> Self {
+        Self {
+            styled,
+            stack: Vec::new(),
+            changes: Vec::new(),
+            marks: Vec::new(),
+            block_of: Vec::new(),
+        }
+    }
+}
+
+/// Makes the page of the master the blocks being written are on the one
+/// their content is measured by: its width between the margins.
+fn use_master(cx: &mut Cx<'_>) {
+    let styled = cx.sections.styled;
+    let name = cx.sections.stack.last().map(EcoString::as_str);
+    let style = styled.master(name, false, false);
+    let master = PageMaster::of(&style.page, &styled.properties);
+    cx.page = setup(&master, style, styled);
+    cx.width = master.body.size.width;
 }
 
 /// What [`enter`] did, for [`leave`].
@@ -112,6 +140,7 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
                 named = true;
                 let master = cx.sections.stack.last().cloned();
                 cx.sections.changes.push((from, master, None));
+                use_master(cx);
             }
         }
         Some(Value::Keyword(k)) if matches!(k.as_str(), "odd-page" | "even-page") => {
@@ -135,9 +164,20 @@ pub(super) fn leave<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, entered: Entered)
         cx.sections.stack.pop();
         let master = cx.sections.stack.last().cloned();
         cx.sections.changes.push((to, master, None));
+        use_master(cx);
     }
-    if !cx.note_style && block.part.is_none() && to > entered.from && sets_mark(cx, block) {
-        cx.sections.marks.push((block, entered.from, to));
+    if !cx.note_style && block.part.is_none() && sets_mark(cx, block) {
+        // Its first paragraph of text, as the core takes a mark's text
+        // from (SPEC §7.8): not a space or a picture before it.
+        let text = (entered.from..to).find(|&d| {
+            cx.drafts[d]
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Styled { .. } | Item::Inline(Inline::Run(_))))
+        });
+        if let Some(draft) = text {
+            cx.sections.marks.push((block, draft));
+        }
     }
 }
 
@@ -223,6 +263,9 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
     let first_draft = cx.drafts.len();
     let mut pending = Vec::new();
     let mut furnished = Vec::with_capacity(plans.len());
+    // The masters whose pages have been checked, so that what is left out
+    // of each is reported once.
+    let mut checked: Vec<Option<EcoString>> = Vec::new();
     let mut sections = Vec::with_capacity(plans.len());
     for (index, plan) in plans.iter().enumerate() {
         let name = plan.master.as_deref();
@@ -242,12 +285,15 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
         }
         // A left-hand page is the right-hand one mirrored where the
         // document is two-sided, and the same where it is not.
-        if PageMaster::of(&left.page, props) != master {
-            omit_page(cx, &left.page, &right.page, props, &label(":left"));
-        }
-        // Word mirrors the margins of every section or of none.
-        if value(&right.page, "sides") != value(&default.page, "sides") {
-            omit(cx, "sides", &label(""));
+        if !checked.contains(&plan.master) {
+            checked.push(plan.master.clone());
+            if PageMaster::of(&left.page, props) != master {
+                omit_page(cx, &left.page, &right.page, props, &label(":left"));
+            }
+            // Word mirrors the margins of every section or of none.
+            if value(&right.page, "sides") != value(&default.page, "sides") {
+                omit(cx, "sides", &label(""));
+            }
         }
         let mut section = Section {
             page: setup(&master, right, styled),
@@ -627,7 +673,7 @@ fn style_ref(
         .marks
         .iter()
         .filter(|(block, ..)| is_of(block, name))
-        .filter_map(|(_, from, _)| blocks.get(*from).copied())
+        .filter_map(|(_, draft)| blocks.get(*draft).copied())
         .filter(|&b| b < body.len())
         .collect();
     let first = paragraph_of(&body[*firsts.first()?]);
@@ -652,8 +698,9 @@ fn style_ref(
         .find(|s| s.id == *style)
         .map(|s| s.name.clone())
         .or_else(|| BuiltinStyle::from_id(style).map(BuiltinStyle::name))
-        // A field's argument cannot hold a quotation mark.
-        .filter(|name| !name.contains('"'))?;
+        // A field's argument cannot hold a quotation mark, and a
+        // backslash in it escapes what follows.
+        .filter(|name| !name.contains(['"', '\\']))?;
     // The first mark's text, which Word shows until it updates the field.
     let mut result = String::new();
     let mut provenance: Option<ProvenanceId> = None;
