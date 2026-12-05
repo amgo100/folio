@@ -456,7 +456,6 @@
       <w:spacing w:after="320"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
       <w:b/>
       <w:bCs/>
       <w:sz w:val="32"/>
@@ -474,7 +473,6 @@
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
       <w:b/>
       <w:bCs/>
       <w:sz w:val="26"/>
@@ -492,7 +490,6 @@
       <w:outlineLvl w:val="1"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
       <w:b/>
       <w:bCs/>
       <w:sz w:val="26"/>
@@ -514,13 +511,12 @@
   </w:style>
   <w:style w:styleId="Header2" w:type="paragraph">
     <w:name w:val="Header 2"/>
-    <w:basedOn w:val="Normal"/>
+    <w:basedOn w:val="Header"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
-    <w:rPr>
-      <w:sz w:val="16"/>
-      <w:szCs w:val="16"/>
-    </w:rPr>
+    <w:pPr>
+      <w:jc w:val="both"/>
+    </w:pPr>
   </w:style>
   <w:style w:styleId="Footer" w:type="paragraph">
     <w:name w:val="Footer"/>
