@@ -368,13 +368,9 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Heading1"/>
+        <w:pStyle w:val="Heading12"/>
       </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:sz w:val="30"/>
-          <w:szCs w:val="30"/>
-        </w:rPr>
         <w:t xml:space="preserve">A heading of several lines set on half the grid of the page</w:t>
       </w:r>
     </w:p>
@@ -721,7 +717,6 @@
       <w:spacing w:after="320"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
       <w:b/>
       <w:bCs/>
       <w:sz w:val="32"/>
@@ -739,11 +734,20 @@
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
       <w:b/>
       <w:bCs/>
       <w:sz w:val="26"/>
       <w:szCs w:val="26"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading12" w:type="paragraph">
+    <w:name w:val="Heading 1 2"/>
+    <w:basedOn w:val="Heading1"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:rPr>
+      <w:sz w:val="30"/>
+      <w:szCs w:val="30"/>
     </w:rPr>
   </w:style>
   <w:style w:styleId="FootnoteText" w:type="paragraph">

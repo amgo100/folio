@@ -2658,7 +2658,6 @@
       <w:spacing w:after="320"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
       <w:b/>
       <w:bCs/>
       <w:sz w:val="32"/>
@@ -2676,7 +2675,6 @@
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
       <w:b/>
       <w:bCs/>
       <w:sz w:val="26"/>
