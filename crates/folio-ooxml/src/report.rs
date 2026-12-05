@@ -20,6 +20,10 @@ pub enum DirectReason {
     /// (anchors, table widths, section settings, a paragraph's numbering
     /// reference).
     NoStyleEquivalent,
+    /// The element that sets the property has no `export-name`, so no
+    /// style of its own (SPEC §11.2): giving it one in a stylesheet makes
+    /// the formatting a style.
+    NoExportName,
 }
 
 /// One item of the report.

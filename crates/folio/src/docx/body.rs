@@ -14,7 +14,7 @@ use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
 
-use super::styles::{self, StyleSource, twips};
+use super::styles::{self, Mask, Signature, StyleSource, twips};
 use super::{Cx, drawing};
 
 /// What a paragraph holds before the pictures of layout's boxes are made.
@@ -22,6 +22,21 @@ use super::{Cx, drawing};
 pub(super) enum Item {
     /// Content as it is written.
     Inline(Inline),
+    /// A run of text in its paragraph's style, whose direct formatting
+    /// is known once the styles are made ([`styles::Styles::make`]).
+    Styled {
+        /// The run, its format the text's complete formatting.
+        run: Run,
+        /// The inline element whose character style it takes, as
+        /// [`styles::Styles::character`] noted it.
+        character: Option<usize>,
+        /// The fields content overrides set.
+        mask: Mask,
+        /// Why the rest of its direct formatting is direct.
+        otherwise: DirectReason,
+        /// The element its formatting is reported at.
+        element: String,
+    },
     /// The box of an instance as Folio lays it out, as a picture with its
     /// description; its description in italics where layout has no box.
     Laid {
@@ -43,6 +58,8 @@ pub(super) enum Item {
 /// A paragraph before the pictures of layout's boxes are made.
 #[derive(Debug, Clone)]
 pub(super) struct Draft {
+    /// The style's id, or the provisional id of a noted paragraph
+    /// ([`styles::Styles::paragraph`]).
     pub(super) style: String,
     pub(super) format: ParagraphFormat,
     pub(super) items: Vec<Item>,
@@ -246,41 +263,83 @@ impl<'a> Cx<'a> {
         });
     }
 
-    /// The style of the paragraphs written now: the nearest enclosing
-    /// block's that gives one, else `Normal`.
-    fn style_of(&mut self, paragraph: &CollectedParagraph) -> String {
+    /// The style of the paragraphs written now: the source of the nearest
+    /// enclosing block that gives one, with the paragraph's signature and
+    /// the source of the nearest exported block around that one, or `None`
+    /// for `Normal`; and the fields content overrides around it set.
+    fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
+        let mask = self
+            .enclosing
+            .iter()
+            .filter_map(|b| self.masks.get(&b.location))
+            .fold(0, |m, f| m | f);
+        let (props, refs) = (self.props, &self.refs);
+        let run = styles::run_format(props, &paragraph.style, refs);
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
-            let (props, refs) = (self.props, &self.refs);
-            let run = || styles::run_format(props, &paragraph.style, refs);
-            return self
-                .styles
-                .id(&source, &self.defaults, run, ParagraphFormat::default);
+            let signature = Signature::new(&run, &ParagraphFormat::default(), &self.defaults);
+            return (Some((source, signature, None)), mask);
         }
-        let found = self.enclosing.iter().rev().find_map(|block| {
-            styles::block_style(self.props, block, &self.headings).map(|s| (s, *block))
-        });
-        let Some((source, block)) = found else {
-            return "Normal".into();
+        let found = self
+            .enclosing
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, block)| {
+                styles::block_style(props, block, &self.headings).map(|s| (s, *block, i))
+            });
+        let Some((source, block, at)) = found else {
+            return (None, mask);
         };
-        let (props, refs) = (self.props, &self.refs);
-        let run = || styles::run_format(props, &paragraph.style, refs);
-        let format = || styles::paragraph_format(props, &block.style);
-        self.styles.id(&source, &self.defaults, run, format)
+        let ancestor = self.enclosing[..at].iter().rev().find_map(|outer| {
+            styles::block_style(props, outer, &self.headings).filter(|s| *s != source)
+        });
+        let mut format = styles::paragraph_format(props, &block.style);
+        // A heading is a level of the outline whatever its style is named,
+        // so that Word's navigation pane and contents read it.
+        let heading = block.part.is_none()
+            && block.element.namespace.is_none()
+            && block.element.name.as_str() == "heading";
+        match &source {
+            StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Heading(level)) => {
+                format.outline_level = Some((*level).clamp(1, 9) - 1);
+            }
+            _ if heading => {
+                let level = self.headings.get(&block.location).copied().unwrap_or(1);
+                format.outline_level = Some(level.clamp(1, 9) - 1);
+            }
+            _ => {}
+        }
+        let signature = Signature::new(&run, &format, &self.defaults);
+        (Some((source, signature, ancestor)), mask)
     }
 
     /// Writes a paragraph of the text stage, then the footnotes anchored
     /// in it.
     pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
-        let style = self.style_of(paragraph);
-        let base = self.styles.run(&style, &self.defaults);
+        let (noted, mask) = self.style_of(paragraph);
         let mut format = ParagraphFormat::default();
         if self.depth > 0 {
             format.indent_start = Some(super::numbering::indent(self.depth));
         }
-        let items = self.runs(paragraph, &base, &mut format);
+        let context = RunContext {
+            paragraph,
+            mask,
+            exported: noted.is_some(),
+        };
+        let items = self.runs(&context, &mut format);
+        // Only a paragraph that is written counts towards its styles.
+        let style = match noted {
+            Some((source, signature, ancestor)) if !items.is_empty() => {
+                self.styles.paragraph(source, signature, mask, ancestor)
+            }
+            _ => "Normal".into(),
+        };
         let provenance = self.id(paragraph.span, paragraph.location);
-        if let Some(block) = self.enclosing.last().copied() {
+        // Only what is written is reported.
+        if !items.is_empty()
+            && let Some(block) = self.enclosing.last().copied()
+        {
             if format.indent_start.is_some() {
                 self.report_direct(
                     "padding-start",
@@ -308,14 +367,11 @@ impl<'a> Cx<'a> {
         super::notes::after_paragraph(self, paragraph);
     }
 
-    /// The runs of a paragraph, formatted as they differ from `base`;
-    /// images are pictures, inline formulas their reading.
-    fn runs(
-        &mut self,
-        paragraph: &CollectedParagraph,
-        base: &RunFormat,
-        format: &mut ParagraphFormat,
-    ) -> Vec<Item> {
+    /// The runs of a paragraph, each with its complete formatting, which
+    /// the styles made later turn into direct formatting; images are
+    /// pictures, inline formulas their reading.
+    fn runs(&mut self, context: &RunContext<'_>, format: &mut ParagraphFormat) -> Vec<Item> {
+        let paragraph = context.paragraph;
         let text = paragraph.paragraph.text.as_str();
         let mut items: Vec<Item> = Vec::new();
         let mut seen_math: Vec<usize> = Vec::new();
@@ -358,7 +414,7 @@ impl<'a> Cx<'a> {
                             && !seen_math.contains(&chunk.formula)
                         {
                             seen_math.push(chunk.formula);
-                            self.inline_math(chunk.formula, &style.style, base, &mut items);
+                            self.inline_math(chunk.formula, &style.style, context, &mut items);
                         } else if let Some(drawing) = &object.drawing {
                             // A picture of the drawing as layout sets it
                             // (SPEC §9.4).
@@ -427,7 +483,7 @@ impl<'a> Cx<'a> {
                         if anchors.iter().any(|a| a.start <= from && to <= a.end) {
                             run.vert = Some(VertAlign::Superscript);
                         }
-                        self.push_run(&mut items, piece, styles::beyond(&run, base), provenance);
+                        self.styled_run(&mut items, piece, &run, location, context, provenance);
                     }
                 }
             }
@@ -443,14 +499,15 @@ impl<'a> Cx<'a> {
         &mut self,
         formula: usize,
         style: &folio_core::style::ComputedStyle,
-        base: &RunFormat,
+        context: &RunContext<'_>,
         items: &mut Vec<Item>,
     ) {
         let math = &self.collected.maths[formula];
         let provenance = self.id(math.span, math.location);
+        let location = math.location;
         let run = styles::run_format(self.props, style, &self.refs);
         if let Some(quantity) = lone_quantity(&math.formula) {
-            let set = run.or(base);
+            let set = styles::complete_run(&run, &self.defaults);
             let narrow = self.narrow_space(&set);
             for piece in quantity.plain_pieces(&math.settings.number) {
                 let text = match narrow {
@@ -461,7 +518,7 @@ impl<'a> Cx<'a> {
                 if piece.raised {
                     run.vert = Some(VertAlign::Superscript);
                 }
-                self.push_run(items, text, styles::beyond(&run, base), provenance);
+                self.styled_run(items, text, &run, location, context, provenance);
             }
             return;
         }
@@ -473,7 +530,115 @@ impl<'a> Cx<'a> {
         let mut run = run;
         run.italic = Some(true);
         let reading = math.formula.reading(&math.settings.number).to_string();
-        self.push_run(items, reading, styles::beyond(&run, base), provenance);
+        self.styled_run(items, reading, &run, location, context, provenance);
+    }
+
+    /// Adds a run of a paragraph's text with its formatting `run`, in the
+    /// character style of its innermost inline element with an export
+    /// name, if any, noted with what that element changes of the text
+    /// around it; joined to the last where they are alike.
+    fn styled_run(
+        &mut self,
+        items: &mut Vec<Item>,
+        text: String,
+        run: &RunFormat,
+        location: Location,
+        context: &RunContext<'_>,
+        provenance: ProvenanceId,
+    ) {
+        let paragraph = context.paragraph;
+        let full = styles::complete_run(run, &self.defaults);
+        // The inline elements the text is in, innermost first, up to the
+        // paragraph or a block around it.
+        let is_block = |at: Location| {
+            at == paragraph.location || self.enclosing.iter().any(|b| b.location == at)
+        };
+        let mut chain: Vec<Location> = Vec::new();
+        let mut at = match location {
+            Location::DETACHED => paragraph.location,
+            at => at,
+        };
+        while !is_block(at) && chain.len() < 256 {
+            let Some(node) = self.inline.get(&at) else {
+                break;
+            };
+            chain.push(at);
+            match node.parent {
+                Some(parent) => at = parent,
+                None => break,
+            }
+        }
+        let mask = chain
+            .iter()
+            .filter_map(|l| self.masks.get(l))
+            .fold(context.mask, |m, f| m | f);
+        let exported_at = chain.iter().position(|l| self.inline[l].export.is_some());
+        let character = exported_at.map(|i| {
+            let node = &self.inline[&chain[i]];
+            let outer = node
+                .parent
+                .and_then(|p| self.inline.get(&p))
+                .map_or(&paragraph.style, |n| &n.style);
+            let own = styles::complete_run(
+                &styles::run_format(self.props, &node.style, &self.refs),
+                &self.defaults,
+            );
+            let around = styles::complete_run(
+                &styles::run_format(self.props, outer, &self.refs),
+                &self.defaults,
+            );
+            let mut signature = styles::run_diff(&own, &around);
+            signature.vert = None;
+            let ancestor = chain[i + 1..]
+                .iter()
+                .find_map(|l| self.inline[l].export.clone());
+            let name = node.export.clone().unwrap_or_default();
+            let own_mask = self.masks.get(&chain[i]).copied().unwrap_or(0);
+            self.styles
+                .character(chain[i], &name, signature, own_mask, ancestor)
+        });
+        // Elements without an export name between the text and its style.
+        let unexported = match exported_at {
+            Some(i) => i > 0,
+            None => !chain.is_empty(),
+        };
+        let otherwise = match !context.exported || unexported {
+            true => DirectReason::NoExportName,
+            false => DirectReason::NoStyleEquivalent,
+        };
+        let element = chain
+            .first()
+            .map(|l| self.inline[l].name.clone())
+            .or_else(|| self.enclosing.last().map(|b| b.element.to_string()))
+            .unwrap_or_default();
+        if let Some(Item::Styled {
+            run: last,
+            character: c,
+            mask: m,
+            otherwise: o,
+            element: e,
+        }) = items.last_mut()
+            && last.format == full
+            && last.provenance == provenance
+            && *c == character
+            && *m == mask
+            && *o == otherwise
+            && *e == element
+        {
+            last.text.push_str(&text);
+            return;
+        }
+        items.push(Item::Styled {
+            run: Run {
+                text,
+                format: full,
+                provenance,
+            },
+            character,
+            mask,
+            otherwise,
+            element,
+        });
     }
 
     /// Whether the face Word sets text of `format` in has narrow no-break
@@ -548,7 +713,7 @@ impl<'a> Cx<'a> {
 /// A paragraph does not start or end with spaces, and one that only
 /// spaces are left of is no paragraph.
 fn trim(items: &mut Vec<Item>) {
-    let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) if run.text.trim().is_empty() && !run.text.contains('\t'));
+    let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
     if items.iter().all(blank) {
         items.clear();
         return;
@@ -556,14 +721,17 @@ fn trim(items: &mut Vec<Item>) {
     while items.first().is_some_and(blank) {
         items.remove(0);
     }
-    if let Some(Item::Inline(Inline::Run(first))) = items.first_mut() {
+    if let Some(Item::Inline(Inline::Run(first)) | Item::Styled { run: first, .. }) =
+        items.first_mut()
+    {
         let trimmed = first.text.trim_start_matches(' ').to_owned();
         first.text = trimmed;
     }
     while items.last().is_some_and(blank) {
         items.pop();
     }
-    if let Some(Item::Inline(Inline::Run(last))) = items.last_mut() {
+    if let Some(Item::Inline(Inline::Run(last)) | Item::Styled { run: last, .. }) = items.last_mut()
+    {
         let trimmed = last.text.trim_end_matches(' ').len();
         last.text.truncate(trimmed);
     }
@@ -583,9 +751,18 @@ fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity>
 
 /// Makes the body from the drafts: the boxes of layout the drafts name,
 /// laid out once, as pictures, and the spaces as tall as layout makes
-/// them. Returns the body and the boxes exported.
-pub(super) fn finish(cx: &mut Cx<'_>) -> (Vec<Block>, Vec<folio_component::Fragment>) {
+/// them; the styles made, and each paragraph and run in them with what
+/// it says beyond them, reported. Returns the body, the boxes exported and
+/// the styles.
+pub(super) fn finish(
+    cx: &mut Cx<'_>,
+) -> (
+    Vec<Block>,
+    Vec<folio_component::Fragment>,
+    Vec<folio_ooxml::docx::ParagraphStyle>,
+) {
     let drafts = std::mem::take(&mut cx.drafts);
+    let made = cx.styles.make(&cx.defaults);
     let mut wanted = HashSet::new();
     let mut spaces = false;
     for item in drafts.iter().flat_map(|d| &d.items) {
@@ -594,7 +771,7 @@ pub(super) fn finish(cx: &mut Cx<'_>) -> (Vec<Block>, Vec<folio_component::Fragm
                 wanted.insert(*location);
             }
             Item::Space { .. } => spaces = true,
-            Item::Inline(_) => {}
+            Item::Inline(_) | Item::Styled { .. } => {}
         }
     }
     let pages = match wanted.is_empty() && !spaces {
@@ -613,15 +790,57 @@ pub(super) fn finish(cx: &mut Cx<'_>) -> (Vec<Block>, Vec<folio_component::Fragm
         .unwrap_or_default();
     let mut body = Vec::with_capacity(drafts.len());
     for draft in drafts {
+        let (style, para_run, direct, reasons) = made.paragraph(&draft.style);
+        let mut format = draft.format;
+        merge_paragraph(&mut format, &direct);
+        if let Some((element, at)) = draft.items.iter().find_map(|item| match item {
+            Item::Styled { element, run, .. } => Some((element.clone(), run.provenance)),
+            _ => None,
+        }) {
+            for (property, reason) in reasons {
+                cx.direct.push(folio_ooxml::docx::Direct {
+                    property: property.to_owned(),
+                    element: element.clone(),
+                    reason,
+                    at,
+                });
+            }
+        }
         let mut paragraph = Paragraph {
-            format: draft.format,
-            ..Paragraph::new(draft.style)
+            format,
+            ..Paragraph::new(style)
         };
         let mut empty_space = false;
         let only_space = draft.items.len() == 1;
         for item in draft.items {
             match item {
                 Item::Inline(inline) => paragraph.content.push(inline),
+                Item::Styled {
+                    run,
+                    character,
+                    mask,
+                    otherwise,
+                    element,
+                } => {
+                    let (format, reasons) =
+                        made.run(&run.format, para_run.as_ref(), character, mask, otherwise);
+                    for (property, reason) in reasons {
+                        cx.direct.push(folio_ooxml::docx::Direct {
+                            property: property.to_owned(),
+                            element: element.clone(),
+                            reason,
+                            at: run.provenance,
+                        });
+                    }
+                    match paragraph.content.last_mut() {
+                        Some(Inline::Run(last))
+                            if last.format == format && last.provenance == run.provenance =>
+                        {
+                            last.text.push_str(&run.text);
+                        }
+                        _ => paragraph.content.push(Inline::Run(Run { format, ..run })),
+                    }
+                }
                 Item::Laid {
                     location,
                     alt,
@@ -671,7 +890,10 @@ pub(super) fn finish(cx: &mut Cx<'_>) -> (Vec<Block>, Vec<folio_component::Fragm
                         continue;
                     }
                     while left > MAX_LINE {
+                        // A line of the space alone: what the paragraph
+                        // holds besides is on its last line.
                         let mut line = paragraph.clone();
+                        line.content.clear();
                         line.format.line_exact = Some(MAX_LINE);
                         body.push(Block::Paragraph(line));
                         left -= MAX_LINE;
@@ -684,5 +906,28 @@ pub(super) fn finish(cx: &mut Cx<'_>) -> (Vec<Block>, Vec<folio_component::Fragm
             body.push(Block::Paragraph(paragraph));
         }
     }
-    (body, std::mem::take(&mut cx.render.exported))
+    (body, std::mem::take(&mut cx.render.exported), made.styles)
+}
+
+/// A paragraph's style source, signature and nearest exported ancestor's
+/// source, before it is noted.
+type Noted = (StyleSource, Signature, Option<StyleSource>);
+
+/// What a paragraph's own text is in: the paragraph, the fields content
+/// overrides around it set, and whether its style is of an export name
+/// or a built-in one.
+pub(super) struct RunContext<'p> {
+    paragraph: &'p CollectedParagraph,
+    mask: Mask,
+    exported: bool,
+}
+
+/// Adds to a paragraph's direct formatting what its style lacks, where
+/// the paragraph says nothing of its own.
+fn merge_paragraph(format: &mut ParagraphFormat, direct: &ParagraphFormat) {
+    format.keep_next = format.keep_next.or(direct.keep_next);
+    format.keep_lines = format.keep_lines.or(direct.keep_lines);
+    format.space_before = format.space_before.or(direct.space_before);
+    format.space_after = format.space_after.or(direct.space_after);
+    format.align = format.align.or(direct.align);
 }

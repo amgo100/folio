@@ -5,9 +5,10 @@
 //! A style is named by its id. The writer always writes `Normal` and the
 //! default paragraph font; a built-in style ([`BuiltinStyle`]) that a
 //! paragraph names but [`super::Docx::styles`] does not define is written
-//! with Word's defaults for it, in the theme's fonts. Grouping paragraphs
-//! into styles by their export names and computed styles is the caller's
-//! (#106).
+//! with Word's defaults for it, in the theme's fonts. A style is a
+//! paragraph style or a character style ([`StyleKind`]), which a run names
+//! through [`RunFormat::style`]. Grouping paragraphs and runs into styles
+//! by their export names and computed styles is the caller's.
 
 use crate::ns;
 use crate::theme::{ColorSlot, Rgb};
@@ -48,6 +49,10 @@ pub enum VertAlign {
 /// that what is said can be merged and compared.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct RunFormat {
+    /// The id of the character style the run is in, written first: what
+    /// the rest says is direct formatting over it. Not formatting of its
+    /// own, so a style's own `RunFormat` leaves it `None`.
+    pub style: Option<String>,
     /// The font.
     pub font: Option<FontRef>,
     /// The size, in half-points (`22` is 11pt).
@@ -71,6 +76,7 @@ impl RunFormat {
     /// `self` where it says something, else `base`.
     pub fn or(&self, base: &Self) -> Self {
         Self {
+            style: self.style.clone().or_else(|| base.style.clone()),
             font: self.font.clone().or_else(|| base.font.clone()),
             size: self.size.or(base.size),
             color: self.color.or(base.color),
@@ -96,6 +102,7 @@ impl RunFormat {
                 .flatten()
         };
         Self {
+            style: differs(&self.style, &base.style),
             font: differs(&self.font, &base.font),
             size: differs(&self.size, &base.size),
             color: differs(&self.color, &base.color),
@@ -106,7 +113,7 @@ impl RunFormat {
     }
 
     /// The names of the properties it sets, as stylesheets write them, for
-    /// the export report.
+    /// the export report: the character style it names is none.
     pub fn properties(&self) -> Vec<&'static str> {
         let mut out = Vec::new();
         if self.font.is_some() {
@@ -138,6 +145,9 @@ impl RunFormat {
         }
         w.start("w:rPr", &[]);
         // In the order of CT_RPr.
+        if let Some(style) = &self.style {
+            w.empty("w:rStyle", &[("w:val", style)]);
+        }
         match &self.font {
             Some(FontRef::Major) => theme_fonts(w, "major"),
             Some(FontRef::Minor) => theme_fonts(w, "minor"),
@@ -248,10 +258,11 @@ pub struct Border {
 /// says nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct ParagraphFormat {
-    /// Kept on the page of the next paragraph.
-    pub keep_next: bool,
-    /// Its lines kept on one page.
-    pub keep_lines: bool,
+    /// Kept on the page of the next paragraph, or explicitly not, as a
+    /// style based on one that keeps it says.
+    pub keep_next: Option<bool>,
+    /// Its lines kept on one page, or explicitly not.
+    pub keep_lines: Option<bool>,
     /// Starts a page.
     pub page_break_before: bool,
     /// Space above, in twentieths of a point.
@@ -272,7 +283,8 @@ pub struct ParagraphFormat {
     /// (a block trailer, SPEC §5.2).
     pub end_tab: Option<u32>,
     /// The outline level, from 0, that makes a heading show in Word's
-    /// navigation pane.
+    /// navigation pane; 9 is body text, which a style based on a heading's
+    /// says.
     pub outline_level: Option<u8>,
 }
 
@@ -287,8 +299,8 @@ impl ParagraphFormat {
     pub fn properties(&self) -> Vec<&'static str> {
         let mut out = Vec::new();
         let flags = [
-            (self.keep_next, "keep-with-next"),
-            (self.keep_lines, "keep-together"),
+            (self.keep_next.is_some(), "keep-with-next"),
+            (self.keep_lines.is_some(), "keep-together"),
             (self.page_break_before, "break-before"),
             (self.space_before.is_some(), "space-before"),
             (self.space_after.is_some(), "space-after"),
@@ -309,11 +321,11 @@ impl ParagraphFormat {
     /// Writes what it says, after `w:pStyle`, in the order of CT_PPr, into
     /// an open `w:pPr`.
     pub(crate) fn write_inner(&self, w: &mut XmlWriter) {
-        if self.keep_next {
-            w.empty("w:keepNext", &[]);
+        if let Some(keep) = self.keep_next {
+            on_off(w, "w:keepNext", keep);
         }
-        if self.keep_lines {
-            w.empty("w:keepLines", &[]);
+        if let Some(keep) = self.keep_lines {
+            on_off(w, "w:keepLines", keep);
         }
         if self.page_break_before {
             w.empty("w:pageBreakBefore", &[]);
@@ -366,7 +378,7 @@ impl ParagraphFormat {
             w.empty("w:jc", &[("w:val", value)]);
         }
         if let Some(level) = self.outline_level {
-            w.empty("w:outlineLvl", &[("w:val", &level.min(8).to_string())]);
+            w.empty("w:outlineLvl", &[("w:val", &level.min(9).to_string())]);
         }
     }
 }
@@ -409,6 +421,17 @@ impl BuiltinStyle {
         }
     }
 
+    /// The style's name as Word shows it in English (`Heading 1`), which
+    /// the names of styles made from it start with (`Heading 1 2`).
+    pub fn display_name(self) -> String {
+        match self {
+            Self::Normal => "Normal".into(),
+            Self::Title => "Title".into(),
+            Self::Heading(level) => format!("Heading {}", level.clamp(1, 9)),
+            Self::FootnoteText => "Footnote Text".into(),
+        }
+    }
+
     /// The built-in style an id names.
     pub fn from_id(id: &str) -> Option<Self> {
         match id {
@@ -430,7 +453,7 @@ impl BuiltinStyle {
             Self::Title => {
                 style.run.font = Some(FontRef::Major);
                 style.run.size = Some(56);
-                style.paragraph.keep_next = true;
+                style.paragraph.keep_next = Some(true);
             }
             Self::Heading(level) => {
                 let level = level.clamp(1, 9);
@@ -440,7 +463,7 @@ impl BuiltinStyle {
                     2 => 26,
                     _ => 24,
                 });
-                style.paragraph.keep_next = true;
+                style.paragraph.keep_next = Some(true);
                 style.paragraph.outline_level = Some(level - 1);
             }
             Self::FootnoteText => style.run.size = Some(20),
@@ -449,30 +472,53 @@ impl BuiltinStyle {
     }
 }
 
-/// A paragraph style.
+/// What a style styles.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum StyleKind {
+    /// Paragraphs, which name it in `w:pStyle`.
+    #[default]
+    Paragraph,
+    /// Runs, which name it in `w:rStyle`: it holds text formatting only.
+    Character,
+}
+
+/// A paragraph style, or with [`StyleKind::Character`] a character style.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ParagraphStyle {
-    /// Its id, which paragraphs name it by: letters and digits.
+    /// Its id, which paragraphs or runs name it by: letters and digits.
     pub id: String,
     /// Its name, which Word shows.
     pub name: String,
-    /// The style it is based on; `Normal` where `None`.
+    /// Whether it styles paragraphs or runs.
+    pub kind: StyleKind,
+    /// The style it is based on: `Normal` where `None` for a paragraph
+    /// style, the default paragraph font for a character style.
     pub based_on: Option<String>,
-    /// Its paragraph formatting.
+    /// Its paragraph formatting; none for a character style.
     pub paragraph: ParagraphFormat,
     /// Its text formatting.
     pub run: RunFormat,
 }
 
 impl ParagraphStyle {
-    /// A style based on `Normal` that formats nothing.
+    /// A paragraph style based on `Normal` that formats nothing.
     pub fn new(id: &str, name: &str) -> Self {
         Self {
             id: id.to_owned(),
             name: name.to_owned(),
+            kind: StyleKind::Paragraph,
             based_on: None,
             paragraph: ParagraphFormat::default(),
             run: RunFormat::default(),
+        }
+    }
+
+    /// A character style based on the default paragraph font that formats
+    /// nothing.
+    pub fn character(id: &str, name: &str) -> Self {
+        Self {
+            kind: StyleKind::Character,
+            ..Self::new(id, name)
         }
     }
 }
@@ -537,7 +583,11 @@ pub(crate) fn write(
     w.end("w:pPrDefault");
     w.end("w:docDefaults");
 
-    let defined: Vec<&str> = styles.iter().map(|s| s.id.as_str()).collect();
+    let defined: Vec<&str> = styles
+        .iter()
+        .filter(|s| s.kind == StyleKind::Paragraph)
+        .map(|s| s.id.as_str())
+        .collect();
     if !defined.contains(&"Normal") {
         write_style(&mut w, &BuiltinStyle::Normal.style(), true);
     }
@@ -555,7 +605,11 @@ pub(crate) fn write(
     w.empty("w:unhideWhenUsed", &[]);
     w.end("w:style");
     for style in styles {
-        write_style(&mut w, style, style.id == "Normal");
+        write_style(
+            &mut w,
+            style,
+            style.id == "Normal" && style.kind == StyleKind::Paragraph,
+        );
     }
     let mut written: Vec<String> = defined.iter().map(|s| (*s).to_owned()).collect();
     written.push("Normal".into());
@@ -573,25 +627,34 @@ pub(crate) fn write(
 }
 
 fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bool) {
-    let mut attrs = vec![("w:type", "paragraph")];
-    if default {
+    let character = style.kind == StyleKind::Character;
+    let mut attrs = vec![("w:type", if character { "character" } else { "paragraph" })];
+    if default && !character {
         attrs.push(("w:default", "1"));
     }
     attrs.push(("w:styleId", &style.id));
     w.start("w:style", &attrs);
     w.empty("w:name", &[("w:val", &style.name)]);
-    if style.id != "Normal" {
+    if character {
+        let based = style.based_on.as_deref().unwrap_or("DefaultParagraphFont");
+        w.empty("w:basedOn", &[("w:val", based)]);
+    } else if style.id != "Normal" {
         let based = style.based_on.as_deref().unwrap_or("Normal");
         w.empty("w:basedOn", &[("w:val", based)]);
         w.empty("w:next", &[("w:val", "Normal")]);
     }
     w.empty("w:qFormat", &[]);
-    if !style.paragraph.is_empty() {
+    if !character && !style.paragraph.is_empty() {
         w.start("w:pPr", &[]);
         style.paragraph.write_inner(w);
         w.end("w:pPr");
     }
-    style.run.write(w, None);
+    // A style names no character style of its own.
+    let run = RunFormat {
+        style: None,
+        ..style.run.clone()
+    };
+    run.write(w, None);
     w.end("w:style");
 }
 
@@ -632,5 +695,38 @@ mod tests {
         assert_eq!(BuiltinStyle::from_id("Heading0"), None);
         assert_eq!(style_id("Question 2"), "Question2");
         assert_eq!(style_id("—"), "Style");
+    }
+
+    #[test]
+    fn writes_character_styles_and_keeps_said_off() {
+        let mut variant = ParagraphStyle::new("Question2", "Question 2");
+        variant.based_on = Some("Question".into());
+        variant.paragraph.keep_next = Some(false);
+        variant.paragraph.outline_level = Some(9);
+        let mut key = ParagraphStyle::character("KeyTerm", "Key Term");
+        key.run.bold = Some(true);
+        key.run.style = Some("Ignored".into());
+        let xml =
+            String::from_utf8(write(&Defaults::default(), "en-GB", &[variant, key], &[])).unwrap();
+        assert!(xml.contains(r#"<w:basedOn w:val="Question"/>"#), "{xml}");
+        assert!(xml.contains(r#"<w:keepNext w:val="0"/>"#), "{xml}");
+        assert!(xml.contains(r#"<w:outlineLvl w:val="9"/>"#), "{xml}");
+        assert!(
+            xml.contains(r#"<w:style w:type="character" w:styleId="KeyTerm"><w:name w:val="Key Term"/><w:basedOn w:val="DefaultParagraphFont"/><w:qFormat/><w:rPr><w:b/><w:bCs/></w:rPr></w:style>"#),
+            "{xml}"
+        );
+        // A run names its character style first.
+        let mut w = XmlWriter::new();
+        RunFormat {
+            style: Some("KeyTerm".into()),
+            italic: Some(true),
+            ..RunFormat::default()
+        }
+        .write(&mut w, None);
+        let run = String::from_utf8(w.finish()).unwrap();
+        assert!(
+            run.contains(r#"<w:rPr><w:rStyle w:val="KeyTerm"/><w:i/>"#),
+            "{run}"
+        );
     }
 }
