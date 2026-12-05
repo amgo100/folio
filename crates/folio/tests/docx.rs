@@ -243,3 +243,22 @@ fn the_same_document_gives_the_same_bytes() {
         .unwrap();
     assert_eq!(a, b);
 }
+
+#[test]
+fn images_take_the_width_layout_gives_them() {
+    let mut world = world(
+        "page { page-size: A4; margin-inner: 25mm; margin-outer: 25mm; }\n",
+        "#image(\"wide.svg\", width: 50%, alt: \"A box.\")\n",
+    );
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1000"><rect width="4000" height="1000"/></svg>"#;
+    world.set_file("wide.svg", svg.to_vec()).unwrap();
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    // Half of the 160 mm between the margins, a quarter as high: 80 by
+    // 20 mm, in EMU.
+    assert!(
+        document.contains(r#"<wp:extent cx="2880000" cy="720000"/>"#),
+        "{document}"
+    );
+    assert!(document.contains(r#"descr="A box.""#));
+}

@@ -727,8 +727,8 @@ fn outputs_are_written_once_the_project_is_quiet() {
             Err(_) => panic!("nothing was written"),
         }
     }
-    // Both PDF builds; DOCX has no writer yet.
-    assert_eq!(*written.lock().unwrap(), [(first.revision, 2)]);
+    // Both PDF builds and the exam's DOCX.
+    assert_eq!(*written.lock().unwrap(), [(first.revision, 3)]);
 }
 
 #[test]

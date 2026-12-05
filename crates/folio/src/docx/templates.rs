@@ -35,12 +35,13 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                         false => "•\t".to_owned(),
                     };
                     let first = cx.drafts.len();
-                    cx.depth += 1;
+                    cx.depth = cx.depth.saturating_add(1);
                     export_blocks(cx, item, owner);
-                    cx.depth -= 1;
-                    let indent = super::numbering::indent(cx.depth + 1);
+                    cx.depth = cx.depth.saturating_sub(1);
+                    let indent = super::numbering::indent(cx.depth.saturating_add(1));
+                    // A nested list's items keep their own, deeper indent.
                     for draft in &mut cx.drafts[first..] {
-                        draft.format.indent_start = Some(indent);
+                        draft.format.indent_start.get_or_insert(indent);
                     }
                     let provenance = cx.id(owner.span, owner.location);
                     if let Some(draft) = cx.drafts.get_mut(first) {
@@ -79,7 +80,8 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     alt: Some(alt.clone()),
                 };
                 let provenance = cx.id(owner.span, owner.location);
-                if let Some(picture) = cx.render.picture(&image, provenance) {
+                let line = cx.width;
+                if let Some(picture) = cx.render.picture(&image, line, provenance) {
                     cx.drafts.push(Draft {
                         style: "Normal".into(),
                         format: ParagraphFormat::default(),

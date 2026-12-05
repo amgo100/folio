@@ -84,19 +84,21 @@ impl<'a> Render<'a> {
         })
     }
 
-    /// An image as a picture at its natural size: PNG and upright JPEG as
-    /// they are, any other (WebP, GIF, SVG, PDF, a JPEG to turn) as an SVG
-    /// drawing with a PNG fallback, its SVG text in the project's fonts as
-    /// in PDF. `None` where it cannot be converted.
+    /// An image as a picture at the size layout gives it in lines `line`
+    /// wide: PNG and upright JPEG as they are, any other (WebP, GIF, SVG,
+    /// PDF, a JPEG to turn) as an SVG drawing with a PNG fallback, its SVG
+    /// text in the project's fonts as in PDF. `None` where it cannot be
+    /// converted.
     pub(super) fn picture(
         &mut self,
         image: &TextImage,
+        line: folio_component::Abs,
         provenance: ProvenanceId,
     ) -> Option<Picture> {
         let loaded = &image.loaded;
         let bytes = loaded.image.bytes().to_vec();
         let upright = loaded.image.orientation() == Orientation::Normal;
-        let size = loaded.size;
+        let size = image_size(image, line);
         let stored = match loaded.image.format() {
             ImageFormat::Png => Image::Png(bytes),
             ImageFormat::Jpeg if upright => Image::Jpeg(bytes),
@@ -121,6 +123,32 @@ impl<'a> Render<'a> {
             provenance,
         })
     }
+}
+
+/// The size of an image in lines `line` wide, as layout sizes it: its
+/// `width` as a length, or a share of the line, and its natural width
+/// narrowed to the line for `auto`; its height in proportion. Both sides
+/// are at most 22 inches, Word's largest page.
+fn image_size(image: &TextImage, line: folio_component::Abs) -> Size {
+    use folio_component::{Abs, Value};
+    let max = Abs::pt(1_584.0);
+    let natural = image.loaded.size;
+    let line = line.max(Abs::zero());
+    let width = match &image.width {
+        Value::Length(length) => *length,
+        Value::Ratio(ratio) => line * ratio.get(),
+        Value::Number(number) => line * number.get(),
+        Value::Int(number) => line * *number as f64,
+        _ => natural.width.min(line),
+    }
+    .max(Abs::zero())
+    .min(max);
+    let height = if natural.width > Abs::zero() {
+        natural.height * (width.to_pt() / natural.width.to_pt())
+    } else {
+        natural.height
+    };
+    Size::new(width, height.max(Abs::zero()).min(max))
 }
 
 /// The fonts of a [`Render`], as `folio-render` reads them.
@@ -182,7 +210,7 @@ pub(super) fn boxes(
             }
         };
         found(out, fragment.location(), &|| fragment.clone());
-        for (at, item) in &fragment.items {
+        for (_, item) in &fragment.items {
             match item {
                 FragmentItem::Group(group) => walk(group, depth + 1, page, wanted, out),
                 FragmentItem::Image(image) => found(out, image.location, &|| {
@@ -190,41 +218,7 @@ pub(super) fn boxes(
                     boxed.items.push((Point::zero(), item.clone()));
                     boxed
                 }),
-                // The box of a formula, whose glyphs and rules its
-                // fragment holds beside it: the fragment's other items
-                // seen through the box.
-                FragmentItem::Object(object) => {
-                    found_deeper(out, object.location, depth + 1, page, wanted, &|| {
-                        let mut boxed = Fragment::new(object.size);
-                        for (p, i) in &fragment.items {
-                            if !matches!(i, FragmentItem::Object(_)) {
-                                boxed
-                                    .items
-                                    .push((Point::new(p.x - at.x, p.y - at.y), i.clone()));
-                            }
-                        }
-                        boxed
-                    });
-                }
                 _ => {}
-            }
-        }
-    }
-    fn found_deeper(
-        out: &mut Found,
-        location: Location,
-        depth: usize,
-        page: usize,
-        wanted: &HashSet<Location>,
-        make: &dyn Fn() -> Fragment,
-    ) {
-        if !wanted.contains(&location) {
-            return;
-        }
-        match out.get(&location) {
-            Some((p, d, _)) if *p < page || *d >= depth => {}
-            _ => {
-                out.insert(location, (page, depth, make()));
             }
         }
     }

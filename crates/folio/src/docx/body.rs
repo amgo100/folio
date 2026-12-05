@@ -131,7 +131,7 @@ impl<'a> Cx<'a> {
         }
         let item = own && super::numbering::is_item(block);
         if item {
-            self.depth += 1;
+            self.depth = self.depth.saturating_add(1);
         }
         for child in &block.children {
             match child {
@@ -143,7 +143,7 @@ impl<'a> Cx<'a> {
             }
         }
         if item {
-            self.depth -= 1;
+            self.depth = self.depth.saturating_sub(1);
         }
         // A display formula of the block: a picture of its box, centred.
         if own
@@ -336,7 +336,10 @@ impl<'a> Cx<'a> {
                         }
                         if let Some(image) = &object.image {
                             let provenance = self.id(object.span, object.location);
-                            match self.render.picture(image, provenance) {
+                            let indent =
+                                styles::points(format.indent_start.unwrap_or(0).max(0) as u32);
+                            let line = (self.width - indent).max(Abs::zero());
+                            match self.render.picture(image, line, provenance) {
                                 Some(picture) => items.push(Item::Inline(Inline::Picture(picture))),
                                 None => self.warn_once(
                                     "image-format",
@@ -417,7 +420,7 @@ impl<'a> Cx<'a> {
                         if anchors.iter().any(|a| a.start <= from && to <= a.end) {
                             run.vert = Some(VertAlign::Superscript);
                         }
-                        self.push_run(&mut items, piece, run.beyond(base), provenance);
+                        self.push_run(&mut items, piece, styles::beyond(&run, base), provenance);
                     }
                 }
             }
@@ -451,7 +454,7 @@ impl<'a> Cx<'a> {
                 if piece.raised {
                     run.vert = Some(VertAlign::Superscript);
                 }
-                self.push_run(items, text, run.beyond(base), provenance);
+                self.push_run(items, text, styles::beyond(&run, base), provenance);
             }
             return;
         }
@@ -463,7 +466,7 @@ impl<'a> Cx<'a> {
         let mut run = run;
         run.italic = Some(true);
         let reading = math.formula.reading(&math.settings.number).to_string();
-        self.push_run(items, reading, run.beyond(base), provenance);
+        self.push_run(items, reading, styles::beyond(&run, base), provenance);
     }
 
     /// Whether the face Word sets text of `format` in has narrow no-break
@@ -607,6 +610,8 @@ pub(super) fn finish(cx: &mut Cx<'_>) -> (Vec<Block>, Vec<folio_component::Fragm
             format: draft.format,
             ..Paragraph::new(draft.style)
         };
+        let mut empty_space = false;
+        let only_space = draft.items.len() == 1;
         for item in draft.items {
             match item {
                 Item::Inline(inline) => paragraph.content.push(inline),
@@ -647,8 +652,15 @@ pub(super) fn finish(cx: &mut Cx<'_>) -> (Vec<Block>, Vec<folio_component::Fragm
                         .map_or(Abs::zero(), |s| s.height);
                     // An empty paragraph of the space's height, in lines
                     // no taller than Word sets exactly.
-                    let mut left = twips(height);
+                    // Not clamped as `twips` clamps, so that a tall space is
+                    // split into lines.
+                    let mut left = (height.to_pt() * 20.0)
+                        .round()
+                        .clamp(0.0, f64::from(u32::MAX)) as u32;
                     if left == 0 {
+                        // No space: no paragraph either, where the space
+                        // is all it holds.
+                        empty_space = true;
                         continue;
                     }
                     while left > MAX_LINE {
@@ -661,7 +673,9 @@ pub(super) fn finish(cx: &mut Cx<'_>) -> (Vec<Block>, Vec<folio_component::Fragm
                 }
             }
         }
-        body.push(Block::Paragraph(paragraph));
+        if !(empty_space && only_space) {
+            body.push(Block::Paragraph(paragraph));
+        }
     }
     (body, std::mem::take(&mut cx.render.exported))
 }

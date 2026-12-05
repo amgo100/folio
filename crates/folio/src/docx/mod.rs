@@ -120,10 +120,17 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     run.vert = None;
     run.bold = run.bold.filter(|b| *b);
     run.italic = run.italic.filter(|i| *i);
+    // Black is Word's automatic colour.
+    if run.color == Some(folio_ooxml::docx::Color::Rgb(Rgb(0, 0, 0))) {
+        run.color = None;
+    }
     let defaults = Defaults {
         run: run.or(&Defaults::default().run),
         paragraph: ParagraphFormat {
-            align: styles::paragraph_format(props, &styled.root.style).align,
+            // Word's paragraphs are set flush with the start by default.
+            align: styles::paragraph_format(props, &styled.root.style)
+                .align
+                .filter(|a| *a != folio_ooxml::docx::Align::Start),
             ..ParagraphFormat::default()
         },
     };
@@ -152,6 +159,10 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         enclosing: Vec::new(),
         faces: folio_core::fonts::fonts(db, build.project(db)),
         page,
+        width: folio_core::layout::PageMaster::of(&styled.page, props)
+            .body
+            .size
+            .width,
         direct: Vec::new(),
         depth: 0,
         note_style: false,
@@ -281,6 +292,8 @@ struct Cx<'a> {
     /// of a quantity's text.
     faces: &'a folio_core::fonts::Fonts,
     page: folio_ooxml::docx::PageSetup,
+    /// The width between the margins, as layout has it.
+    width: folio_component::Abs,
     /// What is formatted directly, for the export report.
     direct: Vec<folio_ooxml::docx::Direct>,
     /// How deep in lists the blocks being written are.

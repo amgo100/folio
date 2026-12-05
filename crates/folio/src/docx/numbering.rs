@@ -15,7 +15,8 @@ pub(super) fn is_item(block: &TextBlock) -> bool {
         )
 }
 
-/// The indent of the paragraphs of a list item `depth` levels deep.
+/// The indent of the paragraphs of a list item `depth` levels deep, at
+/// most nine levels, as Word's lists have.
 pub(super) fn indent(depth: u8) -> i32 {
-    LIST_INDENT * i32::from(depth)
+    LIST_INDENT * i32::from(depth.min(9))
 }

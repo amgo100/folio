@@ -27,6 +27,21 @@ pub(super) fn twips(abs: Abs) -> u32 {
     (abs.to_pt() * 20.0).round().clamp(0.0, 31_680.0) as u32
 }
 
+/// Points from twentieths of a point.
+pub(super) fn points(twips: u32) -> Abs {
+    Abs::pt(f64::from(twips) / 20.0)
+}
+
+/// What `run` says beyond `base`, black being Word's automatic colour
+/// where `base` says no colour.
+pub(super) fn beyond(run: &RunFormat, base: &RunFormat) -> RunFormat {
+    let mut run = run.clone();
+    if base.color.is_none() && run.color == Some(Color::Rgb(Rgb(0, 0, 0))) {
+        run.color = None;
+    }
+    run.beyond(base)
+}
+
 /// What a paragraph's style comes from.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum StyleSource {
@@ -89,11 +104,8 @@ pub(super) fn run_format(
         Some(Value::Length(size)) => Some((size.to_pt() * 2.0).round().clamp(2.0, 3_276.0) as u32),
         _ => None,
     };
-    // Black is Word's automatic colour, which needs no saying.
     let color = match value("color") {
-        Some(Value::Color(c)) if (c.r, c.g, c.b) != (0, 0, 0) => {
-            Some(theme.color(Rgb(c.r, c.g, c.b)))
-        }
+        Some(Value::Color(c)) => Some(theme.color(Rgb(c.r, c.g, c.b))),
         _ => None,
     };
     let bold = match value("font-weight") {
@@ -130,15 +142,20 @@ pub(super) fn paragraph_format(props: &Properties, style: &ComputedStyle) -> Par
     };
     let align = match value("align") {
         Some(Value::Keyword(k)) => match k.as_str() {
+            "start" | "left" => Some(Align::Start),
             "center" => Some(Align::Center),
             "end" | "right" => Some(Align::End),
             "justify" => Some(Align::Justify),
             _ => None,
         },
         _ => None,
-    }
+    };
     // Text set flush with the start and justified is Word's justified.
-    .or(matches!(value("justify"), Some(Value::Bool(true))).then_some(Align::Justify));
+    let justified = matches!(value("justify"), Some(Value::Bool(true)));
+    let align = match align {
+        Some(Align::Start) | None if justified => Some(Align::Justify),
+        align => align,
+    };
     ParagraphFormat {
         keep_next: matches!(value("keep-with-next"), Some(Value::Bool(true))),
         keep_lines: matches!(value("keep-together"), Some(Value::Bool(true))),
@@ -221,7 +238,7 @@ impl Styles {
         // How Folio's stylesheets make it look, over Word's defaults: a
         // built-in style's own font and size give way to the document's
         // where Folio's style keeps those.
-        let mut own = run().beyond(&defaults.run);
+        let mut own = beyond(&run(), &defaults.run);
         own.vert = None;
         if own.font.is_none() && style.run.font.is_some() {
             own.font = defaults.run.font.clone();
