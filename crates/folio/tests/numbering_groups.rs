@@ -244,13 +244,7 @@ fn target_overlays_do_not_change_shared_numbers() {
         );
         for target in [Target::Pdf, Target::Docx] {
             let checked = folio::check(&world, target, Some(&name(variant))).unwrap();
-            // DOCX has no writer yet, which its build says.
-            let said: Vec<_> = checked
-                .diagnostics
-                .iter()
-                .filter(|d| !d.message.starts_with("DOCX output is not implemented"))
-                .collect();
-            assert!(said.is_empty(), "{said:?}");
+            assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
         }
     }
 }
