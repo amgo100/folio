@@ -79,7 +79,11 @@ pub(super) fn family(props: &Properties, style: &ComputedStyle) -> Option<String
 }
 
 /// The formatting a computed style gives text.
-pub(super) fn run_format(props: &Properties, style: &ComputedStyle, theme: &ThemeRefs) -> RunFormat {
+pub(super) fn run_format(
+    props: &Properties,
+    style: &ComputedStyle,
+    theme: &ThemeRefs,
+) -> RunFormat {
     let value = |name: &str| style.value(props, props.builtin(name));
     let size = match value("font-size") {
         Some(Value::Length(size)) => Some((size.to_pt() * 2.0).round().clamp(2.0, 3_276.0) as u32),
@@ -206,8 +210,7 @@ impl Styles {
                 // numbered.
                 let mut id = base.clone();
                 let mut n = 2;
-                while self.styles.iter().any(|s| s.id == id)
-                    || BuiltinStyle::from_id(&id).is_some()
+                while self.styles.iter().any(|s| s.id == id) || BuiltinStyle::from_id(&id).is_some()
                 {
                     id = format!("{base}{n}");
                     n += 1;

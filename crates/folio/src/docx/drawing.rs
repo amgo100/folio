@@ -67,7 +67,12 @@ impl<'a> Render<'a> {
 
     /// A box of Folio's layout as a picture of its size, with its
     /// description.
-    pub(super) fn export(&mut self, fragment: &Fragment, alt: &str, provenance: ProvenanceId) -> Option<Picture> {
+    pub(super) fn export(
+        &mut self,
+        fragment: &Fragment,
+        alt: &str,
+        provenance: ProvenanceId,
+    ) -> Option<Picture> {
         let image = self.svg_of(fragment, Some(alt))?;
         self.exported.push(fragment.clone());
         Some(Picture {
@@ -83,7 +88,11 @@ impl<'a> Render<'a> {
     /// they are, any other (WebP, GIF, SVG, PDF, a JPEG to turn) as an SVG
     /// drawing with a PNG fallback, its SVG text in the project's fonts as
     /// in PDF. `None` where it cannot be converted.
-    pub(super) fn picture(&mut self, image: &TextImage, provenance: ProvenanceId) -> Option<Picture> {
+    pub(super) fn picture(
+        &mut self,
+        image: &TextImage,
+        provenance: ProvenanceId,
+    ) -> Option<Picture> {
         let loaded = &image.loaded;
         let bytes = loaded.image.bytes().to_vec();
         let upright = loaded.image.orientation() == Orientation::Normal;
@@ -143,25 +152,57 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 }
 
-/// The first box of each wanted location in a build's pages, as a
-/// fragment of its own size: a block's or object's fragment, or an image's
-/// box.
+/// The box of each wanted location in a build's pages, as a fragment of
+/// its own size: the innermost fragment of the first page that shows it,
+/// such as a display formula's own box rather than its block's, or an
+/// image's box.
 pub(super) fn boxes(
     pages: &folio_core::layout::Pages,
     wanted: &HashSet<Location>,
 ) -> HashMap<Location, Fragment> {
-    fn walk(fragment: &Fragment, wanted: &HashSet<Location>, out: &mut HashMap<Location, Fragment>) {
-        let location = fragment.location();
-        if wanted.contains(&location) {
-            out.entry(location).or_insert_with(|| fragment.clone());
-        }
-        for (_, item) in &fragment.items {
+    type Found = HashMap<Location, (usize, usize, Fragment)>;
+    fn walk(
+        fragment: &Fragment,
+        depth: usize,
+        page: usize,
+        wanted: &HashSet<Location>,
+        out: &mut Found,
+    ) {
+        let found = |out: &mut Found, location: Location, make: &dyn Fn() -> Fragment| {
+            if !wanted.contains(&location) {
+                return;
+            }
+            match out.get(&location) {
+                // A later page's box, or one no deeper on the same page,
+                // does not replace it.
+                Some((p, d, _)) if *p < page || *d >= depth => {}
+                _ => {
+                    out.insert(location, (page, depth, make()));
+                }
+            }
+        };
+        found(out, fragment.location(), &|| fragment.clone());
+        for (at, item) in &fragment.items {
             match item {
-                FragmentItem::Group(group) => walk(group, wanted, out),
-                FragmentItem::Image(image) if wanted.contains(&image.location) => {
-                    out.entry(image.location).or_insert_with(|| {
-                        let mut boxed = Fragment::new(image.size);
-                        boxed.items.push((Point::zero(), item.clone()));
+                FragmentItem::Group(group) => walk(group, depth + 1, page, wanted, out),
+                FragmentItem::Image(image) => found(out, image.location, &|| {
+                    let mut boxed = Fragment::new(image.size);
+                    boxed.items.push((Point::zero(), item.clone()));
+                    boxed
+                }),
+                // The box of a formula, whose glyphs and rules its
+                // fragment holds beside it: the fragment's other items
+                // seen through the box.
+                FragmentItem::Object(object) => {
+                    found_deeper(out, object.location, depth + 1, page, wanted, &|| {
+                        let mut boxed = Fragment::new(object.size);
+                        for (p, i) in &fragment.items {
+                            if !matches!(i, FragmentItem::Object(_)) {
+                                boxed
+                                    .items
+                                    .push((Point::new(p.x - at.x, p.y - at.y), i.clone()));
+                            }
+                        }
                         boxed
                     });
                 }
@@ -169,11 +210,67 @@ pub(super) fn boxes(
             }
         }
     }
-    let mut out = HashMap::new();
-    for page in &pages.pages {
-        walk(&page.fragment, wanted, &mut out);
+    fn found_deeper(
+        out: &mut Found,
+        location: Location,
+        depth: usize,
+        page: usize,
+        wanted: &HashSet<Location>,
+        make: &dyn Fn() -> Fragment,
+    ) {
+        if !wanted.contains(&location) {
+            return;
+        }
+        match out.get(&location) {
+            Some((p, d, _)) if *p < page || *d >= depth => {}
+            _ => {
+                out.insert(location, (page, depth, make()));
+            }
+        }
     }
-    out
+    let mut out = Found::new();
+    for (page, laid) in pages.pages.iter().enumerate() {
+        walk(&laid.fragment, 0, page, wanted, &mut out);
+    }
+    out.into_iter().map(|(l, (_, _, f))| (l, f)).collect()
+}
+
+/// A fragment cut to the width its items span, from the start of the
+/// first to the end of the last: a display formula without the rest of
+/// its line.
+pub(super) fn crop_width(fragment: &Fragment) -> Fragment {
+    let mut span: Option<(f64, f64)> = None;
+    for (at, item) in &fragment.items {
+        let width = match item {
+            FragmentItem::Group(group) => group.size.width,
+            FragmentItem::Text(run) => run.width(),
+            FragmentItem::Object(object) => object.size.width,
+            FragmentItem::Image(image) => image.size.width,
+            // A shape's extent is its path's; its origin is taken.
+            _ => folio_component::Abs::zero(),
+        };
+        let (from, to) = (at.x.to_pt(), at.x.to_pt() + width.to_pt());
+        span = Some(match span {
+            Some((a, b)) => (a.min(from), b.max(to)),
+            None => (from, to),
+        });
+    }
+    let Some((from, to)) = span else {
+        return fragment.clone();
+    };
+    let from = from.max(0.0);
+    let to = to.min(fragment.size.width.to_pt()).max(from);
+    let mut cropped = Fragment::new(Size::new(
+        folio_component::Abs::pt(to - from),
+        fragment.size.height,
+    ));
+    for (at, item) in &fragment.items {
+        cropped.items.push((
+            Point::new(at.x - folio_component::Abs::pt(from), at.y),
+            item.clone(),
+        ));
+    }
+    cropped
 }
 
 /// A size that is not empty, for a picture Word can show.

@@ -15,12 +15,23 @@ use super::warn_unsupported;
 pub(super) fn page_setup(db: &dyn Db, build: Build<'_>, styled: &Styled) -> PageSetup {
     let props = &*styled.properties;
     let master = PageMaster::of(&styled.page, props);
-    if !styled.masters.is_empty() {
+    // Another page, or headers and footers, which sections will carry. A
+    // master that only names the same page, such as the built-in `blank`
+    // one, changes nothing.
+    let furnished = |style: &folio_core::style::ComputedStyle| {
+        !matches!(
+            style.value(props, props.builtin("content")),
+            None | Some(folio_component::Value::None | folio_component::Value::Auto)
+        )
+    };
+    if styled.masters.iter().any(|m| {
+        PageMaster::of(&m.page, props) != master || furnished(&m.header) || furnished(&m.footer)
+    }) {
         warn_unsupported(
             db,
             build,
-            "Word gets the document's own page master as its one section, until page masters \
-             become sections: the other masters are left out",
+            "Word gets the document's own page master as its one section, without headers or \
+             footers, until page masters become sections",
         );
     }
     let body = master.body;

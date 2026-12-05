@@ -80,7 +80,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     theme.name = "Folio".into();
     let minor = styles::family(props, &styled.root.style);
     let headings = heading_levels(root, &collected.root);
-    let major = first_heading(&collected.root, props, &headings)
+    let major = first_heading(&collected.root, props, &headings, true)
+        .or_else(|| first_heading(&collected.root, props, &headings, false))
         .and_then(|block| styles::family(props, &block.style))
         .or_else(|| minor.clone());
     if let Some(minor) = &minor {
@@ -221,21 +222,26 @@ fn heading_levels(root: &Element, text: &TextBlock) -> HashMap<Location, u8> {
         .collect()
 }
 
-/// The document's first heading's block, whose font is the theme's
-/// heading font.
+/// The document's first heading's block, or with `headings` false its
+/// title's, whose font is the theme's heading font.
 fn first_heading<'a>(
     block: &'a TextBlock,
     props: &folio_core::style::Properties,
-    headings: &HashMap<Location, u8>,
+    levels: &HashMap<Location, u8>,
+    headings: bool,
 ) -> Option<&'a TextBlock> {
-    if matches!(
-        styles::block_style(props, block, headings),
-        Some(styles::StyleSource::Builtin(_))
-    ) {
-        return Some(block);
+    use folio_ooxml::docx::BuiltinStyle;
+    match styles::block_style(props, block, levels) {
+        Some(styles::StyleSource::Builtin(BuiltinStyle::Heading(_))) if headings => {
+            return Some(block);
+        }
+        Some(styles::StyleSource::Builtin(BuiltinStyle::Title)) if !headings => {
+            return Some(block);
+        }
+        _ => {}
     }
     block.children.iter().find_map(|child| match child {
-        TextFlow::Block(child) => first_heading(child, props, headings),
+        TextFlow::Block(child) => first_heading(child, props, levels, headings),
         TextFlow::Paragraph(_) => None,
     })
 }

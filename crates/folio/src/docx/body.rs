@@ -5,8 +5,8 @@
 use std::collections::HashSet;
 
 use folio_component::{Abs, Location, Mapping, Value};
-use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_core::text::SpaceKind;
+use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::{
     Align, Block, Border, Inline, Paragraph, ParagraphFormat, Run, RunFormat, VertAlign,
 };
@@ -28,6 +28,9 @@ pub(super) enum Item {
         location: Location,
         alt: String,
         provenance: ProvenanceId,
+        /// Whether the box is cut to what it draws across, as a display
+        /// formula's block is, which spans the line.
+        cropped: bool,
     },
     /// The space `hidden` or `answer-space` keeps without ruled lines:
     /// the height layout gives it.
@@ -67,7 +70,11 @@ impl<'a> Cx<'a> {
     fn block_inner(&mut self, block: &'a TextBlock) {
         let own = block.part.is_none();
         // The space `hidden` and `answer-space` keep (SPEC §6.3).
-        if let Some(space) = self.spaces.get(&(block.location, block.part.clone())).copied() {
+        if let Some(space) = self
+            .spaces
+            .get(&(block.location, block.part.clone()))
+            .copied()
+        {
             if space.kind != SpaceKind::Measure {
                 self.space(block, space.kind);
             }
@@ -93,6 +100,7 @@ impl<'a> Cx<'a> {
                         location: block.location,
                         alt: block.element.to_string(),
                         provenance,
+                        cropped: false,
                     }],
                 });
                 return;
@@ -157,6 +165,7 @@ impl<'a> Cx<'a> {
                     location: math.location,
                     alt,
                     provenance,
+                    cropped: true,
                 }],
             });
             self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
@@ -190,7 +199,12 @@ impl<'a> Cx<'a> {
                     items: Vec::new(),
                 });
             }
-            self.report_direct("rule-lines", block, DirectReason::NoStyleEquivalent, provenance);
+            self.report_direct(
+                "rule-lines",
+                block,
+                DirectReason::NoStyleEquivalent,
+                provenance,
+            );
             return;
         }
         self.drafts.push(Draft {
@@ -201,7 +215,12 @@ impl<'a> Cx<'a> {
                 part: block.part.clone(),
             }],
         });
-        self.report_direct("answer-height", block, DirectReason::NoStyleEquivalent, provenance);
+        self.report_direct(
+            "answer-height",
+            block,
+            DirectReason::NoStyleEquivalent,
+            provenance,
+        );
     }
 
     /// Notes direct formatting of a property on a block's element.
@@ -227,7 +246,9 @@ impl<'a> Cx<'a> {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
             let (props, refs) = (self.props, &self.refs);
             let run = || styles::run_format(props, &paragraph.style, refs);
-            return self.styles.id(&source, &self.defaults, run, ParagraphFormat::default);
+            return self
+                .styles
+                .id(&source, &self.defaults, run, ParagraphFormat::default);
         }
         let found = self.enclosing.iter().rev().find_map(|block| {
             styles::block_style(self.props, block, &self.headings).map(|s| (s, *block))
@@ -254,10 +275,20 @@ impl<'a> Cx<'a> {
         let provenance = self.id(paragraph.span, paragraph.location);
         if let Some(block) = self.enclosing.last().copied() {
             if format.indent_start.is_some() {
-                self.report_direct("padding-start", block, DirectReason::NoStyleEquivalent, provenance);
+                self.report_direct(
+                    "padding-start",
+                    block,
+                    DirectReason::NoStyleEquivalent,
+                    provenance,
+                );
             }
             if format.end_tab.is_some() {
-                self.report_direct("align-end", block, DirectReason::NoStyleEquivalent, provenance);
+                self.report_direct(
+                    "align-end",
+                    block,
+                    DirectReason::NoStyleEquivalent,
+                    provenance,
+                );
             }
         }
         if !items.is_empty() {
@@ -326,6 +357,7 @@ impl<'a> Cx<'a> {
                                 location: object.location,
                                 alt: drawing.alt.as_deref().unwrap_or("").to_owned(),
                                 provenance,
+                                cropped: false,
                             });
                         }
                     }
@@ -336,10 +368,18 @@ impl<'a> Cx<'a> {
                     let mut cuts: Vec<usize> = vec![range.start, range.end];
                     let inside = |at: usize| at > range.start && at < range.end;
                     for source in &paragraph.sources {
-                        cuts.extend([source.range.start, source.range.end].into_iter().filter(|a| inside(*a)));
+                        cuts.extend(
+                            [source.range.start, source.range.end]
+                                .into_iter()
+                                .filter(|a| inside(*a)),
+                        );
                     }
                     for anchor in &anchors {
-                        cuts.extend([anchor.start, anchor.end].into_iter().filter(|a| inside(*a)));
+                        cuts.extend(
+                            [anchor.start, anchor.end]
+                                .into_iter()
+                                .filter(|a| inside(*a)),
+                        );
                     }
                     if let Some(at) = paragraph.trailer.filter(|a| inside(*a)) {
                         cuts.push(at);
@@ -558,7 +598,9 @@ pub(super) fn finish(cx: &mut Cx<'_>) -> (Vec<Block>, Vec<folio_component::Fragm
             folio_core::layout::pages(cx.db, pass).as_ref()
         }
     };
-    let boxes = pages.map(|p| drawing::boxes(p, &wanted)).unwrap_or_default();
+    let boxes = pages
+        .map(|p| drawing::boxes(p, &wanted))
+        .unwrap_or_default();
     let mut body = Vec::with_capacity(drafts.len());
     for draft in drafts {
         let mut paragraph = Paragraph {
@@ -572,11 +614,16 @@ pub(super) fn finish(cx: &mut Cx<'_>) -> (Vec<Block>, Vec<folio_component::Fragm
                     location,
                     alt,
                     provenance,
+                    cropped,
                 } => {
                     let picture = boxes
                         .get(&location)
+                        .map(|f| match cropped {
+                            true => drawing::crop_width(f),
+                            false => f.clone(),
+                        })
                         .filter(|f| drawing::shown(f.size))
-                        .and_then(|f| cx.render.export(f, &alt, provenance));
+                        .and_then(|f| cx.render.export(&f, &alt, provenance));
                     match picture {
                         Some(picture) => paragraph.content.push(Inline::Picture(picture)),
                         None if !alt.is_empty() => paragraph.content.push(Inline::Run(Run {

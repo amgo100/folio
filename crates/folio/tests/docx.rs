@@ -58,33 +58,59 @@ fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
 fn paragraphs_take_styles_and_runs_only_what_differs() {
     let world = world(
         "heading { font: \"Source Sans 3\"; font-size: 14pt; }\n\
-         .key { export-name: \"Key Point\"; color: #1f5fa8; }\n",
+         list { export-name: \"Key Point\"; color: #1f5fa8; }\n",
         "#doc(title: [Forces])\n\n= Newton's laws\n\nA force *changes* motion.\n\n\
-         #figure(class: \"key\")[Forces come in pairs.]\n",
+         - Forces come in pairs.\n",
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     let document = part(&parts, "word/document.xml");
     let styles = part(&parts, "word/styles.xml");
     // The title and the heading in Word's built-in styles.
-    assert!(document.contains(r#"<w:pStyle w:val="Title"/>"#), "{document}");
-    assert!(document.contains(r#"<w:pStyle w:val="Heading1"/>"#), "{document}");
-    assert!(styles.contains(r#"<w:name w:val="heading 1"/>"#), "{styles}");
+    assert!(
+        document.contains(r#"<w:pStyle w:val="Title"/>"#),
+        "{document}"
+    );
+    assert!(
+        document.contains(r#"<w:pStyle w:val="Heading1"/>"#),
+        "{document}"
+    );
+    assert!(
+        styles.contains(r#"<w:name w:val="heading 1"/>"#),
+        "{styles}"
+    );
     assert!(styles.contains(r#"<w:outlineLvl w:val="0"/>"#), "{styles}");
     // An export name is a style of that name, with its colour.
     assert!(styles.contains(r#"w:styleId="KeyPoint""#), "{styles}");
-    assert!(styles.contains(r#"<w:name w:val="Key Point"/>"#), "{styles}");
+    assert!(
+        styles.contains(r#"<w:name w:val="Key Point"/>"#),
+        "{styles}"
+    );
     assert!(styles.contains(r#"<w:color w:val="1F5FA8"/>"#), "{styles}");
-    assert!(document.contains(r#"<w:pStyle w:val="KeyPoint"/>"#), "{document}");
+    assert!(
+        document.contains(r#"<w:pStyle w:val="KeyPoint"/>"#),
+        "{document}"
+    );
     // The body font is the theme's, and the defaults name it.
     let theme = part(&parts, "word/theme/theme1.xml");
-    assert!(theme.contains(r#"<a:minorFont><a:latin typeface="Source Serif 4"/>"#), "{theme}");
-    assert!(theme.contains(r#"<a:majorFont><a:latin typeface="Source Sans 3"/>"#), "{theme}");
-    assert!(styles.contains(r#"<w:rFonts w:asciiTheme="minorHAnsi""#), "{styles}");
-    assert!(styles.contains(r#"<w:sz w:val="22"/>"#), "{styles}");
-    // Emphasis is the run's own; the rest of the paragraph is plain.
     assert!(
-        document.contains(r#"<w:r><w:rPr><w:i/><w:iCs/></w:rPr><w:t xml:space="preserve">changes</w:t></w:r>"#),
+        theme.contains(r#"<a:minorFont><a:latin typeface="Source Serif 4"/>"#),
+        "{theme}"
+    );
+    assert!(
+        theme.contains(r#"<a:majorFont><a:latin typeface="Source Sans 3"/>"#),
+        "{theme}"
+    );
+    assert!(
+        styles.contains(r#"<w:rFonts w:asciiTheme="minorHAnsi""#),
+        "{styles}"
+    );
+    assert!(styles.contains(r#"<w:sz w:val="22"/>"#), "{styles}");
+    // Strong text is the run's own; the rest of the paragraph is plain.
+    assert!(
+        document.contains(
+            r#"<w:r><w:rPr><w:b/><w:bCs/></w:rPr><w:t xml:space="preserve">changes</w:t></w:r>"#
+        ),
         "{document}"
     );
     assert!(document.contains(r#"<w:r><w:t xml:space="preserve">A force </w:t></w:r>"#));
@@ -95,14 +121,18 @@ fn paragraphs_take_styles_and_runs_only_what_differs() {
 #[test]
 fn one_section_from_the_page_master() {
     let world = world(
-        "page { page-size: A5; margin: 20mm 15mm; }\n",
+        "page { page-size: A5; margin-top: 20mm; margin-bottom: 20mm; margin-inner: 15mm; \
+         margin-outer: 15mm; }\n",
         "Text.\n",
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     let document = part(&parts, "word/document.xml");
     // A5 is 148 by 210 mm: 8,391 by 11,906 twentieths of a point.
-    assert!(document.contains(r#"<w:pgSz w:w="8391" w:h="11906"/>"#), "{document}");
+    assert!(
+        document.contains(r#"<w:pgSz w:w="8391" w:h="11906"/>"#),
+        "{document}"
+    );
     assert!(
         document.contains(r#"<w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="850""#),
         "{document}"
@@ -122,13 +152,22 @@ fn formulas_until_omml() {
         ["Word gets inline formulas as their reading until it gets editable equations"]
     );
     let document = part(&parts, "word/document.xml");
-    // A quantity alone is its text, its power raised.
-    assert!(document.contains(">12 m s</w:t>"), "{document}");
+    // A quantity alone is its text, its power raised, with narrow
+    // no-break spaces where the pinned font has them.
     assert!(
-        document.contains(r#"<w:vertAlign w:val="superscript"/></w:rPr><w:t xml:space="preserve">−1</w:t>"#),
+        document.contains(">12\u{202f}m\u{202f}s</w:t>"),
         "{document}"
     );
-    assert!(document.contains(r#"<w:i/><w:iCs/></w:rPr><w:t xml:space="preserve">v = u + a t</w:t>"#), "{document}");
+    assert!(
+        document.contains(
+            r#"<w:vertAlign w:val="superscript"/></w:rPr><w:t xml:space="preserve">−1</w:t>"#
+        ),
+        "{document}"
+    );
+    assert!(
+        document.contains(r#"<w:i/><w:iCs/></w:rPr><w:t xml:space="preserve">v = u + a t</w:t>"#),
+        "{document}"
+    );
     // A display formula is a picture of its box, its reading its
     // description, centred.
     assert!(document.contains(r#"descr="s = u t""#), "{document}");
@@ -144,16 +183,22 @@ fn later_parts_fall_back_with_a_warning() {
     );
     let (parts, messages) = compile(&world);
     assert!(
-        messages.iter().any(|m| m.starts_with("Word gets footnotes as paragraphs")),
+        messages
+            .iter()
+            .any(|m| m.starts_with("Word gets footnotes as paragraphs")),
         "{messages:?}"
     );
     assert!(
-        messages.iter().any(|m| m.starts_with("Word gets a table's cells as paragraphs")),
+        messages
+            .iter()
+            .any(|m| m.starts_with("Word gets a table's cells as paragraphs")),
         "{messages:?}"
     );
     let document = part(&parts, "word/document.xml");
     // The footnote after its paragraph, in Word's footnote style.
-    let note = document.find(r#"<w:pStyle w:val="FootnoteText"/>"#).expect(document);
+    let note = document
+        .find(r#"<w:pStyle w:val="FootnoteText"/>"#)
+        .expect(document);
     assert!(document.find("A note.").unwrap() < note);
     assert!(document[note..].contains("Its text."));
     // The cells, in order.
