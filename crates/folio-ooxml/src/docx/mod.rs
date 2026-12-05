@@ -35,12 +35,13 @@ pub use styles::{
     Align, Border, BuiltinStyle, Color, Defaults, FontRef, ParagraphFormat, ParagraphStyle,
     RunFormat, VertAlign,
 };
+pub use tables::{Cell, Row, RowMerge, Table, TableStyle};
 
 use crate::archive::ZipOptions;
 use crate::deck::Metadata;
-use crate::media::{Media, write_blip};
+use crate::media::Media;
 use crate::opc::{Error, Package, PartId, content_type, rel_type};
-use crate::provenance::{Emitted, ProvenanceId, ProvenanceLog};
+use crate::provenance::{ProvenanceId, ProvenanceLog};
 use crate::report::{DirectReason, ExportReport};
 use crate::theme::{FontSlot, Theme};
 use crate::xml::XmlWriter;
@@ -60,6 +61,8 @@ pub struct Docx {
     /// Its paragraph styles. A built-in style that a paragraph names and
     /// this does not define is written with Word's defaults.
     pub styles: Vec<ParagraphStyle>,
+    /// Its table styles, which its tables name.
+    pub table_styles: Vec<TableStyle>,
     /// The body.
     pub body: Vec<Block>,
     /// The core properties' title and subject.
@@ -90,6 +93,7 @@ impl Default for Docx {
             page: PageSetup::default(),
             defaults: Defaults::default(),
             styles: Vec::new(),
+            table_styles: Vec::new(),
             body: Vec::new(),
             metadata: Metadata::default(),
             direct: Vec::new(),
@@ -108,11 +112,10 @@ impl Docx {
         }
     }
 
-    /// The paragraphs of the body, in order.
+    /// The paragraphs of the body, in order, those of tables' cells
+    /// included.
     pub fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> {
-        self.body.iter().map(|block| match block {
-            Block::Paragraph(paragraph) => paragraph,
-        })
+        body::paragraphs(&self.body).into_iter()
     }
 
     /// Writes the document.
@@ -137,7 +140,10 @@ impl Docx {
         let styles = pkg.add_part(
             "/word/styles.xml",
             content_type::DOCX_STYLES,
-            styles::write(&self.defaults, &self.language, &self.styles, &used),
+            tables::add_styles(
+                styles::write(&self.defaults, &self.language, &self.styles, &used),
+                &self.table_styles,
+            ),
         )?;
         pkg.relate(document, rel_type::STYLES, styles);
         let settings = pkg.add_part(
@@ -195,55 +201,19 @@ impl Docx {
             ],
         );
         w.start("w:body", &[]);
-        for (index, paragraph) in self.paragraphs().enumerate() {
-            let index = index as u32;
-            w.start("w:p", &[]);
-            body::write_paragraph_props(&mut w, paragraph);
-            for inline in &paragraph.content {
-                match inline {
-                    Inline::Run(run) => {
-                        body::write_run(&mut w, &run.text, &run.format);
-                        log.record(
-                            DOCUMENT,
-                            index,
-                            Emitted::Run(run.text.clone()),
-                            run.provenance,
-                        );
-                    }
-                    Inline::Field(field) => {
-                        fields::write_field(
-                            &mut w,
-                            &field.instruction,
-                            &field.result,
-                            &field.format,
-                        );
-                        log.record(
-                            DOCUMENT,
-                            index,
-                            Emitted::Run(field.result.clone()),
-                            field.provenance,
-                        );
-                    }
-                    Inline::Picture(picture) => {
-                        drawing_id += 1;
-                        let parts = media.add(pkg, &picture.image)?;
-                        let ids = parts.relate(pkg, document);
-                        drawing::write_inline_picture(&mut w, picture, drawing_id, |w| {
-                            write_blip(w, &ids)
-                        });
-                        log.record(
-                            DOCUMENT,
-                            index,
-                            Emitted::Picture {
-                                alt: picture.alt.clone(),
-                            },
-                            picture.provenance,
-                        );
-                    }
-                }
-            }
-            w.end("w:p");
-        }
+        body::write_blocks(
+            &mut w,
+            &self.body,
+            &mut body::Out {
+                pkg,
+                document,
+                part: DOCUMENT,
+                media: &mut media,
+                drawing_id: &mut drawing_id,
+                log,
+                paragraph: 0,
+            },
+        )?;
         sections::write_section(&mut w, &self.page);
         w.end("w:body");
         w.end("w:document");

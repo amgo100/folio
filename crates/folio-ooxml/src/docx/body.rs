@@ -7,14 +7,133 @@ use crate::xml::XmlWriter;
 
 use super::fields::Field;
 use super::styles::{BuiltinStyle, ParagraphFormat, RunFormat};
+use super::tables::{RowMerge, Table};
 use crate::content::Picture;
+use crate::media::{Media, write_blip};
+use crate::opc::{Error, Package, PartId};
+use crate::provenance::{Emitted, ProvenanceLog};
 
-/// A block of the body. Tables (#981) and the other blocks of §11.2 join
-/// it as they are written.
+/// A block of the body, or of a table's cell. The other blocks of §11.2
+/// join it as they are written.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Block {
     /// A paragraph.
     Paragraph(Paragraph),
+    /// A table.
+    Table(Table),
+}
+
+/// The paragraphs of blocks, in order, those of tables' cells included.
+pub(crate) fn paragraphs(blocks: &[Block]) -> Vec<&Paragraph> {
+    fn walk<'a>(blocks: &'a [Block], out: &mut Vec<&'a Paragraph>) {
+        for block in blocks {
+            match block {
+                Block::Paragraph(paragraph) => out.push(paragraph),
+                Block::Table(table) => {
+                    for row in &table.rows {
+                        for cell in &row.cells {
+                            if cell.merge != RowMerge::Continue {
+                                walk(&cell.content, out);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(blocks, &mut out);
+    out
+}
+
+/// What writing the body's blocks into `document.xml` keeps track of.
+pub(crate) struct Out<'a> {
+    /// The package, which pictures are added to.
+    pub(crate) pkg: &'a mut Package,
+    /// The document part.
+    pub(crate) document: PartId,
+    /// The part's name, for the provenance log.
+    pub(crate) part: &'a str,
+    /// The pictures' media.
+    pub(crate) media: &'a mut Media,
+    /// The last drawing's id.
+    pub(crate) drawing_id: &'a mut u32,
+    /// The provenance log.
+    pub(crate) log: &'a mut ProvenanceLog,
+    /// The index of the next paragraph, counted in document order through
+    /// tables' cells.
+    pub(crate) paragraph: u32,
+}
+
+/// Writes blocks: paragraphs, and tables with the blocks of their cells.
+pub(crate) fn write_blocks(
+    w: &mut XmlWriter,
+    blocks: &[Block],
+    out: &mut Out<'_>,
+) -> Result<(), Error> {
+    for block in blocks {
+        write_block(w, block, out)?;
+    }
+    Ok(())
+}
+
+fn write_block(w: &mut XmlWriter, block: &Block, out: &mut Out<'_>) -> Result<(), Error> {
+    match block {
+        Block::Paragraph(paragraph) => write_paragraph(w, paragraph, out),
+        Block::Table(table) => table.write(w, &mut |w, block| write_block(w, block, out)),
+    }
+}
+
+/// Writes a paragraph and records what it holds in the provenance log.
+fn write_paragraph(
+    w: &mut XmlWriter,
+    paragraph: &Paragraph,
+    out: &mut Out<'_>,
+) -> Result<(), Error> {
+    let index = out.paragraph;
+    out.paragraph += 1;
+    w.start("w:p", &[]);
+    write_paragraph_props(w, paragraph);
+    for inline in &paragraph.content {
+        match inline {
+            Inline::Run(run) => {
+                write_run(w, &run.text, &run.format);
+                out.log.record(
+                    out.part,
+                    index,
+                    Emitted::Run(run.text.clone()),
+                    run.provenance,
+                );
+            }
+            Inline::Field(field) => {
+                super::fields::write_field(w, &field.instruction, &field.result, &field.format);
+                out.log.record(
+                    out.part,
+                    index,
+                    Emitted::Run(field.result.clone()),
+                    field.provenance,
+                );
+            }
+            Inline::Picture(picture) => {
+                *out.drawing_id += 1;
+                let parts = out.media.add(out.pkg, &picture.image)?;
+                let ids = parts.relate(out.pkg, out.document);
+                super::drawing::write_inline_picture(w, picture, *out.drawing_id, |w| {
+                    write_blip(w, &ids)
+                });
+                out.log.record(
+                    out.part,
+                    index,
+                    Emitted::Picture {
+                        alt: picture.alt.clone(),
+                    },
+                    picture.provenance,
+                );
+            }
+        }
+    }
+    w.end("w:p");
+    Ok(())
 }
 
 /// A run of text in one format.
