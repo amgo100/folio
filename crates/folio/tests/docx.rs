@@ -498,3 +498,29 @@ fn strict_documents_format_their_text_through_styles() {
         style(part(&parts, "word/styles.xml"), "Example2").contains(r#"<w:color w:val="C00000"/>"#)
     );
 }
+
+#[test]
+fn a_heading_of_its_own_export_name_stays_in_the_outline() {
+    let world = world(
+        "heading { export-name: \"Section Heading\"; }\n",
+        "= Motion\n\n== Speed\n\nText.\n",
+    );
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    let styles = part(&parts, "word/styles.xml");
+    // One export name, two levels: a style for each signature, each a
+    // level of the outline.
+    assert_eq!(
+        paragraph_styles(document),
+        ["SectionHeading", "SectionHeading2", "Normal"],
+        "{document}"
+    );
+    assert!(
+        style(styles, "SectionHeading").contains(r#"<w:outlineLvl w:val="0"/>"#),
+        "{styles}"
+    );
+    assert!(
+        style(styles, "SectionHeading2").contains(r#"<w:outlineLvl w:val="1"/>"#),
+        "{styles}"
+    );
+}

@@ -607,6 +607,8 @@ impl Styles {
         for group in groups.iter_mut().filter(|g| g.main) {
             let (id, name) = match &group.source {
                 StyleSource::Builtin(builtin) => (builtin.id(), builtin.name()),
+                // A name another style has, in any case, is numbered.
+                StyleSource::Named(name) if names.has_name(name) => names.numbered(name),
                 StyleSource::Named(name) => {
                     let id = names.id(&folio_ooxml::docx::styles::style_id(name));
                     (id, name.clone())
@@ -1063,6 +1065,29 @@ mod tests {
         let names: Vec<&str> = made.styles.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["Question 2", "Question", "Question 3"]);
         assert_eq!(made.styles[2].based_on.as_deref(), Some("Question"));
+    }
+
+    #[test]
+    fn names_differ_in_more_than_case() {
+        let defaults = Defaults::default();
+        let mut styles = Styles::default();
+        styles.paragraph(named("Question"), sized(24, &defaults), 0, None);
+        styles.paragraph(named("question"), sized(24, &defaults), 0, None);
+        styles.paragraph(named("Normal"), sized(24, &defaults), 0, None);
+        let made = styles.make(&defaults);
+        let names: Vec<(&str, &str)> = made
+            .styles
+            .iter()
+            .map(|s| (s.id.as_str(), s.name.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Question", "Question"),
+                ("question2", "question 2"),
+                ("Normal2", "Normal 2"),
+            ]
+        );
     }
 
     #[test]

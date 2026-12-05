@@ -295,8 +295,20 @@ impl<'a> Cx<'a> {
             styles::block_style(props, outer, &self.headings).filter(|s| *s != source)
         });
         let mut format = styles::paragraph_format(props, &block.style);
-        if let StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Heading(level)) = source {
-            format.outline_level = Some(level.clamp(1, 9) - 1);
+        // A heading is a level of the outline whatever its style is named,
+        // so that Word's navigation pane and contents read it.
+        let heading = block.part.is_none()
+            && block.element.namespace.is_none()
+            && block.element.name.as_str() == "heading";
+        match &source {
+            StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Heading(level)) => {
+                format.outline_level = Some((*level).clamp(1, 9) - 1);
+            }
+            _ if heading => {
+                let level = self.headings.get(&block.location).copied().unwrap_or(1);
+                format.outline_level = Some(level.clamp(1, 9) - 1);
+            }
+            _ => {}
         }
         let signature = Signature::new(&run, &format, &self.defaults);
         (Some((source, signature, ancestor)), mask)
@@ -324,7 +336,10 @@ impl<'a> Cx<'a> {
             _ => "Normal".into(),
         };
         let provenance = self.id(paragraph.span, paragraph.location);
-        if let Some(block) = self.enclosing.last().copied() {
+        // Only what is written is reported.
+        if !items.is_empty()
+            && let Some(block) = self.enclosing.last().copied()
+        {
             if format.indent_start.is_some() {
                 self.report_direct(
                     "padding-start",
@@ -875,7 +890,10 @@ pub(super) fn finish(
                         continue;
                     }
                     while left > MAX_LINE {
+                        // A line of the space alone: what the paragraph
+                        // holds besides is on its last line.
                         let mut line = paragraph.clone();
+                        line.content.clear();
                         line.format.line_exact = Some(MAX_LINE);
                         body.push(Block::Paragraph(line));
                         left -= MAX_LINE;
