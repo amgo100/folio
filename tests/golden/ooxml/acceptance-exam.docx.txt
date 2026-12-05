@@ -736,7 +736,7 @@
       <w:r>
         <w:drawing>
           <wp:inline distB="0" distL="0" distR="0" distT="0">
-            <wp:extent cx="3429000" cy="2190750"/>
+            <wp:extent cx="4284000" cy="2737000"/>
             <wp:effectExtent b="0" l="0" r="0" t="0"/>
             <wp:docPr descr="A sledge on level snow pulled by a rope to the right at an angle theta above the horizontal. Arrows show the tension T along the rope, the weight W straight down, the normal contact force R straight up and the friction F to the left along the snow." id="1" name="Picture 1"/>
             <wp:cNvGraphicFramePr>
@@ -764,7 +764,7 @@
                   <pic:spPr>
                     <a:xfrm>
                       <a:off x="0" y="0"/>
-                      <a:ext cx="3429000" cy="2190750"/>
+                      <a:ext cx="4284000" cy="2737000"/>
                     </a:xfrm>
                     <a:prstGeom prst="rect">
                       <a:avLst/>
@@ -1347,7 +1347,7 @@
       <w:r>
         <w:drawing>
           <wp:inline distB="0" distL="0" distR="0" distT="0">
-            <wp:extent cx="3810000" cy="3048000"/>
+            <wp:extent cx="3366000" cy="2692800"/>
             <wp:effectExtent b="0" l="0" r="0" t="0"/>
             <wp:docPr descr="An oscilloscope screen of ten by eight divisions showing a sine wave. One cycle spans four horizontal divisions, and the peaks are two and a half divisions above and below the centre line." id="2" name="Picture 2"/>
             <wp:cNvGraphicFramePr>
@@ -1369,7 +1369,7 @@
                   <pic:spPr>
                     <a:xfrm>
                       <a:off x="0" y="0"/>
-                      <a:ext cx="3810000" cy="3048000"/>
+                      <a:ext cx="3366000" cy="2692800"/>
                     </a:xfrm>
                     <a:prstGeom prst="rect">
                       <a:avLst/>
@@ -2908,9 +2908,9 @@
   </a:themeElements>
 </a:theme>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-13031 bytes, sha256 cbd1725e07907d35195fcc8d4e45b91e3b69cea33994b3804eccc97ebcb94853
+22097 bytes, sha256 dc53c57ff4ceee5cb3f3b513ee7178f669327aa21adf14364459ce3f2832ffe0
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-17673 bytes, sha256 c956ad01cd57e0a1a9c883910261eb110717d5ad3f67dd1b32bdb8c3ecbf2380
+29447 bytes, sha256 58e11db59af1650714a5d0d144b3aaac3d759d94167b113bb6508302dc69c108
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 7221 bytes, sha256 2ecafa6c543c7ac6ee31ed86dd450834d9dcc5581cd9407a362c4e322c9ddd39
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
