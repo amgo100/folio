@@ -20,7 +20,8 @@
 //!   formula that is one quantity alone its text (D-969-1).
 //! - **Dynamic content**: the tree holds its final state, static
 //!   fallbacks and input captions already (SPEC §10).
-//! - **One section** ([`sections`]) from the document's page master.
+//! - **Sections** ([`sections`]): each page master a section, with its
+//!   headers and footers.
 //!
 //! What later parts of M5 map is written in a simple form that opens in
 //! Word, with a warning: lists' markers as text ([`numbering`], #107),
@@ -159,6 +160,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         enclosing: Vec::new(),
         faces: folio_core::fonts::fonts(db, build.project(db)),
         page,
+        sections: sections::Tracker::default(),
+        omitted: Vec::new(),
+        furniture_looks: Vec::new(),
         width: folio_core::layout::PageMaster::of(&styled.page, props)
             .body
             .size
@@ -169,12 +173,18 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     cx.block(&collected.root);
 
+    let made = sections::make(&mut cx, styled);
     let (body, exported) = body::finish(&mut cx);
+    let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
+    let sections = sections::finish(&cx, made);
     let (title, subject) = crate::pipeline::doc_metadata(db, build);
     let docx = Docx {
         theme,
         language: language(db, build, styled),
         page,
+        sections,
+        mirrored,
+        even_and_odd,
         defaults: cx.defaults.clone(),
         styles: std::mem::take(&mut cx.styles.styles),
         body,
@@ -183,6 +193,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             subject: subject.map(|s| s.to_string()),
         },
         direct: std::mem::take(&mut cx.direct),
+        omitted: std::mem::take(&mut cx.omitted),
     };
     Some(Made {
         docx,
@@ -292,6 +303,12 @@ struct Cx<'a> {
     /// of a quantity's text.
     faces: &'a folio_core::fonts::Fonts,
     page: folio_ooxml::docx::PageSetup,
+    /// What the walk records for sections.
+    sections: sections::Tracker<'a>,
+    /// What Word cannot express, for the export report.
+    omitted: Vec<folio_ooxml::docx::Omitted>,
+    /// The looks of headers and footers given a style so far.
+    furniture_looks: sections::Looks,
     /// The width between the margins, as layout has it.
     width: folio_component::Abs,
     /// What is formatted directly, for the export report.

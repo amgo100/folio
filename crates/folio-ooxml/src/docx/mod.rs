@@ -12,7 +12,8 @@
 //!   into styles);
 //! - [`numbering`]: `numbering.xml` (#107);
 //! - [`fields`]: complex fields with cached results (#107, #108);
-//! - [`sections`]: the section's page (page masters as sections, #980);
+//! - [`sections`]: sections, each a page master's page, and their header
+//!   and footer parts (SPEC §7.1);
 //! - [`tables`]: tables (#981);
 //! - [`drawing`]: pictures in the line (anchored floats, #982);
 //! - [`notes`]: footnotes and margin notes (#110);
@@ -30,7 +31,7 @@ pub mod templates;
 
 pub use body::{Block, Inline, Paragraph, Run};
 pub use fields::Field;
-pub use sections::PageSetup;
+pub use sections::{HeaderFooter, PageSetup, Section, SectionStart};
 pub use styles::{
     Align, Border, BuiltinStyle, Color, Defaults, FontRef, ParagraphFormat, ParagraphStyle,
     RunFormat, VertAlign,
@@ -53,8 +54,19 @@ pub struct Docx {
     pub theme: Theme,
     /// The language of the text, as a BCP 47 tag (`en-GB`).
     pub language: String,
-    /// The page of its one section.
+    /// The page of its one section where [`Docx::sections`] is empty, and
+    /// the page of the document's own master, whose width the body's
+    /// content is measured by.
     pub page: PageSetup,
+    /// Its sections, in order (SPEC §11.2); empty for one section of
+    /// [`Docx::page`] without headers or footers.
+    pub sections: Vec<Section>,
+    /// Whether left-hand pages mirror their margins (`w:mirrorMargins`):
+    /// each section's left margin is then the inner one.
+    pub mirrored: bool,
+    /// Whether even pages have headers and footers of their own
+    /// (`w:evenAndOddHeaders`), each section's [`HeaderFooter::even`].
+    pub even_and_odd: bool,
     /// The formatting no style changes (`docDefaults`).
     pub defaults: Defaults,
     /// Its paragraph styles. A built-in style that a paragraph names and
@@ -67,6 +79,20 @@ pub struct Docx {
     /// What the caller had to format directly, for the export report
     /// (SPEC §11.2).
     pub direct: Vec<Direct>,
+    /// What the caller left out because Word cannot express it, for the
+    /// export report.
+    pub omitted: Vec<Omitted>,
+}
+
+/// A property the caller left out of the document, for the export report.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Omitted {
+    /// The property's name, as stylesheets write it.
+    pub property: String,
+    /// The element, or part, it was set on.
+    pub element: String,
+    /// Where it was met, if anywhere in the content.
+    pub at: Option<ProvenanceId>,
 }
 
 /// A property the caller formatted directly, for the export report.
@@ -88,11 +114,15 @@ impl Default for Docx {
             theme: Theme::default(),
             language: "en-GB".to_owned(),
             page: PageSetup::default(),
+            sections: Vec::new(),
+            mirrored: false,
+            even_and_odd: false,
             defaults: Defaults::default(),
             styles: Vec::new(),
             body: Vec::new(),
             metadata: Metadata::default(),
             direct: Vec::new(),
+            omitted: Vec::new(),
         }
     }
 }
@@ -143,7 +173,7 @@ impl Docx {
         let settings = pkg.add_part(
             "/word/settings.xml",
             content_type::DOCX_SETTINGS,
-            settings(),
+            settings(self.mirrored, self.even_and_odd),
         )?;
         pkg.relate(document, rel_type::SETTINGS, settings);
         let theme = pkg.add_part(
@@ -166,6 +196,9 @@ impl Docx {
                 Some(direct.at),
             );
         }
+        for omitted in &self.omitted {
+            report.unsupported(&omitted.property, &omitted.element, omitted.at);
+        }
         report.font(self.theme.font(FontSlot::Minor), false);
         report.font(self.theme.font(FontSlot::Major), false);
         Ok(Written {
@@ -181,6 +214,14 @@ impl Docx {
         document: PartId,
         log: &mut ProvenanceLog,
     ) -> Result<Vec<u8>, Error> {
+        let sections = &self.kept_sections()[..];
+        let refs = sections::add_parts(pkg, document, sections, self.even_and_odd, log)?;
+        // The section each block ends, but the last.
+        let ends = |block: usize| {
+            (1..sections.len())
+                .find(|&s| sections[s].from == block + 1)
+                .map(|s| s - 1)
+        };
         let mut media = Media::new("/word/media");
         let mut drawing_id = 0u32;
         let mut w = XmlWriter::new();
@@ -198,7 +239,12 @@ impl Docx {
         for (index, paragraph) in self.paragraphs().enumerate() {
             let index = index as u32;
             w.start("w:p", &[]);
-            body::write_paragraph_props(&mut w, paragraph);
+            match ends(index as usize) {
+                Some(section) => sections::write_ending_paragraph_props(
+                    &mut w, paragraph, sections, section, &refs,
+                ),
+                None => body::write_paragraph_props(&mut w, paragraph),
+            }
             for inline in &paragraph.content {
                 match inline {
                     Inline::Run(run) => {
@@ -244,10 +290,44 @@ impl Docx {
             }
             w.end("w:p");
         }
-        sections::write_section(&mut w, &self.page);
+        sections::write_section(&mut w, sections, sections.len() - 1, &refs);
         w.end("w:body");
         w.end("w:document");
         Ok(w.finish())
+    }
+
+    /// The sections that hold blocks: each other section starts at a block
+    /// after the one before it starts, one that would hold none giving way
+    /// to the next. One section of [`Docx::page`] where there are none.
+    fn kept_sections(&self) -> Vec<Section> {
+        let blocks = self.body.len();
+        let mut kept: Vec<Section> = Vec::new();
+        for section in &self.sections {
+            match kept.last_mut() {
+                None => kept.push(Section {
+                    from: 0,
+                    ..section.clone()
+                }),
+                // At the end of the body, a section holds nothing.
+                Some(_) if section.from >= blocks => {}
+                // The section before it holds nothing: it takes its place.
+                Some(last) if section.from <= last.from => {
+                    *last = Section {
+                        from: last.from,
+                        start: match last.from {
+                            0 => last.start,
+                            _ => section.start,
+                        },
+                        ..section.clone()
+                    };
+                }
+                Some(_) => kept.push(section.clone()),
+            }
+        }
+        if kept.is_empty() {
+            kept.push(Section::new(self.page));
+        }
+        kept
     }
 
     /// The core properties: the title and subject, and no date.
@@ -274,12 +354,19 @@ impl Docx {
     }
 }
 
-/// `settings.xml`: Word 2013 and later compatibility, as the fixtures of
+/// `settings.xml`: mirrored margins and even headers where the document
+/// has them, and Word 2013 and later compatibility, as the fixtures of
 /// `tests/office` write it.
-fn settings() -> Vec<u8> {
+fn settings(mirrored: bool, even_and_odd: bool) -> Vec<u8> {
     let mut w = XmlWriter::new();
     w.start("w:settings", &[("xmlns:w", ns::WORDML)]);
+    if mirrored {
+        w.empty("w:mirrorMargins", &[]);
+    }
     w.empty("w:defaultTabStop", &[("w:val", "720")]);
+    if even_and_odd {
+        w.empty("w:evenAndOddHeaders", &[]);
+    }
     w.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
     w.start("w:compat", &[]);
     w.empty(
