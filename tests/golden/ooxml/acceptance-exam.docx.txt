@@ -1,0 +1,2958 @@
+== [Content_Types].xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default ContentType="image/jpeg" Extension="jpeg"/>
+  <Default ContentType="image/png" Extension="png"/>
+  <Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/>
+  <Default ContentType="image/svg+xml" Extension="svg"/>
+  <Default ContentType="application/xml" Extension="xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" PartName="/word/document.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-package.core-properties+xml" PartName="/docProps/core.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+</Types>
+== _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="word/document.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+  <Relationship Id="rId2" Target="docProps/core.xml" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>
+</Relationships>
+== word/document.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
+  <w:body>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Title"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Physics: Paper 1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">Time allowed:</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> 1 hour 15 minutes. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">Total for this paper:</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">50</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> marks.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Answer </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">all</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> questions. The marks for each part are shown in brackets.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:ind w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">• Use black ink or ball-point pen. You may use a pencil for diagrams.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:ind w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">• Show your working in every calculation, and give units with your answers.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:ind w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">• You may use a scientific calculator.</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">1 </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">A calculator that can store text or formulae may not be used.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:ind w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">• Data and formulae that you may need are given at the end of the paper, on </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">page 7</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A cyclist rides along a straight, level road. She passes a marker post at </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">4.0 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and then accelerates uniformly</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> at </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">0.80 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> for </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">6.0 s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">2 </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Her acceleration is the same in size and direction throughout.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate her speed at the end of the acceleration.</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">3</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">3 </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Give your answer to two significant figures.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Show that she travels about </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">38 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> while she accelerates.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The combined mass of the cyclist and her bicycle is </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">85 kg</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Newton’s second law relates the resultant force on a body to its acceleration: </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">vec(F) = m vec(a)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(i)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Explain why the law is written in terms of vectors.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(ii)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the resultant force on the cyclist while she accelerates.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">(Total for Question 1: 6 marks)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">2</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A ball is kicked from level ground with a velocity of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">18 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> at </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">35°</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> to the horizontal. Treat the ball as a particle, and ignore air resistance in parts (a) to (c). Use the equations of motion, (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">) to (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">4</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">) on </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">page 7</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the horizontal and vertical components of the ball’s initial velocity.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Show that the ball is in the air for about </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">2.1 s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the horizontal distance the ball travels before it lands.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(d)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">State and explain how the distance would change if air resistance were not negligible.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">(Total for Question 2: 8 marks)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">3</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A child pulls a sledge across level snow with a rope, as shown in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. The tension </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">T</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> in the rope is </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">40 N</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and the rope is at an angle </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">θ = 25 °</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> to the horizontal. The sledge has a mass of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">12 kg</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and moves at a constant velocity.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="3429000" cy="2190750"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="A sledge on level snow pulled by a rope to the right at an angle theta above the horizontal. Arrows show the tension T along the rope, the weight W straight down, the normal contact force R straight up and the friction F to the left along the snow." id="1" name="Picture 1"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="A sledge on level snow pulled by a rope to the right at an angle theta above the horizontal. Arrows show the tension T along the rope, the weight W straight down, the normal contact force R straight up and the friction F to the left along the snow." id="1" name="Picture 1"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId4">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="3429000" cy="2190750"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">Figure 1: The forces on the sledge: the tension </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">T</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">, the weight </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">W</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">, the normal contact force </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">R</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve"> and the friction </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">F</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Explain why the resultant force on the sledge is zero.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the frictional force </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">F</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> on the sledge.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the normal contact force </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">R</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> on the sledge.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(d)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the work done by the tension in the rope as the sledge moves </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">25 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">(Total for Question 3: 7 marks)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">4</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A student makes a resistor from a wire of length </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1.50 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and cross-sectional area </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">0.20 mm</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. The wire is made of constantan, a metal whose resistivity is </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">4.9×10</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−7</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> Ω m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Show that the resistance of the wire is about </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">3.7 Ω</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The wire is connected across a cell of electromotive force </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">ε = 1.50 V</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and internal resistance </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">r = 0.80 Ω</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(i)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the current in the wire.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(ii)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the potential difference across the terminals of the cell.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the number of electrons that pass through the wire in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">2.0 min</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">(Total for Question 4: 7 marks)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">5</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A microphone connected to an oscilloscope detects the sound from a loudspeaker. </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> shows the trace on the screen. The time-base is set to </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">0.50 ms</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> per division and the Y-gain to </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">2.0 V</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> per division.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="3810000" cy="3048000"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="An oscilloscope screen of ten by eight divisions showing a sine wave. One cycle spans four horizontal divisions, and the peaks are two and a half divisions above and below the centre line." id="2" name="Picture 2"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="An oscilloscope screen of ten by eight divisions showing a sine wave. One cycle spans four horizontal divisions, and the peaks are two and a half divisions above and below the centre line." id="2" name="Picture 2"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId6"/>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="3810000" cy="3048000"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">Figure 2: The trace on the oscilloscope screen.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Determine the frequency of the sound.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Determine the peak voltage of the signal from the microphone.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">The speed of sound in air is </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">340 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Calculate the wavelength of the sound.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(d)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Explain the difference between a progressive wave and a stationary wave in terms of the phase of neighbouring points.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[3]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">(Total for Question 5: 8 marks)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">6</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Light from a laser passes through two narrow slits, and the fringes are seen on a screen. The table gives the measurements.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Quantity</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Value</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Wavelength of the light, </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">λ</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">633 nm</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Slit separation, </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">s</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(0.25 ± 0.01) mm</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Distance from the slits to the screen, </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">D</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">2.40 m</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the fringe separation </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">w</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, using equation (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">11</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">).</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Explain why the two slits act as coherent sources.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the percentage uncertainty in </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">w</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> that the uncertainty in </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> alone gives.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">(Total for Question 6: 6 marks)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">7</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A string of length </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">0.65 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> is stretched between two fixed points with a tension of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">52 N</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Its mass per unit length is </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">μ = 1.2 × 10^(−3) kg m^(−1)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. The frequency of its first harmonic is given by equation (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">12</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">), which is </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">f = v/(2 L)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> for waves that travel along the string at the speed</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="5832000" cy="414769"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="v = sqrt(T/μ)" id="3" name="Picture 3"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="v = sqrt(T/μ)" id="3" name="Picture 3"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId7">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="5832000" cy="414769"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the frequency of the first harmonic.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[3]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">State the positions of the nodes and the antinodes when the string vibrates at its first harmonic.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">The tension is increased to four times its value. State the new frequency of the first harmonic, and explain your answer.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">(d)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Question 2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, on </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">page 2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, assumed no air resistance. Suggest why a similar assumption is reasonable for the string in this question.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">(Total for Question 7: 8 marks)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Data and formulae</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">Data.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> The acceleration of free fall is </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">g = 9.81 m s^(−2)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and the elementary charge is </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">e = 1.60 × 10^(−19) C</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">4</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">4 </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Values are given to three significant figures, which is enough for every question in this paper.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">Uniformly accelerated motion</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="6120000" cy="1035848"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="v = u + a t; s = u t + 1/2 a t^2; v^2 = u^2 + 2 a s; s = 1/2 (u + v) t" id="4" name="Picture 4"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="v = u + a t; s = u t + 1/2 a t^2; v^2 = u^2 + 2 a s; s = 1/2 (u + v) t" id="4" name="Picture 4"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId9">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="6120000" cy="1035848"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">Forces and work</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="6120000" cy="130200"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="vec(F) = m vec(a)" id="5" name="Picture 5"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="vec(F) = m vec(a)" id="5" name="Picture 5"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId11">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId12"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="6120000" cy="130200"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="6120000" cy="130200"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="W = F s cos θ" id="6" name="Picture 6"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="W = F s cos θ" id="6" name="Picture 6"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId13">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId14"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="6120000" cy="130200"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">Electricity</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="6120000" cy="273113"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="R = (ρ L)/A" id="7" name="Picture 7"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="R = (ρ L)/A" id="7" name="Picture 7"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId15">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId16"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="6120000" cy="273113"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="6120000" cy="131877"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="ε = I(R + r)" id="8" name="Picture 8"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="ε = I(R + r)" id="8" name="Picture 8"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId17">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId18"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="6120000" cy="131877"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="6120000" cy="130200"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="Δ Q = I Δ t" id="9" name="Picture 9"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="Δ Q = I Δ t" id="9" name="Picture 9"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId19">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId20"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="6120000" cy="130200"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">Waves</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="6120000" cy="134252"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="v = f λ" id="10" name="Picture 10"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="v = f λ" id="10" name="Picture 10"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId21">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId22"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="6120000" cy="134252"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="6120000" cy="278841"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="w = (λ D)/s" id="11" name="Picture 11"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="w = (λ D)/s" id="11" name="Picture 11"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId23">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId24"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="6120000" cy="278841"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="6120000" cy="414769"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="f = 1/(2 L) sqrt(T/μ)" id="12" name="Picture 12"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="f = 1/(2 L) sqrt(T/μ)" id="12" name="Picture 12"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId25">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId26"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="6120000" cy="414769"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:sectPr>
+      <w:pgSz w:h="16838" w:w="11906"/>
+      <w:pgMar w:bottom="1247" w:footer="708" w:gutter="0" w:header="708" w:left="1134" w:right="1134" w:top="1247"/>
+    </w:sectPr>
+  </w:body>
+</w:document>
+== word/_rels/document.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
+  <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
+  <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId5" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId9" Target="media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId10" Target="media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId11" Target="media/image5.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId12" Target="media/image5.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId13" Target="media/image6.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId14" Target="media/image6.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId15" Target="media/image7.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId16" Target="media/image7.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId17" Target="media/image8.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId18" Target="media/image8.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId19" Target="media/image9.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId20" Target="media/image9.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId21" Target="media/image10.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId22" Target="media/image10.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId23" Target="media/image11.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId24" Target="media/image11.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId25" Target="media/image12.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId26" Target="media/image12.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Physics: Paper 1</dc:title>
+  <dc:subject>A-level Physics practice paper: mechanics, electricity and waves</dc:subject>
+</cp:coreProperties>
+== word/styles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
+        <w:b w:val="0"/>
+        <w:bCs w:val="0"/>
+        <w:i w:val="0"/>
+        <w:iCs w:val="0"/>
+        <w:color w:val="000000"/>
+        <w:sz w:val="22"/>
+        <w:szCs w:val="22"/>
+        <w:lang w:val="en-GB"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr/>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+  </w:style>
+  <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
+    <w:name w:val="Default Paragraph Font"/>
+    <w:uiPriority w:val="1"/>
+    <w:semiHidden/>
+    <w:unhideWhenUsed/>
+  </w:style>
+  <w:style w:styleId="Title" w:type="paragraph">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="360"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:asciiTheme="majorHAnsi" w:cstheme="majorBidi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi"/>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="36"/>
+      <w:szCs w:val="36"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="FootnoteText" w:type="paragraph">
+    <w:name w:val="footnote text"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:rPr>
+      <w:sz w:val="18"/>
+      <w:szCs w:val="18"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading1" w:type="paragraph">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="120" w:before="320"/>
+      <w:outlineLvl w:val="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:asciiTheme="majorHAnsi" w:cstheme="majorBidi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi"/>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="26"/>
+      <w:szCs w:val="26"/>
+    </w:rPr>
+  </w:style>
+</w:styles>
+== word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:defaultTabStop w:val="720"/>
+  <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:compat>
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
+  </w:compat>
+</w:settings>
+== word/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Folio">
+  <a:themeElements>
+    <a:clrScheme name="Folio">
+      <a:dk1>
+        <a:srgbClr val="000000"/>
+      </a:dk1>
+      <a:lt1>
+        <a:srgbClr val="FFFFFF"/>
+      </a:lt1>
+      <a:dk2>
+        <a:srgbClr val="44546A"/>
+      </a:dk2>
+      <a:lt2>
+        <a:srgbClr val="E7E6E6"/>
+      </a:lt2>
+      <a:accent1>
+        <a:srgbClr val="4472C4"/>
+      </a:accent1>
+      <a:accent2>
+        <a:srgbClr val="ED7D31"/>
+      </a:accent2>
+      <a:accent3>
+        <a:srgbClr val="A5A5A5"/>
+      </a:accent3>
+      <a:accent4>
+        <a:srgbClr val="FFC000"/>
+      </a:accent4>
+      <a:accent5>
+        <a:srgbClr val="5B9BD5"/>
+      </a:accent5>
+      <a:accent6>
+        <a:srgbClr val="70AD47"/>
+      </a:accent6>
+      <a:hlink>
+        <a:srgbClr val="0563C1"/>
+      </a:hlink>
+      <a:folHlink>
+        <a:srgbClr val="954F72"/>
+      </a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Folio">
+      <a:majorFont>
+        <a:latin typeface="Source Sans 3"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:majorFont>
+      <a:minorFont>
+        <a:latin typeface="STIX Two Text"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Folio">
+      <a:fillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="12700">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="19050">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>
+== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+13031 bytes, sha256 cbd1725e07907d35195fcc8d4e45b91e3b69cea33994b3804eccc97ebcb94853
+== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+17673 bytes, sha256 c956ad01cd57e0a1a9c883910261eb110717d5ad3f67dd1b32bdb8c3ecbf2380
+== word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+7221 bytes, sha256 2ecafa6c543c7ac6ee31ed86dd450834d9dcc5581cd9407a362c4e322c9ddd39
+== word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+4131 bytes, sha256 17bb601ee9b69d7661be3695a2e1bebc63f524863892e54890e4b2180b6cc6bd
+== word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+2570 bytes, sha256 1b02a619ae0e1f08e4a22647bb1be166ac7714adb7e626720275cff84cf3d3df
+== word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+17256 bytes, sha256 981f88d13b762dbc62d09e2f50c298fc413f76a368c7f5dcee545e0570bfcd3d
+== word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+19498 bytes, sha256 ee3878e68c45f25da0b746d0d28164cf7a0f0f0f15a759fdf5111c185a53f3d3
+== word/media/image5.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+2944 bytes, sha256 944f2a41386128ca76df3ce9a24a1759ab60b72edb186c70a892870e537959fd
+== word/media/image5.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+3571 bytes, sha256 0e842f46189f00d2ebcc328f2a192b0144dd26eea8ba6ea66acc3dd8aa4cb678
+== word/media/image6.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+4422 bytes, sha256 483f1ce4495e665c992508bc69c07492f51f3a62a94ff34d5bafe21490cfcc6a
+== word/media/image6.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+5028 bytes, sha256 af0ecf91feb7da6d8db18305d8cd7949ff9291b00f495a4b0e7e8f4092c7c105
+== word/media/image7.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+4049 bytes, sha256 ce64141e8853cb75f74020d3e3de3d6d768b6abb62f5dd1780ada89d032e805a
+== word/media/image7.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+3238 bytes, sha256 2a4dda442b81f17b723bd698ae0f256a513aa3833faf075c78d2387dbf28122d
+== word/media/image8.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+3986 bytes, sha256 9ac2de7ff9d2f79487c4396194000b8ed08d5a8b30c82a844ec2e4105b47fcd9
+== word/media/image8.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+4649 bytes, sha256 b5a8a85a0983342fa303addc39ad64e9e1698e4f118157c19efd294cf567f74d
+== word/media/image9.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+3687 bytes, sha256 8228ac86ffe971b77f025639d4ea2a3f102c2b4311c8c22e7ffcf7d4087856b9
+== word/media/image9.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+3012 bytes, sha256 f28325ea4a855c56f9a98954b5da958e5cd820d6eae1034e2276cb5ff8db97ec
+== word/media/image10.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+3124 bytes, sha256 1658f472191f8026cc93778bff0602cab17a0bee75002e9c04f7a29ee78e3167
+== word/media/image10.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+3475 bytes, sha256 ce55f2b345bee516a1337a270cd41f7e0af21ec649e40c32f0af57d21c5fd6a3
+== word/media/image11.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+3980 bytes, sha256 0a04e23a76e26cb97dd0f617ba36bbe6ad804a2e06a5f0cf7d839e473cc79579
+== word/media/image11.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+4036 bytes, sha256 f6931f03c768e3309cc498a6bc9fe2540f9d4fbebe5067d7ebbccedc6a515fc7
+== word/media/image12.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+6278 bytes, sha256 df078a30ce0cc5b2bf7c61f6f08b8baf588497a89339a74144379d324710b6bd
+== word/media/image12.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+4963 bytes, sha256 1622f15365b729af701362c9a8a809ad886ad01c0dffa53cc57574e11a9f280c

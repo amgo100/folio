@@ -5,8 +5,7 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/exam.fsty"]
 
-# As in SPEC §6.1. DOCX has no writer yet: its build checks the document,
-# warns, and writes nothing.
+# As in SPEC §6.1.
 [variants.exam]
 targets = ["pdf", "docx"]
 

@@ -24,7 +24,7 @@ use std::io::{Cursor, Read};
 use folio::{BuildMode, Target};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::content::{EMU_PER_PT, Picture, Run};
-use folio_ooxml::docx::{BuiltinStyle, Docx, Inline, Paragraph};
+use folio_ooxml::docx::{BuiltinStyle, Docx, Field, Inline, Paragraph, RunFormat};
 use folio_ooxml::media::Image;
 use folio_ooxml::pptx::{Frame, Pptx, Shape, Slide, TextBox};
 use folio_ooxml::provenance::ProvenanceId;
@@ -160,33 +160,51 @@ fn sample_docx() -> Docx {
             provenance: ProvenanceId(10 + n),
         })
     };
+    let paragraph = |style: BuiltinStyle, content| Paragraph {
+        content,
+        ..Paragraph::new(style)
+    };
     Docx {
         theme: theme(),
-        paragraphs: vec![
-            Paragraph {
-                style: BuiltinStyle::Title,
-                content: vec![Inline::Run(Run::new(TITLE, ProvenanceId(1)))],
-            },
-            Paragraph {
-                style: BuiltinStyle::Normal,
-                content: vec![
-                    Inline::Run(Run::new(BODY, ProvenanceId(2))),
-                    Inline::Run(Run {
-                        bold: true,
-                        ..Run::new(" Find\tthe range.\nShow your working.", ProvenanceId(3))
-                    }),
+        ..Docx::of_paragraphs(vec![
+            paragraph(
+                BuiltinStyle::Title,
+                vec![Inline::Run(Run::new(TITLE, ProvenanceId(1)).into())],
+            ),
+            paragraph(
+                BuiltinStyle::Normal,
+                vec![
+                    Inline::Run(Run::new(BODY, ProvenanceId(2)).into()),
+                    Inline::Run(
+                        Run {
+                            bold: true,
+                            ..Run::new(" Find\tthe range.\nShow your working.", ProvenanceId(3))
+                        }
+                        .into(),
+                    ),
                 ],
-            },
-            Paragraph {
-                style: BuiltinStyle::Heading1,
-                content: vec![
+            ),
+            paragraph(
+                BuiltinStyle::Heading(1),
+                vec![
                     picture(svg(), 1),
                     picture(Image::Png(PNG.to_vec()), 2),
                     picture(svg(), 3),
                 ],
-            },
-        ],
-        ..Docx::default()
+            ),
+            paragraph(
+                BuiltinStyle::Normal,
+                vec![
+                    Inline::Run(Run::new("Page ", ProvenanceId(4)).into()),
+                    Inline::Field(Field {
+                        instruction: "PAGE".into(),
+                        result: "1".into(),
+                        format: RunFormat::default(),
+                        provenance: ProvenanceId(5),
+                    }),
+                ],
+            ),
+        ])
     }
 }
 

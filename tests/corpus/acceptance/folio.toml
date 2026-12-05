@@ -9,12 +9,13 @@ styles = ["styles/paper.fsty"]
 # source, written with the exam component, numbered alike and with the
 # same total.
 [variants.exam]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 
 # The mark scheme is also a worked-answers deck (SPEC §13.1): a slide
-# for each question, its answers revealed one per step.
+# for each question, its answers revealed one per step. Both are Word
+# documents too (SPEC §11.2).
 [variants.markscheme]
-targets = ["pdf", "pptx"]
+targets = ["pdf", "pptx", "docx"]
 
 [numbering-groups.paper]
 variants = ["exam", "markscheme"]

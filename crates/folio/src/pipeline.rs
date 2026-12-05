@@ -12,9 +12,8 @@
 //!   pages and writes none.
 //! - **Office targets** (DOCX, PPTX) take the step-styled tree itself,
 //!   using Layout only for measurement. PPTX makes a deck of the build's
-//!   slides ([`crate::pptx`]) and writes it with `folio-ooxml`; DOCX's
-//!   writer comes with M5, and until then a build for it styles the
-//!   document, reports what it finds, and produces nothing.
+//!   slides ([`crate::pptx`]) and DOCX a document of its paragraphs
+//!   ([`crate::docx`]), and both write it with `folio-ooxml`.
 //!
 //! A build is checked ([`check_build`]) before it is emitted: the check
 //! runs every stage up to the writer and the writer's own check
@@ -119,20 +118,12 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
             pptx_written(db, build).is_some()
         }
         Target::Docx => {
-            if step_styled(db, build).is_some() {
-                let format = target.as_str().to_uppercase();
-                unsupported(
-                    db,
-                    build,
-                    eco_format!(
-                        "{format} output is not implemented yet: this build checks the \
-                         document but writes no file"
-                    ),
-                );
-                // What each component's element becomes, warning of fallbacks.
-                folio_core::mapping::target_mappings(db, build);
+            if step_styled(db, build).is_none() {
+                return false;
             }
-            false
+            // What each component's element becomes, warning of fallbacks.
+            folio_core::mapping::target_mappings(db, build);
+            docx_written(db, build).is_some()
         }
     }
 }
@@ -736,7 +727,8 @@ pub(crate) fn emit(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
             }
         }
         Target::Pptx => pptx_written(db, build).clone(),
-        Target::Live | Target::Docx => None,
+        Target::Docx => docx_written(db, build).clone(),
+        Target::Live => None,
     }
 }
 
@@ -789,6 +781,36 @@ fn pptx_written(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
 #[salsa::tracked(returns(ref))]
 pub(crate) fn pptx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Made> {
     crate::pptx::deck(db, build)
+}
+
+/// The document a build of the DOCX target writes (SPEC §11.2): its
+/// paragraphs ([`crate::docx`]) written by `folio-ooxml`, or `None` when
+/// the document could not be styled or the writer failed, which is
+/// reported. A query, so that the check and the emit of a build write it
+/// once and report the same.
+#[salsa::tracked(returns(ref))]
+fn docx_written(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
+    let made = docx_made(db, build).as_ref()?;
+    match made.docx.write(&folio_ooxml::ZipOptions::default()) {
+        Ok(written) => Some(written.bytes.into()),
+        Err(error) => {
+            let root = step_styled(db, build)?.root.span;
+            let at = document_span(db, build, root);
+            diag::report(
+                db,
+                Diagnostic::error(at, eco_format!("cannot write the document: {error}")),
+            );
+            None
+        }
+    }
+}
+
+/// The document of a build of the DOCX target, with the provenance of
+/// what it holds ([`crate::docx::document`]): a query, so that the writer
+/// and the leak check (SPEC §6.4, #114) make it once.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn docx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::docx::Made> {
+    crate::docx::document(db, build)
 }
 
 /// Where a problem of the whole document is reported: at its `#doc` call,
@@ -1357,7 +1379,7 @@ fn clean(text: EcoString) -> Option<EcoString> {
 
 /// Warns that a build's target has no writer yet, at the target in the
 /// variant's `targets`.
-fn unsupported(db: &dyn Db, build: Build<'_>, message: impl Into<EcoString>) {
+pub(crate) fn unsupported(db: &dyn Db, build: Build<'_>, message: impl Into<EcoString>) {
     let target = build.target(db);
     let manifest = build.project(db).manifest(db);
     let span = build

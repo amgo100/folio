@@ -14,12 +14,13 @@
 //! - [`provenance`]: the provenance of every run and picture, returned
 //!   beside the file for the leak check (SPEC §6.4).
 //!
-//! [`docx`] and [`pptx`] are minimal writers on that layer: paragraphs or
+//! [`docx`] is the DOCX writer of §11.2: paragraphs of runs, pictures and
+//! fields in paragraph styles, with the document's defaults, theme and
+//! page, in a module per part of §11.2. [`pptx`] is a minimal writer of
 //! slides of runs and pictures, enough to show that the packages open in
-//! Word, PowerPoint and LibreOffice. [`deck`] is the PPTX writer of §11.3:
-//! a slide master with typed placeholders in named layouts, slides that
-//! fill them, speaker notes, pictures and tables. Folio's DOCX writer of
-//! §11.2 grows from [`docx`].
+//! PowerPoint and LibreOffice. [`deck`] is the PPTX writer of §11.3: a
+//! slide master with typed placeholders in named layouts, slides that
+//! fill them, speaker notes, pictures and tables.
 
 #![forbid(unsafe_code)]
 
