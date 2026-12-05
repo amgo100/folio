@@ -526,18 +526,10 @@ fn a_font_that_forbids_embedding_is_an_error_in_a_pdf() {
                 .into()
         )]
     );
-    // DOCX embeds no fonts by default; its build only says that it has no
-    // writer yet.
+    // DOCX embeds no fonts by default, so its build says nothing.
     let docx = folio::compile(&world, Target::Docx, Some(&exam)).unwrap();
-    assert_eq!(
-        messages(&docx),
-        [(
-            Severity::Warning,
-            "DOCX output is not implemented yet: this build checks the document but writes \
-             no file"
-                .into()
-        )]
-    );
+    assert_eq!(messages(&docx), []);
+    assert!(docx.output.is_some());
 }
 
 #[test]
@@ -802,9 +794,7 @@ fn a_build_that_is_not_laid_out_checks_fonts_but_not_shaping_settings() {
     let missing = "no font of the `font` chain has a glyph for `漢` (U+6F22)";
     let docx = folio::compile(&world, Target::Docx, Some(&exam)).unwrap();
     let docx: Vec<String> = messages(&docx).into_iter().map(|(_, m)| m).collect();
-    assert_eq!(docx.len(), 2, "{docx:?}");
-    assert_eq!(docx[0], missing);
-    assert!(docx[1].starts_with("DOCX output is not implemented yet"));
+    assert_eq!(docx, [missing], "{docx:?}");
     let pdf = folio::compile(&world, Target::Pdf, Some(&exam)).unwrap();
     assert_eq!(
         messages(&pdf),

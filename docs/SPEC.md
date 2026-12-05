@@ -1310,7 +1310,7 @@ Styling goes into `styles.xml`, `numbering.xml` and the theme; body content carr
 | Margin notes | Anchored text boxes in the margin, in a named paragraph style (default); comments or footnotes on request |
 | Component elements | The component's DOCX mapping, or the generic template export of §5.3 |
 | Cross-references, contents | Bookmarks with `REF`, `PAGEREF` and `TOC` fields; Folio's page numbers are the cached results, and `updateFields` makes Word offer to refresh them |
-| Math | OMML (§8.3) |
+| Math | OMML (§8.3). Until it is written, as PPTX has formulas (§11.3): a display formula a picture of its box with its reading as its description, an inline formula its reading with a warning once a build, and a formula that is one quantity alone its text (D-969-1) |
 | Animation, dynamic content, inputs | Final state, static fallbacks and input captions |
 
 With `docx-template: "school.dotx"`, styles that already exist in the template (matched by `export-name`) are reused, and a mapping report lists where each Folio style landed.

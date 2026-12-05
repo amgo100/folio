@@ -123,8 +123,11 @@ fn a_build_that_is_not_laid_out_does_not_warn_about_layout() {
         .iter()
         .map(|d| d.message.to_string())
         .collect();
-    assert_eq!(messages.len(), 1, "{messages:?}");
-    assert!(messages[0].starts_with("DOCX output is not implemented yet"));
+    // Only that Word gets the formula as its reading (SPEC §11.2).
+    assert_eq!(
+        messages,
+        ["Word gets inline formulas as their reading until it gets editable equations"]
+    );
 }
 
 #[test]
@@ -263,11 +266,7 @@ fn properties_no_target_reads_warn_once_per_build() {
         |prop: &str| format!("`{prop}` is not implemented yet, so this declaration has no effect");
     for target in [Target::Pdf, Target::Docx] {
         let compiled = compile(&world, target);
-        // DOCX has no writer yet, which its build reports.
-        let mut got: Vec<_> = located(&world, &compiled)
-            .into_iter()
-            .filter(|(_, message, _)| !message.starts_with("DOCX output"))
-            .collect();
+        let mut got: Vec<_> = located(&world, &compiled);
         got.sort();
         let mut expected = vec![
             warning(&not_implemented("bullet-levels"), "bullet-levels: 3;"),

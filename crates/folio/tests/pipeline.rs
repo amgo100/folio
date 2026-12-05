@@ -229,8 +229,8 @@ fn an_edit_to_one_paragraph_reruns_only_what_depends_on_it() {
 fn the_pipeline_forks_after_step_styling() {
     let logged = Logged::new();
 
-    // DOCX takes the step-styled tree, without laying it out, and has no
-    // writer yet.
+    // DOCX takes the step-styled tree, without laying it out where it
+    // draws no pictures of layout's boxes, and writes a document.
     let docx = logged.compile("exam", Target::Docx);
     // Its text is collected and set in fonts, for the font checks, but not
     // shaped.
@@ -241,14 +241,8 @@ fn the_pipeline_forks_after_step_styling() {
     for stage in ["text", "lines", "pages"] {
         assert!(!executed.contains_key(stage), "{stage}: {executed:?}");
     }
-    assert_eq!(docx.output, None);
-    assert_eq!(docx.diagnostics.len(), 1, "{:?}", docx.diagnostics);
-    assert_eq!(docx.diagnostics[0].severity, Severity::Warning);
-    assert!(
-        docx.diagnostics[0]
-            .message
-            .starts_with("DOCX output is not")
-    );
+    assert!(docx.output.is_some());
+    assert!(docx.diagnostics.is_empty(), "{:?}", docx.diagnostics);
 
     // The live target is laid out like PDF, and writes no file.
     let live = logged.compile("exam", Target::Live);

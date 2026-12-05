@@ -35,6 +35,7 @@
       <w:r>
         <w:rPr>
           <w:b/>
+          <w:bCs/>
         </w:rPr>
         <w:t xml:space="preserve"> Find</w:t>
         <w:tab/>
@@ -171,6 +172,26 @@
         </w:drawing>
       </w:r>
     </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Page </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> PAGE </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+    </w:p>
     <w:sectPr>
       <w:pgSz w:h="16838" w:w="11906"/>
       <w:pgMar w:bottom="1440" w:footer="708" w:gutter="0" w:header="708" w:left="1440" w:right="1440" w:top="1440"/>
@@ -200,9 +221,7 @@
       </w:rPr>
     </w:rPrDefault>
     <w:pPrDefault>
-      <w:pPr>
-        <w:spacing w:after="160" w:line="259" w:lineRule="auto"/>
-      </w:pPr>
+      <w:pPr/>
     </w:pPrDefault>
   </w:docDefaults>
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">

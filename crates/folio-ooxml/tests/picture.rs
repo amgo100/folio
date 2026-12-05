@@ -95,13 +95,10 @@ fn picture(fragment: &Fragment, out: &Exported) -> Picture {
 }
 
 fn docx(picture: &Picture) -> Docx {
-    Docx {
-        paragraphs: vec![Paragraph {
-            style: BuiltinStyle::Normal,
-            content: vec![Inline::Picture(picture.clone())],
-        }],
-        ..Docx::default()
-    }
+    Docx::of_paragraphs(vec![Paragraph {
+        content: vec![Inline::Picture(picture.clone())],
+        ..Paragraph::new(BuiltinStyle::Normal)
+    }])
 }
 
 fn pptx(picture: &Picture) -> Pptx {

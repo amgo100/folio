@@ -102,20 +102,21 @@ fn checks_report_the_pdf_writers_warnings() {
 /// Targets without a writer report so when checked, as when built.
 #[test]
 fn checks_report_targets_without_a_writer() {
-    let manifest = format!("{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\", \"docx\"]\n");
+    let manifest = format!("{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\", \"live\"]\n");
     let mut world = World::new(&manifest).unwrap();
     world.set_source("main.fol", "A ball falls.\n").unwrap();
     let exam = Name::new("exam").unwrap();
     let outputs = folio::check_builds(&world, world.builds());
     assert_eq!(outputs.len(), 2);
-    let docx = outputs[1].result.as_ref().unwrap();
-    assert_eq!(outputs[1].target, Target::Docx);
+    let live = outputs[1].result.as_ref().unwrap();
+    assert_eq!(outputs[1].target, Target::Live);
     assert_eq!(
-        docx.diagnostics[0].message,
-        "DOCX output is not implemented yet: this build checks the document but writes no file"
+        live.diagnostics[0].message,
+        "the live target is not implemented yet: this build lays the document out but \
+         presents nothing"
     );
-    let compiled = folio::compile(&world, Target::Docx, Some(&exam)).unwrap();
-    assert_eq!(docx.diagnostics, compiled.diagnostics);
+    let compiled = folio::compile(&world, Target::Live, Some(&exam)).unwrap();
+    assert_eq!(live.diagnostics, compiled.diagnostics);
 }
 
 /// A document of many pages: a short first paragraph, then paragraphs

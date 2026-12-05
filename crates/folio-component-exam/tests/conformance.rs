@@ -117,8 +117,8 @@ fn its_stylesheet_and_templates_load_without_errors() {
         );
         assert!(compiled.output.is_some(), "{variant}");
     }
-    // DOCX has no writer yet: the build checks the document and warns
-    // about the writer, not about the component.
+    // DOCX: the component's elements fall back to the generic export, with
+    // warnings, not errors.
     let compiled = folio::compile(&world, Target::Docx, Some(&name("exam"))).unwrap();
     assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
 }

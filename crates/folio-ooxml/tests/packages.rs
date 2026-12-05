@@ -59,32 +59,37 @@ fn docx() -> Docx {
     };
     Docx {
         theme: theme(),
-        paragraphs: vec![
+        ..Docx::of_paragraphs(vec![
             Paragraph {
-                style: BuiltinStyle::Title,
-                content: vec![Inline::Run(Run::new(TITLE, ProvenanceId(1)))],
+                style: BuiltinStyle::Title.id(),
+                format: Default::default(),
+                content: vec![Inline::Run(Run::new(TITLE, ProvenanceId(1)).into())],
             },
             Paragraph {
-                style: BuiltinStyle::Normal,
+                style: BuiltinStyle::Normal.id(),
+                format: Default::default(),
                 content: vec![
-                    Inline::Run(Run::new(BODY, ProvenanceId(2))),
-                    Inline::Run(Run::new(" Use\u{1}", ProvenanceId(6))),
-                    Inline::Run(Run {
-                        bold: true,
-                        ..Run::new(" Find\tthe range.\nShow your working.", ProvenanceId(3))
-                    }),
+                    Inline::Run(Run::new(BODY, ProvenanceId(2)).into()),
+                    Inline::Run(Run::new(" Use\u{1}", ProvenanceId(6)).into()),
+                    Inline::Run(
+                        Run {
+                            bold: true,
+                            ..Run::new(" Find\tthe range.\nShow your working.", ProvenanceId(3))
+                        }
+                        .into(),
+                    ),
                 ],
             },
             Paragraph {
-                style: BuiltinStyle::Heading1,
+                style: BuiltinStyle::Heading(1).id(),
+                format: Default::default(),
                 content: vec![
                     picture(svg(), 1),
                     picture(Image::Png(png()), 2),
                     picture(svg(), 3),
                 ],
             },
-        ],
-        ..Docx::default()
+        ])
     }
 }
 

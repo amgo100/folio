@@ -30,6 +30,7 @@
 #![forbid(unsafe_code)]
 
 pub mod diag;
+mod docx;
 mod grid;
 pub mod leaks;
 pub mod loader;
