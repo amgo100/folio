@@ -211,14 +211,10 @@ fn builtin_named(name: &str) -> Option<BuiltinStyle> {
     let builtins = [BuiltinStyle::Title, BuiltinStyle::FootnoteText]
         .into_iter()
         .chain((1..=9).map(BuiltinStyle::Heading));
-    for builtin in builtins {
-        if name.eq_ignore_ascii_case(&builtin.name())
+    builtins.into_iter().find(|builtin| {
+        name.eq_ignore_ascii_case(&builtin.name())
             || name.eq_ignore_ascii_case(&builtin.display_name())
-        {
-            return Some(builtin);
-        }
-    }
-    None
+    })
 }
 
 /// The fields of a signature, as bits: those a content override sets
@@ -618,17 +614,14 @@ impl Styles {
             group.id = id;
             group.name = name;
         }
-        for i in 0..groups.len() {
-            if groups[i].main {
-                continue;
-            }
-            let base = match &groups[i].source {
+        for group in groups.iter_mut().filter(|g| !g.main) {
+            let base = match &group.source {
                 StyleSource::Builtin(builtin) => builtin.display_name(),
                 StyleSource::Named(name) => name.clone(),
             };
             let (id, name) = names.numbered(&base);
-            groups[i].id = id;
-            groups[i].name = name;
+            group.id = id;
+            group.name = name;
         }
         // What each main style is based on: the main style of the nearest
         // exported ancestor its paragraphs have most, unless that would
@@ -661,7 +654,7 @@ impl Styles {
         for group in &groups {
             let mut style = ParagraphStyle::new(&group.id, &group.name);
             let base = match group.main {
-                true => based.get(&group.source).and_then(|s| main_of(s)),
+                true => based.get(&group.source).and_then(&main_of),
                 false => main_of(&group.source),
             };
             let base_signature = base.map_or(&normal, |b| &groups[b].signature);
@@ -704,12 +697,10 @@ impl Styles {
             group.id = id;
             group.name = name;
         }
-        for i in 0..characters.len() {
-            if !characters[i].main {
-                let (id, name) = names.numbered(&characters[i].source);
-                characters[i].id = id;
-                characters[i].name = name;
-            }
+        for group in characters.iter_mut().filter(|g| !g.main) {
+            let (id, name) = names.numbered(&group.source);
+            group.id = id;
+            group.name = name;
         }
         let mut based: HashMap<&String, &String> = HashMap::new();
         for name in &character_sources {
