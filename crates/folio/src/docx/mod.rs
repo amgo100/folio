@@ -4,13 +4,16 @@
 //! layout is only read for the pictures of what Word cannot draw.
 //!
 //! - **Body** ([`body`]): each paragraph of the text stage a paragraph,
-//!   in the style of its nearest block that gives one ([`styles`]), its
-//!   runs carrying only what they say beyond it. Generated text, such as
-//!   numbers, markers and references, is the text stage's.
+//!   in the style its nearest block with an export name gives ([`styles`]),
+//!   its runs in the character styles of their inline elements with export
+//!   names, carrying only what they say beyond those styles. Generated
+//!   text, such as numbers, markers and references, is the text stage's.
 //! - **Styles and theme** ([`styles`]): `docDefaults` from the document's
-//!   text, one style per export name, Word's headings and title restyled
-//!   as Folio's stylesheets make them, and the theme's fonts and colours
-//!   from the document's fonts and `@export theme`.
+//!   text, the style mapping of §11.2 (a main style per export name and a
+//!   style based on it for each other computed style its paragraphs have;
+//!   Word's headings and title restyled as Folio's stylesheets make them),
+//!   and the theme's fonts and colours from the document's fonts and
+//!   `@export theme`.
 //! - **Tables** ([`tables`]): grids as Word tables in named table
 //!   styles, their columns as wide as Folio's layout makes them and their
 //!   header rows repeated.
@@ -56,7 +59,7 @@ use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
 
-use self::styles::{Styles, ThemeRefs};
+use self::styles::{Mask, Styles, ThemeRefs};
 
 /// A document and the element instance each provenance id names.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -148,6 +151,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         warned: HashSet::new(),
         drafts: Vec::new(),
         styles: Styles::default(),
+        inline: inline_nodes(&styled.root, props),
+        masks: override_masks(root, db, build),
         defaults,
         refs,
         render: drawing::Render::new(db, build),
@@ -173,14 +178,14 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     cx.block(&collected.root);
 
-    let (body, table_styles, exported) = body::finish(&mut cx);
+    let (body, exported, styles, table_styles) = body::finish(&mut cx);
     let (title, subject) = crate::pipeline::doc_metadata(db, build);
     let docx = Docx {
         theme,
         language: language(db, build, styled),
         page,
         defaults: cx.defaults.clone(),
-        styles: std::mem::take(&mut cx.styles.styles),
+        styles,
         table_styles,
         body,
         metadata: folio_ooxml::deck::Metadata {
@@ -204,6 +209,187 @@ fn language(db: &dyn Db, build: Build<'_>, styled: &folio_core::style::Styled) -
         return lang.to_string();
     }
     build.project(db).manifest(db).project.lang.v.to_string()
+}
+
+/// An element of the styled tree, for the runs in it.
+#[derive(Debug)]
+struct InlineNode {
+    /// The element around it.
+    parent: Option<Location>,
+    /// Its name, for the export report.
+    name: String,
+    style: folio_core::style::ComputedStyle,
+    /// Its own export name: `export-name` does not inherit.
+    export: Option<String>,
+}
+
+/// The elements of the styled tree by location, with the element around
+/// each: what a run's inline elements are, from the innermost one.
+fn inline_nodes(
+    root: &folio_core::style::StyledNode,
+    props: &folio_core::style::Properties,
+) -> HashMap<Location, InlineNode> {
+    fn walk(
+        node: &folio_core::style::StyledNode,
+        parent: Option<Location>,
+        props: &folio_core::style::Properties,
+        out: &mut HashMap<Location, InlineNode>,
+    ) {
+        let mut inner = parent;
+        if let folio_core::style::NodeName::Element(name) = &node.name
+            && node.location != Location::DETACHED
+        {
+            out.entry(node.location).or_insert_with(|| InlineNode {
+                parent,
+                name: name.to_string(),
+                style: node.style.clone(),
+                export: styles::export_name(props, &node.style),
+            });
+            inner = Some(node.location);
+        }
+        for child in &node.children {
+            walk(child, inner, props, out);
+        }
+    }
+    let mut out = HashMap::new();
+    walk(root, None, props, &mut out);
+    out
+}
+
+/// The fields of a signature that content overrides set on each element
+/// (SPEC §5.4): its `override` field's properties, a `styled` element's
+/// own, and those of the scoped rules around it whose subject is its
+/// element, each where it applies to the build. Formatting they give is
+/// direct formatting, not styles.
+fn override_masks(root: &Element, db: &dyn Db, build: Build<'_>) -> HashMap<Location, Mask> {
+    use folio_core::eval::{Content, Node, Value as EvalValue};
+    use folio_syntax::ast;
+
+    struct Walk {
+        variant: Option<String>,
+        target: String,
+        /// The scoped rules that apply where the walk is: each subject's
+        /// element name (`None` for any) and the fields it sets.
+        rules: Vec<(Option<String>, Mask)>,
+        out: HashMap<Location, Mask>,
+    }
+
+    impl Walk {
+        fn applies(&self, scope: Option<&str>) -> bool {
+            scope.is_none_or(|s| Some(s) == self.variant.as_deref() || s == self.target)
+        }
+
+        fn element(&mut self, element: &Element) {
+            let styled = element.name.namespace.is_none() && element.name.name.as_str() == "styled";
+            let mut mask = 0;
+            for (key, value) in element.fields.iter() {
+                let (field, scope) = match key.split_once('@') {
+                    Some((field, scope)) => (field, Some(scope)),
+                    None => (key.as_str(), None),
+                };
+                if !self.applies(scope) {
+                    continue;
+                }
+                if field == "override" {
+                    if let EvalValue::Dict(dict) = value {
+                        for (property, _) in dict.iter() {
+                            mask |= styles::mask_of(property);
+                        }
+                    }
+                } else if styled && field != "body" {
+                    mask |= styles::mask_of(field);
+                }
+            }
+            let name = element.name.name.as_str();
+            let namespace = element.name.namespace.as_ref().map(|n| n.as_str());
+            for (subject, fields) in &self.rules {
+                if subject
+                    .as_deref()
+                    .is_none_or(|s| s == name || Some(s) == namespace)
+                {
+                    mask |= fields;
+                }
+            }
+            if mask != 0 {
+                *self.out.entry(element.location).or_default() |= mask;
+            }
+            // The scoped rules in its content apply inside it.
+            let depth = self.rules.len();
+            for (_, value) in element.fields.iter() {
+                if let EvalValue::Content(content) = value {
+                    self.rules_of(content);
+                }
+            }
+            for (_, value) in element.fields.iter() {
+                self.value(value);
+            }
+            self.rules.truncate(depth);
+        }
+
+        fn value(&mut self, value: &EvalValue) {
+            // As the overrides report reads them: content fields only.
+            if let EvalValue::Content(content) = value {
+                self.content(content);
+            }
+        }
+
+        fn content(&mut self, content: &Content) {
+            for node in content.nodes() {
+                match node {
+                    Node::Element(element) => self.element(element),
+                    Node::Slot(slot) => self.content(&slot.body),
+                    _ => {}
+                }
+            }
+        }
+
+        fn rules_of(&mut self, content: &Content) {
+            for node in content.nodes() {
+                match node {
+                    Node::Rule(syntax) => {
+                        let Some(rule) = syntax.cast::<ast::ScopedRule<'_>>() else {
+                            continue;
+                        };
+                        let applies = rule.scopes().all(|scope| {
+                            scope.names().any(|n| {
+                                let n = n.get().as_str();
+                                Some(n) == self.variant.as_deref() || n == self.target
+                            })
+                        });
+                        if !applies {
+                            continue;
+                        }
+                        let fields = rule
+                            .declarations()
+                            .filter(|d| d.namespace().is_none())
+                            .fold(0, |m, d| m | styles::mask_of(d.property().get()));
+                        if fields == 0 {
+                            continue;
+                        }
+                        for selector in rule.selectors().iter() {
+                            let subject = selector
+                                .steps()
+                                .last()
+                                .and_then(|(_, c)| c.element())
+                                .map(|n| n.get().to_string());
+                            self.rules.push((subject, fields));
+                        }
+                    }
+                    Node::Slot(slot) => self.rules_of(&slot.body),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    let mut walk = Walk {
+        variant: build.variant(db).as_ref().map(|v| v.to_string()),
+        target: build.target(db).to_string(),
+        rules: Vec::new(),
+        out: HashMap::new(),
+    };
+    walk.element(root);
+    walk.out
 }
 
 /// The level of each heading of the document, from its `level` field.
@@ -280,6 +466,10 @@ struct Cx<'a> {
     /// The body's paragraphs, before the pictures of layout's boxes.
     drafts: Vec<body::Draft>,
     styles: Styles,
+    /// The elements of the styled tree, for the inline elements of runs.
+    inline: HashMap<Location, InlineNode>,
+    /// The fields content overrides set, by element.
+    masks: HashMap<Location, Mask>,
     defaults: Defaults,
     refs: ThemeRefs,
     render: drawing::Render<'a>,

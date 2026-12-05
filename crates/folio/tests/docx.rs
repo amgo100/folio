@@ -256,3 +256,265 @@ fn images_take_the_width_layout_gives_them() {
     );
     assert!(document.contains(r#"descr="A box.""#));
 }
+
+/// The `w:style` element of a style id in `styles.xml`.
+fn style<'a>(styles: &'a str, id: &str) -> &'a str {
+    let start = styles
+        .find(&format!(r#"w:styleId="{id}""#))
+        .unwrap_or_else(|| panic!("no style {id}: {styles}"));
+    let end = start + styles[start..].find("</w:style>").expect("a closed style");
+    &styles[start..end]
+}
+
+/// The style ids the body's paragraphs name, in order.
+fn paragraph_styles(document: &str) -> Vec<&str> {
+    document
+        .split("<w:p>")
+        .skip(1)
+        .map(|p| {
+            p.split_once(r#"<w:pStyle w:val=""#)
+                .filter(|(before, _)| !before.contains("</w:p>"))
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .map_or("Normal", |(id, _)| id)
+        })
+        .collect()
+}
+
+#[test]
+fn a_style_per_signature_based_on_the_main_one() {
+    let world = world(
+        "figure { export-name: \"Example\"; font-size: 13pt; }\n\
+         figure.warn { color: #c00000; }\n",
+        "#figure[One.]\n\n#figure(class: \"warn\")[Two.]\n\n#figure[Three.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    let styles = part(&parts, "word/styles.xml");
+    // The most common signature is the main style, the other a style
+    // based on it.
+    assert_eq!(
+        paragraph_styles(document),
+        ["Example", "Example2", "Example"],
+        "{document}"
+    );
+    let main = style(styles, "Example");
+    assert!(main.contains(r#"<w:name w:val="Example"/>"#), "{main}");
+    assert!(main.contains(r#"<w:basedOn w:val="Normal"/>"#), "{main}");
+    assert!(main.contains(r#"<w:sz w:val="26"/>"#), "{main}");
+    assert!(main.contains(r#"<w:jc w:val="center"/>"#), "{main}");
+    // The variant records only what differs: its colour.
+    let variant = style(styles, "Example2");
+    assert!(
+        variant.contains(r#"<w:name w:val="Example 2"/>"#),
+        "{variant}"
+    );
+    assert!(
+        variant.contains(r#"<w:basedOn w:val="Example"/>"#),
+        "{variant}"
+    );
+    assert!(
+        variant.contains(r#"<w:color w:val="C00000"/>"#),
+        "{variant}"
+    );
+    for said in ["w:sz", "w:jc", "w:spacing", "w:rFonts"] {
+        assert!(!variant.contains(said), "{said} in {variant}");
+    }
+    // So the text carries no formatting of its own, and restyling the
+    // main style in Word restyles every instance.
+    assert!(!document.contains("<w:rPr>"), "{document}");
+}
+
+#[test]
+fn a_main_style_is_based_on_its_nearest_exported_ancestor() {
+    let world = world(
+        "figure { export-name: \"Example\"; color: #1f5fa8; font-size: 12pt; }\n\
+         list { export-name: \"Example List\"; font-size: 10pt; }\n",
+        "#figure[\nIntro.\n\n- A point.\n- Another.\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    let styles = part(&parts, "word/styles.xml");
+    assert_eq!(
+        paragraph_styles(document),
+        ["Example", "ExampleList", "ExampleList"],
+        "{document}"
+    );
+    let list = style(styles, "ExampleList");
+    assert!(list.contains(r#"<w:basedOn w:val="Example"/>"#), "{list}");
+    assert!(list.contains(r#"<w:sz w:val="20"/>"#), "{list}");
+    // The colour and the alignment come from the style it is based on.
+    assert!(!list.contains("w:color"), "{list}");
+    assert!(!list.contains("w:jc"), "{list}");
+    assert!(style(styles, "Example").contains(r#"<w:jc w:val="center"/>"#));
+}
+
+#[test]
+fn inline_elements_with_export_names_are_character_styles() {
+    let world = world(
+        "strong { export-name: \"Key Term\"; color: #c00000; }\n",
+        "A *force* changes *motion*.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    let styles = part(&parts, "word/styles.xml");
+    let key = style(styles, "KeyTerm");
+    assert!(
+        styles.contains(r#"<w:style w:type="character" w:styleId="KeyTerm">"#),
+        "{styles}"
+    );
+    assert!(key.contains(r#"<w:name w:val="Key Term"/>"#), "{key}");
+    assert!(
+        key.contains(r#"<w:basedOn w:val="DefaultParagraphFont"/>"#),
+        "{key}"
+    );
+    assert!(key.contains("<w:b/>"), "{key}");
+    assert!(key.contains(r#"<w:color w:val="C00000"/>"#), "{key}");
+    // The runs name the style and say nothing else.
+    assert_eq!(
+        document
+            .matches(r#"<w:rPr><w:rStyle w:val="KeyTerm"/></w:rPr>"#)
+            .count(),
+        2,
+        "{document}"
+    );
+    assert!(!document.contains("<w:b/>"), "{document}");
+}
+
+#[test]
+fn content_overrides_stay_direct_formatting() {
+    let world = world(
+        "figure { export-name: \"Example\"; }\n",
+        "#figure[One.]\n\n#figure(override: (space-before: 30pt, color: tok.warn))[Two.]\n\n\
+         #figure[Three #styled(font-weight: 700)[bold] text.]\n",
+    );
+    let mut world = world;
+    world
+        .set_source(
+            "styles/main.fsty",
+            "$warn: #c00000;\ndoc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+             figure { export-name: \"Example\"; }\n",
+        )
+        .unwrap();
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    let styles = part(&parts, "word/styles.xml");
+    // An override makes no style of its own.
+    assert_eq!(
+        paragraph_styles(document),
+        ["Example", "Example", "Example"],
+        "{document}"
+    );
+    assert!(!styles.contains("Example2"), "{styles}");
+    // It is the paragraph's and the run's direct formatting: 30pt is 600
+    // twentieths of a point.
+    assert!(
+        document.contains(r#"<w:spacing w:before="600"/>"#),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            r#"<w:rPr><w:color w:val="C00000"/></w:rPr><w:t xml:space="preserve">Two.</w:t>"#
+        ),
+        "{document}"
+    );
+    assert!(
+        document.contains(r#"<w:rPr><w:b/><w:bCs/></w:rPr><w:t xml:space="preserve">bold</w:t>"#),
+        "{document}"
+    );
+}
+
+#[test]
+fn an_export_name_of_a_built_in_style_is_that_style() {
+    let world = world(
+        "heading[level=1] { export-name: \"Heading 1\"; }\n",
+        "= Motion\n\nText.\n",
+    );
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    let styles = part(&parts, "word/styles.xml");
+    assert_eq!(paragraph_styles(document), ["Heading1", "Normal"]);
+    let heading = style(styles, "Heading1");
+    assert!(
+        heading.contains(r#"<w:name w:val="heading 1"/>"#),
+        "{heading}"
+    );
+    assert!(
+        heading.contains(r#"<w:outlineLvl w:val="0"/>"#),
+        "{heading}"
+    );
+    assert!(!styles.contains("Heading12"), "{styles}");
+}
+
+#[test]
+fn strict_documents_format_their_text_through_styles() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.notes]\ntargets = [\"docx\"]\n\n\
+                    [formatting]\nmode = \"strict\"\noverrides-sheet = \"styles/overrides.fsty\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+             figure { export-name: \"Example\"; }\n\
+             strong { export-name: \"Key Term\"; }\n",
+        )
+        .unwrap();
+    // The overrides sheet's id rules are stylesheet rules, so they make
+    // styles too.
+    world
+        .set_source("styles/overrides.fsty", "#{fig:warn} { color: #c00000; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#figure[A *force* acts.]\n\n#figure[Another.]\n\n#figure(id: <fig:warn>)[Careful.]\n",
+        )
+        .unwrap();
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    assert_eq!(
+        paragraph_styles(document),
+        ["Example", "Example", "Example2"],
+        "{document}"
+    );
+    // No run says more than its character style.
+    for run in document.split("<w:rPr>").skip(1) {
+        let props = &run[..run.find("</w:rPr>").expect("closed")];
+        assert_eq!(props, r#"<w:rStyle w:val="KeyTerm"/>"#, "{document}");
+    }
+    assert!(
+        style(part(&parts, "word/styles.xml"), "Example2").contains(r#"<w:color w:val="C00000"/>"#)
+    );
+}
+
+#[test]
+fn a_heading_of_its_own_export_name_stays_in_the_outline() {
+    let world = world(
+        "heading { export-name: \"Section Heading\"; }\n",
+        "= Motion\n\n== Speed\n\nText.\n",
+    );
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    let styles = part(&parts, "word/styles.xml");
+    // One export name, two levels: a style for each signature, each a
+    // level of the outline.
+    assert_eq!(
+        paragraph_styles(document),
+        ["SectionHeading", "SectionHeading2", "Normal"],
+        "{document}"
+    );
+    assert!(
+        style(styles, "SectionHeading").contains(r#"<w:outlineLvl w:val="0"/>"#),
+        "{styles}"
+    );
+    assert!(
+        style(styles, "SectionHeading2").contains(r#"<w:outlineLvl w:val="1"/>"#),
+        "{styles}"
+    );
+}

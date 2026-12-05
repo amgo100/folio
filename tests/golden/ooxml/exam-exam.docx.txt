@@ -252,7 +252,6 @@
       <w:spacing w:after="352"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
       <w:b/>
       <w:bCs/>
       <w:sz w:val="35"/>

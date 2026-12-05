@@ -28,7 +28,9 @@ use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
-use folio_ooxml::docx::{Block, BuiltinStyle, Cell, Paragraph, Row, RowMerge, Table};
+use folio_ooxml::docx::{
+    Block, BuiltinStyle, Cell, Paragraph, ParagraphStyle, Row, RowMerge, Table,
+};
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
 
@@ -559,6 +561,7 @@ fn base_look(font_size: Abs) -> Look {
 pub(super) fn assemble(
     cx: &mut Cx<'_>,
     made: Vec<(Option<usize>, Vec<Block>)>,
+    paragraph_styles: &[ParagraphStyle],
 ) -> (Vec<Block>, Vec<TableStyle>) {
     let drafts = std::mem::take(&mut cx.tables.drafts);
     if drafts.is_empty() {
@@ -591,7 +594,6 @@ pub(super) fn assemble(
             ids.push(id.clone());
             continue;
         }
-        let paragraph_styles = &cx.styles.styles;
         let taken = |id: &str, name: &str, styles: &[TableStyle]| {
             styles.iter().any(|s| s.id == id || s.name == name)
                 || paragraph_styles
