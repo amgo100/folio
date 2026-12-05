@@ -2271,7 +2271,7 @@
       <w:r>
         <w:drawing>
           <wp:inline distB="0" distL="0" distR="0" distT="0">
-            <wp:extent cx="5832000" cy="414769"/>
+            <wp:extent cx="522416" cy="414769"/>
             <wp:effectExtent b="0" l="0" r="0" t="0"/>
             <wp:docPr descr="v = sqrt(T/μ)" id="3" name="Picture 3"/>
             <wp:cNvGraphicFramePr>
@@ -2299,7 +2299,7 @@
                   <pic:spPr>
                     <a:xfrm>
                       <a:off x="0" y="0"/>
-                      <a:ext cx="5832000" cy="414769"/>
+                      <a:ext cx="522416" cy="414769"/>
                     </a:xfrm>
                     <a:prstGeom prst="rect">
                       <a:avLst/>
@@ -3122,18 +3122,15 @@
     <w:rPrDefault>
       <w:rPr>
         <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
-        <w:b w:val="0"/>
-        <w:bCs w:val="0"/>
-        <w:i w:val="0"/>
-        <w:iCs w:val="0"/>
-        <w:color w:val="000000"/>
         <w:sz w:val="22"/>
         <w:szCs w:val="22"/>
         <w:lang w:val="en-GB"/>
       </w:rPr>
     </w:rPrDefault>
     <w:pPrDefault>
-      <w:pPr/>
+      <w:pPr>
+        <w:jc w:val="both"/>
+      </w:pPr>
     </w:pPrDefault>
   </w:docDefaults>
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
@@ -3316,9 +3313,9 @@
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 7221 bytes, sha256 2ecafa6c543c7ac6ee31ed86dd450834d9dcc5581cd9407a362c4e322c9ddd39
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4131 bytes, sha256 17bb601ee9b69d7661be3695a2e1bebc63f524863892e54890e4b2180b6cc6bd
+2516 bytes, sha256 3ded241eae91e17ff5ab749e2aff154dd5dfa3f2e3eb402a4ad40718401100c8
 == word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-2570 bytes, sha256 1b02a619ae0e1f08e4a22647bb1be166ac7714adb7e626720275cff84cf3d3df
+2543 bytes, sha256 008860a0e517cdf066b167e834fa329241f7cfce088bf7b8ad9d86b7900a1411
 == word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 17256 bytes, sha256 981f88d13b762dbc62d09e2f50c298fc413f76a368c7f5dcee545e0570bfcd3d
 == word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)

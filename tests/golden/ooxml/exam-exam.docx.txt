@@ -221,18 +221,15 @@
     <w:rPrDefault>
       <w:rPr>
         <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
-        <w:b w:val="0"/>
-        <w:bCs w:val="0"/>
-        <w:i w:val="0"/>
-        <w:iCs w:val="0"/>
-        <w:color w:val="000000"/>
         <w:sz w:val="22"/>
         <w:szCs w:val="22"/>
         <w:lang w:val="en-GB"/>
       </w:rPr>
     </w:rPrDefault>
     <w:pPrDefault>
-      <w:pPr/>
+      <w:pPr>
+        <w:jc w:val="both"/>
+      </w:pPr>
     </w:pPrDefault>
   </w:docDefaults>
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
@@ -273,7 +270,7 @@
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Source Sans 3" w:cs="Source Sans 3" w:eastAsia="Source Sans 3" w:hAnsi="Source Sans 3"/>
+      <w:rFonts w:asciiTheme="majorHAnsi" w:cstheme="majorBidi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi"/>
       <w:b/>
       <w:bCs/>
       <w:sz w:val="26"/>
@@ -334,7 +331,7 @@
     </a:clrScheme>
     <a:fontScheme name="Folio">
       <a:majorFont>
-        <a:latin typeface="STIX Two Text"/>
+        <a:latin typeface="Source Sans 3"/>
         <a:ea typeface=""/>
         <a:cs typeface=""/>
       </a:majorFont>
