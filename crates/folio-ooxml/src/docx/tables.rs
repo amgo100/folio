@@ -319,30 +319,11 @@ fn write_shading(w: &mut XmlWriter, fill: Option<Rgb>) {
     );
 }
 
-/// Adds table styles to `styles.xml` as [`super::styles`] writes it:
-/// before the end of its root element.
-pub(crate) fn add_styles(mut xml: Vec<u8>, styles: &[TableStyle]) -> Vec<u8> {
-    const END: &[u8] = b"</w:styles>";
-    if styles.is_empty() {
-        return xml;
-    }
-    let mut w = XmlWriter::new();
+/// Writes table styles into `styles.xml`, after its paragraph styles.
+pub(crate) fn write_styles(w: &mut XmlWriter, styles: &[TableStyle]) {
     for style in styles {
-        style.write(&mut w);
+        style.write(w);
     }
-    let written = w.finish();
-    // The fragment, without the declaration and line break a part
-    // starts with.
-    let start = written
-        .iter()
-        .position(|b| *b == b'\n')
-        .map_or(0, |i| i + 1);
-    let at = xml
-        .windows(END.len())
-        .rposition(|window| window == END)
-        .unwrap_or(xml.len());
-    xml.splice(at..at, written[start..].iter().copied());
-    xml
 }
 
 impl Table {

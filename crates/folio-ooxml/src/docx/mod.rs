@@ -140,8 +140,11 @@ impl Docx {
         let styles = pkg.add_part(
             "/word/styles.xml",
             content_type::DOCX_STYLES,
-            tables::add_styles(
-                styles::write(&self.defaults, &self.language, &self.styles, &used),
+            styles::write(
+                &self.defaults,
+                &self.language,
+                &self.styles,
+                &used,
                 &self.table_styles,
             ),
         )?;
