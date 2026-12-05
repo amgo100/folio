@@ -119,11 +119,18 @@ impl<'a> Cx<'a> {
             }
             _ => {}
         }
-        if own && block.float {
+        // A float placed where it is anchored, or where it fits, is in the
+        // flow in Word too; one placed elsewhere is not yet (#982).
+        let placed = matches!(
+            block.style.value(self.props, self.props.builtin("placement")),
+            Some(Value::Keyword(k)) if matches!(k.as_str(), "top" | "bottom" | "page" | "wrap")
+        );
+        if own && block.float && placed {
             self.warn_once(
                 "float",
                 block.span,
-                "Word gets floats where they are anchored until it gets anchored drawings",
+                "Word gets floats placed at the top or foot of a page, on a page of their own or \
+                 wrapped where they are anchored, until it gets anchored drawings",
             );
         }
         if own && super::notes::is_margin_note(block) {
