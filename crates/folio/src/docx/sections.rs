@@ -32,13 +32,13 @@ use folio_core::layout::PageMaster;
 use folio_core::style::{ComputedStyle, MasterStyle, Styled};
 use folio_core::text::TextBlock;
 use folio_ooxml::docx::{
-    BuiltinStyle, Field, Inline, PageSetup, Paragraph, ParagraphFormat, Run, RunFormat, Section,
-    SectionStart,
+    Block, BuiltinStyle, Field, Inline, PageSetup, Paragraph, ParagraphFormat, ParagraphStyle, Run,
+    RunFormat, Section, SectionStart,
 };
 use folio_ooxml::provenance::ProvenanceId;
 
-use super::body::Item;
-use super::styles::{self, StyleSource, twips};
+use super::body::{Draft, Item};
+use super::styles::{self, Signature, StyleSource, twips};
 use super::{Cx, warn_unsupported};
 
 /// The page of the document's own master: its size and margins.
@@ -174,6 +174,13 @@ fn is_of(block: &TextBlock, name: &str) -> bool {
 /// are; [`finish`] gives them their blocks once the body is made.
 pub(super) struct Made {
     sections: Vec<Section>,
+    /// For each section, the furniture drafts of its headers' and its
+    /// footers' default, first and even kinds.
+    furniture: Vec<[Option<usize>; 6]>,
+    /// The first furniture draft: the body's drafts are those before it.
+    first_draft: usize,
+    /// The running marks' fields.
+    pending: Vec<Pending>,
     pub(super) mirrored: bool,
     pub(super) even_and_odd: bool,
 }
@@ -213,6 +220,9 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
             differs(&right.header, &left.header) || differs(&right.footer, &left.footer)
         });
 
+    let first_draft = cx.drafts.len();
+    let mut pending = Vec::new();
+    let mut furnished = Vec::with_capacity(plans.len());
     let mut sections = Vec::with_capacity(plans.len());
     for (index, plan) in plans.iter().enumerate() {
         let name = plan.master.as_deref();
@@ -249,22 +259,21 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
         // and the first, an even page's for even pages. Word updates it as
         // it lays pages out.
         let numbers = [1, 1, 2];
-        for (part, set) in [
-            ("header", &mut section.headers),
-            ("footer", &mut section.footers),
-        ] {
+        let mut drafts = [None; 6];
+        for (at, part) in [(0, "header"), (3, "footer")] {
             let of = |m: &MasterStyle| match part {
                 "header" => m.header.clone(),
                 _ => m.footer.clone(),
             };
-            set.default = furniture(cx, part, &of(right), numbers[0]);
+            drafts[at] = furniture(cx, part, &of(right), numbers[0], &mut pending);
             if title_page {
-                set.first = furniture(cx, part, &of(first), numbers[1]);
+                drafts[at + 1] = furniture(cx, part, &of(first), numbers[1], &mut pending);
             }
             if even_and_odd {
-                set.even = furniture(cx, part, &of(left), numbers[2]);
+                drafts[at + 2] = furniture(cx, part, &of(left), numbers[2], &mut pending);
             }
         }
+        furnished.push(drafts);
         section.from = plan.from;
         sections.push(section);
     }
@@ -309,6 +318,9 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
     }
     Made {
         sections,
+        furniture: furnished,
+        first_draft,
+        pending,
         mirrored,
         even_and_odd,
     }
@@ -351,17 +363,65 @@ fn plans(changes: &[(usize, Option<EcoString>, Option<SectionStart>)]) -> Vec<Pl
 }
 
 /// Gives the made sections their first blocks in the body, from the
-/// drafts they start at.
-pub(super) fn finish(cx: &Cx<'_>, made: Made, body: usize) -> Vec<Section> {
-    let blocks = &cx.sections.block_of;
+/// drafts they start at, and their headers and footers: the furniture's
+/// paragraphs, which the style mapping styled with the body's and which
+/// are taken off the body's end, with the running marks' fields made from
+/// the body's styles.
+pub(super) fn finish(
+    cx: &mut Cx<'_>,
+    made: Made,
+    body: &mut Vec<Block>,
+    styles: &[ParagraphStyle],
+) -> Vec<Section> {
+    let blocks = cx.sections.block_of.clone();
+    let start = blocks.get(made.first_draft).copied().unwrap_or(body.len());
+    let mut furniture: Vec<Paragraph> = body
+        .split_off(start.min(body.len()))
+        .iter()
+        .map(|b| paragraph_of(b).clone())
+        .collect();
+    let at = |draft: usize| blocks.get(draft).map(|&b| b - start);
+    for mark in &made.pending {
+        let field = style_ref(cx, body, styles, &mark.name, mark.last);
+        let Some(paragraph) = at(mark.draft).and_then(|i| furniture.get_mut(i)) else {
+            continue;
+        };
+        match field {
+            Some(field) => paragraph.content[mark.inline] = Inline::Field(field),
+            None => omit(cx, mark.function, &mark.element),
+        }
+    }
+    // A mark that could not be made is left out.
+    for paragraph in &mut furniture {
+        paragraph
+            .content
+            .retain(|i| !matches!(i, Inline::Field(f) if f.instruction.is_empty()));
+        tidy(&mut paragraph.content);
+    }
+    let paragraphs = |draft: Option<usize>| -> Vec<Paragraph> {
+        draft
+            .and_then(at)
+            .and_then(|i| furniture.get(i))
+            .filter(|p| !p.content.is_empty())
+            .cloned()
+            .into_iter()
+            .collect()
+    };
+    let end = body.len();
     made.sections
         .into_iter()
-        .map(|mut section| {
+        .zip(made.furniture)
+        .map(|(mut section, drafts)| {
             section.from = match blocks.get(section.from) {
-                Some(&block) => block,
-                // After the last draft: at the end of the body.
-                None => body,
+                Some(&block) if section.from < made.first_draft => block,
+                // After the body's last draft: at its end.
+                _ => end,
             };
+            for (set, at) in [(&mut section.headers, 0), (&mut section.footers, 3)] {
+                set.default = paragraphs(drafts[at]);
+                set.first = paragraphs(drafts[at + 1]);
+                set.even = paragraphs(drafts[at + 2]);
+            }
             section
         })
         .collect()
@@ -399,23 +459,50 @@ fn omit(cx: &mut Cx<'_>, property: &str, element: &str) {
     });
 }
 
-/// The paragraphs of a header or footer of style `style`: its `content`
-/// as text and fields, in a paragraph of the style `Header` or `Footer`
-/// (`Header 2` … for other looks). Empty where it prints nothing.
-fn furniture(cx: &mut Cx<'_>, part: &str, style: &ComputedStyle, page: u32) -> Vec<Paragraph> {
+/// A running mark's field, made once the body's styles are.
+struct Pending {
+    /// The draft of the furniture paragraph and the index of the field in
+    /// it.
+    draft: usize,
+    inline: usize,
+    /// The element whose marks it prints, and whether the last.
+    name: EcoString,
+    last: bool,
+    /// `first-mark` or `last-mark`, and the part it is in, for the report.
+    function: &'static str,
+    element: String,
+}
+
+/// The draft of a header or footer of style `style`: its `content` as
+/// text and fields, as a paragraph that the style mapping gives the style
+/// `Header` or `Footer` (`Header 2` … based on it for another look).
+/// `None` where it prints nothing. Furniture of the same content and look
+/// is one draft.
+fn furniture(
+    cx: &mut Cx<'_>,
+    part: &'static str,
+    style: &ComputedStyle,
+    page: u32,
+    pending: &mut Vec<Pending>,
+) -> Option<usize> {
     let props = cx.props;
-    let Some(value) = style.value(props, props.builtin("content")) else {
-        return Vec::new();
-    };
+    let value = style.value(props, props.builtin("content"))?;
     let pieces = match value {
-        Value::None | Value::Auto => return Vec::new(),
+        Value::None | Value::Auto => return None,
         Value::Array(items) => items.as_slice(),
         single => std::slice::from_ref(single),
     };
+    let run = styles::run_format(props, style, &cx.refs);
+    let paragraph = styles::paragraph_format(props, style);
+    let key = (part, value.clone(), run.clone(), paragraph.clone(), page);
+    if let Some((_, draft)) = cx.furniture_looks.iter().find(|(k, _)| *k == key) {
+        return *draft;
+    }
     let root = &cx.collected.root;
     let provenance = cx.id(root.span, root.location);
     let element = format!("page {part}");
     let mut content: Vec<Inline> = Vec::new();
+    let mut marks = Vec::new();
     for piece in pieces {
         match piece {
             Value::Str(text) => content.push(Inline::Run(Run::new(text, provenance))),
@@ -427,14 +514,29 @@ fn furniture(cx: &mut Cx<'_>, part: &str, style: &ComputedStyle, page: u32) -> V
                     provenance,
                 })),
                 which @ ("first-mark" | "last-mark") => {
+                    let function = if which == "first-mark" {
+                        "first-mark"
+                    } else {
+                        "last-mark"
+                    };
                     let target = match args.first() {
                         Some(Value::Keyword(name)) => Some(EcoString::from(name.as_str())),
                         Some(Value::Str(name)) => Some(name.clone()),
                         _ => None,
                     };
-                    match target.and_then(|t| style_ref(cx, &t, which == "last-mark")) {
-                        Some(field) => content.push(Inline::Field(field)),
-                        None => omit(cx, which, &element),
+                    match target {
+                        Some(name) => {
+                            marks.push((content.len(), name, function));
+                            // Its instruction and result once the styles
+                            // are made.
+                            content.push(Inline::Field(Field {
+                                instruction: String::new(),
+                                result: String::new(),
+                                format: RunFormat::default(),
+                                provenance,
+                            }));
+                        }
+                        None => omit(cx, function, &element),
                     }
                 }
                 function => {
@@ -444,7 +546,7 @@ fn furniture(cx: &mut Cx<'_>, part: &str, style: &ComputedStyle, page: u32) -> V
                             cx.db,
                             cx.build,
                             "Word leaves out the page furniture of components, such as \
-                         `turn-over()`, until components map it",
+                             `turn-over()`, until components map it",
                         );
                     }
                 }
@@ -452,8 +554,45 @@ fn furniture(cx: &mut Cx<'_>, part: &str, style: &ComputedStyle, page: u32) -> V
             _ => {}
         }
     }
-    // As Folio prints it: text beside a function that prints nothing is
-    // not printed at the edge of the line.
+    let draft = (!tidy(&mut content)).then(|| {
+        // The marks' places, after tidying, which keeps every field, in
+        // order.
+        let draft = cx.drafts.len();
+        let placeholders = (0..content.len())
+            .filter(|&i| matches!(&content[i], Inline::Field(f) if f.instruction.is_empty()));
+        for (inline, (_, name, function)) in placeholders.zip(marks) {
+            pending.push(Pending {
+                draft,
+                inline,
+                name,
+                last: function == "last-mark",
+                function,
+                element: element.clone(),
+            });
+        }
+        let signature = Signature::new(&run, &paragraph, &cx.defaults);
+        let base = match part {
+            "header" => "Header",
+            _ => "Footer",
+        };
+        let id = cx
+            .styles
+            .paragraph(StyleSource::Named(base.into()), signature, 0, None);
+        cx.drafts.push(Draft {
+            style: id,
+            format: ParagraphFormat::default(),
+            items: content.into_iter().map(Item::Inline).collect(),
+        });
+        draft
+    });
+    cx.furniture_looks.push((key, draft));
+    draft
+}
+
+/// Trims furniture as Folio prints it, where text beside a function that
+/// prints nothing is not printed at the edge of the line, and drops empty
+/// runs. Whether nothing is left.
+fn tidy(content: &mut Vec<Inline>) -> bool {
     if let Some(Inline::Run(run)) = content.first_mut() {
         run.text = run.text.trim_start().to_owned();
     }
@@ -461,119 +600,81 @@ fn furniture(cx: &mut Cx<'_>, part: &str, style: &ComputedStyle, page: u32) -> V
         run.text = run.text.trim_end().to_owned();
     }
     content.retain(|inline| !matches!(inline, Inline::Run(run) if run.text.is_empty()));
-    if content.is_empty() {
-        return Vec::new();
-    }
-    let style = furniture_style(cx, part, style);
-    vec![Paragraph {
-        content,
-        ..Paragraph::new(style)
-    }]
+    content.is_empty()
 }
 
-/// The id of the paragraph style of a header or footer: `Header`, or
-/// `Header 2` and on for a header that looks otherwise.
-fn furniture_style(cx: &mut Cx<'_>, part: &str, style: &ComputedStyle) -> String {
-    let run = styles::run_format(cx.props, style, &cx.refs);
-    let paragraph = styles::paragraph_format(cx.props, style);
-    let base = match part {
-        "header" => "Header",
-        _ => "Footer",
-    };
-    let name = match cx
-        .furniture_looks
-        .iter()
-        .find(|(p, r, f, _)| *p == base && *r == run && *f == paragraph)
-    {
-        Some((.., name)) => name.clone(),
-        None => {
-            // A name no style of the body has, such as one an `export-name`
-            // gives, so that the furniture's look stays its own.
-            let taken = |name: &str| {
-                cx.furniture_looks.iter().any(|(.., n)| n == name)
-                    || cx.styles.styles.iter().any(|s| s.name == name)
-            };
-            let name = (1..)
-                .map(|n| match n {
-                    1 => base.to_owned(),
-                    n => format!("{base} {n}"),
-                })
-                .find(|name| !taken(name))
-                .expect("some name is free");
-            cx.furniture_looks
-                .push((base, run.clone(), paragraph.clone(), name.clone()));
-            name
-        }
-    };
-    cx.styles.id(
-        &StyleSource::Named(name),
-        &cx.defaults,
-        || run,
-        || paragraph,
-    )
+/// The paragraph of a block of the body.
+fn paragraph_of(block: &Block) -> &Paragraph {
+    match block {
+        Block::Paragraph(paragraph) => paragraph,
+    }
 }
 
 /// The `STYLEREF` field that prints the first or last running mark of
 /// element `name` on the page: where the first paragraphs of the blocks
-/// that set its marks share a style that no other paragraph has. `None`
-/// where they do not, or no block sets one.
-fn style_ref(cx: &mut Cx<'_>, name: &str, last: bool) -> Option<Field> {
+/// that set its marks share a style that no other paragraph of the body
+/// has. `None` where they do not, or no block sets one.
+fn style_ref(
+    cx: &Cx<'_>,
+    body: &[Block],
+    styles: &[ParagraphStyle],
+    name: &str,
+    last: bool,
+) -> Option<Field> {
+    let blocks = &cx.sections.block_of;
     let firsts: Vec<usize> = cx
         .sections
         .marks
         .iter()
         .filter(|(block, ..)| is_of(block, name))
-        .map(|(_, from, _)| *from)
+        .filter_map(|(_, from, _)| blocks.get(*from).copied())
+        .filter(|&b| b < body.len())
         .collect();
-    let first = *firsts.first()?;
-    let style = cx.drafts[first].style.clone();
+    let first = paragraph_of(&body[*firsts.first()?]);
+    let style = &first.style;
     // Body text is never a mark's alone.
-    if style == "Normal" || firsts.iter().any(|&d| cx.drafts[d].style != style) {
+    if style == "Normal"
+        || firsts
+            .iter()
+            .any(|&b| paragraph_of(&body[b]).style != *style)
+    {
         return None;
     }
-    let only_marks = cx
-        .drafts
+    let only_marks = body
         .iter()
         .enumerate()
-        .all(|(i, d)| d.style != style || firsts.contains(&i));
+        .all(|(i, b)| paragraph_of(b).style != *style || firsts.contains(&i));
     if !only_marks {
         return None;
     }
-    let style_name = cx
-        .styles
-        .styles
+    let style_name = styles
         .iter()
-        .find(|s| s.id == style)
+        .find(|s| s.id == *style)
         .map(|s| s.name.clone())
-        .or_else(|| BuiltinStyle::from_id(&style).map(BuiltinStyle::name))
+        .or_else(|| BuiltinStyle::from_id(style).map(BuiltinStyle::name))
         // A field's argument cannot hold a quotation mark.
         .filter(|name| !name.contains('"'))?;
     // The first mark's text, which Word shows until it updates the field.
     let mut result = String::new();
     let mut provenance: Option<ProvenanceId> = None;
-    for item in &cx.drafts[first].items {
-        if let Item::Inline(Inline::Run(run)) = item {
+    for inline in &first.content {
+        if let Inline::Run(run) = inline {
             result.push_str(&run.text);
             provenance.get_or_insert(run.provenance);
         }
     }
-    let provenance = match provenance {
-        Some(p) => p,
-        None => {
-            let root = &cx.collected.root;
-            cx.id(root.span, root.location)
-        }
-    };
     let switch = if last { " \\l" } else { "" };
     Some(Field {
         instruction: format!("STYLEREF \"{style_name}\"{switch}"),
         result: result.trim().to_owned(),
         format: RunFormat::default(),
-        provenance,
+        provenance: provenance?,
     })
 }
 
-/// The looks of headers and footers given a style so far, in order:
-/// whether a header or a footer, its text and paragraph formatting, and
-/// its style's name.
-pub(super) type Looks = Vec<(&'static str, RunFormat, ParagraphFormat, String)>;
+/// The furniture drafts made so far, by their content, look and page
+/// number: each its draft, or `None` where it prints nothing.
+pub(super) type Looks = Vec<(
+    (&'static str, Value, RunFormat, ParagraphFormat, u32),
+    Option<usize>,
+)>;
