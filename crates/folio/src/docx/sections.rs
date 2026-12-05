@@ -28,7 +28,6 @@
 
 use ecow::EcoString;
 use folio_component::{Abs, Value};
-use folio_core::db::{Build, Db};
 use folio_core::layout::PageMaster;
 use folio_core::style::{ComputedStyle, MasterStyle, Styled};
 use folio_core::text::TextBlock;
@@ -43,7 +42,7 @@ use super::styles::{self, StyleSource, twips};
 use super::{Cx, warn_unsupported};
 
 /// The page of the document's own master: its size and margins.
-pub(super) fn page_setup(_db: &dyn Db, _build: Build<'_>, styled: &Styled) -> PageSetup {
+pub(super) fn page_setup(styled: &Styled) -> PageSetup {
     let props = &*styled.properties;
     let style = styled.master(None, false, false);
     setup(&PageMaster::of(&style.page, props), style, styled)
@@ -236,6 +235,10 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
         if PageMaster::of(&left.page, props) != master {
             omit_page(cx, &left.page, &right.page, props, &label(":left"));
         }
+        // Word mirrors the margins of every section or of none.
+        if value(&right.page, "sides") != value(&default.page, "sides") {
+            omit(cx, "sides", &label(""));
+        }
         let mut section = Section {
             page: setup(&master, right, styled),
             start: plan.start,
@@ -349,16 +352,15 @@ fn plans(changes: &[(usize, Option<EcoString>, Option<SectionStart>)]) -> Vec<Pl
 
 /// Gives the made sections their first blocks in the body, from the
 /// drafts they start at.
-pub(super) fn finish(cx: &Cx<'_>, made: Made) -> Vec<Section> {
+pub(super) fn finish(cx: &Cx<'_>, made: Made, body: usize) -> Vec<Section> {
     let blocks = &cx.sections.block_of;
-    let end = blocks.last().copied().unwrap_or(0);
     made.sections
         .into_iter()
         .map(|mut section| {
             section.from = match blocks.get(section.from) {
                 Some(&block) => block,
                 // After the last draft: at the end of the body.
-                None => end + usize::from(!blocks.is_empty()),
+                None => body,
             };
             section
         })
@@ -478,20 +480,30 @@ fn furniture_style(cx: &mut Cx<'_>, part: &str, style: &ComputedStyle) -> String
         "header" => "Header",
         _ => "Footer",
     };
-    let looks = &mut cx.furniture_looks;
-    let n = match looks
+    let name = match cx
+        .furniture_looks
         .iter()
-        .position(|(p, r, f)| *p == base && *r == run && *f == paragraph)
+        .find(|(p, r, f, _)| *p == base && *r == run && *f == paragraph)
     {
-        Some(at) => looks[..=at].iter().filter(|(p, ..)| *p == base).count(),
+        Some((.., name)) => name.clone(),
         None => {
-            looks.push((base, run.clone(), paragraph.clone()));
-            looks.iter().filter(|(p, ..)| *p == base).count()
+            // A name no style of the body has, such as one an `export-name`
+            // gives, so that the furniture's look stays its own.
+            let taken = |name: &str| {
+                cx.furniture_looks.iter().any(|(.., n)| n == name)
+                    || cx.styles.styles.iter().any(|s| s.name == name)
+            };
+            let name = (1..)
+                .map(|n| match n {
+                    1 => base.to_owned(),
+                    n => format!("{base} {n}"),
+                })
+                .find(|name| !taken(name))
+                .expect("some name is free");
+            cx.furniture_looks
+                .push((base, run.clone(), paragraph.clone(), name.clone()));
+            name
         }
-    };
-    let name = match n {
-        1 => base.to_owned(),
-        n => format!("{base} {n}"),
     };
     cx.styles.id(
         &StyleSource::Named(name),
@@ -533,7 +545,9 @@ fn style_ref(cx: &mut Cx<'_>, name: &str, last: bool) -> Option<Field> {
         .iter()
         .find(|s| s.id == style)
         .map(|s| s.name.clone())
-        .or_else(|| BuiltinStyle::from_id(&style).map(BuiltinStyle::name))?;
+        .or_else(|| BuiltinStyle::from_id(&style).map(BuiltinStyle::name))
+        // A field's argument cannot hold a quotation mark.
+        .filter(|name| !name.contains('"'))?;
     // The first mark's text, which Word shows until it updates the field.
     let mut result = String::new();
     let mut provenance: Option<ProvenanceId> = None;
@@ -560,5 +574,6 @@ fn style_ref(cx: &mut Cx<'_>, name: &str, last: bool) -> Option<Field> {
 }
 
 /// The looks of headers and footers given a style so far, in order:
-/// whether a header or a footer, and its text and paragraph formatting.
-pub(super) type Looks = Vec<(&'static str, RunFormat, ParagraphFormat)>;
+/// whether a header or a footer, its text and paragraph formatting, and
+/// its style's name.
+pub(super) type Looks = Vec<(&'static str, RunFormat, ParagraphFormat, String)>;

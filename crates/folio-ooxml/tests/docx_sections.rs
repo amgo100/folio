@@ -222,3 +222,31 @@ fn settings_mirror_margins_and_give_even_headers() {
         "{document}"
     );
 }
+
+#[test]
+fn a_first_section_taken_over_keeps_its_first_page() {
+    let docx = document(vec![
+        Section {
+            title_page: true,
+            headers: HeaderFooter {
+                default: vec![text("Running", 7)],
+                ..HeaderFooter::default()
+            },
+            ..section(0, PageSetup::default())
+        },
+        Section {
+            headers: HeaderFooter {
+                default: vec![text("Running", 7)],
+                ..HeaderFooter::default()
+            },
+            ..section(0, landscape())
+        },
+    ]);
+    let (parts, _) = parts(&docx);
+    let document = part(&parts, "word/document.xml");
+    assert!(document.contains("<w:titlePg/>"), "{document}");
+    assert!(
+        document.contains(r#"<w:headerReference w:type="first""#),
+        "{document}"
+    );
+}

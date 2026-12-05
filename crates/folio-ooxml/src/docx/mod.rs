@@ -312,14 +312,20 @@ impl Docx {
                 Some(_) if section.from >= blocks => {}
                 // The section before it holds nothing: it takes its place.
                 Some(last) if section.from <= last.from => {
-                    *last = Section {
+                    let first = last.from == 0;
+                    let mut taken = Section {
                         from: last.from,
-                        start: match last.from {
-                            0 => last.start,
-                            _ => section.start,
-                        },
+                        start: if first { last.start } else { section.start },
                         ..section.clone()
                     };
+                    // The document's first page keeps its own header and
+                    // footer.
+                    if first && last.title_page {
+                        taken.title_page = true;
+                        taken.headers.first = std::mem::take(&mut last.headers.first);
+                        taken.footers.first = std::mem::take(&mut last.footers.first);
+                    }
+                    *last = taken;
                 }
                 Some(_) => kept.push(section.clone()),
             }

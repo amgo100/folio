@@ -349,3 +349,29 @@ fn components_furniture_is_left_out_with_a_warning() {
     // The separator before what is left out is not printed at the edge.
     assert!(!footer.contains('\u{2003}'), "{footer}");
 }
+
+#[test]
+fn furniture_keeps_its_look_beside_an_export_name_of_its_name() {
+    let world = world(
+        "list { export-name: \"Footer\"; font-size: 14pt; }\n\
+         page footer { content: page-number(); font-size: 8pt; }\n",
+        "- An item.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let found = sections(part(&parts, "word/document.xml"));
+    let footer = referenced(&parts, found[0], "footerReference", "default");
+    let id = footer
+        .split("<w:pStyle w:val=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let styles = part(&parts, "word/styles.xml");
+    let style = styles
+        .split("<w:style ")
+        .find(|s| s.contains(&format!("w:styleId=\"{id}\"")))
+        .unwrap();
+    assert!(style.contains(r#"<w:sz w:val="16"/>"#), "{style}");
+}

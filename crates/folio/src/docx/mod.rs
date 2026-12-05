@@ -136,7 +136,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         },
     };
 
-    let page = sections::page_setup(db, build, styled);
+    let page = sections::page_setup(styled);
     let mut cx = Cx {
         db,
         build,
@@ -176,7 +176,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let made = sections::make(&mut cx, styled);
     let (body, exported) = body::finish(&mut cx);
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
-    let sections = sections::finish(&cx, made);
+    let sections = sections::finish(&cx, made, body.len());
     let (title, subject) = crate::pipeline::doc_metadata(db, build);
     let docx = Docx {
         theme,
