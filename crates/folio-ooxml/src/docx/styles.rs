@@ -708,8 +708,14 @@ mod tests {
         let mut key = ParagraphStyle::character("KeyTerm", "Key Term");
         key.run.bold = Some(true);
         key.run.style = Some("Ignored".into());
-        let xml =
-            String::from_utf8(write(&Defaults::default(), "en-GB", &[variant, key], &[])).unwrap();
+        let xml = String::from_utf8(write(
+            &Defaults::default(),
+            "en-GB",
+            &[variant, key],
+            &[],
+            &[],
+        ))
+        .unwrap();
         assert!(xml.contains(r#"<w:basedOn w:val="Question"/>"#), "{xml}");
         assert!(xml.contains(r#"<w:keepNext w:val="0"/>"#), "{xml}");
         assert!(xml.contains(r#"<w:outlineLvl w:val="9"/>"#), "{xml}");
