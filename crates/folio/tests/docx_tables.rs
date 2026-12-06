@@ -227,3 +227,23 @@ fn tables_side_by_side_are_kept_apart() {
         "{document}"
     );
 }
+
+#[test]
+fn a_cell_that_looks_otherwise_keeps_the_styles_other_sides() {
+    let world = world(
+        "grid > cell:first { border-left: 1pt solid #ff0000; }\n",
+        "#grid(column-tracks: 2, header-rows: 1)[\n| a | b |\n| c | d |\n]\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // Its own left side, and nothing that would remove the grid's rule
+    // above it or the header rule below it.
+    assert_eq!(document.matches("<w:tcBorders>").count(), 1, "{document}");
+    assert!(
+        document.contains(
+            r#"<w:tcBorders><w:left w:val="single" w:sz="8" w:space="0" w:color="FF0000"/></w:tcBorders>"#
+        ),
+        "{document}"
+    );
+    assert!(!document.contains(r#"w:val="nil""#), "{document}");
+}

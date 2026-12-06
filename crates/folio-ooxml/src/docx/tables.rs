@@ -37,7 +37,9 @@ impl LineStyle {
 /// A border of a table or cell.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub struct Line {
-    /// Its width in eighths of a point, from 2 to 96 as Word draws them.
+    /// Its width in eighths of a point, from 2 to 96 as Word draws them:
+    /// a thinner line is drawn a quarter of a point wide, the thinnest
+    /// Word draws.
     pub width: u32,
     /// Its colour.
     pub color: Rgb,

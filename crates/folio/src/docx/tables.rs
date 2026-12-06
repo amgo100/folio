@@ -274,10 +274,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let grid_box = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
     let grid_look = CellLook::of(&grid_box);
     let header_rows = layout.header_rows.min(rows);
-    let header_rule = match header_rows {
-        0 => None,
-        _ => value(props, &block.style, "header-rule").and_then(rule),
-    };
+    let header_rule = value(props, &block.style, "header-rule").and_then(rule);
     let look = Look {
         borders: TableBorders {
             top: grid_look.top.or(common.top),
@@ -290,9 +287,10 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         margins: common.margins,
         fill: grid_look.fill,
         cell_fill: common.fill,
-        // Below the first row in the style; below the last of several
-        // header rows, on its cells.
-        header_rule: header_rule.filter(|_| header_rows == 1),
+        // Below the first row in the style, which applies it only where
+        // the first row is a header row; below the last of several header
+        // rows, on its cells.
+        header_rule: header_rule.filter(|_| header_rows <= 1),
     };
     let name = super::styles::export_name(props, &block.style)
         .unwrap_or_else(|| block.element.name.to_string());
@@ -320,6 +318,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         Some(Value::Bool(true))
     );
     let mut rows_out = Vec::with_capacity(rows);
+    let mut header_rule_direct = false;
     let (width, depth) = (cx.width, cx.depth);
     for (r, owners) in owner.iter().enumerate() {
         let mut row = RowDraft {
@@ -352,21 +351,19 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 .iter()
                 .fold(Abs::zero(), |a, b| a + *b);
             let mut format = CellFormat::default();
-            let mut borders = CellBorders::default();
+            let mut borders;
             let mut direct = Vec::new();
-            if (
-                cell_look.top,
-                cell_look.left,
-                cell_look.bottom,
-                cell_look.right,
-            ) != (common.top, common.left, common.bottom, common.right)
-            {
-                borders = CellBorders {
-                    top: Some(cell_look.top),
-                    left: Some(cell_look.left),
-                    bottom: Some(cell_look.bottom),
-                    right: Some(cell_look.right),
-                };
+            // Only the sides that differ from the look the style gives: the
+            // others keep the style's, the table's outer borders and the
+            // header rule among them.
+            let side = |own: Option<Line>, shared: Option<Line>| (own != shared).then_some(own);
+            borders = CellBorders {
+                top: side(cell_look.top, common.top),
+                left: side(cell_look.left, common.left),
+                bottom: side(cell_look.bottom, common.bottom),
+                right: side(cell_look.right, common.right),
+            };
+            if borders != CellBorders::default() {
                 direct.push("border");
             }
             // The rule below the last of several header rows.
@@ -376,7 +373,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 && borders.bottom.flatten() != Some(rule)
             {
                 borders.bottom = Some(Some(rule));
-                direct.push("header-rule");
+                header_rule_direct = true;
             }
             if borders != CellBorders::default() {
                 format.borders = Some(borders);
@@ -435,6 +432,12 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             c += span;
         }
         rows_out.push(row);
+    }
+    // The rule below the last of several header rows is the grid's,
+    // formatted directly on that row's cells.
+    if header_rule_direct {
+        let id = cx.id(block.span, block.location);
+        cx.report_direct("header-rule", block, DirectReason::NoStyleEquivalent, id);
     }
     cx.tables.drafts[index] = Some(TableDraft {
         name,
@@ -510,7 +513,9 @@ fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
         .unwrap_or(1);
     let columns = given.max(asked).clamp(1, MAX_TRACKS);
     let (places, rows) = folio_core::layout::place(&specs, columns);
-    let each = cx.width / columns as f64;
+    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let inside = (cx.width - boxed.padding.left - boxed.padding.right).max(Abs::pt(1.0));
+    let each = inside / columns as f64;
     let header_rows = match &block.table {
         Some(TableRole::Grid { header_rows }) => *header_rows,
         _ => 0,
