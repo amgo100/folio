@@ -166,14 +166,17 @@ impl<'a> Cx<'a> {
         // The generic export of a render template (SPEC §5.3), where it is
         // not the element's text, in place of what the block holds; a
         // float so written is anchored as any other.
-        let exported = own && super::templates::export(self, block);
-        let item = own && !exported && super::numbering::is_item(block);
+        let exported = match own {
+            true => super::templates::export(self, block),
+            false => None,
+        };
+        let item = own && exported.is_none() && super::numbering::is_item(block);
         if item {
             self.depth = self.depth.saturating_add(1);
         }
         let children = match exported {
-            true => &[][..],
-            false => &block.children[..],
+            Some(_) => &[][..],
+            None => &block.children[..],
         };
         for child in children {
             match child {
@@ -190,8 +193,9 @@ impl<'a> Cx<'a> {
             self.depth = self.depth.saturating_sub(1);
         }
         // A display formula of the block: a picture of its box, centred.
+        // A picture of the element shows it already.
         if own
-            && !exported
+            && exported != Some(super::templates::Exported::Picture)
             && let Some(math) = self
                 .collected
                 .maths

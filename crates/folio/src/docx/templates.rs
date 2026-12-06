@@ -59,7 +59,7 @@ pub(super) struct State {
     /// The elements whose fallback to a picture has been reported.
     warned: HashSet<QualifiedName>,
     /// The elements whose dashed frame has been reported.
-    dashed: HashSet<Location>,
+    dashed: HashSet<QualifiedName>,
 }
 
 /// The paragraph style a component's output takes in `owner`, as the
@@ -222,13 +222,13 @@ fn inline_items(
 /// and a body. Returns whether it wrote the block; the caller writes it as
 /// any other block otherwise, its template's grids and rules through
 /// [`part`].
-pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
+pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> Option<Exported> {
     let class = match cx.mappings.and_then(|m| m.get(&block.location)) {
         Some(Mapping::Template(class)) => Some(class),
         // An element the core defines, which has no mapping: its
         // template's pieces tell how it exports.
         None => None,
-        Some(_) => return false,
+        Some(_) => return None,
     };
     if class == Some(ExportClass::Graphic) {
         // The table's own export of graphic primitives (SPEC §5.3), not a
@@ -240,7 +240,7 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
             at: Some(provenance),
         });
         picture(cx, block);
-        return true;
+        return Some(Exported::Picture);
     }
     if nested(block, block.span, false) {
         if cx.templates.warned.insert(block.element.clone()) {
@@ -269,7 +269,7 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
             at: Some(provenance),
         });
         picture(cx, block);
-        return true;
+        return Some(Exported::Picture);
     }
     // Only a template of a header and a body has a header to frame: in
     // others, a part of that name is a content field the template places.
@@ -299,15 +299,23 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
         }
     }
     if class != Some(ExportClass::HeaderBody) {
-        return false;
+        return None;
     }
-    match template_header(block).filter(|h| !h.children.is_empty()) {
-        Some(header) => {
-            super::tables::framed(cx, block, header);
-            true
-        }
-        None => false,
-    }
+    let header = template_header(block).filter(|h| !h.children.is_empty())?;
+    // A float in a table's cell stays in the flow.
+    cx.render.floats.open += 1;
+    super::tables::framed(cx, block, header);
+    cx.render.floats.open -= 1;
+    Some(Exported::Table)
+}
+
+/// How [`export`] wrote an element's block.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(super) enum Exported {
+    /// As a picture of it, which shows all it holds.
+    Picture,
+    /// As a one-cell table of what its template places.
+    Table,
 }
 
 /// The frame and fill of the paragraphs written now, as a template of
@@ -386,7 +394,7 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
             .iter()
             .any(|s| s.as_ref().is_some_and(|s| s.dash.is_some()))
         {
-            dashed = Some((element.location, block.element.to_string()));
+            dashed = Some((element.element.clone(), block.element.to_string()));
         }
         if borders != ParagraphBorders::default() {
             format.borders = Some(borders);
@@ -397,8 +405,8 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         break;
     }
     // Once an element.
-    if let Some((location, element)) = dashed
-        && cx.templates.dashed.insert(location)
+    if let Some((name, element)) = dashed
+        && cx.templates.dashed.insert(name)
     {
         cx.omitted.push(folio_ooxml::docx::Omitted {
             property: "border-style".into(),
@@ -452,7 +460,9 @@ pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             TextFlow::Block(part) => cx.block(part),
             TextFlow::Paragraph(index) => {
                 let paragraph = &cx.collected.paragraphs[*index];
+                cx.render.floats.next = Some(*index);
                 cx.paragraph(paragraph);
+                cx.render.floats.next = None;
             }
         }
     }
@@ -492,7 +502,10 @@ pub(super) fn part<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
         return false;
     }
     if let Some(TableRole::Grid { .. }) = block.table {
+        // A float in a table's cell stays in the flow.
+        cx.render.floats.open += 1;
         super::tables::grid(cx, block);
+        cx.render.floats.open -= 1;
         return true;
     }
     if name.as_str() == "rule" && block.children.is_empty() {

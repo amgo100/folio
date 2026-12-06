@@ -722,3 +722,20 @@ fn a_framed_float_is_anchored() {
     assert!(anchored.contains("<w:tbl>"), "{anchored}");
     assert_eq!(text(anchored), "ForcesPairs of forces.");
 }
+
+/// A float in a cell of a template's grid stays in the cell, as one in a
+/// grid element's cell does.
+#[test]
+fn a_float_in_a_template_grid_stays_in_its_cell() {
+    let (document, _, _) = compile(&world(
+        "aside { placement: top; }\n\
+         render pair { body: grid(field(x), slot(), columns: 2); }\n",
+        "#element aside() { kind: float\n body: blocks }\n\n\
+         #element pair(x: str) { kind: block\n body: blocks }\n\n\
+         Before.\n\n#pair(x: \"Left\")[Right.\n\n#aside[Aside.]]\n\nAfter.\n",
+    ));
+    assert!(!document.contains("<wp:anchor"), "{document}");
+    let blocks = top_level(&document);
+    let table = blocks.iter().find(|b| b.starts_with("<w:tbl>")).unwrap();
+    assert_eq!(text(table), "LeftRight.Aside.", "{table}");
+}
