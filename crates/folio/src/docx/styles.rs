@@ -35,8 +35,8 @@ use folio_component::{Abs, Location, Name, Value};
 use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::{TableRole, TextBlock};
 use folio_ooxml::docx::{
-    Align, BuiltinStyle, Color, Defaults, FontRef, ParagraphFormat, ParagraphStyle, RunFormat,
-    VertAlign,
+    Align, BuiltinStyle, Color, Defaults, FontRef, ParagraphBorders, ParagraphFormat,
+    ParagraphStyle, RunFormat, VertAlign,
 };
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::{ColorSlot, Rgb};
@@ -852,18 +852,28 @@ impl Styles {
             // A signature that starts a page is the main one only where no
             // other is, so that a style based on the main one, and the
             // pictures and formulas written in `Normal`, do not start one.
+            // Nor is a framed or filled one (a template's frame, SPEC
+            // §5.3) where another is not, so that the frame stays on its
+            // own paragraphs.
             let signatures_ref = &signatures;
-            let voters = |breaks: bool| {
+            let voters = |breaks: bool, framed: bool| {
                 uses.iter()
                     .filter(move |&&i| {
                         let used = &self.paragraphs[i];
-                        let starts = signatures_ref[i].paragraph.page_break_before == Some(true);
-                        used.mask == 0 && !used.exact && starts == breaks
+                        let paragraph = &signatures_ref[i].paragraph;
+                        let starts = paragraph.page_break_before == Some(true);
+                        let frame = paragraph
+                            .borders
+                            .is_some_and(|b| b != ParagraphBorders::default())
+                            || paragraph.shading.flatten().is_some();
+                        used.mask == 0 && !used.exact && starts == breaks && frame == framed
                     })
                     .map(move |&i| &signatures_ref[i])
             };
-            let main = most_common(voters(false))
-                .or_else(|| most_common(voters(true)))
+            let main = most_common(voters(false, false))
+                .or_else(|| most_common(voters(false, true)))
+                .or_else(|| most_common(voters(true, false)))
+                .or_else(|| most_common(voters(true, true)))
                 .unwrap_or(&signatures[uses[0]])
                 .clone();
             let first = groups.len();
@@ -876,6 +886,8 @@ impl Styles {
                     paragraph.keep_next = Some(false);
                     paragraph.keep_lines = Some(false);
                     paragraph.page_break_before = Some(false);
+                    paragraph.borders = Some(ParagraphBorders::default());
+                    paragraph.shading = Some(None);
                 }
                 let signature = signatures[i].masked(self.paragraphs[i].mask, &main);
                 paragraph_group[i] = group_of(&mut groups, first, source, signature, &main);

@@ -622,3 +622,48 @@ fn a_frame_goes_on_past_a_rule_and_stops_at_a_table() {
     }
     assert!(!table.contains("<w:pBdr>"), "{table}");
 }
+
+/// A frame stays on its own paragraphs: `Normal` is not framed even when
+/// most paragraphs are, and nor are the lines kept at an exact height.
+#[test]
+fn normal_is_not_framed_by_most_paragraphs() {
+    let (document, styles, _) = compile(&world(
+        "callout { border: 1pt solid #000000; background: #eeeeee; }\n\
+         render callout { body: box(slot()); }\n",
+        "#element callout() { kind: block\n body: blocks }\n\n\
+         Plain.\n\n#callout[One.\n\nTwo.\n\nThree.]\n",
+    ));
+    let normal = style_of(&styles, "Normal");
+    assert!(!normal.contains("<w:pBdr>"), "{normal}");
+    assert!(!normal.contains("w:fill=\"EEEEEE\""), "{normal}");
+    let blocks = top_level(&document);
+    let one = blocks.iter().find(|b| text(b) == "One.").unwrap();
+    let framed = style_of(&styles, paragraph_styles(one)[0]);
+    assert!(framed.contains("<w:pBdr>"), "{framed}");
+}
+
+/// A rule in a box framed on every side does not take the frame, which
+/// Word would draw as boxes of their own; a header-and-body element whose
+/// header is hidden is framed as a block.
+#[test]
+fn a_closed_frame_leaves_its_rule_and_a_hidden_header_its_block() {
+    let (document, styles, _) = compile(&world(
+        "note { border: 0.5pt solid #000000; }\nnote > header { display: none; }\n\
+         render note { header: strong(\"Note\"); body: slot(a) rule(0.4pt) slot(b); }\n",
+        "#element note() { kind: block\n body: slots(a: blocks, b: blocks) }\n\n\
+         Plain.\n\nMore plain.\n\nAnd more.\n\n#note[#a[Above.] #b[Below.]]\n",
+    ));
+    assert!(!document.contains("<w:tbl>"), "{document}");
+    let blocks = top_level(&document);
+    let rule = blocks
+        .iter()
+        .find(|b| text(b).is_empty() && b.contains("<w:pBdr>"))
+        .unwrap_or_else(|| panic!("no rule: {blocks:#?}"));
+    assert!(!rule.contains("<w:left"), "{rule}");
+    let above = blocks.iter().find(|b| text(b) == "Above.").unwrap();
+    let framed = style_of(&styles, paragraph_styles(above)[0]);
+    assert!(
+        framed.contains(r#"<w:top w:val="single" w:sz="4""#),
+        "{framed}"
+    );
+}

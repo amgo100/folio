@@ -59,6 +59,8 @@ pub(super) struct State {
     alts: Option<HashMap<Location, EcoString>>,
     /// The elements whose fallback to a picture has been reported.
     warned: HashSet<QualifiedName>,
+    /// The elements whose dashed frame has been reported.
+    dashed: HashSet<Location>,
     /// The boxes of each element instance, one for each page that shows
     /// part of it, read from the last layout pass when the first picture
     /// is made ([`boxes`]).
@@ -313,8 +315,9 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         if block.part.is_none()
             && matches!(
                 cx.mappings.and_then(|m| m.get(&block.location)),
-                Some(Mapping::Template(c)) if c != ExportClass::Block
+                Some(Mapping::Template(_))
             )
+            && !framed_as_block(cx, block)
         {
             break;
         }
@@ -330,10 +333,7 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         else {
             continue;
         };
-        if !matches!(
-            cx.mappings.and_then(|m| m.get(&element.location)),
-            Some(Mapping::Template(ExportClass::Block))
-        ) {
+        if !framed_as_block(cx, element) {
             continue;
         }
         let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
@@ -373,7 +373,7 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
             .iter()
             .any(|s| s.as_ref().is_some_and(|s| s.dash.is_some()))
         {
-            dashed = Some(block.element.to_string());
+            dashed = Some((element.location, block.element.to_string()));
         }
         if borders != ParagraphBorders::default() {
             format.borders = Some(borders);
@@ -383,12 +383,29 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         }
         break;
     }
-    if let Some(element) = dashed {
+    // Once an element.
+    if let Some((location, element)) = dashed
+        && cx.templates.dashed.insert(location)
+    {
         cx.omitted.push(folio_ooxml::docx::Omitted {
             property: "border-style".into(),
             element,
             at: None,
         });
+    }
+}
+
+/// Whether an element's own block is exported as a template of block
+/// properties only: one of that class, or one of a header and a body whose
+/// header hiding emptied, which is no table ([`export`]).
+fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
+    match cx.mappings.and_then(|m| m.get(&element.location)) {
+        Some(Mapping::Template(ExportClass::Block)) => true,
+        Some(Mapping::Template(ExportClass::HeaderBody)) => !element.children.iter().any(|child| {
+            matches!(child, TextFlow::Block(part)
+                    if is_header(part, element.span) && !part.children.is_empty())
+        }),
+        _ => false,
     }
 }
 
@@ -501,9 +518,18 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     };
     // In a framed element, the frame's sides and fill go on past the
     // rule, which is the bottom of its paragraph.
+    // Only a frame without a top or bottom: Word draws a frame of
+    // paragraphs whose borders differ as several, each closed.
     frame(cx, &mut format);
-    if let Some(borders) = &mut format.borders {
-        borders.bottom = Some(FrameSide { border, space: 1 });
+    match &mut format.borders {
+        Some(borders) if borders.top.is_none() && borders.bottom.is_none() => {
+            borders.bottom = Some(FrameSide { border, space: 1 });
+        }
+        Some(_) => {
+            format.borders = None;
+            format.shading = None;
+        }
+        None => {}
     }
     cx.drafts.push(Draft {
         style: "Normal".into(),
