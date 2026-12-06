@@ -2273,7 +2273,7 @@ fn nested_markers_beside_a_display_are_each_items_label() {
 #[test]
 fn floats_keep_their_figures_in_document_order() {
     let world = project(&corpus().join("floats"));
-    let (pdf, diagnostics) = build(&world);
+    let (pdf, diagnostics) = build_variant(&world, Some(&Name::new("floats").unwrap()));
     assert!(
         diagnostics.iter().all(|d| d.severity != Severity::Error),
         "{diagnostics:#?}"

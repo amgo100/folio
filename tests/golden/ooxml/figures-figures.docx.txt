@@ -1,0 +1,1469 @@
+== [Content_Types].xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default ContentType="image/jpeg" Extension="jpeg"/>
+  <Default ContentType="image/png" Extension="png"/>
+  <Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/>
+  <Default ContentType="image/svg+xml" Extension="svg"/>
+  <Default ContentType="application/xml" Extension="xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" PartName="/word/document.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-package.core-properties+xml" PartName="/docProps/core.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+</Types>
+== _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="word/document.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+  <Relationship Id="rId2" Target="docProps/core.xml" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>
+</Relationships>
+== word/document.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Title"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Figures in the flow</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Waves on a string</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A transverse wave on a string is drawn below as a graph of displacement against distance (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">). Its amplitude is the height of a crest above the axis.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="2286000" cy="1143000"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="A sine wave over one and a half wavelengths, drawn on two axes" id="1" name="Picture 1"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="A sine wave over one and a half wavelengths, drawn on two axes" id="1" name="Picture 1"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId4"/>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="2286000" cy="1143000"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Figure 1: A displacement–distance graph</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The circuit in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> is drawn as an SVG file, so it stays sharp at any zoom; the field in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 5</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> comes from a PDF file.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="3672000" cy="1836000"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="A cell, a resistor and a lamp in series" id="2" name="Picture 2"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="A cell, a resistor and a lamp in series" id="2" name="Picture 2"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId5">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId6"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="3672000" cy="1836000"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Figure 2: A series circuit</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The forces on a block on a ramp are drawn in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 3</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, with a shadow under the block and arrowheads that follow their lines.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The label in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 4</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> is set in a colour font that the project keeps in its </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Source Code Pro" w:cs="Source Code Pro" w:eastAsia="Source Code Pro" w:hAnsi="Source Code Pro"/>
+          <w:sz w:val="20"/>
+          <w:szCs w:val="20"/>
+        </w:rPr>
+        <w:t xml:space="preserve">fonts</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> directory; its letters are turned, skewed and shaded in the font itself.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Colour swatches from a printer’s PDF keep their calibrated colours, spot colours and blends (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 6</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">).</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="139700" distL="0" distR="0" distT="139700" layoutInCell="1" locked="0" relativeHeight="251658243" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="6120000" cy="3287673"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapTopAndBottom/>
+                <wp:docPr descr="" id="3" name="figure"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="6120000" cy="3287673"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:drawing>
+                                <wp:inline distB="0" distL="0" distR="0" distT="0">
+                                  <wp:extent cx="4284000" cy="2856000"/>
+                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                                  <wp:docPr descr="A block on a ramp, with its weight straight down, the normal force perpendicular to the ramp and the component of the weight down the slope" id="4" name="Picture 4"/>
+                                  <wp:cNvGraphicFramePr>
+                                    <a:graphicFrameLocks noChangeAspect="1"/>
+                                  </wp:cNvGraphicFramePr>
+                                  <a:graphic>
+                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                      <pic:pic>
+                                        <pic:nvPicPr>
+                                          <pic:cNvPr descr="A block on a ramp, with its weight straight down, the normal force perpendicular to the ramp and the component of the weight down the slope" id="4" name="Picture 4"/>
+                                          <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                          <a:blip r:embed="rId7">
+                                            <a:extLst>
+                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                                              </a:ext>
+                                            </a:extLst>
+                                          </a:blip>
+                                          <a:stretch>
+                                            <a:fillRect/>
+                                          </a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                          <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="4284000" cy="2856000"/>
+                                          </a:xfrm>
+                                          <a:prstGeom prst="rect">
+                                            <a:avLst/>
+                                          </a:prstGeom>
+                                        </pic:spPr>
+                                      </pic:pic>
+                                    </a:graphicData>
+                                  </a:graphic>
+                                </wp:inline>
+                              </w:drawing>
+                            </w:r>
+                          </w:p>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:t xml:space="preserve">Figure 3: Forces on a ramp</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="139700" distL="0" distR="0" distT="139700" layoutInCell="1" locked="0" relativeHeight="251658245" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="margin">
+                  <wp:posOffset>3427373</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="6120000" cy="1247673"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapTopAndBottom/>
+                <wp:docPr descr="" id="5" name="figure"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="6120000" cy="1247673"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:drawing>
+                                <wp:inline distB="0" distL="0" distR="0" distT="0">
+                                  <wp:extent cx="2448000" cy="816000"/>
+                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                                  <wp:docPr descr="A label reading COLR in coloured letters" id="6" name="Picture 6"/>
+                                  <wp:cNvGraphicFramePr>
+                                    <a:graphicFrameLocks noChangeAspect="1"/>
+                                  </wp:cNvGraphicFramePr>
+                                  <a:graphic>
+                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                      <pic:pic>
+                                        <pic:nvPicPr>
+                                          <pic:cNvPr descr="A label reading COLR in coloured letters" id="6" name="Picture 6"/>
+                                          <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                          <a:blip r:embed="rId9">
+                                            <a:extLst>
+                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
+                                              </a:ext>
+                                            </a:extLst>
+                                          </a:blip>
+                                          <a:stretch>
+                                            <a:fillRect/>
+                                          </a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                          <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="2448000" cy="816000"/>
+                                          </a:xfrm>
+                                          <a:prstGeom prst="rect">
+                                            <a:avLst/>
+                                          </a:prstGeom>
+                                        </pic:spPr>
+                                      </pic:pic>
+                                    </a:graphicData>
+                                  </a:graphic>
+                                </wp:inline>
+                              </w:drawing>
+                            </w:r>
+                          </w:p>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:t xml:space="preserve">Figure 4: A label in a colour font</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Pictures</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A photograph is kept as the JPEG it is:</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A photograph a phone stored on its side is shown upright, as its Exif orientation says:</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A photograph can be framed in an SVG drawing that embeds it; it is shown upright there too:</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Small pictures can stand in a line of text, such as a marker </w:t>
+      </w:r>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="101600" cy="101600"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="a red disc" id="7" name="Picture 7"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="a red disc" id="7" name="Picture 7"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId11">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId12"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="101600" cy="101600"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> or a spring </w:t>
+      </w:r>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="304800" cy="152400"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="a zigzag spring" id="8" name="Picture 8"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="a zigzag spring" id="8" name="Picture 8"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId13">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId14"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="304800" cy="152400"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> between words.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">To compare the spectrum with the trace:</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:ind w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(a) Find the brightest band of the spectrum.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:ind w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(b) Read its colour from the swatches:</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:ind w:left="720"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(i) match the band against each swatch in turn;</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+        <w:ind w:left="720"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(ii) note the swatch that matches it best.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+        <w:ind w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(c) Record the colour in the table.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="139700" distL="0" distR="0" distT="139700" layoutInCell="1" locked="0" relativeHeight="251658249" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="6120000" cy="1701673"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapTopAndBottom/>
+                <wp:docPr descr="" id="9" name="figure"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="6120000" cy="1701673"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:drawing>
+                                <wp:inline distB="0" distL="0" distR="0" distT="0">
+                                  <wp:extent cx="2540000" cy="1270000"/>
+                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                                  <wp:docPr descr="Field lines curving from a positive charge on the left to a negative charge on the right" id="10" name="Picture 10"/>
+                                  <wp:cNvGraphicFramePr>
+                                    <a:graphicFrameLocks noChangeAspect="1"/>
+                                  </wp:cNvGraphicFramePr>
+                                  <a:graphic>
+                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                      <pic:pic>
+                                        <pic:nvPicPr>
+                                          <pic:cNvPr descr="Field lines curving from a positive charge on the left to a negative charge on the right" id="10" name="Picture 10"/>
+                                          <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                          <a:blip r:embed="rId15">
+                                            <a:extLst>
+                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId16"/>
+                                              </a:ext>
+                                            </a:extLst>
+                                          </a:blip>
+                                          <a:stretch>
+                                            <a:fillRect/>
+                                          </a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                          <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="2540000" cy="1270000"/>
+                                          </a:xfrm>
+                                          <a:prstGeom prst="rect">
+                                            <a:avLst/>
+                                          </a:prstGeom>
+                                        </pic:spPr>
+                                      </pic:pic>
+                                    </a:graphicData>
+                                  </a:graphic>
+                                </wp:inline>
+                              </w:drawing>
+                            </w:r>
+                          </w:p>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:t xml:space="preserve">Figure 5: The field between two charges</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="139700" distL="0" distR="0" distT="139700" layoutInCell="1" locked="0" relativeHeight="251658251" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="margin">
+                  <wp:posOffset>1841373</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="6120000" cy="2879673"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapTopAndBottom/>
+                <wp:docPr descr="" id="11" name="figure"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="6120000" cy="2879673"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:drawing>
+                                <wp:inline distB="0" distL="0" distR="0" distT="0">
+                                  <wp:extent cx="4896000" cy="2448000"/>
+                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                                  <wp:docPr descr="Five colour swatches in calibrated colour, two swatches of a spot colour, and two colour blends, one through the spot colour and one from blue to yellow" id="12" name="Picture 12"/>
+                                  <wp:cNvGraphicFramePr>
+                                    <a:graphicFrameLocks noChangeAspect="1"/>
+                                  </wp:cNvGraphicFramePr>
+                                  <a:graphic>
+                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                      <pic:pic>
+                                        <pic:nvPicPr>
+                                          <pic:cNvPr descr="Five colour swatches in calibrated colour, two swatches of a spot colour, and two colour blends, one through the spot colour and one from blue to yellow" id="12" name="Picture 12"/>
+                                          <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                          <a:blip r:embed="rId17">
+                                            <a:extLst>
+                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId18"/>
+                                              </a:ext>
+                                            </a:extLst>
+                                          </a:blip>
+                                          <a:stretch>
+                                            <a:fillRect/>
+                                          </a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                          <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="4896000" cy="2448000"/>
+                                          </a:xfrm>
+                                          <a:prstGeom prst="rect">
+                                            <a:avLst/>
+                                          </a:prstGeom>
+                                        </pic:spPr>
+                                      </pic:pic>
+                                    </a:graphicData>
+                                  </a:graphic>
+                                </wp:inline>
+                              </w:drawing>
+                            </w:r>
+                          </w:p>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:t xml:space="preserve">Figure 6: Colour swatches and blends</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">If no swatch matches in part (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">ii</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">), repeat part (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">a</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">) with the next band. The bands are matched as described in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">part i</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, and the table of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">part c</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> lists the colours.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore/>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+      </w:pPr>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="139700" distL="0" distR="0" distT="139700" layoutInCell="1" locked="0" relativeHeight="251658253" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="6120000" cy="1511673"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapTopAndBottom/>
+                <wp:docPr descr="" id="13" name="figure"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="6120000" cy="1511673"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:drawing>
+                                <wp:inline distB="0" distL="0" distR="0" distT="0">
+                                  <wp:extent cx="1440000" cy="1080000"/>
+                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                                  <wp:docPr descr="A yellow disc on a blue and green gradient" id="14" name="Picture 14"/>
+                                  <wp:cNvGraphicFramePr>
+                                    <a:graphicFrameLocks noChangeAspect="1"/>
+                                  </wp:cNvGraphicFramePr>
+                                  <a:graphic>
+                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                      <pic:pic>
+                                        <pic:nvPicPr>
+                                          <pic:cNvPr descr="A yellow disc on a blue and green gradient" id="14" name="Picture 14"/>
+                                          <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                          <a:blip r:embed="rId19"/>
+                                          <a:stretch>
+                                            <a:fillRect/>
+                                          </a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                          <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="1440000" cy="1080000"/>
+                                          </a:xfrm>
+                                          <a:prstGeom prst="rect">
+                                            <a:avLst/>
+                                          </a:prstGeom>
+                                        </pic:spPr>
+                                      </pic:pic>
+                                    </a:graphicData>
+                                  </a:graphic>
+                                </wp:inline>
+                              </w:drawing>
+                            </w:r>
+                          </w:p>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:t xml:space="preserve">Figure 7: A photograph</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="139700" distL="0" distR="0" distT="139700" layoutInCell="1" locked="0" relativeHeight="251658255" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="margin">
+                  <wp:posOffset>1651373</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="6120000" cy="1871673"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapTopAndBottom/>
+                <wp:docPr descr="" id="15" name="figure"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="6120000" cy="1871673"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:drawing>
+                                <wp:inline distB="0" distL="0" distR="0" distT="0">
+                                  <wp:extent cx="1080000" cy="1440000"/>
+                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                                  <wp:docPr descr="The same photograph turned a quarter turn clockwise" id="16" name="Picture 16"/>
+                                  <wp:cNvGraphicFramePr>
+                                    <a:graphicFrameLocks noChangeAspect="1"/>
+                                  </wp:cNvGraphicFramePr>
+                                  <a:graphic>
+                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                      <pic:pic>
+                                        <pic:nvPicPr>
+                                          <pic:cNvPr descr="The same photograph turned a quarter turn clockwise" id="16" name="Picture 16"/>
+                                          <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                          <a:blip r:embed="rId20">
+                                            <a:extLst>
+                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId21"/>
+                                              </a:ext>
+                                            </a:extLst>
+                                          </a:blip>
+                                          <a:stretch>
+                                            <a:fillRect/>
+                                          </a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                          <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="1080000" cy="1440000"/>
+                                          </a:xfrm>
+                                          <a:prstGeom prst="rect">
+                                            <a:avLst/>
+                                          </a:prstGeom>
+                                        </pic:spPr>
+                                      </pic:pic>
+                                    </a:graphicData>
+                                  </a:graphic>
+                                </wp:inline>
+                              </w:drawing>
+                            </w:r>
+                          </w:p>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:t xml:space="preserve">Figure 8: A photograph turned</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="139700" distL="0" distR="0" distT="139700" layoutInCell="1" locked="0" relativeHeight="251658257" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="margin">
+                  <wp:posOffset>7424925</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="6120000" cy="1827076"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapTopAndBottom/>
+                <wp:docPr descr="" id="17" name="figure"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="6120000" cy="1827076"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:drawing>
+                                <wp:inline distB="0" distL="0" distR="0" distT="0">
+                                  <wp:extent cx="1080000" cy="1350000"/>
+                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                                  <wp:docPr descr="The same photograph upright, in a brown frame" id="18" name="Picture 18"/>
+                                  <wp:cNvGraphicFramePr>
+                                    <a:graphicFrameLocks noChangeAspect="1"/>
+                                  </wp:cNvGraphicFramePr>
+                                  <a:graphic>
+                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                      <pic:pic>
+                                        <pic:nvPicPr>
+                                          <pic:cNvPr descr="The same photograph upright, in a brown frame" id="18" name="Picture 18"/>
+                                          <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                          <a:blip r:embed="rId22">
+                                            <a:extLst>
+                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId23"/>
+                                              </a:ext>
+                                            </a:extLst>
+                                          </a:blip>
+                                          <a:stretch>
+                                            <a:fillRect/>
+                                          </a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                          <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="1080000" cy="1350000"/>
+                                          </a:xfrm>
+                                          <a:prstGeom prst="rect">
+                                            <a:avLst/>
+                                          </a:prstGeom>
+                                        </pic:spPr>
+                                      </pic:pic>
+                                    </a:graphicData>
+                                  </a:graphic>
+                                </wp:inline>
+                              </w:drawing>
+                            </w:r>
+                          </w:p>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:t xml:space="preserve">Figure 9: A photograph in a frame</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+    </w:p>
+    <w:sectPr>
+      <w:pgSz w:h="16838" w:w="11906"/>
+      <w:pgMar w:bottom="1134" w:footer="435" w:gutter="0" w:header="435" w:left="1134" w:right="1134" w:top="1134"/>
+    </w:sectPr>
+  </w:body>
+</w:document>
+== word/_rels/document.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
+  <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
+  <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId5" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId9" Target="media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId10" Target="media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId11" Target="media/image5.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId12" Target="media/image5.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId13" Target="media/image6.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId14" Target="media/image6.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId15" Target="media/image7.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId16" Target="media/image7.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId17" Target="media/image8.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId18" Target="media/image8.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId19" Target="media/image9.jpeg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId20" Target="media/image10.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId21" Target="media/image10.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId22" Target="media/image11.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId23" Target="media/image11.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Figures in the flow</dc:title>
+  <dc:subject>Images of every format, sized and captioned</dc:subject>
+</cp:coreProperties>
+== word/styles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
+        <w:sz w:val="22"/>
+        <w:szCs w:val="22"/>
+        <w:lang w:val="en-GB"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr>
+        <w:jc w:val="both"/>
+      </w:pPr>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="110" w:before="110"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
+    <w:name w:val="Default Paragraph Font"/>
+    <w:uiPriority w:val="1"/>
+    <w:semiHidden/>
+    <w:unhideWhenUsed/>
+  </w:style>
+  <w:style w:styleId="Title" w:type="paragraph">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="352" w:before="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="35"/>
+      <w:szCs w:val="35"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading1" w:type="paragraph">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="154" w:before="370"/>
+      <w:outlineLvl w:val="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="31"/>
+      <w:szCs w:val="31"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="220"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepLines/>
+      <w:spacing w:after="220" w:before="0"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+    <w:rPr>
+      <w:i/>
+      <w:iCs/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="44"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal5" w:type="paragraph">
+    <w:name w:val="Normal 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="44" w:before="44"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="44"/>
+    </w:pPr>
+  </w:style>
+</w:styles>
+== word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:defaultTabStop w:val="720"/>
+  <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:compat>
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
+  </w:compat>
+</w:settings>
+== word/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Folio">
+  <a:themeElements>
+    <a:clrScheme name="Folio">
+      <a:dk1>
+        <a:srgbClr val="000000"/>
+      </a:dk1>
+      <a:lt1>
+        <a:srgbClr val="FFFFFF"/>
+      </a:lt1>
+      <a:dk2>
+        <a:srgbClr val="44546A"/>
+      </a:dk2>
+      <a:lt2>
+        <a:srgbClr val="E7E6E6"/>
+      </a:lt2>
+      <a:accent1>
+        <a:srgbClr val="4472C4"/>
+      </a:accent1>
+      <a:accent2>
+        <a:srgbClr val="ED7D31"/>
+      </a:accent2>
+      <a:accent3>
+        <a:srgbClr val="A5A5A5"/>
+      </a:accent3>
+      <a:accent4>
+        <a:srgbClr val="FFC000"/>
+      </a:accent4>
+      <a:accent5>
+        <a:srgbClr val="5B9BD5"/>
+      </a:accent5>
+      <a:accent6>
+        <a:srgbClr val="70AD47"/>
+      </a:accent6>
+      <a:hlink>
+        <a:srgbClr val="0563C1"/>
+      </a:hlink>
+      <a:folHlink>
+        <a:srgbClr val="954F72"/>
+      </a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Folio">
+      <a:majorFont>
+        <a:latin typeface="New Computer Modern"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:majorFont>
+      <a:minorFont>
+        <a:latin typeface="New Computer Modern"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Folio">
+      <a:fillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="12700">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="19050">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>
+== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+1217 bytes, sha256 5f39f03fb323917db0e1c18b82c599301234c18268e0c5795e812134f92e3ce0
+== word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+10521 bytes, sha256 61a256f6ab268ff760e2c760800be170cda2434c520db91c101eaa631cb935e6
+== word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+13255 bytes, sha256 74ee3bc53fc0f32ffbe32baa9c7e18c93cdd82727ae62f0fe755ea2d462e3906
+== word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+40719 bytes, sha256 c2b5f8984acf09b3cdc5e60b016714927223cab9635d00f1e2bffc6ecb9fe4fa
+== word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+57671 bytes, sha256 5d98f77cbde5aafd5371d9ed0a9623f6dc86fafaec5eedc367504d6f8c20b01c
+== word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+15709 bytes, sha256 2f3b00f3fee8ffa07a73a906816057cf12b7db68fde0a998860e5919910ee088
+== word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+21552 bytes, sha256 7839c4836bea20df54350a3f9d4c41a792e6ffa7130f31f639d5aa16b7aeb251
+== word/media/image5.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+434 bytes, sha256 a7106817ccb9b6150086d90b6ac9ed54f96cf769f12f8415b79efbe27e5e3e97
+== word/media/image5.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+931 bytes, sha256 aa725405007c3d3666bf410eafe16da64b4f9a8d1a5db6174c69eea3e2055c7b
+== word/media/image6.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+1624 bytes, sha256 181c396b1af8febe4efc119edfd47a3f278f20bf8b05611d249fb1b4825c34c7
+== word/media/image6.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+2425 bytes, sha256 8d3bee857b3c7bc8acf6ff16e5e6e1060ca6febd339e2909333dc6793894b243
+== word/media/image7.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+15278 bytes, sha256 b9d37786220ff774a40c08fda3e0084ef4b731a8d50b4a212c6bdb761a791738
+== word/media/image7.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+20635 bytes, sha256 5fa93c3c3fd531d4ab46a0e49de053a375dae23ee9f6832e6aef7c3c7958f598
+== word/media/image8.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+12454 bytes, sha256 be2f2a79f48f2a583138f3592ae2cf37b2ef7d3872f4a0de1126f7ba2ed60f6e
+== word/media/image8.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+16483 bytes, sha256 fe764c70eab50a8327ad8005490a7fa769768720f35195271392584e4a3d319a
+== word/media/image9.jpeg (Stored, 1980-01-01 00:00:00, Unix 100644)
+2150 bytes, sha256 da2b60474c24f3299510921c790fb1eeccbe426c67f209d61104a5802840653a
+== word/media/image10.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+86146 bytes, sha256 3b4307750394dff1ed26ba6a3958bcdb90ef51117e671cd0f1518fd681e723f9
+== word/media/image10.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+105176 bytes, sha256 4e435195e8b972e5509c7f95436686a55f9756f9da4fe3a2e392c6cc45dfef9a
+== word/media/image11.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+65162 bytes, sha256 2ec88b1da69812fc5888268884c6b02b6087f3b65562be62e5b1cdc05c9b4213
+== word/media/image11.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+86896 bytes, sha256 49c9a2b0b495106aa45ae08a2fe77448605535886b394fd0eda5054e805cfde6

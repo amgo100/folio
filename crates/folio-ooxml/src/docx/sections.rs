@@ -259,7 +259,7 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut Provenanc
                 }
                 // Furniture is text and fields: a picture would need the
                 // part's own relationships.
-                Inline::Picture(_) => {}
+                Inline::Picture(_) | Inline::Anchored(_) => {}
             }
         }
         w.end("w:p");

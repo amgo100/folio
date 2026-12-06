@@ -5,6 +5,7 @@ use crate::content::segments;
 use crate::provenance::ProvenanceId;
 use crate::xml::XmlWriter;
 
+use super::drawing::Anchored;
 use super::fields::Field;
 use super::styles::{BuiltinStyle, ParagraphFormat, RunFormat};
 use super::tables::{RowMerge, Table};
@@ -23,12 +24,22 @@ pub enum Block {
     Table(Table),
 }
 
-/// The paragraphs of blocks, in order, those of tables' cells included.
+/// The paragraphs of blocks, in order, those of tables' cells and of the
+/// text boxes anchored in them included.
 pub(crate) fn paragraphs(blocks: &[Block]) -> Vec<&Paragraph> {
     fn walk<'a>(blocks: &'a [Block], out: &mut Vec<&'a Paragraph>) {
         for block in blocks {
             match block {
-                Block::Paragraph(paragraph) => out.push(paragraph),
+                Block::Paragraph(paragraph) => {
+                    out.push(paragraph);
+                    for inline in &paragraph.content {
+                        if let Inline::Anchored(anchored) = inline
+                            && let super::drawing::Floated::TextBox(boxed) = &anchored.content
+                        {
+                            walk(boxed, out);
+                        }
+                    }
+                }
                 Block::Table(table) => {
                     for row in &table.rows {
                         for cell in &row.cells {
@@ -153,6 +164,19 @@ fn write_paragraph(
                     picture.provenance,
                 );
             }
+            Inline::Anchored(anchored) => super::drawing::write_anchored(
+                w,
+                anchored,
+                &mut super::drawing::Parts {
+                    pkg: out.pkg,
+                    part: out.document,
+                    part_name: out.part,
+                    media: out.media,
+                    log: out.log,
+                    paragraph: index,
+                    drawing_id: out.drawing_id,
+                },
+            )?,
         }
     }
     w.end("w:p");
@@ -203,6 +227,8 @@ pub enum Inline {
     Run(Run),
     /// A picture in the line.
     Picture(Picture),
+    /// A drawing anchored at the paragraph: a float (SPEC §11.2).
+    Anchored(Box<Anchored>),
     /// A field, with its result as Folio computed it.
     Field(Field),
 }
