@@ -675,7 +675,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Normal5"/>
       </w:pPr>
       <w:r>
         <mc:AlternateContent>
@@ -1362,6 +1362,17 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal5" w:type="paragraph">
+    <w:name w:val="Normal 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepLines/>
+      <w:spacing w:after="180" w:before="180"/>
       <w:jc w:val="center"/>
     </w:pPr>
   </w:style>

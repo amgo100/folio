@@ -132,8 +132,9 @@ impl<'a> Cx<'a> {
             }
             Some(Mapping::Placeholder) if own => {
                 let provenance = self.id(block.span, block.location);
+                let style = self.paragraph_style(&block.style);
                 self.drafts.push(Draft {
-                    style: "Normal".into(),
+                    style,
                     format: ParagraphFormat::default(),
                     items: vec![Item::Inline(Inline::Run(Run::new(
                         &format!("[{}]", block.element),
@@ -204,8 +205,9 @@ impl<'a> Cx<'a> {
         {
             let provenance = self.id(math.span, math.location);
             let alt = math.formula.reading(&math.settings.number).to_string();
+            let style = self.paragraph_style(&block.style);
             self.drafts.push(Draft {
-                style: "Normal".into(),
+                style,
                 format: ParagraphFormat {
                     align: Some(Align::Center),
                     ..ParagraphFormat::default()
@@ -259,7 +261,8 @@ impl<'a> Cx<'a> {
             };
             let rule = !matches!(value("rule-stroke"), Some(Value::None));
             for _ in 0..lines {
-                let style = self.styles.exact_paragraph(&self.defaults);
+                let flow = self.body_flow();
+                let style = self.styles.exact_paragraph(&self.defaults, flow);
                 self.drafts.push(Draft {
                     style,
                     format: ParagraphFormat {
@@ -278,7 +281,8 @@ impl<'a> Cx<'a> {
             );
             return;
         }
-        let style = self.styles.exact_paragraph(&self.defaults);
+        let flow = self.body_flow();
+        let style = self.styles.exact_paragraph(&self.defaults, flow);
         self.drafts.push(Draft {
             style,
             format: ParagraphFormat::default(),
@@ -355,7 +359,7 @@ impl<'a> Cx<'a> {
         // (SPEC §5.3).
         super::templates::frame(self, &mut format);
         let Some((source, block, at)) = found else {
-            let flow = styles::flow(props, &self.enclosing, None);
+            let flow = self.flow(None);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
             let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((normal, signature, None, Some(flow))), mask);
@@ -379,8 +383,40 @@ impl<'a> Cx<'a> {
             _ => {}
         }
         let signature = Signature::new(&run, &format, &self.defaults);
-        let flow = styles::flow(props, &self.enclosing, Some(at));
+        let flow = self.flow(Some(at));
         (Some((source, signature, ancestor, Some(flow))), mask)
+    }
+
+    /// The blocks around what is written now, of which the one at
+    /// `source` in [`Cx::enclosing`] gives its style.
+    fn flow(&self, source: Option<usize>) -> styles::Flow {
+        styles::flow(self.props, &self.enclosing, source, self.cell)
+    }
+
+    /// The blocks around what is written now in the body, or none in a
+    /// footnote, whose paragraphs are outside the body's flow.
+    fn body_flow(&self) -> Option<styles::Flow> {
+        (!self.note_style).then(|| self.flow(None))
+    }
+
+    /// Starts a Word table cell, whose blocks are those `enclosing` gets
+    /// from now on, and returns the cell it is in, for [`Self::leave_cell`].
+    pub(super) fn enter_cell(&mut self) -> (usize, usize) {
+        self.cells += 1;
+        std::mem::replace(&mut self.cell, (self.enclosing.len(), self.cells))
+    }
+
+    /// Ends a Word table cell, back in the cell `around`.
+    pub(super) fn leave_cell(&mut self, around: (usize, usize)) {
+        self.cell = around;
+    }
+
+    /// Notes where a table starts, and returns the id of its mark's
+    /// draft: the table takes the page break and spaces of the blocks
+    /// around it by its place in them.
+    pub(super) fn table_mark(&mut self) -> String {
+        let flow = self.body_flow();
+        self.styles.table_mark(&self.defaults, flow)
     }
 
     /// Notes a paragraph that is written in the style `style_for` gave,
@@ -891,12 +927,20 @@ pub(super) fn finish(
         .map(|p| drawing::boxes(p, &wanted))
         .unwrap_or_default();
     let mut blocks = Vec::with_capacity(drafts.len());
-    for draft in drafts {
+    // The page break of a space of no height, which is not written: the
+    // next paragraph or table starts the page instead.
+    let mut carried = false;
+    for (index, draft) in drafts.into_iter().enumerate() {
+        // Not into the furniture after the body.
+        if floats.body == Some(index) {
+            carried = false;
+        }
         let mut body = Vec::new();
         let mark = match draft.items.as_slice() {
             [Item::Table(k)] => Some(*k),
             _ => None,
         };
+        let draft_style = draft.style.clone();
         let (style, para_run, direct, reasons) = made.paragraph(&draft.style);
         let mut format = draft.format;
         merge_paragraph(&mut format, &direct);
@@ -1010,8 +1054,19 @@ pub(super) fn finish(
                 }
             }
         }
-        if !(empty_space && only_space) && mark.is_none() {
+        if empty_space && only_space {
+            carried |= made.starts_page(&draft_style);
+        } else if mark.is_none() {
+            if std::mem::take(&mut carried) {
+                paragraph.format.page_break_before = Some(true);
+            }
             body.push(Block::Paragraph(paragraph));
+        }
+        // A table that starts a page: an empty paragraph as low as Word
+        // sets one breaks the page before it, as Word may not break before
+        // a paragraph in a table (#997).
+        if mark.is_some() && (made.starts_page(&draft_style) | std::mem::take(&mut carried)) {
+            body.push(Block::Paragraph(low(true)));
         }
         blocks.push((mark, body));
     }
@@ -1389,7 +1444,8 @@ fn own_paragraphs(
 }
 
 /// Whether a block starts a page: a paragraph that does, or a table whose
-/// first cell's first paragraph does, as a grid's page break is written.
+/// first cell's first paragraph does. A table's own page break is a
+/// paragraph before it (#997), a block of its own.
 fn starts_page(block: &Block, breaks: &dyn Fn(&Paragraph) -> bool) -> bool {
     match block {
         Block::Paragraph(paragraph) => breaks(paragraph),

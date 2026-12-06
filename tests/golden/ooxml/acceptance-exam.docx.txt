@@ -253,7 +253,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(a)</w:t>
@@ -305,7 +305,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -314,7 +314,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -354,7 +354,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(b)</w:t>
@@ -388,7 +388,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -397,7 +397,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -434,7 +434,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(c)</w:t>
@@ -486,7 +486,7 @@
                       </w:tcPr>
                       <w:p>
                         <w:pPr>
-                          <w:pStyle w:val="Normal6"/>
+                          <w:pStyle w:val="Normal5"/>
                         </w:pPr>
                         <w:r>
                           <w:t xml:space="preserve">(i)</w:t>
@@ -514,7 +514,7 @@
                       </w:p>
                       <w:p>
                         <w:pPr>
-                          <w:pStyle w:val="Normal7"/>
+                          <w:pStyle w:val="Normal6"/>
                           <w:pBdr>
                             <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                           </w:pBdr>
@@ -554,7 +554,7 @@
                       </w:tcPr>
                       <w:p>
                         <w:pPr>
-                          <w:pStyle w:val="Normal6"/>
+                          <w:pStyle w:val="Normal5"/>
                         </w:pPr>
                         <w:r>
                           <w:t xml:space="preserve">(ii)</w:t>
@@ -582,7 +582,7 @@
                       </w:p>
                       <w:p>
                         <w:pPr>
-                          <w:pStyle w:val="Normal7"/>
+                          <w:pStyle w:val="Normal6"/>
                           <w:pBdr>
                             <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                           </w:pBdr>
@@ -714,7 +714,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(a)</w:t>
@@ -742,7 +742,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -751,7 +751,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -791,7 +791,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(b)</w:t>
@@ -825,7 +825,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -834,7 +834,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -874,7 +874,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(c)</w:t>
@@ -902,7 +902,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -911,7 +911,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -951,7 +951,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(d)</w:t>
@@ -979,7 +979,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -988,7 +988,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -997,7 +997,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1207,7 +1207,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(a)</w:t>
@@ -1235,7 +1235,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1275,7 +1275,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(b)</w:t>
@@ -1313,7 +1313,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1322,7 +1322,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1362,7 +1362,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(c)</w:t>
@@ -1400,7 +1400,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1409,7 +1409,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1449,7 +1449,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(d)</w:t>
@@ -1483,7 +1483,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1492,7 +1492,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1617,7 +1617,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(a)</w:t>
@@ -1651,7 +1651,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1660,7 +1660,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1697,7 +1697,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(b)</w:t>
@@ -1753,7 +1753,7 @@
                       </w:tcPr>
                       <w:p>
                         <w:pPr>
-                          <w:pStyle w:val="Normal6"/>
+                          <w:pStyle w:val="Normal5"/>
                         </w:pPr>
                         <w:r>
                           <w:t xml:space="preserve">(i)</w:t>
@@ -1781,7 +1781,7 @@
                       </w:p>
                       <w:p>
                         <w:pPr>
-                          <w:pStyle w:val="Normal7"/>
+                          <w:pStyle w:val="Normal6"/>
                           <w:pBdr>
                             <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                           </w:pBdr>
@@ -1790,7 +1790,7 @@
                       </w:p>
                       <w:p>
                         <w:pPr>
-                          <w:pStyle w:val="Normal7"/>
+                          <w:pStyle w:val="Normal5"/>
                           <w:pBdr>
                             <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                           </w:pBdr>
@@ -1830,7 +1830,7 @@
                       </w:tcPr>
                       <w:p>
                         <w:pPr>
-                          <w:pStyle w:val="Normal6"/>
+                          <w:pStyle w:val="Normal5"/>
                         </w:pPr>
                         <w:r>
                           <w:t xml:space="preserve">(ii)</w:t>
@@ -1858,7 +1858,7 @@
                       </w:p>
                       <w:p>
                         <w:pPr>
-                          <w:pStyle w:val="Normal7"/>
+                          <w:pStyle w:val="Normal6"/>
                           <w:pBdr>
                             <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                           </w:pBdr>
@@ -1902,7 +1902,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(c)</w:t>
@@ -1936,7 +1936,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -1945,7 +1945,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2105,7 +2105,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(a)</w:t>
@@ -2133,7 +2133,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2142,7 +2142,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2182,7 +2182,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(b)</w:t>
@@ -2210,7 +2210,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2250,7 +2250,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(c)</w:t>
@@ -2290,7 +2290,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2299,7 +2299,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2339,7 +2339,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(d)</w:t>
@@ -2367,7 +2367,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2376,7 +2376,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2385,7 +2385,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2394,7 +2394,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2462,6 +2462,9 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal11"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Light from a laser passes through two narrow slits, and the fringes are seen on a screen. The table gives the measurements.</w:t>
             </w:r>
@@ -2620,7 +2623,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(a)</w:t>
@@ -2664,7 +2667,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2673,7 +2676,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2713,7 +2716,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(b)</w:t>
@@ -2741,7 +2744,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2750,7 +2753,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2790,7 +2793,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(c)</w:t>
@@ -2838,7 +2841,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2847,7 +2850,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -2959,6 +2962,7 @@
           </w:p>
           <w:p>
             <w:pPr>
+              <w:pStyle w:val="Normal12"/>
               <w:jc w:val="center"/>
             </w:pPr>
             <w:r>
@@ -3025,7 +3029,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(a)</w:t>
@@ -3053,7 +3057,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -3062,7 +3066,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -3071,7 +3075,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -3111,7 +3115,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(b)</w:t>
@@ -3139,7 +3143,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -3148,7 +3152,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -3188,7 +3192,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(c)</w:t>
@@ -3216,7 +3220,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -3225,7 +3229,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal5"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -3265,7 +3269,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal6"/>
+                    <w:pStyle w:val="Normal5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(d)</w:t>
@@ -3302,7 +3306,7 @@
                 </w:p>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal6"/>
                     <w:pBdr>
                       <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
                     </w:pBdr>
@@ -3327,7 +3331,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal13"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -3412,6 +3416,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal14"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -3469,6 +3474,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal14"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -3517,6 +3523,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal14"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -3574,6 +3581,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal14"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -3622,6 +3630,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal14"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -3670,6 +3679,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal14"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -3727,6 +3737,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal14"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -3775,6 +3786,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal14"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -3823,6 +3835,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal14"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -3983,7 +3996,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="44"/>
+      <w:spacing w:after="330" w:before="44"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal5" w:type="paragraph">
@@ -3992,7 +4005,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="330"/>
+      <w:spacing w:after="0" w:before="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
@@ -4010,7 +4023,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0"/>
+      <w:spacing w:before="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal8" w:type="paragraph">
@@ -4019,7 +4032,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="0"/>
+      <w:spacing w:after="330" w:before="0"/>
       <w:jc w:val="right"/>
     </w:pPr>
   </w:style>
@@ -4049,6 +4062,43 @@
       <w:i/>
       <w:iCs/>
     </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal11" w:type="paragraph">
+    <w:name w:val="Normal 11"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="220"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal12" w:type="paragraph">
+    <w:name w:val="Normal 12"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="80"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal13" w:type="paragraph">
+    <w:name w:val="Normal 13"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="0"/>
+      <w:jc w:val="right"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal14" w:type="paragraph">
+    <w:name w:val="Normal 14"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="80" w:before="80"/>
+    </w:pPr>
   </w:style>
   <w:style w:styleId="FootnoteText" w:type="paragraph">
     <w:name w:val="footnote text"/>

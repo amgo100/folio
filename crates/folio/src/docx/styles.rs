@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet};
 use ecow::EcoString;
 use folio_component::{Abs, Location, Name, Value};
 use folio_core::style::{ComputedStyle, Properties};
-use folio_core::text::{TableRole, TextBlock};
+use folio_core::text::TextBlock;
 use folio_ooxml::docx::{
     Align, BuiltinStyle, Color, Defaults, FontRef, ParagraphBorders, ParagraphFormat,
     ParagraphStyle, RunFormat, VertAlign,
@@ -540,7 +540,9 @@ enum Starts {
     /// its first paragraph.
     Page,
     /// `break-before: page(name)`, `odd-page` or `even-page`: in a new
-    /// section, which starts the page itself.
+    /// section, which starts the page itself, where the master changes or
+    /// on an odd or even page; consecutive blocks of one named master
+    /// share their pages (SPEC §7.1, D-77-2), and so their section.
     Section,
 }
 
@@ -565,9 +567,12 @@ struct Around {
 pub(super) struct Flow {
     blocks: Vec<Around>,
     /// The first of `blocks` whose spaces and keeps may reach the
-    /// paragraph by its place in them: the innermost table cell, which
-    /// those outside do not reach.
+    /// paragraph by its place in them: the first inside the innermost
+    /// table cell, which those outside do not reach.
     from: usize,
+    /// The Word table cell it is in, by the order cells are written (0
+    /// outside tables).
+    cell: usize,
     /// The one of `blocks` that gives the paragraph its style, whose
     /// spaces and keeps every paragraph in it takes; none for `Normal`.
     source: Option<usize>,
@@ -578,8 +583,15 @@ pub(super) struct Flow {
 
 /// The blocks around a paragraph of the body, `enclosing` outermost
 /// first, of which the one at `source` gives its style (none for
-/// `Normal`).
-pub(super) fn flow(props: &Properties, enclosing: &[&TextBlock], source: Option<usize>) -> Flow {
+/// `Normal`), in the Word table cell `cell` (0 outside tables) whose blocks
+/// are those of `enclosing` from `from` on: a grid's cell, or the cell of a
+/// template of a header and a body (SPEC §5.3).
+pub(super) fn flow(
+    props: &Properties,
+    enclosing: &[&TextBlock],
+    source: Option<usize>,
+    (from, cell): (usize, usize),
+) -> Flow {
     let mut master = None;
     let blocks = enclosing
         .iter()
@@ -610,32 +622,38 @@ pub(super) fn flow(props: &Properties, enclosing: &[&TextBlock], source: Option<
             }
         })
         .collect();
-    let from = enclosing
-        .iter()
-        .rposition(|b| b.part.is_none() && matches!(b.table, Some(TableRole::Cell(_))))
-        .unwrap_or(0);
     Flow {
         blocks,
-        from,
+        from: from.min(enclosing.len()),
+        cell,
         source,
         master,
     }
 }
 
 /// The paragraph formatting the blocks around each paragraph of the body
-/// give it, in `signatures`. The block that gives its style gives each
-/// of its paragraphs its spaces and keeps, as a style does, and those
-/// around it give none. The blocks inside it (every block, for `Normal`)
-/// give theirs by the paragraph's place in them, as Folio's block model
-/// does: the greatest space before of the blocks it is the first
-/// paragraph of and after of those it is the last of, as Folio collapses
-/// them; the lines kept together in a block kept together, kept with the
-/// next paragraph inside it and at the end of a block kept with the
-/// next. The alignment is the innermost block's, as it is inherited. And
-/// a page break goes before the first paragraph of a block with
-/// `break-before: page`, except where a section starts the page already:
-/// at the document's start, where the master changes, or at a block that
-/// starts a section.
+/// give it, in `signatures`. Every block gives its spaces by the
+/// paragraph's place in it, as Folio's block model does (SPEC §7.1, §11.2):
+/// the greatest space before of the blocks it is the first paragraph of
+/// and after of those it is the last of, as Folio collapses them. The
+/// block that gives its style is one of them, so a style's spaces are its
+/// block's first and last paragraphs' and those inside it keep their own;
+/// the blocks around it give none, nor do those outside the innermost
+/// table cell. The block that gives the style gives each of its paragraphs
+/// its keeps, as a style does; the blocks inside it (every block, for
+/// `Normal`) give theirs by the paragraph's place: the lines kept together
+/// in a block kept together, kept with the next paragraph inside it and at
+/// the end of a block kept with the next. The alignment is the innermost
+/// block's, as it is inherited. A page break goes before the first
+/// paragraph of a block with `break-before: page`, except where a section
+/// starts the page already: at the document's start, where the master
+/// changes, or at a block that starts a section.
+///
+/// A table stands where its mark is: it is the first of the blocks it
+/// starts, so it takes their page break (written before it, as Word may
+/// not break before a paragraph in a table), and its spaces before and
+/// after go on the paragraphs on either side of it in its cell or the
+/// body, where Folio collapses them with theirs.
 fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
     // The first and last paragraph of each block.
     let mut ends: HashMap<&(Location, Option<Name>), (usize, usize)> = HashMap::new();
@@ -647,40 +665,74 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
         }
     }
     let mut master: Option<&Option<EcoString>> = None;
+    // Each table's spaces before and after, by its mark.
+    let mut tables: Vec<(usize, u32, u32)> = Vec::new();
+    // Whether each paragraph, or table, starts a page or a section.
+    let mut starts = vec![false; paragraphs.len()];
     for (i, used) in paragraphs.iter().enumerate() {
         let Some(flow) = &used.flow else {
             continue;
         };
         let first = |b: &Around| ends[&b.key].0 == i;
         let last = |b: &Around| ends[&b.key].1 == i;
-        let section = master.is_none_or(|m| *m != flow.master)
+        let changed = master.is_none_or(|m| *m != flow.master);
+        let section = changed
             || flow
                 .blocks
                 .iter()
                 .any(|b| first(b) && b.starts == Starts::Section);
         master = Some(&flow.master);
+        // The blocks whose spaces reach it by its place: from its style's
+        // block, inside the innermost cell.
+        let spaced = flow.source.filter(|s| *s >= flow.from).unwrap_or(flow.from);
+        let spacing: Vec<&Around> = flow.blocks.iter().skip(spaced).collect();
+        // A table's from the blocks in its cell alone: a break before one
+        // in a cell would be one paragraph inside the cell.
+        let breaking = match used.table {
+            true => flow.from,
+            false => 0,
+        };
+        let page_break = !section
+            && flow
+                .blocks
+                .iter()
+                .skip(breaking)
+                .any(|b| first(b) && b.starts == Starts::Page);
+        // In a cell no page starts: Word ignores a break there.
+        starts[i] = flow.cell == 0 && (section || page_break);
+        let before = spacing
+            .iter()
+            .filter(|b| first(b))
+            .map(|b| b.space_before)
+            .max()
+            .unwrap_or(0);
+        if used.table {
+            // Its table's last paragraph is the last of its own block.
+            let end = flow.blocks.last().map_or(i, |b| ends[&b.key].1);
+            let after = spacing
+                .iter()
+                .filter(|b| ends[&b.key].1 == end)
+                .map(|b| b.space_after)
+                .max()
+                .unwrap_or(0);
+            tables.push((i, before, after));
+            signatures[i].paragraph.page_break_before = Some(page_break);
+            continue;
+        }
         let source = flow.source.and_then(|s| flow.blocks.get(s));
         // The blocks inside the source and the innermost cell.
         let inside = flow.source.map_or(flow.from, |s| flow.from.max(s + 1));
         let placed: Vec<&Around> = flow.blocks.iter().skip(inside).collect();
-        let max = |a: Option<u32>, b: Option<u32>| a.max(b).unwrap_or(0);
         let paragraph = &mut signatures[i].paragraph;
-        paragraph.space_before = Some(max(
-            source.map(|s| s.space_before),
-            placed
-                .iter()
-                .filter(|b| first(b))
-                .map(|b| b.space_before)
-                .max(),
-        ));
-        paragraph.space_after = Some(max(
-            source.map(|s| s.space_after),
-            placed
+        paragraph.space_before = Some(before);
+        paragraph.space_after = Some(
+            spacing
                 .iter()
                 .filter(|b| last(b))
                 .map(|b| b.space_after)
-                .max(),
-        ));
+                .max()
+                .unwrap_or(0),
+        );
         paragraph.keep_lines =
             Some(source.is_some_and(|s| s.keep_together) || placed.iter().any(|b| b.keep_together));
         paragraph.keep_next = Some(
@@ -691,13 +743,44 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
                 }),
         );
         // Of any block, a grid's included, whose first paragraph it is.
-        paragraph.page_break_before = Some(
-            !section
-                && flow
-                    .blocks
-                    .iter()
-                    .any(|b| first(b) && b.starts == Starts::Page),
-        );
+        paragraph.page_break_before = Some(page_break);
+    }
+    // A table's spaces on the paragraphs beside it, in the same cell or
+    // the body: not on another table's, nor across a cell's edge.
+    let cell = |i: usize| paragraphs[i].flow.as_ref().map(|f| f.cell);
+    for (mark, before, after) in tables {
+        let around = cell(mark);
+        let end = paragraphs[mark]
+            .flow
+            .as_ref()
+            .and_then(|f| f.blocks.last())
+            .map_or(mark, |b| ends[&b.key].1);
+        // The nearest paragraph of the flow, past footnotes' text, which
+        // has none.
+        let beside = |at: usize| {
+            let used = &paragraphs[at];
+            (!used.table && cell(at) == around).then_some(at)
+        };
+        let flowing = |at: &usize| paragraphs[*at].flow.is_some();
+        // Folio drops a space where a page starts: none goes on the
+        // paragraph before a table that starts one, or after a table onto
+        // a paragraph that does.
+        if before > 0
+            && !starts[mark]
+            && let Some(at) = (0..mark).rev().find(flowing).and_then(beside)
+        {
+            let space = &mut signatures[at].paragraph.space_after;
+            *space = Some(space.unwrap_or(0).max(before));
+        }
+        if after > 0
+            && let Some(at) = (end + 1..paragraphs.len())
+                .find(flowing)
+                .and_then(beside)
+                .filter(|&at| !starts[at])
+        {
+            let space = &mut signatures[at].paragraph.space_before;
+            *space = Some(space.unwrap_or(0).max(after));
+        }
     }
 }
 
@@ -713,10 +796,14 @@ struct ParagraphUse {
     /// signature its paragraph formatting.
     flow: Option<Flow>,
     /// Whether its lines are of an exact height, as a ruled line's and a
-    /// kept space's are: its signature is its source's main one without
-    /// space, keeps or page break, and it does not count towards which
-    /// signature is the main one.
+    /// kept space's are: its signature is its source's main one with only
+    /// the spaces and page break its place gives, without keeps, and it
+    /// does not count towards which signature is the main one.
     exact: bool,
+    /// Whether it is no paragraph but the mark of a table, where the table
+    /// stands: it takes no style, and the page break its place gives goes
+    /// before the table ([`Made::starts_page`]).
+    table: bool,
 }
 
 /// An instance of an inline element with an export name.
@@ -758,15 +845,28 @@ impl Styles {
     }
 
     /// Notes a paragraph of `Normal` whose lines are of an exact height,
-    /// as a ruled line's and a kept space's are, and returns the
-    /// provisional id its draft takes: it is in `Normal`'s formatting
-    /// without its space, keeps or page break, so that it is as tall as
+    /// as a ruled line's and a kept space's are, among the blocks `flow`
+    /// gives, and returns the provisional id its draft takes: it is in
+    /// `Normal`'s formatting without its keeps and with only the spaces and
+    /// page break its place in the blocks gives, so that it is as tall as
     /// its lines.
-    pub(super) fn exact_paragraph(&mut self, defaults: &Defaults) -> String {
+    pub(super) fn exact_paragraph(&mut self, defaults: &Defaults, flow: Option<Flow>) -> String {
         let source = StyleSource::Builtin(BuiltinStyle::Normal);
-        let id = self.note(source, Signature::defaults(defaults), 0, None, None);
+        let id = self.note(source, Signature::defaults(defaults), 0, None, flow);
         if let Some(last) = self.paragraphs.last_mut() {
             last.exact = true;
+        }
+        id
+    }
+
+    /// Notes where a table stands among the blocks `flow` gives, and
+    /// returns the provisional id its mark's draft takes: the table takes
+    /// the page break and spaces of the blocks it starts and ends.
+    pub(super) fn table_mark(&mut self, defaults: &Defaults, flow: Option<Flow>) -> String {
+        let source = StyleSource::Builtin(BuiltinStyle::Normal);
+        let id = self.note(source, Signature::defaults(defaults), 0, None, flow);
+        if let Some(last) = self.paragraphs.last_mut() {
+            last.table = true;
         }
         id
     }
@@ -801,6 +901,7 @@ impl Styles {
             ancestor,
             flow,
             exact: false,
+            table: false,
         });
         format!("{PROVISIONAL}{}", self.paragraphs.len() - 1)
     }
@@ -842,12 +943,18 @@ impl Styles {
         flow_into(&self.paragraphs, &mut signatures);
 
         // Paragraph styles.
-        let paragraph_sources = first_used(self.paragraphs.iter().map(|p| &p.source));
+        // Tables' marks take no style.
+        let paragraph_sources = first_used(
+            self.paragraphs
+                .iter()
+                .filter(|p| !p.table)
+                .map(|p| &p.source),
+        );
         let mut groups: Vec<Group<StyleSource, Signature>> = Vec::new();
-        let mut paragraph_group = vec![0; self.paragraphs.len()];
+        let mut paragraph_group = vec![None; self.paragraphs.len()];
         for source in &paragraph_sources {
             let uses: Vec<usize> = (0..self.paragraphs.len())
-                .filter(|&i| self.paragraphs[i].source == *source)
+                .filter(|&i| !self.paragraphs[i].table && self.paragraphs[i].source == *source)
                 .collect();
             // A signature that starts a page is the main one only where no
             // other is, so that a style based on the main one, and the
@@ -874,8 +981,26 @@ impl Styles {
                 .or_else(|| most_common(voters(false, true)))
                 .or_else(|| most_common(voters(true, false)))
                 .or_else(|| most_common(voters(true, true)))
-                .unwrap_or(&signatures[uses[0]])
-                .clone();
+                .cloned()
+                // Else the first used, without the spaces, keeps and page
+                // break of a ruled line's place.
+                .unwrap_or_else(|| {
+                    let at = uses
+                        .iter()
+                        .copied()
+                        .find(|&i| !self.paragraphs[i].exact)
+                        .unwrap_or(uses[0]);
+                    let mut main = signatures[at].clone();
+                    if self.paragraphs[at].exact {
+                        let paragraph = &mut main.paragraph;
+                        paragraph.space_before = Some(0);
+                        paragraph.space_after = Some(0);
+                        paragraph.page_break_before = Some(false);
+                        paragraph.keep_next = Some(false);
+                        paragraph.keep_lines = Some(false);
+                    }
+                    main
+                });
             // `Normal` is never framed: what is written in it as such
             // (pictures, rules, the paragraph after a table) would take
             // the frame, so framed paragraphs are its variants.
@@ -887,18 +1012,20 @@ impl Styles {
             let first = groups.len();
             for &i in &uses {
                 if self.paragraphs[i].exact {
+                    // The spaces and page break its place gives.
+                    let placed = signatures[i].paragraph.clone();
                     signatures[i] = main.clone();
                     let paragraph = &mut signatures[i].paragraph;
-                    paragraph.space_before = Some(0);
-                    paragraph.space_after = Some(0);
+                    paragraph.space_before = Some(placed.space_before.unwrap_or(0));
+                    paragraph.space_after = Some(placed.space_after.unwrap_or(0));
                     paragraph.keep_next = Some(false);
                     paragraph.keep_lines = Some(false);
-                    paragraph.page_break_before = Some(false);
+                    paragraph.page_break_before = Some(placed.page_break_before == Some(true));
                     paragraph.borders = Some(ParagraphBorders::default());
                     paragraph.shading = Some(None);
                 }
                 let signature = signatures[i].masked(self.paragraphs[i].mask, &main);
-                paragraph_group[i] = group_of(&mut groups, first, source, signature, &main);
+                paragraph_group[i] = Some(group_of(&mut groups, first, source, signature, &main));
             }
         }
         // Main styles first, so that export names keep their own names.
@@ -1088,7 +1215,7 @@ impl Styles {
             styles,
             paragraph_style: paragraph_group
                 .iter()
-                .map(|&g| (groups[g].id.clone(), groups[g].signature.clone()))
+                .map(|g| g.map(|g| (groups[g].id.clone(), groups[g].signature.clone())))
                 .collect(),
             paragraph_signature: signatures,
             paragraph_mask: self.paragraphs.iter().map(|p| p.mask).collect(),
@@ -1238,8 +1365,8 @@ pub(super) struct Made {
     /// The paragraph styles, then the character styles.
     pub(super) styles: Vec<ParagraphStyle>,
     /// Each noted paragraph's style id, and the formatting the style
-    /// gives.
-    paragraph_style: Vec<(String, Signature)>,
+    /// gives; none for a table's mark.
+    paragraph_style: Vec<Option<(String, Signature)>>,
     /// Each noted paragraph's own signature.
     paragraph_signature: Vec<Signature>,
     paragraph_mask: Vec<Mask>,
@@ -1270,7 +1397,14 @@ impl Made {
         else {
             return (id.to_owned(), None, ParagraphFormat::default(), Vec::new());
         };
-        let (style, signature) = &self.paragraph_style[index];
+        let Some((style, signature)) = &self.paragraph_style[index] else {
+            return (
+                "Normal".into(),
+                None,
+                ParagraphFormat::default(),
+                Vec::new(),
+            );
+        };
         let own = &self.paragraph_signature[index];
         let mask = self.paragraph_mask[index];
         let mut direct = paragraph_diff(&own.paragraph, &signature.paragraph);
@@ -1280,6 +1414,15 @@ impl Made {
             .map(|(name, field)| (name, reason(mask, field, DirectReason::NoStyleEquivalent)))
             .collect();
         (style.clone(), Some(signature.run.clone()), direct, reasons)
+    }
+
+    /// Whether the paragraph or table mark ([`Styles::table_mark`]) whose
+    /// draft has the style id `id` starts a page.
+    pub(super) fn starts_page(&self, id: &str) -> bool {
+        id.strip_prefix(PROVISIONAL)
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|index| self.paragraph_signature.get(index))
+            .is_some_and(|s| s.paragraph.page_break_before == Some(true))
     }
 
     /// A run's direct formatting in its paragraph's style (text formatting

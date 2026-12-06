@@ -185,8 +185,9 @@ fn rule(value: &Value) -> Option<Line> {
 pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
+    let style = cx.table_mark();
     cx.drafts.push(Draft {
-        style: "Normal".into(),
+        style,
         format: Default::default(),
         items: vec![Item::Table(index)],
     });
@@ -405,6 +406,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             cx.width = (cell_length - super::styles::points(margins.left + margins.right))
                 .max(Abs::pt(1.0));
             cx.depth = 0;
+            // The blocks outside a cell give its paragraphs no spaces or
+            // keeps.
+            let around = cx.enter_cell();
             match child {
                 TextFlow::Block(cell) => {
                     let id = cx.id(cell.span, cell.location);
@@ -418,6 +422,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                     cx.paragraph(paragraph);
                 }
             }
+            cx.leave_cell(around);
             (cx.width, cx.depth) = (width, depth);
             row.cells.push(CellDraft {
                 span: span as u32,
@@ -698,15 +703,26 @@ fn blocks(
             i += 1;
             continue;
         };
-        if matches!(out.last(), Some(Block::Table(_))) {
+        // The paragraph that starts a page before the table, if any,
+        // which also parts it from a table before it; else an empty one
+        // that does.
+        // Only in the body: Word ignores a page break in a cell.
+        let breaks = made[i]
+            .take()
+            .filter(|_| placed.table.is_none())
+            .unwrap_or_default();
+        if breaks.is_empty() && matches!(out.last(), Some(Block::Table(_))) {
             out.push(Block::Paragraph(Paragraph::default()));
         }
+        let first = placed.table.unwrap_or(out.len());
+        out.extend(breaks);
         let outer = placed.table;
         let at = outer.unwrap_or(out.len());
         placed.table = Some(at);
         for slot in &mut placed.block_of[i..draft.1.end.max(i + 1)] {
             *slot = at;
         }
+        placed.block_of[i] = first;
         let (k, draft) = draft;
         let rows = draft
             .rows
@@ -752,8 +768,9 @@ fn blocks(
 pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a TextBlock) {
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
+    let style = cx.table_mark();
     cx.drafts.push(Draft {
-        style: "Normal".into(),
+        style,
         format: Default::default(),
         items: vec![Item::Table(index)],
     });
@@ -828,10 +845,13 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         let start = cx.drafts.len();
         cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
         cx.depth = 0;
+        // Nor do the element's and those around it its cells'.
+        let around = cx.enter_cell();
         match first {
             true => cx.block(header),
             false => super::templates::body(cx, block),
         }
+        cx.leave_cell(around);
         (cx.width, cx.depth) = (outer, depth);
         // A body that hiding left empty is no row.
         if !first && start == cx.drafts.len() {
