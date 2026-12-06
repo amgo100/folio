@@ -178,7 +178,7 @@ STYLES = (
         "paragraph",
         "Footer",
         "footer",
-        '<w:basedOn w:val="Normal"/><w:pPr><w:jc w:val="center"/><w:spacing w:after="0"/></w:pPr>'
+        '<w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0"/><w:jc w:val="center"/></w:pPr>'
         '<w:rPr><w:sz w:val="18"/></w:rPr>',
     )
     + "</w:styles>"
