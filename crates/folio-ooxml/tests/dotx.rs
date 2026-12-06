@@ -435,3 +435,70 @@ fn without_a_template_every_style_is_folios() {
         ReportItem::Style { name, id, .. } if name == "Title" && id == "Title"
     )));
 }
+
+/// The corpus template with its styles part replaced.
+fn with_styles(styles: &str) -> Arc<folio_ooxml::docx::Dotx> {
+    let file = with_entry(&school(), "word/styles.xml", styles.as_bytes());
+    Arc::new(read_dotx(&file, Limits::default()).unwrap())
+}
+
+const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+
+#[test]
+fn a_localised_normal_and_an_undeclared_default_font_are_named_as_the_template_has_them() {
+    // `Normal` under the id `Standaard`, a default character style that
+    // is not marked default, and defaults with an empty `rPr`.
+    let styles = format!(
+        r#"<?xml version="1.0"?><w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Standaard"><w:name w:val="Normal"/></w:style><w:style w:type="character" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/></w:style></w:styles>"#
+    );
+    let docx = Docx {
+        template: Some(DocxTemplate::new(with_styles(&styles))),
+        ..document()
+    };
+    let parts = parts(&docx.write(&ZipOptions::default()).unwrap().bytes);
+    let xml = part(&parts, "word/styles.xml");
+    assert!(
+        xml.contains(r#"<w:rPr><w:lang w:val="en-GB"/></w:rPr>"#),
+        "{xml}"
+    );
+    assert!(!xml.contains(r#"<w:next w:val="Normal"/>"#), "{xml}");
+    assert!(xml.contains(r#"<w:next w:val="Standaard"/>"#), "{xml}");
+    assert!(xml.contains(r#"<w:basedOn w:val="Standaard"/>"#), "{xml}");
+    assert_eq!(
+        xml.matches(r#"w:styleId="DefaultParagraphFont""#).count(),
+        1,
+        "{xml}"
+    );
+    assert!(
+        xml.contains(r#"<w:basedOn w:val="DefaultParagraphFont"/>"#),
+        "{xml}"
+    );
+}
+
+#[test]
+fn a_part_that_is_header_and_footer_is_related_as_each() {
+    let file = school();
+    let mut archive = zip::ZipArchive::new(Cursor::new(&file[..])).unwrap();
+    let mut document = String::new();
+    archive
+        .by_name("word/document.xml")
+        .unwrap()
+        .read_to_string(&mut document)
+        .unwrap();
+    let document = document.replace(
+        r#"<w:footerReference w:type="default" r:id="rId12"/>"#,
+        r#"<w:footerReference w:type="default" r:id="rId10"/>"#,
+    );
+    let file = with_entry(&file, "word/document.xml", document.as_bytes());
+    let dotx = Arc::new(read_dotx(&file, Limits::default()).unwrap());
+    let docx = Docx {
+        template: Some(DocxTemplate::new(dotx)),
+        ..Docx::of_paragraphs(vec![text("Normal", "Text", 1)])
+    };
+    let parts = parts(&docx.write(&ZipOptions::default()).unwrap().bytes);
+    let rels = part(&parts, "word/_rels/document.xml.rels");
+    assert!(rels.contains(r#"Target="templateHeader1.xml""#), "{rels}");
+    assert!(rels.contains(r#"Target="templateFooter1.xml""#), "{rels}");
+    let types = part(&parts, "[Content_Types].xml");
+    assert!(types.contains("/word/templateFooter1.xml"), "{types}");
+}

@@ -616,6 +616,8 @@ pub(crate) struct Placed {
     /// Whether the document's own `Normal` is the default paragraph style,
     /// which the template lacks.
     normal_default: bool,
+    /// The id of the document's `Normal` in the file.
+    normal: String,
 }
 
 impl Placed {
@@ -798,8 +800,11 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
         }
     }
     // The bases of the document's own styles, mapped.
+    // The template's default character style, else one of the id Word
+    // gives it, else one Folio adds.
     let default_font = sheet
         .default_of(DotxStyleKind::Character)
+        .or_else(|| sheet.by_id("DefaultParagraphFont"))
         .map(|s| s.id.clone());
     placed.default_font = default_font.is_none();
     let normal = placed
@@ -816,6 +821,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             (None, StyleKind::Paragraph) => Some(normal.clone()),
         };
     }
+    placed.normal = normal.clone();
     placed.normal_default = sheet.default_of(DotxStyleKind::Paragraph).is_none()
         && defined.iter().any(|s| s.id == normal);
     for style in &defined {
@@ -1158,7 +1164,18 @@ pub(crate) fn styles_xml(
         super::styles::write_style(&mut extra, style, default);
     }
     super::tables::write_styles(&mut extra, &placed.table_styles);
-    let extra = fragment(extra);
+    let mut extra = fragment(extra);
+    // The writer names `Normal` as the style after each paragraph style;
+    // on a template whose `Normal` has another id, that id.
+    if placed.normal != "Normal" {
+        extra = extra.replace(
+            r#"<w:next w:val="Normal"/>"#,
+            &format!(
+                r#"<w:next w:val="{}"/>"#,
+                quick_xml::escape::escape(placed.normal.as_str())
+            ),
+        );
+    }
     // Whether the defaults' text formatting names a language.
     let mut named = false;
     Some(rewrite(&sheet.bytes, |w, event, path| {
@@ -1177,6 +1194,23 @@ pub(crate) fn styles_xml(
                 let mut lang = BytesStart::new(format!("{prefix}lang"));
                 lang.push_attribute((format!("{prefix}val").as_str(), language));
                 let _ = w.write_event(Event::Empty(lang));
+            }
+            // An empty `rPr` of the defaults: one with the language.
+            Event::Empty(start)
+                if !named
+                    && local(start) == "rPr"
+                    && path.len() == 3
+                    && path[1] == "docDefaults"
+                    && path[2] == "rPrDefault" =>
+            {
+                let prefix = prefix_of(start.name().as_ref());
+                let _ = w.write_event(Event::Start(start.clone()));
+                let mut lang = BytesStart::new(format!("{prefix}lang"));
+                lang.push_attribute((format!("{prefix}val").as_str(), language));
+                let _ = w.write_event(Event::Empty(lang));
+                let _ = w.write_event(Event::End(start.to_end().into_owned()));
+                named = true;
+                return true;
             }
             // The document's language.
             Event::Start(start) | Event::Empty(start)
@@ -1420,12 +1454,13 @@ pub(crate) fn add_furniture(
     let mut related: BTreeMap<String, RelId> = BTreeMap::new();
     let mut counts = [0u32; 3];
     let mut add = |pkg: &mut Package, name: &str, header: bool| -> Result<String, Error> {
-        if let Some(id) = related.get(name) {
+        let key = format!("{header}:{name}");
+        if let Some(id) = related.get(&key) {
             return Ok(id.as_str().to_owned());
         }
         let id = add_part(pkg, dotx, name, Some(header), &mut added, &mut counts)?;
         let rel = pkg.relate(document, if header { HEADER_REL } else { FOOTER_REL }, id);
-        related.insert(name.to_owned(), rel.clone());
+        related.insert(key, rel.clone());
         Ok(rel.as_str().to_owned())
     };
     for (section, taken) in sections.iter().zip(&mut out) {
@@ -1474,7 +1509,10 @@ fn add_part(
     added: &mut BTreeMap<String, PartId>,
     counts: &mut [u32; 3],
 ) -> Result<PartId, Error> {
-    if let Some(id) = added.get(name) {
+    // A part is added once for each way it is used: as a header, a footer
+    // or media, each of its own content type.
+    let key = format!("{furniture:?}:{name}");
+    if let Some(id) = added.get(&key) {
         return Ok(*id);
     }
     let part = dotx
@@ -1505,7 +1543,7 @@ fn add_part(
         None => part.bytes.clone(),
     };
     let id = pkg.add_part(&named, kind, bytes)?;
-    added.insert(name.to_owned(), id);
+    added.insert(key, id);
     for rel in &part.rels {
         if rel.external {
             pkg.relate_external_with_id(id, &rel.kind, &rel.target, &rel.id);

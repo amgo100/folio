@@ -222,3 +222,11 @@ fn macros_are_left_out_with_a_warning() {
     );
     assert!(!parts.iter().any(|(n, _)| n.contains("vbaProject")));
 }
+
+#[test]
+fn a_token_can_name_the_template() {
+    let styles = "$school: \"../templates/school.dotx\";\ndoc { docx-template: $school; }\n";
+    let (parts, diagnostics) = compile(&world(styles, Some(school())), "sheet", Target::Docx);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert!(part(&parts, "word/styles.xml").contains("SchoolQuestion"));
+}
