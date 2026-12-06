@@ -1,27 +1,740 @@
-//! Tables (SPEC §11.2): `grid` elements as Word tables in named table
-//! styles, their header rows repeated (#981).
+//! Tables (SPEC §11.2, §7.4): `grid` elements as Word tables in named
+//! table styles, their header rows repeated.
 //!
-//! Until then, a grid's cells are written as paragraphs, row by row, with
-//! a warning once a build.
+//! A grid's columns are as wide as Folio's layout makes them, read for
+//! measurement only from the last layout pass, and its cells stand where
+//! layout places them, spanning columns and rows. Each cell's content is
+//! written as the body's is, so a paragraph, an image, a formula or a
+//! table in a cell is kept.
+//!
+//! How a grid looks is its table style's: the grid's borders the table's
+//! outer borders, and the look most of its cells share (their borders,
+//! padding and background) the lines between rows and columns, the cell
+//! margins and the cells' fill; the grid's `header-rule` is the rule below
+//! its first row. The style is named by the grid's `export-name`, else its
+//! element's name, numbered where grids of one name look different. A
+//! cell that looks otherwise says so itself, as direct formatting, which
+//! the export report lists; so does the rule below the last of several
+//! header rows. The base stylesheet's light rules (D-62-2) are the
+//! document's default table style, which tables made in Word take.
 
-use folio_core::text::TextBlock;
+use std::collections::HashMap;
+use std::ops::Range;
+
+use folio_component::{Abs, Location, Paint, Stroke, Value};
+use folio_core::layout::{BlockBox, GridLayout, Place, Sides};
+use folio_core::style::ComputedStyle;
+use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
+use folio_ooxml::docx::tables::{
+    CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
+};
+use folio_ooxml::docx::{
+    Block, BuiltinStyle, Cell, Paragraph, ParagraphStyle, Row, RowMerge, Table,
+};
+use folio_ooxml::report::DirectReason;
+use folio_ooxml::theme::Rgb;
 
 use super::Cx;
+use super::body::{Draft, Item};
+use super::styles::twips;
 
-/// Writes a grid: its cells' paragraphs in order.
-pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
-    cx.warn_once(
-        "table",
-        block.span,
-        "Word gets a table's cells as paragraphs, row by row, until it gets tables",
-    );
-    for child in &block.children {
-        match child {
-            folio_core::text::TextFlow::Block(cell) => cx.block(cell),
-            folio_core::text::TextFlow::Paragraph(index) => {
-                let paragraph = &cx.collected.paragraphs[*index];
-                cx.paragraph(paragraph);
-            }
+/// What the tables of a document keep track of while it is written.
+#[derive(Default)]
+pub(super) struct Tables {
+    /// The tables, in the order they start: a table's slot is taken when
+    /// it starts and filled when its last cell is written.
+    drafts: Vec<Option<TableDraft>>,
+    /// The grids as the last layout pass lays them out, by instance,
+    /// read when the first grid is met.
+    grids: Option<HashMap<Location, GridLayout>>,
+}
+
+/// A table before its cells' blocks are made: each cell names the drafts
+/// that hold its content.
+struct TableDraft {
+    /// The name of its style.
+    name: String,
+    /// Its look, which its style gives.
+    look: Look,
+    /// The width of each column, in twentieths of a point.
+    columns: Vec<u32>,
+    rows: Vec<RowDraft>,
+    /// The index of the draft after its last cell's.
+    end: usize,
+}
+
+struct RowDraft {
+    header: bool,
+    cant_split: bool,
+    min_height: Option<u32>,
+    cells: Vec<CellDraft>,
+}
+
+struct CellDraft {
+    span: u32,
+    merge: RowMerge,
+    width: u32,
+    format: CellFormat,
+    /// The drafts of its content.
+    content: Range<usize>,
+}
+
+/// A table style's look, without its id and name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Look {
+    borders: TableBorders,
+    margins: Margins,
+    fill: Option<Rgb>,
+    cell_fill: Option<Rgb>,
+    header_rule: Option<Line>,
+}
+
+/// The look of one cell, as its box gives it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+struct CellLook {
+    top: Option<Line>,
+    left: Option<Line>,
+    bottom: Option<Line>,
+    right: Option<Line>,
+    margins: Margins,
+    fill: Option<Rgb>,
+}
+
+impl CellLook {
+    fn of(boxed: &BlockBox) -> Self {
+        let Sides {
+            top,
+            right,
+            bottom,
+            left,
+        } = &boxed.border;
+        let p = &boxed.padding;
+        Self {
+            top: top.as_ref().map(line),
+            left: left.as_ref().map(line),
+            bottom: bottom.as_ref().map(line),
+            right: right.as_ref().map(line),
+            margins: Margins {
+                top: twips(p.top),
+                left: twips(p.left),
+                bottom: twips(p.bottom),
+                right: twips(p.right),
+            },
+            fill: boxed.background.as_ref().map(paint),
         }
     }
+}
+
+/// The colour of a paint.
+fn paint(paint: &Paint) -> Rgb {
+    match paint {
+        Paint::Solid(c) => Rgb(c.r, c.g, c.b),
+    }
+}
+
+/// A border as Word draws it: its width in eighths of a point.
+fn line(stroke: &Stroke) -> Line {
+    let width = (stroke.thickness.to_pt() * 8.0).round().clamp(0.0, 96.0) as u32;
+    let style = match &stroke.dash {
+        None => LineStyle::Single,
+        Some(_) if stroke.cap == folio_component::LineCap::Round => LineStyle::Dotted,
+        Some(_) => LineStyle::Dashed,
+    };
+    Line::new(width, paint(&stroke.paint), style)
+}
+
+/// A rule from its value, as layout reads a border: a thickness, a style
+/// and a colour, each optional; `None` for no rule.
+fn rule(value: &Value) -> Option<Line> {
+    let items: &[Value] = match value {
+        Value::Array(items) => items,
+        Value::None | Value::Auto => return None,
+        single => std::slice::from_ref(single),
+    };
+    let mut thickness = Abs::pt(1.0);
+    let mut color = Rgb(0, 0, 0);
+    let mut style = LineStyle::Single;
+    for item in items {
+        let word = match item {
+            Value::Keyword(k) => k.as_str(),
+            Value::Str(s) => s.as_str(),
+            _ => "",
+        };
+        match item {
+            Value::Length(l) => thickness = *l,
+            Value::Color(c) => color = Rgb(c.r, c.g, c.b),
+            Value::None => return None,
+            Value::Keyword(_) | Value::Str(_) => match word {
+                "none" | "hidden" => return None,
+                "dashed" => style = LineStyle::Dashed,
+                "dotted" => style = LineStyle::Dotted,
+                _ => style = LineStyle::Single,
+            },
+            _ => {}
+        }
+    }
+    if thickness <= Abs::zero() {
+        return None;
+    }
+    let width = (thickness.to_pt() * 8.0).round().clamp(0.0, 96.0) as u32;
+    Some(Line::new(width, color, style))
+}
+
+/// Writes a grid as a table: a draft that marks where it stands, then its
+/// cells' content, row by row.
+pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
+    let index = cx.tables.drafts.len();
+    cx.tables.drafts.push(None);
+    cx.drafts.push(Draft {
+        style: "Normal".into(),
+        format: Default::default(),
+        items: vec![Item::Table(index)],
+    });
+    let layout = layout(cx, block);
+    let props = cx.props;
+    fn value<'v>(
+        props: &'v folio_core::style::Properties,
+        style: &'v ComputedStyle,
+        name: &str,
+    ) -> Option<&'v Value> {
+        style.value(props, props.builtin(name))
+    }
+
+    // The cells: each child of the grid at its place, unless another is
+    // there already, which a Word table cannot hold.
+    let rows = layout.rows.max(1);
+    let columns = layout.columns.len().max(1);
+    let mut owner: Vec<Vec<Option<usize>>> = vec![vec![None; columns]; rows];
+    let mut cells: Vec<(&'a TextFlow, Place, CellLook)> = Vec::new();
+    for (child, place) in block.children.iter().zip(&layout.places) {
+        let rows_of = place.row..(place.row + place.rowspan).min(rows);
+        let cols_of = place.column..(place.column + place.colspan).min(columns);
+        if place.row >= rows || place.column >= columns {
+            continue;
+        }
+        let taken = rows_of
+            .clone()
+            .any(|r| cols_of.clone().any(|c| owner[r][c].is_some()));
+        if taken {
+            let span = match child {
+                TextFlow::Block(cell) => cell.span,
+                TextFlow::Paragraph(p) => cx.collected.paragraphs[*p].span,
+            };
+            cx.warn_once(
+                "docx-table-overlap",
+                span,
+                "this cell is placed over another, which a Word table cannot hold, so it is \
+                 left out",
+            );
+            continue;
+        }
+        for r in rows_of {
+            for c in cols_of.clone() {
+                owner[r][c] = Some(cells.len());
+            }
+        }
+        // A `cell`'s box is the cell's; another block of the grid keeps
+        // its own look in its content.
+        let look = match child {
+            TextFlow::Block(cell) if matches!(cell.table, Some(TableRole::Cell(_))) => {
+                CellLook::of(&BlockBox::of(
+                    &cell.style,
+                    props,
+                    cell.span,
+                    Abs::zero(),
+                    Abs::zero(),
+                ))
+            }
+            _ => CellLook::default(),
+        };
+        let place = Place {
+            rowspan: place.rowspan.min(rows - place.row).max(1),
+            colspan: place.colspan.min(columns - place.column).max(1),
+            ..*place
+        };
+        cells.push((child, place, look));
+    }
+
+    // The look most cells share, the first of those that tie.
+    let mut counts: Vec<(&CellLook, usize)> = Vec::new();
+    for (_, _, look) in &cells {
+        match counts.iter_mut().find(|(l, _)| *l == look) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((look, 1)),
+        }
+    }
+    let common = counts
+        .iter()
+        .fold(None::<(&CellLook, usize)>, |best, &(l, n)| match best {
+            Some((_, m)) if m >= n => best,
+            _ => Some((l, n)),
+        })
+        .map(|(l, _)| l.clone())
+        .unwrap_or_default();
+    let grid_box = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let grid_look = CellLook::of(&grid_box);
+    let header_rows = layout.header_rows.min(rows);
+    let header_rule = value(props, &block.style, "header-rule").and_then(rule);
+    let look = Look {
+        borders: TableBorders {
+            top: grid_look.top.or(common.top),
+            left: grid_look.left.or(common.left),
+            bottom: grid_look.bottom.or(common.bottom),
+            right: grid_look.right.or(common.right),
+            inside_h: common.bottom.or(common.top),
+            inside_v: common.right.or(common.left),
+        },
+        margins: common.margins,
+        fill: grid_look.fill,
+        cell_fill: common.fill,
+        // Below the first row in the style, which applies it only where
+        // the first row is a header row; below the last of several header
+        // rows, on its cells.
+        header_rule: header_rule.filter(|_| header_rows <= 1),
+    };
+    let name = super::styles::export_name(props, &block.style)
+        .unwrap_or_else(|| block.element.name.to_string());
+
+    // The columns, and the cells row by row with their content.
+    let mut lengths: Vec<Abs> = layout
+        .columns
+        .iter()
+        .map(|w| (*w).max(Abs::pt(1.0)))
+        .chain(std::iter::repeat(Abs::pt(1.0)))
+        .take(columns)
+        .collect();
+    // Tracks narrower than the grid's box leave room at its end, inside
+    // its borders: the last column's in Word.
+    let inside = cx.width - grid_box.padding.left - grid_box.padding.right;
+    let room = inside - lengths.iter().fold(Abs::zero(), |a, b| a + *b);
+    if let Some(last) = lengths.last_mut()
+        && room > Abs::zero()
+    {
+        *last += room;
+    }
+    let widths: Vec<u32> = lengths.iter().map(|w| twips(*w).max(20)).collect();
+    let breakable = matches!(
+        value(props, &block.style, "row-breakable"),
+        Some(Value::Bool(true))
+    );
+    let mut rows_out = Vec::with_capacity(rows);
+    let mut header_rule_direct = false;
+    let (width, depth) = (cx.width, cx.depth);
+    for (r, owners) in owner.iter().enumerate() {
+        let mut row = RowDraft {
+            header: r < header_rows,
+            cant_split: !breakable,
+            min_height: layout
+                .row_mins
+                .get(r)
+                .filter(|h| h.to_pt() > 0.0)
+                .map(|h| twips(*h)),
+            cells: Vec::new(),
+        };
+        let mut c = 0;
+        while c < columns {
+            let Some(k) = owners[c] else {
+                row.cells.push(CellDraft {
+                    span: 1,
+                    merge: RowMerge::None,
+                    width: widths[c],
+                    format: CellFormat::default(),
+                    content: cx.drafts.len()..cx.drafts.len(),
+                });
+                c += 1;
+                continue;
+            };
+            let (child, place, cell_look) = &cells[k];
+            let span = place.colspan;
+            let cell_width: u32 = widths[c..(c + span).min(columns)].iter().sum();
+            let cell_length = lengths[c..(c + span).min(columns)]
+                .iter()
+                .fold(Abs::zero(), |a, b| a + *b);
+            let mut format = CellFormat::default();
+            let mut borders;
+            let mut direct = Vec::new();
+            // Only the sides that differ from the look the style gives: the
+            // others keep the style's, the table's outer borders and the
+            // header rule among them.
+            let side = |own: Option<Line>, shared: Option<Line>| (own != shared).then_some(own);
+            borders = CellBorders {
+                top: side(cell_look.top, common.top),
+                left: side(cell_look.left, common.left),
+                bottom: side(cell_look.bottom, common.bottom),
+                right: side(cell_look.right, common.right),
+            };
+            if borders != CellBorders::default() {
+                direct.push("border");
+            }
+            // The rule below the last of several header rows.
+            if let Some(rule) = header_rule
+                && header_rows > 1
+                && place.row + place.rowspan == header_rows
+                && borders.bottom.flatten() != Some(rule)
+            {
+                borders.bottom = Some(Some(rule));
+                header_rule_direct = true;
+            }
+            if borders != CellBorders::default() {
+                format.borders = Some(borders);
+            }
+            if cell_look.margins != common.margins {
+                format.margins = Some(cell_look.margins);
+                direct.push("padding");
+            }
+            if cell_look.fill != common.fill {
+                format.shading = Some(cell_look.fill);
+                direct.push("background");
+            }
+            if place.row < r {
+                // A cell spanning from a row above: it continues there.
+                row.cells.push(CellDraft {
+                    span: span as u32,
+                    merge: RowMerge::Continue,
+                    width: cell_width,
+                    format,
+                    content: cx.drafts.len()..cx.drafts.len(),
+                });
+                c += span;
+                continue;
+            }
+            let start = cx.drafts.len();
+            // Pictures in the cell are as wide as its content at most, and
+            // its paragraphs are not a list's.
+            let margins = cell_look.margins;
+            cx.width = (cell_length - super::styles::points(margins.left + margins.right))
+                .max(Abs::pt(1.0));
+            cx.depth = 0;
+            match child {
+                TextFlow::Block(cell) => {
+                    let id = cx.id(cell.span, cell.location);
+                    for property in direct {
+                        cx.report_direct(property, cell, DirectReason::NoStyleEquivalent, id);
+                    }
+                    cx.block(cell);
+                }
+                TextFlow::Paragraph(p) => {
+                    let paragraph = &cx.collected.paragraphs[*p];
+                    cx.paragraph(paragraph);
+                }
+            }
+            (cx.width, cx.depth) = (width, depth);
+            row.cells.push(CellDraft {
+                span: span as u32,
+                merge: match place.rowspan > 1 {
+                    true => RowMerge::Restart,
+                    false => RowMerge::None,
+                },
+                width: cell_width,
+                format,
+                content: start..cx.drafts.len(),
+            });
+            c += span;
+        }
+        rows_out.push(row);
+    }
+    // The rule below the last of several header rows is the grid's,
+    // formatted directly on that row's cells.
+    if header_rule_direct {
+        let id = cx.id(block.span, block.location);
+        cx.report_direct("header-rule", block, DirectReason::NoStyleEquivalent, id);
+    }
+    cx.tables.drafts[index] = Some(TableDraft {
+        name,
+        look,
+        columns: widths,
+        rows: rows_out,
+        end: cx.drafts.len(),
+    });
+}
+
+/// The columns, cells' places, rows and header rows of a grid, as the
+/// last layout pass lays it out; where layout has no grid, its places as
+/// layout counts them and columns of equal widths.
+fn layout(cx: &mut Cx<'_>, block: &TextBlock) -> GridLayout {
+    if cx.tables.grids.is_none() {
+        // The last layout pass of the page-number fixpoint, which lays
+        // the build out for measurement and reports nothing (SPEC §2.3).
+        let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+        let pass = cx.build.pass_of(cx.db, settled);
+        let grids = folio_core::layout::lines(cx.db, pass)
+            .as_ref()
+            .map(|lines| {
+                lines
+                    .grids
+                    .iter()
+                    .map(|g| (g.location, g.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        cx.tables.grids = Some(grids);
+    }
+    if let Some(layout) = cx
+        .tables
+        .grids
+        .as_ref()
+        .and_then(|g| g.get(&block.location))
+        .filter(|l| l.places.len() == block.children.len())
+    {
+        return layout.clone();
+    }
+    // As layout counts them (SPEC §7.4): as many columns as
+    // `column-tracks` gives or the cells ask for, cells at their explicit
+    // places, the others by auto-flow.
+    let specs: Vec<CellSpec> = block
+        .children
+        .iter()
+        .map(|child| match child {
+            TextFlow::Block(TextBlock {
+                table: Some(TableRole::Cell(spec)),
+                ..
+            }) => *spec,
+            _ => CellSpec {
+                colspan: 1,
+                rowspan: 1,
+                column: None,
+                row: None,
+            },
+        })
+        .collect();
+    let props = cx.props;
+    let value = |name: &str| block.style.value(props, props.builtin(name));
+    let font_size = match value("font-size") {
+        Some(Value::Length(size)) => *size,
+        _ => Abs::pt(11.0),
+    };
+    let given = value("column-tracks")
+        .and_then(|v| folio_core::layout::parse_tracks(v, font_size, Abs::pt(1000.0)))
+        .map_or(0, |tracks| tracks.len());
+    let asked = specs
+        .iter()
+        .map(|s| s.column.unwrap_or(1).saturating_sub(1) + s.colspan.min(MAX_TRACKS))
+        .max()
+        .unwrap_or(1);
+    let columns = given.max(asked).clamp(1, MAX_TRACKS);
+    let (places, rows) = folio_core::layout::place(&specs, columns);
+    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let inside = (cx.width - boxed.padding.left - boxed.padding.right).max(Abs::pt(1.0));
+    let each = inside / columns as f64;
+    let header_rows = match &block.table {
+        Some(TableRole::Grid { header_rows }) => *header_rows,
+        _ => 0,
+    };
+    GridLayout {
+        location: block.location,
+        span: block.span,
+        columns: std::iter::repeat_n(each, columns).collect(),
+        offsets: (0..columns).map(|i| each * i as f64).collect(),
+        places: places.into_iter().collect(),
+        rows,
+        row_mins: Default::default(),
+        header_rows,
+        overflow: Abs::zero(),
+    }
+}
+
+/// The base stylesheet's look of a grid (`style/base.fsty`, D-62-2): a
+/// rule of 0.8pt above and below it and one of 0.4pt under its header
+/// rows, and cells padded by a quarter of the text's size above and below
+/// and half of it at the sides.
+fn base_look(font_size: Abs) -> Look {
+    let black = Rgb(0, 0, 0);
+    let vertical = twips(font_size * 0.25);
+    let horizontal = twips(font_size * 0.5);
+    Look {
+        borders: TableBorders {
+            top: Some(Line::new(6, black, LineStyle::Single)),
+            bottom: Some(Line::new(6, black, LineStyle::Single)),
+            ..TableBorders::default()
+        },
+        margins: Margins {
+            top: vertical,
+            left: horizontal,
+            bottom: vertical,
+            right: horizontal,
+        },
+        fill: None,
+        cell_fill: None,
+        header_rule: Some(Line::new(3, black, LineStyle::Single)),
+    }
+}
+
+/// The body from the blocks of each draft, with the table each draft
+/// that marks one marks: the table in place of its mark, with the blocks
+/// of its cells' drafts. Returns the body and the table styles the tables
+/// name, the default first.
+pub(super) fn assemble(
+    cx: &mut Cx<'_>,
+    made: Vec<(Option<usize>, Vec<Block>)>,
+    paragraph_styles: &[ParagraphStyle],
+) -> (Vec<Block>, Vec<TableStyle>) {
+    let drafts = std::mem::take(&mut cx.tables.drafts);
+    if drafts.is_empty() {
+        let mut body = Vec::new();
+        for (_, blocks) in made {
+            cx.sections.block_of.push(body.len());
+            body.extend(blocks);
+        }
+        return (body, Vec::new());
+    }
+    // The styles: one per name and look, numbered where looks differ,
+    // their ids and names clear of the paragraph styles' and Word's.
+    let font_size = match cx
+        .collected
+        .root
+        .style
+        .value(cx.props, cx.props.builtin("font-size"))
+    {
+        Some(Value::Length(size)) => *size,
+        _ => Abs::pt(11.0),
+    };
+    let mut styles = vec![style(
+        "FolioTable",
+        "Folio Table",
+        true,
+        &base_look(font_size),
+    )];
+    let mut made_for: Vec<(String, Look, String)> = Vec::new();
+    let mut ids: Vec<String> = Vec::with_capacity(drafts.len());
+    for draft in drafts.iter().flatten() {
+        if let Some((_, _, id)) = made_for
+            .iter()
+            .find(|(name, look, _)| *name == draft.name && *look == draft.look)
+        {
+            ids.push(id.clone());
+            continue;
+        }
+        let taken = |id: &str, name: &str, styles: &[TableStyle]| {
+            styles.iter().any(|s| s.id == id || s.name == name)
+                || paragraph_styles
+                    .iter()
+                    .any(|s| s.id == id || s.name == name)
+                || BuiltinStyle::from_id(id).is_some()
+        };
+        // A name a paragraph style has, as a grid's export name gives the
+        // paragraphs in it, is the table's with ` Table`.
+        let mut wanted = draft.name.clone();
+        let paragraph = |id: &str, name: &str| {
+            paragraph_styles
+                .iter()
+                .any(|s| s.id == id || s.name == name)
+        };
+        if paragraph(&folio_ooxml::docx::styles::style_id(&wanted), &wanted) {
+            wanted = format!("{wanted} Table");
+        }
+        let base = folio_ooxml::docx::styles::style_id(&wanted);
+        let (mut id, mut name) = (base.clone(), wanted.clone());
+        let mut n = 2;
+        while taken(&id, &name, &styles) {
+            id = format!("{base}{n}");
+            name = format!("{wanted} {n}");
+            n += 1;
+        }
+        styles.push(style(&id, &name, false, &draft.look));
+        made_for.push((draft.name.clone(), draft.look.clone(), id.clone()));
+        ids.push(id);
+    }
+    let marks: HashMap<usize, usize> = made
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (mark, _))| mark.map(|k| (i, k)))
+        .collect();
+    let mut made: Vec<Option<Vec<Block>>> = made.into_iter().map(|(_, b)| Some(b)).collect();
+    let mut tables = drafts;
+    let mut block_of = vec![0; made.len()];
+    let body = blocks(
+        0..made.len(),
+        &mut made,
+        &mut tables,
+        &ids,
+        &marks,
+        &mut Placed {
+            block_of: &mut block_of,
+            table: None,
+        },
+    );
+    cx.sections.block_of = block_of;
+    (body, styles)
+}
+
+fn style(id: &str, name: &str, default: bool, look: &Look) -> TableStyle {
+    TableStyle {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        default,
+        borders: look.borders,
+        margins: look.margins,
+        fill: look.fill,
+        cell_fill: look.cell_fill,
+        header_rule: look.header_rule,
+    }
+}
+
+/// Where the drafts' blocks stand in the body: the index of each draft's
+/// first block, or of the table it is in (SPEC §11.2's sections start at
+/// blocks of the body).
+struct Placed<'p> {
+    block_of: &'p mut [usize],
+    /// The index of the body's table the drafts being placed are in.
+    table: Option<usize>,
+}
+
+/// The blocks of a range of drafts: tables in place of their marks, and
+/// an empty paragraph between two tables, which Word would join.
+fn blocks(
+    range: Range<usize>,
+    made: &mut [Option<Vec<Block>>],
+    tables: &mut [Option<TableDraft>],
+    ids: &[String],
+    marks: &HashMap<usize, usize>,
+    placed: &mut Placed<'_>,
+) -> Vec<Block> {
+    let mut out: Vec<Block> = Vec::new();
+    let mut i = range.start;
+    while i < range.end {
+        let Some(draft) = marks.get(&i).and_then(|&k| Some((k, tables[k].take()?))) else {
+            placed.block_of[i] = placed.table.unwrap_or(out.len());
+            out.extend(made[i].take().unwrap_or_default());
+            i += 1;
+            continue;
+        };
+        if matches!(out.last(), Some(Block::Table(_))) {
+            out.push(Block::Paragraph(Paragraph::default()));
+        }
+        let outer = placed.table;
+        let at = outer.unwrap_or(out.len());
+        placed.table = Some(at);
+        for slot in &mut placed.block_of[i..draft.1.end.max(i + 1)] {
+            *slot = at;
+        }
+        let (k, draft) = draft;
+        let rows = draft
+            .rows
+            .into_iter()
+            .map(|row| Row {
+                header: row.header,
+                cant_split: row.cant_split,
+                min_height: row.min_height,
+                cells: row
+                    .cells
+                    .into_iter()
+                    .map(|cell| Cell {
+                        span: cell.span,
+                        merge: cell.merge,
+                        width: cell.width,
+                        format: cell.format,
+                        content: blocks(cell.content, made, tables, ids, marks, placed),
+                    })
+                    .collect(),
+            })
+            .collect();
+        placed.table = outer;
+        out.push(Block::Table(Table {
+            style: ids[k].clone(),
+            columns: draft.columns,
+            rows,
+        }));
+        i = draft.end.max(i + 1);
+    }
+    out
 }
