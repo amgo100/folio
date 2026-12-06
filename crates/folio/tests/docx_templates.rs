@@ -667,3 +667,32 @@ fn a_closed_frame_leaves_its_rule_and_a_hidden_header_its_block() {
         "{framed}"
     );
 }
+
+/// A content field named `header` that a template of a header and a body
+/// places is written in the body row, after the template's header.
+#[test]
+fn a_header_field_beside_a_template_header_is_kept() {
+    let (document, _, _) = compile(&world(
+        "render card { header: strong(field(title)); body: slot(header) slot(); }\n",
+        "#element card(title: str, header: content = none) { kind: block\n body: blocks }\n\n\
+         #card(title: \"T\", header: [Note.])[Body.]\n",
+    ));
+    let blocks = top_level(&document);
+    let rows = rows(blocks[0]);
+    assert_eq!(rows.len(), 2, "{}", blocks[0]);
+    assert_eq!(text(rows[0]), "T");
+    assert_eq!(text(rows[1]), "Note.Body.");
+}
+
+/// `Normal` is not framed even when every paragraph in its group is.
+#[test]
+fn normal_is_not_framed_by_all_its_paragraphs() {
+    let (_, styles, _) = compile(&world(
+        "callout > box { border: 1pt solid #000000; background: #eeeeee; }\n\
+         render callout { body: box(slot()); }\n",
+        "#element callout() { kind: block\n body: blocks }\n\n#callout[One.\n\nTwo.]\n",
+    ));
+    let normal = style_of(&styles, "Normal");
+    assert!(!normal.contains("<w:pBdr>"), "{normal}");
+    assert!(!normal.contains("w:fill=\"EEEEEE\""), "{normal}");
+}

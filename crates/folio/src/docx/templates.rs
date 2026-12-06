@@ -279,16 +279,34 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
     // Only a template of a header and a body has a header to frame: in
     // others, a part of that name is a content field the template places.
     // A header that hiding emptied is none.
+    if class == Some(ExportClass::Grid) {
+        // A table's look is its grid's: the element's own frame and fill
+        // around it are not written.
+        let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+        let sides = [
+            &boxed.border.top,
+            &boxed.border.left,
+            &boxed.border.bottom,
+            &boxed.border.right,
+        ];
+        let provenance = cx.id(block.span, block.location);
+        for (property, lost) in [
+            ("border", sides.iter().any(|s| s.is_some())),
+            ("background", boxed.background.is_some()),
+        ] {
+            if lost {
+                cx.omitted.push(folio_ooxml::docx::Omitted {
+                    property: property.into(),
+                    element: block.element.to_string(),
+                    at: Some(provenance),
+                });
+            }
+        }
+    }
     if class != Some(ExportClass::HeaderBody) {
         return false;
     }
-    let header = block.children.iter().find_map(|child| match child {
-        TextFlow::Block(part) if is_header(part, block.span) && !part.children.is_empty() => {
-            Some(part)
-        }
-        _ => None,
-    });
-    match header {
+    match template_header(block).filter(|h| !h.children.is_empty()) {
         Some(header) => {
             super::tables::framed(cx, block, header);
             true
@@ -401,12 +419,21 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
 fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
     match cx.mappings.and_then(|m| m.get(&element.location)) {
         Some(Mapping::Template(ExportClass::Block)) => true,
-        Some(Mapping::Template(ExportClass::HeaderBody)) => !element.children.iter().any(|child| {
-            matches!(child, TextFlow::Block(part)
-                    if is_header(part, element.span) && !part.children.is_empty())
-        }),
+        Some(Mapping::Template(ExportClass::HeaderBody)) => {
+            template_header(element).is_none_or(|h| h.children.is_empty())
+        }
         _ => false,
     }
+}
+
+/// The header a template of a header and a body made for an element: the
+/// first of its parts named `header`, as the template's header is set
+/// before its body; a content field of that name it places comes after.
+fn template_header(element: &TextBlock) -> Option<&TextBlock> {
+    element.children.iter().find_map(|child| match child {
+        TextFlow::Block(part) if is_header(part, element.span) => Some(part),
+        _ => None,
+    })
 }
 
 /// Whether a block is the header part a template made for the element
@@ -423,9 +450,10 @@ fn is_header(block: &TextBlock, span: Span) -> bool {
 /// Writes the content of an element shown with a template of a header and
 /// a body as the body row of its table: what it holds but its header.
 pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
+    let header = template_header(block);
     for child in &block.children {
         match child {
-            TextFlow::Block(part) if is_header(part, block.span) => {}
+            TextFlow::Block(part) if header.is_some_and(|h| std::ptr::eq(h, part)) => {}
             TextFlow::Block(part) => cx.block(part),
             TextFlow::Paragraph(index) => {
                 let paragraph = &cx.collected.paragraphs[*index];

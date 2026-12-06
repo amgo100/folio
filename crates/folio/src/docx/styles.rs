@@ -876,6 +876,14 @@ impl Styles {
                 .or_else(|| most_common(voters(true, true)))
                 .unwrap_or(&signatures[uses[0]])
                 .clone();
+            // `Normal` is never framed: what is written in it as such
+            // (pictures, rules, the paragraph after a table) would take
+            // the frame, so framed paragraphs are its variants.
+            let mut main = main;
+            if *source == StyleSource::Builtin(BuiltinStyle::Normal) {
+                main.paragraph.borders = Some(ParagraphBorders::default());
+                main.paragraph.shading = Some(None);
+            }
             let first = groups.len();
             for &i in &uses {
                 if self.paragraphs[i].exact {
