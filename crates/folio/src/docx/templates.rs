@@ -253,7 +253,8 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
                     block.span,
                     EcoString::from(format!(
                         "`{}` is exported to DOCX as a picture: its render template nests a \
-                         layout in another's cell, which Word's tables cannot hold",
+                         layout in another's cell, which the generic export does not write as \
+                         tables",
                         block.element
                     )),
                 )
@@ -300,9 +301,27 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
 /// a background and is the block of such an element or of a part its
 /// template makes (such as a `box`), which go into the paragraphs' style.
 /// Word draws one frame around consecutive paragraphs that have the same.
-pub(super) fn frame(cx: &Cx<'_>, format: &mut ParagraphFormat) {
+pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
     let props = cx.props;
+    let mut dashed = None;
     for (i, block) in cx.enclosing.iter().enumerate().rev() {
+        // A table's cell, and an element exported as a table or a
+        // picture, stand on their own: no frame around them reaches in.
+        if block.table.is_some() {
+            break;
+        }
+        if block.part.is_none()
+            && matches!(
+                cx.mappings.and_then(|m| m.get(&block.location)),
+                Some(Mapping::Template(c)) if c != ExportClass::Block
+            )
+        {
+            break;
+        }
+        // A rule is drawn, not a frame.
+        if block.part.as_ref().is_some_and(|p| p.as_str() == "rule") {
+            continue;
+        }
         // The element the block is, or whose part it is.
         let Some(element) = cx.enclosing[..=i]
             .iter()
@@ -343,13 +362,33 @@ pub(super) fn frame(cx: &Cx<'_>, format: &mut ParagraphFormat) {
         if borders == ParagraphBorders::default() && fill.is_none() {
             continue;
         }
+        // A paragraph's border is a solid line.
+        let sides = [
+            &boxed.border.top,
+            &boxed.border.left,
+            &boxed.border.bottom,
+            &boxed.border.right,
+        ];
+        if sides
+            .iter()
+            .any(|s| s.as_ref().is_some_and(|s| s.dash.is_some()))
+        {
+            dashed = Some(block.element.to_string());
+        }
         if borders != ParagraphBorders::default() {
             format.borders = Some(borders);
         }
         if fill.is_some() {
             format.shading = Some(fill);
         }
-        return;
+        break;
+    }
+    if let Some(element) = dashed {
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "border-style".into(),
+            element,
+            at: None,
+        });
     }
 }
 
@@ -443,7 +482,7 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
         width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
         color: Rgb(color.r, color.g, color.b),
     };
-    let space = |abs: Abs| (abs > Abs::zero()).then(|| twips(abs));
+    let space = |abs: Abs| Some(twips(abs.max(Abs::zero())));
     let provenance = cx.id(block.span, block.location);
     // A paragraph's border is a solid line.
     if stroke.dash.is_some() {
@@ -453,15 +492,22 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
             at: Some(provenance),
         });
     }
+    let mut format = ParagraphFormat {
+        space_before: space(boxed.space_before),
+        space_after: space(boxed.space_after),
+        line_exact: Some(twips(stroke.thickness).clamp(20, MAX_LINE)),
+        border_bottom: Some(border),
+        ..ParagraphFormat::default()
+    };
+    // In a framed element, the frame's sides and fill go on past the
+    // rule, which is the bottom of its paragraph.
+    frame(cx, &mut format);
+    if let Some(borders) = &mut format.borders {
+        borders.bottom = Some(FrameSide { border, space: 1 });
+    }
     cx.drafts.push(Draft {
         style: "Normal".into(),
-        format: ParagraphFormat {
-            space_before: space(boxed.space_before),
-            space_after: space(boxed.space_after),
-            line_exact: Some(twips(stroke.thickness).clamp(20, MAX_LINE)),
-            border_bottom: Some(border),
-            ..ParagraphFormat::default()
-        },
+        format,
         items: Vec::new(),
     });
     cx.report_direct(
@@ -546,22 +592,43 @@ fn boxes<'c>(cx: &'c mut Cx<'_>) -> &'c HashMap<Location, Vec<Fragment>> {
         let Some(pages) = folio_core::layout::pages(db, pass).as_ref() else {
             return out;
         };
-        for page in &pages.pages {
-            // Breadth first, so that an element's outermost box on the
-            // page is the first met.
-            let mut seen: HashSet<Location> = HashSet::new();
-            let mut queue = std::collections::VecDeque::from([&page.fragment]);
-            while let Some(fragment) = queue.pop_front() {
-                let location = fragment.location();
-                if location != Location::DETACHED && seen.insert(location) {
-                    out.entry(location).or_default().push(fragment.clone());
-                }
-                for (_, item) in &fragment.items {
-                    if let FragmentItem::Group(group) = item {
-                        queue.push_back(group);
+        // Each fragment that carries a location no fragment around it
+        // carries: an element's box, or each of its pieces where layout
+        // splits it on a page, in the order of the pages; an image's box
+        // as a fragment of its own.
+        fn walk(
+            fragment: &Fragment,
+            inside: &mut Vec<Location>,
+            out: &mut HashMap<Location, Vec<Fragment>>,
+        ) {
+            let location = fragment.location();
+            let own = location != Location::DETACHED && !inside.contains(&location);
+            if own {
+                out.entry(location).or_default().push(fragment.clone());
+                inside.push(location);
+            }
+            for (_, item) in &fragment.items {
+                match item {
+                    FragmentItem::Group(group) => walk(group, inside, out),
+                    FragmentItem::Image(image)
+                        if image.location != Location::DETACHED
+                            && !inside.contains(&image.location) =>
+                    {
+                        let mut boxed = Fragment::new(image.size);
+                        boxed
+                            .items
+                            .push((folio_component::Point::zero(), item.clone()));
+                        out.entry(image.location).or_default().push(boxed);
                     }
+                    _ => {}
                 }
             }
+            if own {
+                inside.pop();
+            }
+        }
+        for page in &pages.pages {
+            walk(&page.fragment, &mut Vec::new(), &mut out);
         }
         out
     })

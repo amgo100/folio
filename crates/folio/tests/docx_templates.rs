@@ -292,7 +292,8 @@ fn nested_layouts_fall_back_to_a_picture() {
         fallbacks,
         [
             "mapping-fallback: `project.card` is exported to DOCX as a picture: its render \
-             template nests a layout in another's cell, which Word's tables cannot hold"
+             template nests a layout in another's cell, which the generic export does not \
+             write as tables"
         ],
         "{messages:?}"
     );
@@ -578,4 +579,46 @@ fn a_framed_box_frames_its_paragraphs() {
         "{framed}"
     );
     assert!(framed.contains(r#"w:fill="F2F2F2""#), "{framed}");
+}
+
+/// A rule in a framed box keeps the frame's side and fill past it, and
+/// its own spacing even when that is none; a table in the box is a frame
+/// of its own, which the box's frame does not reach into.
+#[test]
+fn a_frame_goes_on_past_a_rule_and_stops_at_a_table() {
+    let (document, styles, _) = compile(&world(
+        "note > box { border-left: 1pt solid #000000; background: #eeeeee; }\n\
+         note rule { space-before: 0pt; space-after: 0pt; }\n\
+         render note { body: box(slot(a) rule(0.5pt) slot(b)); }\n\
+         render pair { body: grid(field(x), slot(), columns: 2); }\n",
+        "#element note() { kind: block\n body: slots(a: blocks, b: blocks) }\n\n\
+         #element pair(x: str) { kind: block\n body: blocks }\n\n\
+         One.\n\nTwo.\n\nThree.\n\n\
+         #note[#a[Above.] #b[Below.\n\n#pair(x: \"Left\")[Right.]]]\n\nFour.\n",
+    ));
+    let blocks = top_level(&document);
+    let rule = blocks
+        .iter()
+        .find(|b| text(b).is_empty() && b.contains("<w:pBdr>"))
+        .unwrap_or_else(|| panic!("no rule: {blocks:#?}"));
+    assert!(
+        rule.contains(r#"<w:left w:val="single" w:sz="8""#),
+        "{rule}"
+    );
+    assert!(
+        rule.contains(r#"<w:bottom w:val="single" w:sz="4""#),
+        "{rule}"
+    );
+    assert!(rule.contains(r#"w:fill="EEEEEE""#), "{rule}");
+    assert!(rule.contains(r#"w:before="0" w:after="0""#), "{rule}");
+    // Above and below the rule, the frame's style.
+    let above = blocks.iter().find(|b| text(b) == "Above.").unwrap();
+    let framed = style_of(&styles, paragraph_styles(above)[0]);
+    assert!(framed.contains(r#"w:fill="EEEEEE""#), "{framed}");
+    // The table's cells are not framed.
+    let table = blocks.iter().find(|b| b.starts_with("<w:tbl>")).unwrap();
+    for id in paragraph_styles(table) {
+        assert!(!style_of(&styles, id).contains("<w:pBdr>"), "{id}");
+    }
+    assert!(!table.contains("<w:pBdr>"), "{table}");
 }
