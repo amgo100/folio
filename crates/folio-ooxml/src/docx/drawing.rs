@@ -509,6 +509,9 @@ pub(crate) fn write_anchored(
                     // after a table, one as low as Word sets one.
                     if written.is_ok() && !matches!(blocks.last(), Some(Block::Paragraph(_))) {
                         let mut last = Paragraph::default();
+                        last.format.page_break_before = Some(false);
+                        last.format.keep_next = Some(false);
+                        last.format.keep_lines = Some(false);
                         last.format.line_exact = Some(20);
                         last.format.space_before = Some(0);
                         last.format.space_after = Some(0);

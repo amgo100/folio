@@ -981,7 +981,7 @@ pub(super) fn finish(
     }
     let (mut body, table_styles) = super::tables::assemble(cx, blocks, &made.styles);
     if let Some(pages) = pages {
-        anchor_floats(cx, &floats, pages, &mut body);
+        anchor_floats(cx, &floats, pages, &made.styles, &mut body);
     }
     (
         body,
@@ -1028,9 +1028,27 @@ fn anchor_floats(
     cx: &mut Cx<'_>,
     floats: &drawing::Floats,
     pages: &folio_core::layout::Pages,
+    styles: &[folio_ooxml::docx::ParagraphStyle],
     body: &mut Vec<Block>,
 ) {
     use drawing::{FloatKind, Side};
+    // Whether a paragraph starts a page, by its own format or its style's
+    // and the styles that style is based on.
+    let breaks = |paragraph: &Paragraph| {
+        let mut found = paragraph.format.page_break_before;
+        let mut id = Some(paragraph.style.as_str());
+        let mut depth = 0;
+        while found.is_none()
+            && let Some(at) = id
+            && depth < 16
+        {
+            let style = styles.iter().find(|s| s.id == at);
+            found = style.and_then(|s| s.paragraph.page_break_before);
+            id = style.and_then(|s| s.based_on.as_deref());
+            depth += 1;
+        }
+        found == Some(true)
+    };
     use folio_ooxml::docx::drawing::{
         Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
     };
@@ -1110,6 +1128,9 @@ fn anchor_floats(
         // A page of floats is a page of its own in Word too, which the
         // floats' paragraph starts before the first paragraph after it.
         let alone = pages.pages[place.page].lines.is_empty();
+        // Whether no paragraph starts on its page or after it, while its
+        // nearest stands on another page: it is anchored after the body.
+        let mut last = false;
         if alone || default.and_then(page_of) != Some(place.page) {
             let found = pages.pages[place.page..]
                 .iter()
@@ -1117,7 +1138,8 @@ fn anchor_floats(
                 .filter(|line| line.line == 0)
                 .filter_map(|line| draft_of.get(&line.paragraph).copied())
                 .find(|&d| candidate(d));
-            anchor = match alone {
+            last = !alone && found.is_none() && default.is_some();
+            anchor = match alone || last {
                 true => Some(found.unwrap_or(count)),
                 false => found.or(default),
             };
@@ -1178,6 +1200,7 @@ fn anchor_floats(
             own: match (alone, anchor) {
                 (true, _) => Some(Own::Page(place.page)),
                 (false, None) => Some(Own::Alone(blocks.start)),
+                (false, Some(_)) if last => Some(Own::Alone(blocks.start)),
                 (false, Some(_)) => None,
             },
             drawing: Anchored {
@@ -1202,17 +1225,24 @@ fn anchor_floats(
     let furniture = block_of.get(count).copied().unwrap_or(body.len());
     let old = std::mem::take(body);
     let mut moved = Vec::with_capacity(old.len() + 1);
+    // A page break of a paragraph moved into a text box, where Word
+    // ignores it, which the body's next block takes.
+    let mut carried = false;
     for (index, block) in old.into_iter().map(Some).chain([None]).enumerate() {
         // After a page of floats, the text starts a page again.
-        let page = own_paragraphs(&anchors, index, body) && index < furniture;
+        let page = (own_paragraphs(&anchors, index, body) || carried) && index < furniture;
         let Some(block) = block else {
             moved.push(body.len());
             break;
         };
         if anchors.iter().any(|a| a.blocks.contains(&index)) {
             moved.push(body.len());
+            if let Block::Paragraph(paragraph) = &block {
+                carried |= breaks(paragraph);
+            }
             continue;
         }
+        carried = false;
         match block {
             Block::Paragraph(mut paragraph) => {
                 moved.push(body.len());
@@ -1229,16 +1259,17 @@ fn anchor_floats(
             table => {
                 // Word joins two tables that nothing parts, as a float
                 // moved out from between them did: a paragraph as low as
-                // Word sets one parts them.
-                if matches!(body.last(), Some(Block::Table(_))) || page {
-                    let mut parting = Paragraph::default();
-                    parting.format.page_break_before = page.then_some(true);
-                    parting.format.line_exact = Some(20);
-                    parting.format.space_before = Some(0);
-                    parting.format.space_after = Some(0);
-                    body.push(Block::Paragraph(parting));
+                // Word sets one parts them. One that starts a page is
+                // where the table's blocks start.
+                if page {
+                    moved.push(body.len());
                 }
-                moved.push(body.len());
+                if matches!(body.last(), Some(Block::Table(_))) || page {
+                    body.push(Block::Paragraph(low(page)));
+                }
+                if !page {
+                    moved.push(body.len());
+                }
                 body.push(table);
             }
         }
@@ -1246,6 +1277,20 @@ fn anchor_floats(
     for block in &mut cx.sections.block_of {
         *block = moved.get(*block).copied().unwrap_or(body.len());
     }
+}
+
+/// An empty paragraph as low as Word sets one, without spacing, keeps or
+/// a page break but where `page` says, whatever `Normal` gives: one that
+/// anchors floats or parts tables without moving the text.
+fn low(page: bool) -> Paragraph {
+    let mut paragraph = Paragraph::default();
+    paragraph.format.page_break_before = Some(page);
+    paragraph.format.keep_next = Some(false);
+    paragraph.format.keep_lines = Some(false);
+    paragraph.format.line_exact = Some(20);
+    paragraph.format.space_before = Some(0);
+    paragraph.format.space_after = Some(0);
+    paragraph
 }
 
 /// Writes the paragraphs of their own that anchor floats before block
@@ -1265,11 +1310,10 @@ fn own_paragraphs(anchors: &[Anchor], index: usize, body: &mut Vec<Block>) -> bo
             .filter(|a| a.at == index && a.own == Some(own))
             .map(|a| Inline::Anchored(Box::new(a.drawing.clone())))
             .collect();
-        let mut paragraph = Paragraph {
+        let paragraph = Paragraph {
             content,
-            ..Paragraph::default()
+            ..low(matches!(own, Own::Page(_)))
         };
-        paragraph.format.page_break_before = matches!(own, Own::Page(_)).then_some(true);
         body.push(Block::Paragraph(paragraph));
     }
     done.iter().any(|own| matches!(own, Own::Page(_)))

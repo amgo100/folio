@@ -472,3 +472,22 @@ fn tables_a_float_parted_stay_two_tables() {
     assert!(!body.contains("</w:tbl><w:tbl>"), "{body}");
     assert_eq!(body.matches("<w:tbl>").count(), 2);
 }
+
+#[test]
+fn a_page_break_before_a_float_stays_in_the_body() {
+    let text = "Before the list.\n\n\
+                - #figure(class: \"top\")[#image(\"box-60.svg\", alt: \"First\")][First]\n\n  \
+                The item's text.\n";
+    let (xml, _) = compile(&world(
+        "figure.top { placement: top; }\nlist { break-before: page; }\n",
+        text,
+    ));
+    // The figure's own paragraphs are in its text box, where Word ignores
+    // a page break: the body's next paragraph starts the page instead.
+    assert!(xml.contains("<wp:anchor"), "{xml}");
+    let next = paragraphs(&xml)
+        .into_iter()
+        .find(|p| own_text(p).contains("The item"))
+        .expect(&xml);
+    assert!(next.contains("<w:pageBreakBefore/>"), "{xml}");
+}
