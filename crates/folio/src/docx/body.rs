@@ -952,6 +952,7 @@ pub(super) struct RunContext<'p> {
 fn merge_paragraph(format: &mut ParagraphFormat, direct: &ParagraphFormat) {
     format.keep_next = format.keep_next.or(direct.keep_next);
     format.keep_lines = format.keep_lines.or(direct.keep_lines);
+    format.page_break_before = format.page_break_before.or(direct.page_break_before);
     format.space_before = format.space_before.or(direct.space_before);
     format.space_after = format.space_after.or(direct.space_after);
     format.align = format.align.or(direct.align);

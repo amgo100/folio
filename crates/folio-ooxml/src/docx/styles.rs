@@ -732,14 +732,18 @@ mod tests {
     }
 
     #[test]
-    fn a_defined_normal_is_written_first() {
+    fn a_defined_normal_is_written_first_and_page_breaks_said_off() {
         let mut normal = ParagraphStyle::new("Normal", "Normal");
         normal.paragraph.space_after = Some(100);
-        let chapter = ParagraphStyle::new("Chapter", "Chapter");
+        let mut chapter = ParagraphStyle::new("Chapter", "Chapter");
+        chapter.paragraph.page_break_before = Some(true);
+        let mut rest = ParagraphStyle::new("Chapter2", "Chapter 2");
+        rest.based_on = Some("Chapter".into());
+        rest.paragraph.page_break_before = Some(false);
         let xml = String::from_utf8(write(
             &Defaults::default(),
             "en-GB",
-            &[chapter, normal],
+            &[chapter, normal, rest],
             &[],
         ))
         .unwrap();
@@ -751,5 +755,7 @@ mod tests {
             "{xml}"
         );
         assert_eq!(xml.matches(r#"w:styleId="Normal""#).count(), 1, "{xml}");
+        assert!(xml.contains("<w:pageBreakBefore/>"), "{xml}");
+        assert!(xml.contains(r#"<w:pageBreakBefore w:val="0"/>"#), "{xml}");
     }
 }

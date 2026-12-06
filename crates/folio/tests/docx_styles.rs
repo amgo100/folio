@@ -2,7 +2,9 @@
 //! §11.2, D-988-1): they are the group of `Normal`, whose most common
 //! signature `Normal` holds and whose other signatures are styles
 //! `Normal 2`, … based on it; the paragraph formatting of the blocks
-//! around a paragraph, an exported one's or not, reaches its signature.
+//! around a paragraph, an exported one's or not, reaches its signature;
+//! and `break-before: page` is a page break before the block's first
+//! paragraph (#991).
 
 use std::io::{Cursor, Read};
 
@@ -203,4 +205,128 @@ fn ruled_lines_take_no_space_from_normal() {
         lines.contains(r#"<w:spacing w:before="0" w:after="0"/>"#),
         "{lines}"
     );
+}
+
+/// Whether the paragraph that holds `text` starts a page, by its style or
+/// its own formatting.
+fn breaks(document: &str, styles: &str, text: &str) -> bool {
+    let (id, p) = paragraphs(document)
+        .into_iter()
+        .find(|(_, p)| p.contains(text))
+        .unwrap_or_else(|| panic!("no paragraph {text}: {document}"));
+    let said = |xml: &str| {
+        if xml.contains(r#"<w:pageBreakBefore w:val="0"/>"#) {
+            Some(false)
+        } else if xml.contains("<w:pageBreakBefore/>") {
+            Some(true)
+        } else {
+            None
+        }
+    };
+    if let Some(own) = said(p) {
+        return own;
+    }
+    // Up the style's `basedOn` chain.
+    let mut at = Some(id.to_owned());
+    while let Some(id) = at {
+        let s = style(styles, &id);
+        if let Some(by_style) = said(s) {
+            return by_style;
+        }
+        at = s
+            .split_once(r#"<w:basedOn w:val=""#)
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(id, _)| id.to_owned());
+    }
+    false
+}
+
+#[test]
+fn a_page_break_goes_before_the_first_paragraph_of_its_block() {
+    let world = world(
+        "figure.part { break-before: page; }\n",
+        "Before.\n\n#figure(class: \"part\")[\nFirst.\n\nSecond.\n]\n\nAfter.\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(breaks(&document, &styles, "First."), "{document}\n{styles}");
+    for text in ["Before.", "Second.", "After."] {
+        assert!(!breaks(&document, &styles, text), "{text}: {styles}");
+    }
+    // In a style, not as direct formatting.
+    assert!(!document.contains("pageBreakBefore"), "{document}");
+}
+
+#[test]
+fn an_exported_block_s_page_break_is_a_variant_of_its_style() {
+    let world = world(
+        "figure.part { export-name: \"Part\"; break-before: page; }\n",
+        "Intro.\n\n#figure(class: \"part\")[One.\n\nTwo.\n\nThree.]\n\n\
+         #figure(class: \"part\")[Four.\n\nFive.]\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The first paragraph of each part starts a page; the rest, the most
+    // common, are the main style.
+    assert_eq!(style_of(&document, "Two."), "Part");
+    assert_eq!(style_of(&document, "One."), "Part2");
+    assert_eq!(style_of(&document, "Four."), "Part2");
+    let variant = style(&styles, "Part2");
+    assert!(
+        variant.contains(r#"<w:basedOn w:val="Part"/>"#),
+        "{variant}"
+    );
+    assert!(variant.contains("<w:pageBreakBefore/>"), "{variant}");
+    assert!(!style(&styles, "Part").contains("pageBreakBefore"));
+    assert!(!document.contains("pageBreakBefore"), "{document}");
+}
+
+#[test]
+fn no_page_break_where_a_section_starts_the_page() {
+    let world = world(
+        "page.landscape { page-size: A5 landscape; }\n\
+         figure.wide { break-before: page(landscape); }\n\
+         figure.odd { break-before: odd-page; }\n\
+         figure.part { break-before: page; }\n",
+        "#figure(class: \"part\")[At the start.]\n\n\
+         Text.\n\n\
+         #figure(class: \"wide\")[#figure(class: \"part\")[In a wide page.]]\n\n\
+         #figure(class: \"part\")[After the wide page.]\n\n\
+         #figure(class: \"odd\")[#figure(class: \"part\")[On an odd page.]]\n\n\
+         #figure(class: \"part\")[On a page of its own.]\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    for text in [
+        // The document's first page.
+        "At the start.",
+        // A section of a named master.
+        "In a wide page.",
+        // The section of the master before, after a named master's block.
+        "After the wide page.",
+        // A section on an odd page.
+        "On an odd page.",
+    ] {
+        assert!(!breaks(&document, &styles, text), "{text}: {document}");
+    }
+    assert!(breaks(&document, &styles, "On a page of its own."));
+    // The sections are #980's: two masters' and the odd page's.
+    assert_eq!(document.matches("<w:sectPr>").count(), 4, "{document}");
+}
+
+#[test]
+fn a_content_override_s_page_break_is_direct() {
+    let world = world(
+        "",
+        "One.\n\n#figure(override: (break-before: \"page\"))[Two.]\n\nThree.\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(style_of(&document, "Two."), "Normal2");
+    let (_, two) = paragraphs(&document)
+        .into_iter()
+        .find(|(_, p)| p.contains("Two."))
+        .unwrap();
+    assert!(two.contains("<w:pageBreakBefore/>"), "{two}");
+    assert!(!styles.contains("pageBreakBefore"), "{styles}");
 }

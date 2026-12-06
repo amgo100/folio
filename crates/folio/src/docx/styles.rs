@@ -8,7 +8,8 @@
 //! D-988-1), and by the *signature* of their computed style: the text
 //! formatting the style gives, and the paragraph formatting of the blocks
 //! around the paragraph from the one that gives its source inwards (their
-//! greatest spaces, their keeps, the innermost's alignment). The
+//! greatest spaces, their keeps, the innermost's alignment), with a page
+//! break before the first paragraph of a block that starts a page. The
 //! most common signature of a source is its main style, named as the
 //! source is ("Question"); each other signature is a style "Question 2",
 //! … based on the main one and recording only what differs from it. A
@@ -29,6 +30,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use ecow::EcoString;
 use folio_component::{Abs, Location, Name, Value};
 use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::{TableRole, TextBlock};
@@ -511,7 +513,21 @@ pub(super) fn reason(mask: Mask, field: Mask, otherwise: DirectReason) -> Direct
     }
 }
 
-/// What a block around a paragraph gives it of its spaces and keeps.
+/// How a block starts a page (SPEC §7.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Starts {
+    /// It does not.
+    Nothing,
+    /// `break-before: page`: on a new page, in Word a page break before
+    /// its first paragraph.
+    Page,
+    /// `break-before: page(name)`, `odd-page` or `even-page`: in a new
+    /// section, which starts the page itself.
+    Section,
+}
+
+/// What a block around a paragraph gives it of its spaces, keeps and page
+/// break.
 #[derive(Debug, Clone)]
 struct Around {
     /// The block, by its instance and part.
@@ -520,38 +536,59 @@ struct Around {
     space_after: u32,
     keep_next: bool,
     keep_together: bool,
+    starts: Starts,
 }
 
 /// The blocks around a paragraph of the body, outermost first, which the
 /// paragraph formatting of its signature comes from once every paragraph
-/// is known ([`Styles::make`]): Folio's spaces and keeps are a block's,
-/// and Word's a paragraph's.
+/// is known ([`Styles::make`]): Folio's spaces, keeps and page breaks are
+/// a block's, and Word's a paragraph's.
 #[derive(Debug, Clone)]
 pub(super) struct Flow {
     blocks: Vec<Around>,
-    /// The first of `blocks` whose spaces and keeps may reach
+    /// The first of `blocks` whose spaces, keeps and page break may reach
     /// the paragraph by its place in them: the innermost table cell, which
     /// what is outside does not reach.
     from: usize,
     /// The one of `blocks` that gives the paragraph its style, whose
     /// spaces and keeps every paragraph in it takes; none for `Normal`.
     source: Option<usize>,
+    /// The named master its page is of (`break-before: page(name)` on
+    /// the innermost block that names one), which a section carries.
+    master: Option<EcoString>,
 }
 
 /// The blocks around a paragraph of the body, `enclosing` outermost
 /// first, of which the one at `source` gives its style (none for
 /// `Normal`).
 pub(super) fn flow(props: &Properties, enclosing: &[&TextBlock], source: Option<usize>) -> Flow {
+    let mut master = None;
     let blocks = enclosing
         .iter()
         .map(|block| {
             let format = paragraph_format(props, &block.style);
+            let starts = match block.style.value(props, props.builtin("break-before")) {
+                Some(Value::Keyword(k)) if k.as_str() == "page" => Starts::Page,
+                Some(Value::Keyword(k)) if matches!(k.as_str(), "odd-page" | "even-page") => {
+                    Starts::Section
+                }
+                // As the sections take it: a master by its name.
+                Some(Value::Call(name, args)) if name.as_str() == "page" => match args.first() {
+                    Some(Value::Keyword(name)) => {
+                        master = Some(EcoString::from(name.as_str()));
+                        Starts::Section
+                    }
+                    _ => Starts::Nothing,
+                },
+                _ => Starts::Nothing,
+            };
             Around {
                 key: (block.location, block.part.clone()),
                 space_before: format.space_before.unwrap_or(0),
                 space_after: format.space_after.unwrap_or(0),
                 keep_next: format.keep_next.unwrap_or(false),
                 keep_together: format.keep_lines.unwrap_or(false),
+                starts,
             }
         })
         .collect();
@@ -563,6 +600,7 @@ pub(super) fn flow(props: &Properties, enclosing: &[&TextBlock], source: Option<
         blocks,
         from,
         source,
+        master,
     }
 }
 
@@ -575,7 +613,11 @@ pub(super) fn flow(props: &Properties, enclosing: &[&TextBlock], source: Option<
 /// paragraph of and after of those it is the last of, as Folio collapses
 /// them; the lines kept together in a block kept together, kept with the
 /// next paragraph inside it and at the end of a block kept with the
-/// next. The alignment is the innermost block's, as it is inherited.
+/// next. The alignment is the innermost block's, as it is inherited. And
+/// a page break goes before the first paragraph of a block with
+/// `break-before: page`, except where a section starts the page already:
+/// at the document's start, where the master changes, or at a block that
+/// starts a section.
 fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
     // The first and last paragraph of each block.
     let mut ends: HashMap<&(Location, Option<Name>), (usize, usize)> = HashMap::new();
@@ -586,12 +628,19 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
                 .or_insert((i, i));
         }
     }
+    let mut master: Option<&Option<EcoString>> = None;
     for (i, used) in paragraphs.iter().enumerate() {
         let Some(flow) = &used.flow else {
             continue;
         };
         let first = |b: &Around| ends[&b.key].0 == i;
         let last = |b: &Around| ends[&b.key].1 == i;
+        let section = master.is_none_or(|m| *m != flow.master)
+            || flow
+                .blocks
+                .iter()
+                .any(|b| first(b) && b.starts == Starts::Section);
+        master = Some(&flow.master);
         let source = flow.source.and_then(|s| flow.blocks.get(s));
         // The blocks inside the source and the innermost cell.
         let inside = flow.source.map_or(flow.from, |s| flow.from.max(s + 1));
@@ -622,6 +671,12 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
                     true => b.keep_next,
                     false => b.keep_together,
                 }),
+        );
+        paragraph.page_break_before = Some(
+            !section
+                && flow.blocks[flow.from.min(flow.blocks.len())..]
+                    .iter()
+                    .any(|b| first(b) && b.starts == Starts::Page),
         );
     }
 }
