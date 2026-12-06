@@ -8,11 +8,13 @@
 //!
 //! - **Block properties only**: the element's text in the style its
 //!   `export-name` names, as any block's.
-//! - **A header and a body**: a one-cell table, the header its header row
-//!   and the rest the body row, framed as the element's box is: its
-//!   borders the table's, its padding the cell margins, its background
-//!   the cells' fill, and a rule below the header its header's bottom
-//!   border, in a table style named by its `export-name` ([`super::tables::framed`]).
+//! - **A header and a body**: a one-cell table, the header its first row
+//!   (not a repeated header row, as layout sets it once) and the rest the
+//!   row below, framed as the element's box is: its borders the table's,
+//!   its padding the cell margins and its background the cells' fill, in
+//!   a table style named by its `export-name`; the header's own borders,
+//!   background and padding are its cell's, formatted directly
+//!   ([`super::tables::framed`]). A header that hiding emptied is none.
 //! - **A `grid` or `row`**: a table, as a `grid` element's (SPEC §7.4),
 //!   wherever the template places it; a `rule` a paragraph with a rule
 //!   below it.
@@ -20,8 +22,9 @@
 //!   formatting their style gives, as any inline text's.
 //! - **Graphic primitives**, and layouts nested in another's cell, which
 //!   Word's tables could only approximate: a picture of the element as
-//!   Folio lays it out (SVG with a PNG fallback), described by its `alt`,
-//!   else its text. Nested layouts warn with `mapping-fallback`.
+//!   Folio lays it out (SVG with a PNG fallback), one for each page it is
+//!   on, described by its `alt`, else its text, and followed by the
+//!   footnotes anchored in it. Nested layouts warn with `mapping-fallback`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -33,14 +36,14 @@ use folio_component::{
 use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::BlockBox;
 use folio_core::text::{TableRole, TextBlock, TextFlow, TextImage};
-use folio_ooxml::docx::{Border, Inline, ParagraphFormat, Run, RunFormat};
+use folio_ooxml::docx::{Border, BuiltinStyle, Inline, ParagraphFormat, Run, RunFormat};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
 
 use super::Cx;
 use super::body::{Draft, Item};
-use super::styles::{self, Signature, twips};
+use super::styles::{self, Signature, StyleSource, twips};
 
 /// What the export of templates keeps track of while a document is
 /// written.
@@ -51,13 +54,30 @@ pub(super) struct State {
     alts: Option<HashMap<Location, EcoString>>,
     /// The elements whose fallback to a picture has been reported.
     warned: HashSet<QualifiedName>,
+    /// The boxes of each element instance, one for each page that shows
+    /// part of it, read from the last layout pass when the first picture
+    /// is made ([`boxes`]).
+    boxes: Option<HashMap<Location, Vec<Fragment>>>,
 }
 
-/// The paragraph style a component's output takes in `owner`: the style
-/// of the nearest enclosing block that names one, from the style
-/// mapping, else `Normal`.
+/// The paragraph style a component's output takes in `owner`, as the
+/// text stage's paragraphs take theirs: `Footnote Text` in a footnote,
+/// else the style of the nearest enclosing block that names one, from the
+/// style mapping, else `Normal`. Formatting content overrides around it
+/// set does not make a style.
 fn paragraph_style(cx: &mut Cx<'_>, owner: &TextBlock) -> String {
     let props = cx.props;
+    let mask = cx
+        .enclosing
+        .iter()
+        .filter_map(|b| cx.masks.get(&b.location))
+        .fold(0, |m, f| m | f);
+    let run = styles::run_format(props, &owner.style, &cx.refs);
+    if cx.note_style {
+        let source = StyleSource::Builtin(BuiltinStyle::FootnoteText);
+        let signature = Signature::new(&run, &ParagraphFormat::default(), &cx.defaults);
+        return cx.styles.paragraph(source, signature, mask, None);
+    }
     let found = cx
         .enclosing
         .iter()
@@ -73,10 +93,12 @@ fn paragraph_style(cx: &mut Cx<'_>, owner: &TextBlock) -> String {
         .iter()
         .rev()
         .find_map(|outer| styles::block_style(props, outer, &cx.headings).filter(|s| *s != source));
-    let run = styles::run_format(props, &owner.style, &cx.refs);
-    let format = styles::paragraph_format(props, &block.style);
+    let mut format = styles::paragraph_format(props, &block.style);
+    if let StyleSource::Builtin(BuiltinStyle::Heading(level)) = &source {
+        format.outline_level = Some((*level).clamp(1, 9) - 1);
+    }
     let signature = Signature::new(&run, &format, &cx.defaults);
-    cx.styles.paragraph(source, signature, 0, ancestor)
+    cx.styles.paragraph(source, signature, mask, ancestor)
 }
 
 /// Writes a component's output for an instance, in place of its content.
@@ -281,8 +303,16 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
         picture(cx, block);
         return true;
     }
+    // Only a template of a header and a body has a header to frame: in
+    // others, a part of that name is a content field the template places.
+    // A header that hiding emptied is none.
+    if class != Some(ExportClass::HeaderBody) {
+        return false;
+    }
     let header = block.children.iter().find_map(|child| match child {
-        TextFlow::Block(part) if is_header(part, block.span) => Some(part),
+        TextFlow::Block(part) if is_header(part, block.span) && !part.children.is_empty() => {
+            Some(part)
+        }
         _ => None,
     });
     match header {
@@ -415,35 +445,38 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
 
 /// Writes an element as pictures of its box as Folio lays it out (SPEC
 /// §5.3, §3.5), one for each page it is on, described by [`alt`]; its
-/// description in italics where layout has no box for it.
-pub(super) fn picture(cx: &mut Cx<'_>, block: &TextBlock) {
+/// description in italics for a page whose box cannot be drawn, or where
+/// layout has no box for it. The footnotes anchored in it follow, as they
+/// stand outside its box.
+pub(super) fn picture<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let provenance = cx.id(block.span, block.location);
     let alt = alt(cx, block);
-    // The last layout pass of the page-number fixpoint, which lays the
-    // build out for measurement and reports nothing (SPEC §2.3).
-    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
-    let pass = cx.build.pass_of(cx.db, settled);
-    let fragments: Vec<Fragment> = folio_core::layout::pages(cx.db, pass)
-        .as_ref()
-        .map(|pages| outer_boxes(pages, block.location))
-        .unwrap_or_default()
+    let fragments: Vec<Fragment> = boxes(cx)
+        .get(&block.location)
         .into_iter()
+        .flatten()
         .filter(|f| super::drawing::shown(f.size))
+        .cloned()
         .collect();
-    let mut items: Vec<Inline> = fragments
-        .iter()
-        .filter_map(|f| cx.render.export(f, &alt, provenance))
-        .map(Inline::Picture)
-        .collect();
-    if items.is_empty() {
-        items.push(Inline::Run(Run {
-            text: alt,
+    let described = |alt: &str| {
+        Inline::Run(Run {
+            text: alt.to_owned(),
             format: RunFormat {
                 italic: Some(true),
                 ..RunFormat::default()
             },
             provenance,
-        }));
+        })
+    };
+    let mut items: Vec<Inline> = fragments
+        .iter()
+        .map(|f| match cx.render.export(f, &alt, provenance) {
+            Some(picture) => Inline::Picture(picture),
+            None => described(&alt),
+        })
+        .collect();
+    if items.is_empty() {
+        items.push(described(&alt));
     }
     let style = paragraph_style(cx, block);
     for item in items {
@@ -453,33 +486,56 @@ pub(super) fn picture(cx: &mut Cx<'_>, block: &TextBlock) {
             items: vec![Item::Inline(item)],
         });
     }
+    notes(cx, block);
 }
 
-/// The boxes of the element at `location`, one on each page that shows
-/// part of it: the outermost fragment there that carries its location,
-/// which holds the boxes of its parts, which carry it too.
-fn outer_boxes(pages: &folio_core::layout::Pages, location: Location) -> Vec<Fragment> {
-    fn walk(fragment: &Fragment, location: Location) -> Option<&Fragment> {
-        if fragment.location() == location {
-            return Some(fragment);
+/// Writes the footnotes anchored in the paragraphs of a block, which a
+/// picture of the block leaves out.
+fn notes<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
+    for child in &block.children {
+        match child {
+            TextFlow::Paragraph(index) => {
+                let paragraph = &cx.collected.paragraphs[*index];
+                super::notes::after_paragraph(cx, paragraph);
+            }
+            TextFlow::Block(child) => notes(cx, child),
         }
-        // Breadth before depth: a shallower box of the element first.
-        let groups = || {
-            fragment.items.iter().filter_map(|(_, item)| match item {
-                FragmentItem::Group(group) => Some(group),
-                _ => None,
-            })
-        };
-        groups()
-            .find(|g| g.location() == location)
-            .or_else(|| groups().find_map(|g| walk(g, location)))
     }
-    pages
-        .pages
-        .iter()
-        .filter_map(|page| walk(&page.fragment, location))
-        .cloned()
-        .collect()
+}
+
+/// The boxes of every element instance in the last layout pass of the
+/// page-number fixpoint, which lays the build out for measurement and
+/// reports nothing (SPEC §2.3): on each page that shows part of it, the
+/// outermost fragment that carries its location, which holds the boxes
+/// of its parts, which carry it too. Read once a document.
+fn boxes<'c>(cx: &'c mut Cx<'_>) -> &'c HashMap<Location, Vec<Fragment>> {
+    let (db, build) = (cx.db, cx.build);
+    cx.templates.boxes.get_or_insert_with(|| {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        let pass = build.pass_of(db, settled);
+        let mut out: HashMap<Location, Vec<Fragment>> = HashMap::new();
+        let Some(pages) = folio_core::layout::pages(db, pass).as_ref() else {
+            return out;
+        };
+        for page in &pages.pages {
+            // Breadth first, so that an element's outermost box on the
+            // page is the first met.
+            let mut seen: HashSet<Location> = HashSet::new();
+            let mut queue = std::collections::VecDeque::from([&page.fragment]);
+            while let Some(fragment) = queue.pop_front() {
+                let location = fragment.location();
+                if location != Location::DETACHED && seen.insert(location) {
+                    out.entry(location).or_default().push(fragment.clone());
+                }
+                for (_, item) in &fragment.items {
+                    if let FragmentItem::Group(group) = item {
+                        queue.push_back(group);
+                    }
+                }
+            }
+        }
+        out
+    })
 }
 
 /// The description of a picture of an element: its `alt`, else the text

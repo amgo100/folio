@@ -467,7 +467,7 @@ impl<'a> Cx<'a> {
                         // line, after a tab to a stop there.
                         if paragraph.trailer == Some(from) {
                             // In a table's cell, the cell's width.
-                            let text = self.page.text_width().min(styles::twips(self.width));
+                            let text = self.page.text_width().min(twips(self.width));
                             let indent = format.indent_start.unwrap_or(0).max(0) as u32;
                             format.end_tab = Some(text.saturating_sub(indent).max(1));
                             piece = format!("\t{}", piece.trim_start());

@@ -287,13 +287,12 @@ fn nested_layouts_fall_back_to_a_picture() {
     assert!(!document.contains("<w:tbl>"), "{document}");
 }
 
-/// A header with no body part keeps the element's content in the body
-/// row; a template's grid in the body is a table in that row.
+/// A template with a header and a grid is of the class of its grid: a
+/// table, after its header's paragraph.
 #[test]
-fn a_header_frames_a_grid_in_the_body() {
+fn a_header_above_a_grid_is_a_paragraph_and_a_table() {
     let (document, _, messages) = compile(&world(
         "card { border: 1pt solid #000000; padding: 2mm; export-name: \"Card\"; }\n\
-         card > header { border-bottom: 0.5pt solid #000000; }\n\
          render card { header: strong(field(title)); body: grid(\"x\", slot(), columns: 2); }\n",
         "#element card(title: str) { kind: block\n body: blocks }\n\n\
          #card(title: \"Forces\")[Pairs of forces.]\n",
@@ -303,20 +302,37 @@ fn a_header_frames_a_grid_in_the_body() {
         "{messages:?}"
     );
     let blocks = top_level(&document);
-    assert_eq!(blocks.len(), 2, "{blocks:#?}");
-    assert_eq!(blocks[1], "<w:p></w:p>");
+    assert_eq!(blocks.len(), 3, "{blocks:#?}");
+    assert_eq!(text(blocks[0]), "Forces");
+    assert_eq!(paragraph_styles(blocks[0]), ["Card"]);
+    assert!(blocks[1].starts_with("<w:tbl>"), "{}", blocks[1]);
+    assert_eq!(blocks[1].matches("<w:gridCol ").count(), 2, "{}", blocks[1]);
+    assert_eq!(text(blocks[1]), "xPairs of forces.");
+    assert_eq!(blocks[2], "<w:p></w:p>");
+}
+
+/// A header's own look is its cell's: its rule below it a bottom border
+/// of the header row's cell only.
+#[test]
+fn a_header_keeps_its_own_look() {
+    let (document, _, _) = compile(&world(
+        "card { border: 1pt solid #000000; padding: 2mm; export-name: \"Card\"; }\n\
+         card > header { border-bottom: 0.5pt solid #000000; }\n\
+         render card { header: strong(field(title)); body: slot(); }\n",
+        "#element card(title: str) { kind: block\n body: blocks }\n\n\
+         #card(title: \"Forces\")[Pairs of forces.]\n",
+    ));
+    let blocks = top_level(&document);
     let rows = rows(blocks[0]);
+    assert_eq!(rows.len(), 2, "{}", blocks[0]);
     assert_eq!(text(rows[0]), "Forces");
-    // The rule below the header is its cell's own bottom border.
     assert!(
         rows[0].contains(r#"<w:tcBorders><w:bottom w:val="single" w:sz="4""#),
         "{}",
         rows[0]
     );
     assert!(!rows[1].contains("<w:tcBorders>"), "{}", rows[1]);
-    // The body row holds the grid's table, of two columns.
-    assert!(rows[1].contains("<w:tbl>"), "{}", rows[1]);
-    assert_eq!(text(rows[1]), "xPairs of forces.");
+    assert_eq!(text(rows[1]), "Pairs of forces.");
     assert!(blocks[0].contains(r#"<w:tblStyle w:val="CardTable"/>"#));
 }
 
@@ -448,4 +464,50 @@ fn pictures_span_the_pages_of_their_element() {
     ));
     let pictures = document.matches("<w:drawing>").count();
     assert!(pictures > 1, "{pictures} pictures: {document}");
+}
+
+/// A header that hiding leaves empty is no header: the element is its
+/// text in its style, as a template of block properties only exports.
+#[test]
+fn a_hidden_header_frames_nothing() {
+    let (document, _, _) = compile(&world(
+        "card { export-name: \"Card\"; }\ncard > header { display: none; }\n\
+         render card { header: strong(field(title)); body: slot(); }\n",
+        "#element card(title: str) { kind: block\n body: blocks }\n\n\
+         #card(title: \"Forces\")[Pairs of forces.]\n",
+    ));
+    assert!(!document.contains("<w:tbl>"), "{document}");
+    let blocks = top_level(&document);
+    assert_eq!(blocks.len(), 1, "{blocks:#?}");
+    assert_eq!(text(blocks[0]), "Pairs of forces.");
+    assert_eq!(paragraph_styles(blocks[0]), ["Card"]);
+}
+
+/// A content field named `header` that a template places is no template
+/// header: a template without one is no table.
+#[test]
+fn a_header_field_is_not_a_template_header() {
+    let (document, _, _) = compile(&world(
+        "render card { body: slot(header) slot(); }\n",
+        "#element card(header: content = none) { kind: block\n body: blocks }\n\n\
+         #card(header: [Forces])[Pairs of forces.]\n",
+    ));
+    assert!(!document.contains("<w:tbl>"), "{document}");
+    assert_eq!(text(&document), "ForcesPairs of forces.");
+}
+
+/// The footnotes anchored in an element written as a picture follow it,
+/// as layout sets them outside its box.
+#[test]
+fn footnotes_in_a_picture_follow_it() {
+    let (document, _, _) = compile(&world(
+        "render note { body: slot() shape(rect((0, 0), (1, 1))); }\n",
+        "#element note() { kind: block\n body: blocks }\n\n\
+         #note[A drawn note.#footnote[Its source.]]\n",
+    ));
+    let blocks = top_level(&document);
+    assert_eq!(blocks.len(), 2, "{blocks:#?}");
+    assert!(blocks[0].contains("<w:drawing>"), "{}", blocks[0]);
+    assert_eq!(text(blocks[1]), "1\u{a0}Its source.", "{}", blocks[1]);
+    assert_eq!(paragraph_styles(blocks[1]), ["FootnoteText"]);
 }

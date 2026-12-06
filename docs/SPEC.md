@@ -661,7 +661,7 @@ example.short { template: compact; }
 | Template uses | DOCX | PPTX |
 | --- | --- | --- |
 | Block properties only (border, background, padding, spacing) | A paragraph style named by `export-name`, with borders and shading; a `rule` a paragraph with a rule below it | In a placeholder: the master's text styles. Elsewhere: a shape formatted directly with theme colours and fonts |
-| A header row plus body | A one-cell table with a named table style: the header its header row, the body the row below; the element's borders, padding and background the table's borders, cell margins and fill, and the header's bottom border the rule below the header row | Grouped shapes formatted with theme values |
+| A header row plus body | A one-cell table with a named table style: the header its first row (not a repeated header row, as layout sets the header once), the body the row below; the element's borders, padding and background the table's borders, cell margins and fill, and the header's own borders, background and padding its cell's, formatted directly | Grouped shapes formatted with theme values |
 | `grid` with several cells | A table with a named table style, as a `grid` element's (§7.4); a `row` too, wherever the template places it | A table with a table style |
 | Graphic primitives | A picture (SVG with PNG fallback), or editable shapes with `export-as: native` | The same |
 
@@ -1314,7 +1314,7 @@ Styling goes into `styles.xml`, `numbering.xml` and the theme; body content carr
 | Floats | Anchored drawings positioned relative to the margin |
 | Wrap floats | Anchored drawings with square wrapping |
 | Margin notes | Anchored text boxes in the margin, in a named paragraph style (default); comments or footnotes on request |
-| Component elements | The component's DOCX mapping, or the generic template export of §5.3, by the class of the element's template: its text in the style its `export-name` names, a one-cell table for a header and a body, tables for its grids and rows, its `badge`, `strong`, `emph`, `field` and `counter` runs; graphic primitives a picture, and a layout nested in another's cell a picture with a `mapping-fallback` warning. A picture of an element is described by its `alt`, else by the text it shows. An element shown without a template is its text in the style its `export-name` names |
+| Component elements | The component's DOCX mapping, or the generic template export of §5.3, by the class of the element's template: its text in the style its `export-name` names, a one-cell table for a header and a body, tables for its grids and rows, its `badge`, `strong`, `emph`, `field` and `counter` runs; graphic primitives a picture, and a layout nested in another's cell a picture with a `mapping-fallback` warning. A picture of an element is one for each page it is laid out on, described by its `alt`, else by the text it shows, and the footnotes anchored in it follow it. An element shown without a template is its text in the style its `export-name` names |
 | Cross-references, contents | Bookmarks with `REF`, `PAGEREF` and `TOC` fields; Folio's page numbers are the cached results, and `updateFields` makes Word offer to refresh them |
 | Math | OMML (§8.3). Until it is written, as PPTX has formulas (§11.3): a display formula a picture of its box with its reading as its description, an inline formula its reading with a warning once a build, and a formula that is one quantity alone its text (D-969-1) |
 | Animation, dynamic content, inputs | Final state, static fallbacks and input captions |

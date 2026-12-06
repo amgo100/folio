@@ -741,7 +741,8 @@ fn blocks(
 
 /// Writes an element shown with a render template of a header and a body
 /// as a one-cell table (SPEC §5.3, #983): its header the first row, the
-/// rest of what it holds the second ([`super::templates::body`]). The
+/// rest of what it holds the second ([`super::templates::body`]), unless
+/// that is empty. The
 /// table is framed as the element's box is: its borders the table's, its
 /// padding the cell margins and its background the cells' fill, in a
 /// table style named by the element's `export-name`, else its element's
@@ -780,21 +781,6 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         cell_fill: frame.fill,
         header_rule: None,
     };
-    // Space around a table is its paragraphs': Word has no space before
-    // or after a table.
-    let id = cx.id(block.span, block.location);
-    for (property, space) in [
-        ("space-before", boxed.space_before),
-        ("space-after", boxed.space_after),
-    ] {
-        if space > Abs::zero() {
-            cx.omitted.push(folio_ooxml::docx::Omitted {
-                property: property.into(),
-                element: block.element.to_string(),
-                at: Some(id),
-            });
-        }
-    }
     // The header's cell: its own borders, background and padding.
     let mut head_format = CellFormat::default();
     let mut direct = Vec::new();
@@ -847,6 +833,10 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
             false => super::templates::body(cx, block),
         }
         (cx.width, cx.depth) = (outer, depth);
+        // A body that hiding left empty is no row.
+        if !first && start == cx.drafts.len() {
+            continue;
+        }
         rows.push(RowDraft {
             header: false,
             cant_split: first || !breakable,
