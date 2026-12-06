@@ -831,13 +831,23 @@ impl Styles {
             let uses: Vec<usize> = (0..self.paragraphs.len())
                 .filter(|&i| self.paragraphs[i].source == *source)
                 .collect();
-            let main = most_common(
+            // A signature that starts a page is the main one only where no
+            // other is, so that a style based on the main one, and the
+            // pictures and formulas written in `Normal`, do not start one.
+            let signatures_ref = &signatures;
+            let voters = |breaks: bool| {
                 uses.iter()
-                    .filter(|&&i| self.paragraphs[i].mask == 0 && !self.paragraphs[i].exact)
-                    .map(|&i| &signatures[i]),
-            )
-            .unwrap_or(&signatures[uses[0]])
-            .clone();
+                    .filter(move |&&i| {
+                        let used = &self.paragraphs[i];
+                        let starts = signatures_ref[i].paragraph.page_break_before == Some(true);
+                        used.mask == 0 && !used.exact && starts == breaks
+                    })
+                    .map(move |&i| &signatures_ref[i])
+            };
+            let main = most_common(voters(false))
+                .or_else(|| most_common(voters(true)))
+                .unwrap_or(&signatures[uses[0]])
+                .clone();
             let first = groups.len();
             for &i in &uses {
                 if self.paragraphs[i].exact {

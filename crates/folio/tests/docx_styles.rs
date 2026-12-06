@@ -341,3 +341,22 @@ fn a_grid_s_page_break_goes_before_its_first_cell() {
     assert!(breaks(&document, &styles, ">a<"), "{document}");
     assert!(!breaks(&document, &styles, ">b<"), "{document}");
 }
+
+#[test]
+fn normal_does_not_start_a_page_where_most_plain_paragraphs_do() {
+    let world = world(
+        "figure.part { break-before: page; }\n",
+        "Intro.\n\n#figure(class: \"part\")[One.]\n\n#figure(class: \"part\")[Two.]\n\n\
+         #figure(class: \"part\")[Three.]\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(
+        !style(&styles, "Normal").contains("pageBreakBefore"),
+        "{styles}"
+    );
+    for text in ["One.", "Two.", "Three."] {
+        assert!(breaks(&document, &styles, text), "{text}: {styles}");
+    }
+    assert!(!breaks(&document, &styles, "Intro."));
+}
