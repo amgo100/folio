@@ -69,7 +69,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal3"/>
         <w:sectPr>
           <w:headerReference r:id="rId4" w:type="default"/>
           <w:headerReference r:id="rId5" w:type="first"/>
@@ -702,7 +702,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal4"/>
         <w:sectPr>
           <w:headerReference r:id="rId4" w:type="default"/>
           <w:headerReference r:id="rId6" w:type="even"/>
@@ -835,6 +835,26 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:jc w:val="both"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="200"/>
+      <w:jc w:val="both"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="200"/>
       <w:jc w:val="both"/>
     </w:pPr>
   </w:style>

@@ -132,8 +132,9 @@ impl<'a> Cx<'a> {
             }
             Some(Mapping::Placeholder) if own => {
                 let provenance = self.id(block.span, block.location);
+                let style = self.paragraph_style(&block.style);
                 self.drafts.push(Draft {
-                    style: "Normal".into(),
+                    style,
                     format: ParagraphFormat::default(),
                     items: vec![Item::Inline(Inline::Run(Run::new(
                         &format!("[{}]", block.element),
@@ -204,8 +205,9 @@ impl<'a> Cx<'a> {
         {
             let provenance = self.id(math.span, math.location);
             let alt = math.formula.reading(&math.settings.number).to_string();
+            let style = self.paragraph_style(&block.style);
             self.drafts.push(Draft {
-                style: "Normal".into(),
+                style,
                 format: ParagraphFormat {
                     align: Some(Align::Center),
                     ..ParagraphFormat::default()

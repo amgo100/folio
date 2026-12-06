@@ -1,0 +1,32 @@
+#doc(title: [Page breaks in Word])
+
+#element unit() {
+  kind: block
+  body: blocks
+}
+
+= Starting pages
+
+Each block below starts a page in the PDF, and so in Word, whatever the
+first thing it writes is.
+
+#unit(class: "law")[
+  $ F = m a $
+
+  Newton's second law, on a page of its own.
+]
+
+#unit(class: "answer")[The net force is $12 "N"$.]
+
+#grid(class: "results", column-tracks: (auto, auto))[
+| Mass / kg | Acceleration / m/s² |
+|---|
+| 1.0 | 12 |
+| 2.0 | 6.0 |
+]
+
+#unit(class: "wide")[A wide page for a wide table.]
+
+#unit(class: "wide")[More on the same wide page: one master, one page.]
+
+Back on the document's own pages.

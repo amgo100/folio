@@ -149,7 +149,11 @@ fn an_inner_block_without_an_export_name_makes_a_variant() {
     let (document, styles, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(style_of(&document, "Intro."), "Box");
-    assert_eq!(style_of(&document, "Outro."), "Box");
+    // The box's space after is its last paragraph's alone (#994).
+    assert_eq!(style_of(&document, "Outro."), "Box3");
+    let last = style(&styles, "Box3");
+    assert!(last.contains(r#"<w:basedOn w:val="Box"/>"#), "{last}");
+    assert!(last.contains(r#"w:after="200""#), "{last}");
     // The inner figure's centring and space are a variant of its exported
     // block's style.
     assert_eq!(style_of(&document, "Inner."), "Box2");
@@ -191,7 +195,7 @@ fn ruled_lines_take_no_space_from_normal() {
         .collect();
     assert_eq!(lines.len(), 2, "{document}");
     for (id, p) in &lines {
-        assert_eq!(*id, "Normal2", "{p}");
+        assert!(id.starts_with("Normal") && *id != "Normal", "{p}");
         assert!(
             p.contains(r#"<w:spacing w:line="567" w:lineRule="exact"/>"#),
             "{p}"
@@ -200,10 +204,17 @@ fn ruled_lines_take_no_space_from_normal() {
     // Plain text is still `Normal`: the lines do not count towards it.
     assert_eq!(style_of(&document, "Explain."), "Normal");
     assert_eq!(style_of(&document, "More."), "Normal");
-    let lines = style(&styles, "Normal2");
+    // Only the space the answer's block puts before and after it (1em of
+    // 10pt), on its first line and its last (#994, #997).
+    let first = style(&styles, lines[0].0);
     assert!(
-        lines.contains(r#"<w:spacing w:before="0" w:after="0"/>"#),
-        "{lines}"
+        first.contains(r#"<w:spacing w:before="200" w:after="0"/>"#),
+        "{first}"
+    );
+    let last = style(&styles, lines[1].0);
+    assert!(
+        last.contains(r#"<w:spacing w:before="0" w:after="200"/>"#),
+        "{last}"
     );
 }
 
@@ -260,7 +271,8 @@ fn a_page_break_goes_before_the_first_paragraph_of_its_block() {
 #[test]
 fn an_exported_block_s_page_break_is_a_variant_of_its_style() {
     let world = world(
-        "figure.part { export-name: \"Part\"; break-before: page; }\n",
+        "figure.part { export-name: \"Part\"; break-before: page; space-before: 0pt; \
+         space-after: 0pt; }\n",
         "Intro.\n\n#figure(class: \"part\")[One.\n\nTwo.\n\nThree.]\n\n\
          #figure(class: \"part\")[Four.\n\nFive.]\n",
     );
@@ -332,14 +344,22 @@ fn a_content_override_s_page_break_is_direct() {
 }
 
 #[test]
-fn a_grid_s_page_break_goes_before_its_first_cell() {
+fn a_grid_s_page_break_goes_before_its_table() {
     let world = world(
         "grid { break-before: page; }\n",
         "Before.\n\n#grid(column-tracks: (auto, auto))[\n| a | b |\n| c | d |\n]\n",
     );
     let (document, styles, _) = compile(&world);
-    assert!(breaks(&document, &styles, ">a<"), "{document}");
-    assert!(!breaks(&document, &styles, ">b<"), "{document}");
+    // An empty paragraph as low as Word sets one, outside the table, where
+    // Word honours the break (#997).
+    let (before, _) = document.split_once("<w:tbl>").expect("a table");
+    let last = before.rsplit("<w:p>").next().unwrap_or_default();
+    assert!(last.contains("<w:pageBreakBefore/>"), "{document}");
+    assert!(last.contains(r#"w:line="20""#), "{last}");
+    assert!(!last.contains("<w:t"), "{last}");
+    for cell in [">a<", ">b<"] {
+        assert!(!breaks(&document, &styles, cell), "{document}");
+    }
 }
 
 #[test]
@@ -359,4 +379,171 @@ fn normal_does_not_start_a_page_where_most_plain_paragraphs_do() {
         assert!(breaks(&document, &styles, text), "{text}: {styles}");
     }
     assert!(!breaks(&document, &styles, "Intro."));
+}
+
+/// The paragraph that holds `text`, or the first that holds `xml`.
+fn paragraph_with<'a>(document: &'a str, xml: &str) -> (&'a str, &'a str) {
+    paragraphs(document)
+        .into_iter()
+        .find(|(_, p)| p.contains(xml))
+        .unwrap_or_else(|| panic!("no paragraph with {xml}: {document}"))
+}
+
+/// The space before and after (in twentieths of a point) that a
+/// paragraph's style gives it, up its `basedOn` chain.
+fn spaces(styles: &str, id: &str) -> (u32, u32) {
+    let find = |name: &str| {
+        let mut at = Some(id.to_owned());
+        while let Some(id) = at {
+            let s = style(styles, &id);
+            if let Some(found) = s
+                .split_once(&format!(r#" w:{name}=""#))
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .and_then(|(n, _)| n.parse().ok())
+            {
+                return found;
+            }
+            at = s
+                .split_once(r#"<w:basedOn w:val=""#)
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .map(|(id, _)| id.to_owned());
+        }
+        0
+    };
+    (find("before"), find("after"))
+}
+
+#[test]
+fn a_block_s_spaces_stand_around_it() {
+    let world = world(
+        "figure.ex { export-name: \"Example\"; space-before: 8pt; space-after: 8pt; }\n\
+         paragraph { space-before: 0pt; space-after: 3pt; }\n",
+        "#figure(class: \"ex\")[One.\n\nTwo.\n\nThree.]\n\n\
+         #figure(class: \"ex\")[Four.\n\nFive.\n\nSix.]\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The block's 8pt before its first paragraph and after its last; the
+    // paragraphs inside keep their own 3pt after (#994).
+    let expected = [
+        ("One.", (160, 60)),
+        ("Two.", (0, 60)),
+        ("Three.", (0, 160)),
+        ("Four.", (160, 60)),
+        ("Five.", (0, 60)),
+        ("Six.", (0, 160)),
+    ];
+    for (text, spaced) in expected {
+        let (id, _) = paragraph_with(&document, text);
+        assert!(id.starts_with("Example"), "{text}: {id}");
+        assert_eq!(spaces(&styles, id), spaced, "{text}: {styles}");
+    }
+    // Styles, not direct formatting.
+    assert!(!document.contains("<w:spacing"), "{document}");
+}
+
+#[test]
+fn a_framed_block_s_spaces_keep_one_frame() {
+    let world = world(
+        "note > box { border: 0.5pt solid #000000; background: #f2f2f2; }\n\
+         note { space-before: 8pt; space-after: 8pt; }\n\
+         paragraph { space-before: 0pt; space-after: 3pt; }\n\
+         render note { body: box(slot()); }\n",
+        "#element note() {\n  kind: block\n  body: blocks\n}\n\n\
+         Before.\n\n#note[One.\n\nTwo.\n\nThree.]\n\nAfter.\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The first and last paragraphs are variants for their spaces, and
+    // every paragraph of the note has the same frame, which Word groups
+    // them into.
+    let frame = |id: &str| {
+        let mut at = Some(id.to_owned());
+        while let Some(id) = at {
+            let s = style(&styles, &id);
+            if let Some((_, rest)) = s.split_once("<w:pBdr>") {
+                return rest.split_once("</w:pBdr>").unwrap().0.to_owned();
+            }
+            at = s
+                .split_once(r#"<w:basedOn w:val=""#)
+                .and_then(|(_, rest)| rest.split_once('"'))
+                .map(|(id, _)| id.to_owned());
+        }
+        String::new()
+    };
+    let ids: Vec<&str> = ["One.", "Two.", "Three."]
+        .iter()
+        .map(|t| paragraph_with(&document, t).0)
+        .collect();
+    assert!(!frame(ids[0]).is_empty(), "{styles}");
+    assert!(ids.iter().all(|id| frame(id) == frame(ids[0])), "{styles}");
+    assert_eq!(spaces(&styles, ids[0]).0, 160, "{styles}");
+    assert_eq!(spaces(&styles, ids[1]), (0, 60), "{styles}");
+    assert_eq!(spaces(&styles, ids[2]).1, 160, "{styles}");
+    assert!(!document.contains("<w:pBdr>"), "{document}");
+}
+
+#[test]
+fn a_table_s_spaces_go_on_the_paragraphs_beside_it() {
+    let world = world(
+        "grid { space-before: 12pt; space-after: 9pt; }\n\
+         paragraph { space-before: 0pt; space-after: 3pt; }\n",
+        "Before.\n\n#grid(column-tracks: (auto, auto))[\n| a | b |\n]\n\nAfter.\n",
+    );
+    let (document, styles, _) = compile(&world);
+    // Word has no space around a table: the paragraph before it ends with
+    // the greater of its space after and the table's before, and the one
+    // after it starts with the table's space after (#994).
+    let (before, _) = paragraph_with(&document, "Before.");
+    assert_eq!(spaces(&styles, before), (0, 240), "{styles}");
+    let (after, _) = paragraph_with(&document, "After.");
+    assert_eq!(spaces(&styles, after), (180, 60), "{styles}");
+    // Not in the cells.
+    let (cell, _) = paragraph_with(&document, ">a<");
+    assert_eq!(spaces(&styles, cell).0, 0, "{styles}");
+}
+
+#[test]
+fn a_page_break_goes_before_a_display_formula_or_ruled_lines() {
+    let world = world(
+        "figure.part { break-before: page; }\n\
+         figure.answer { display: answer-space; rule-lines: 2; break-before: page; }\n",
+        "Before.\n\n#figure(class: \"part\")[\n$ x = 1 $\n\nAfter the formula.\n]\n\n\
+         #figure(class: \"answer\")[Hidden.]\n",
+    );
+    let (document, styles, _) = compile(&world);
+    // The formula's picture is the block's first paragraph, in the block's
+    // style: it takes the break, the text after it does not (#997).
+    let (id, formula) = paragraph_with(&document, "<w:drawing>");
+    assert!(breaks(&document, &styles, "<w:drawing>"), "{formula}");
+    assert_ne!(id, "Normal", "{formula}");
+    assert!(!breaks(&document, &styles, "After the formula."));
+    // The first ruled line takes the answer's break, the second not.
+    let lines: Vec<(&str, &str)> = paragraphs(&document)
+        .into_iter()
+        .filter(|(_, p)| p.contains("w:pBdr"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{document}");
+    let starts = |(id, p): &(&str, &str)| {
+        p.contains("<w:pageBreakBefore/>") || style(&styles, id).contains("<w:pageBreakBefore/>")
+    };
+    assert!(starts(&lines[0]), "{styles}");
+    assert!(!starts(&lines[1]), "{styles}");
+}
+
+#[test]
+fn consecutive_blocks_of_one_master_share_a_page() {
+    let world = world(
+        "page.wide { page-size: A5 landscape; }\n\
+         figure.wide { break-before: page(wide); }\n",
+        "Text.\n\n#figure(class: \"wide\")[One.]\n\n#figure(class: \"wide\")[Two.]\n\nAfter.\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // As Folio sets them (SPEC §7.1, D-77-2): the second block is on the
+    // first's page, in its section.
+    for text in ["One.", "Two.", "After."] {
+        assert!(!breaks(&document, &styles, text), "{text}: {document}");
+    }
+    assert_eq!(document.matches("<w:sectPr>").count(), 3, "{document}");
 }

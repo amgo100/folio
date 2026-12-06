@@ -39,6 +39,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is </w:t>
       </w:r>
@@ -97,7 +100,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Example"/>
+                    <w:pStyle w:val="Example2"/>
                   </w:pPr>
                   <w:r>
                     <w:rPr>
@@ -126,7 +129,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Example2"/>
+                    <w:pStyle w:val="Example3"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">extension</w:t>
@@ -257,7 +260,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Example"/>
+                    <w:pStyle w:val="Example2"/>
                   </w:pPr>
                   <w:r>
                     <w:rPr>
@@ -357,13 +360,16 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Example3"/>
+        <w:pStyle w:val="Example4"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A stone is dropped from rest. How far does it fall in the first two seconds?</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The method of </w:t>
       </w:r>
@@ -393,9 +399,6 @@
             <w:tcW w:type="dxa" w:w="2268"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal2"/>
-            </w:pPr>
             <w:r>
               <w:rPr>
                 <w:i/>
@@ -411,6 +414,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
+              <w:pStyle w:val="Normal4"/>
               <w:jc w:val="center"/>
             </w:pPr>
             <w:r>
@@ -480,9 +484,6 @@
             <w:tcW w:type="dxa" w:w="2268"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal2"/>
-            </w:pPr>
             <w:r>
               <w:rPr>
                 <w:i/>
@@ -498,6 +499,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
+              <w:pStyle w:val="Normal4"/>
               <w:jc w:val="center"/>
             </w:pPr>
             <w:r>
@@ -593,7 +595,7 @@
     <w:name w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="60" w:before="100"/>
+      <w:jc w:val="left"/>
     </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
@@ -609,7 +611,8 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="320" w:before="0"/>
+      <w:spacing w:after="320"/>
+      <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
       <w:b/>
@@ -626,6 +629,7 @@
     <w:pPr>
       <w:keepNext/>
       <w:spacing w:after="100" w:before="160"/>
+      <w:jc w:val="both"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
@@ -641,17 +645,27 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="80" w:before="80"/>
-      <w:jc w:val="left"/>
+      <w:spacing w:after="160" w:before="100"/>
+      <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Example" w:type="paragraph">
-    <w:name w:val="Example"/>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="160" w:before="160"/>
+      <w:spacing w:after="80" w:before="100"/>
+      <w:jc w:val="both"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Example2" w:type="paragraph">
@@ -660,6 +674,16 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Example3" w:type="paragraph">
+    <w:name w:val="Example 3"/>
+    <w:basedOn w:val="Example"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
       <w:jc w:val="right"/>
     </w:pPr>
     <w:rPr>
@@ -668,8 +692,18 @@
       <w:szCs w:val="17"/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Example3" w:type="paragraph">
-    <w:name w:val="Example 3"/>
+  <w:style w:styleId="Example" w:type="paragraph">
+    <w:name w:val="Example"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="60" w:before="100"/>
+      <w:jc w:val="both"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Example4" w:type="paragraph">
+    <w:name w:val="Example 4"/>
     <w:basedOn w:val="Example"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -681,6 +715,7 @@
         <w:right w:val="nil"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
+      <w:spacing w:after="160" w:before="160"/>
     </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">

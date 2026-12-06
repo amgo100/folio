@@ -66,6 +66,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal3"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -130,7 +131,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal4"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A table snaps as a block too.</w:t>
@@ -291,7 +292,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal5"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle</w:t>
@@ -299,7 +300,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Normal6"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A figure’s caption, set in its own size.</w:t>
@@ -546,7 +547,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal5"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A table with </w:t>
@@ -712,6 +713,48 @@
   </w:style>
   <w:style w:styleId="Normal3" w:type="paragraph">
     <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="100" w:before="100"/>
+      <w:jc w:val="both"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="20"/>
+      <w:szCs w:val="20"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="120" w:before="100"/>
+      <w:jc w:val="both"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="20"/>
+      <w:szCs w:val="20"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal5" w:type="paragraph">
+    <w:name w:val="Normal 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="120"/>
+      <w:jc w:val="both"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="20"/>
+      <w:szCs w:val="20"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>

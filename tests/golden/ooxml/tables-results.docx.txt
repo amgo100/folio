@@ -2606,7 +2606,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Holding the pendulum. The stand was weighed down:</w:t>
@@ -2824,6 +2824,16 @@
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="0"/>
+      <w:jc w:val="left"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="80"/>
       <w:jc w:val="left"/>
     </w:pPr>
   </w:style>
