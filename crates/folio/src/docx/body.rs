@@ -1060,17 +1060,32 @@ fn anchor_floats(
         })
         .collect();
     let starts = drawing::starts(pages);
-    let draft_of: HashMap<usize, usize> = floats.paragraphs.iter().map(|(d, p)| (*p, *d)).collect();
+    // The first draft of each paragraph of the text stage, as written.
+    let mut written: Vec<(usize, usize)> =
+        floats.paragraphs.iter().map(|(d, p)| (*d, *p)).collect();
+    written.sort_unstable();
+    let mut draft_of: HashMap<usize, usize> = HashMap::new();
+    for (draft, paragraph) in written {
+        draft_of.entry(paragraph).or_insert(draft);
+    }
+    let floated = |draft: usize| chosen.iter().any(|(f, _)| f.drafts.contains(&draft));
     // A draft that can anchor a float: one of the body's own paragraphs.
-    let candidate = |draft: usize| {
-        !drafts[draft].is_empty() && !chosen.iter().any(|(f, _)| f.drafts.contains(&draft))
-    };
+    let candidate = |draft: usize| !drafts[draft].is_empty() && !floated(draft);
+    // The page a draft starts on: its paragraph's, or, for one that no
+    // paragraph made (a display formula, a space, a table's cells), that
+    // of the nearest after it that one made, else before it.
     let page_of = |draft: usize| {
-        floats
-            .paragraphs
-            .get(&draft)
-            .and_then(|p| starts.get(p))
-            .copied()
+        let known = |d: usize| {
+            floats
+                .paragraphs
+                .get(&d)
+                .filter(|_| !floated(d))
+                .and_then(|p| starts.get(p))
+                .copied()
+        };
+        (draft..drafts.len())
+            .find_map(known)
+            .or_else(|| (0..draft).rev().find_map(known))
     };
     // The top of the floats on each page of floats.
     let mut tops: HashMap<usize, Abs> = HashMap::new();

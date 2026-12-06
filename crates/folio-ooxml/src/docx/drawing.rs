@@ -517,6 +517,22 @@ pub(crate) fn write_anchored(
     Ok(())
 }
 
+/// The styles of the paragraphs of the text boxes anchored in a
+/// paragraph, in order.
+pub(crate) fn boxed_styles(paragraph: &Paragraph) -> impl Iterator<Item = &String> {
+    paragraph
+        .content
+        .iter()
+        .filter_map(|inline| match inline {
+            Inline::Anchored(anchored) => match &anchored.content {
+                Floated::TextBox(paragraphs) => Some(paragraphs.iter().map(|p| &p.style)),
+                Floated::Picture(_) => None,
+            },
+            _ => None,
+        })
+        .flatten()
+}
+
 /// Writes a paragraph of a text box: its runs, fields and inline
 /// pictures. An anchored drawing in it is left out, since Word anchors
 /// none in a text box.

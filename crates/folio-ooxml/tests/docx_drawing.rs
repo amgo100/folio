@@ -190,3 +190,34 @@ fn the_same_document_gives_the_same_bytes() {
     let b = docx().write(&ZipOptions::default()).unwrap().bytes;
     assert_eq!(a, b);
 }
+
+#[test]
+fn styles_only_text_boxes_name_are_written() {
+    let caption = Paragraph {
+        content: vec![run("Figure 1", 1)],
+        ..Paragraph::new(folio_ooxml::docx::BuiltinStyle::Heading(2))
+    };
+    let boxed = Anchored {
+        content: Floated::TextBox(vec![caption]),
+        width: 100 * EMU_PER_PT,
+        height: 20 * EMU_PER_PT,
+        horizontal: Position::Offset(Relative::Margin, 0),
+        vertical: Position::Align(Relative::Margin, PosAlign::Top),
+        wrap: Wrap::TopAndBottom,
+        distance: Distance::default(),
+        name: "figure".into(),
+        alt: String::new(),
+        provenance: ProvenanceId(0),
+    };
+    let docx = Docx::of_paragraphs(vec![paragraph(vec![Inline::Anchored(Box::new(boxed))])]);
+    let bytes = docx.write(&ZipOptions::default()).unwrap().bytes;
+    let mut archive = zip::ZipArchive::new(Cursor::new(&bytes[..])).unwrap();
+    let mut styles = String::new();
+    archive
+        .by_name("word/styles.xml")
+        .unwrap()
+        .read_to_string(&mut styles)
+        .unwrap();
+    assert!(styles.contains(r#"w:styleId="Heading2""#), "{styles}");
+    assert!(document(&bytes).contains("<wp:align>top</wp:align>"));
+}

@@ -130,8 +130,10 @@ impl Docx {
         }
         let mut used: Vec<String> = Vec::new();
         for paragraph in self.paragraphs() {
-            if !used.contains(&paragraph.style) {
-                used.push(paragraph.style.clone());
+            for style in std::iter::once(&paragraph.style).chain(drawing::boxed_styles(paragraph)) {
+                if !used.contains(style) {
+                    used.push(style.clone());
+                }
             }
         }
         let styles = pkg.add_part(
