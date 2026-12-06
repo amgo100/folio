@@ -115,6 +115,18 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                         draft.format.indent_start.get_or_insert(indent);
                     }
                     let provenance = cx.id(owner.span, owner.location);
+                    // An item that shows nothing keeps its marker.
+                    if cx.drafts.len() == first {
+                        let style = paragraph_style(cx, owner);
+                        cx.drafts.push(Draft {
+                            style,
+                            format: ParagraphFormat {
+                                indent_start: Some(indent),
+                                ..ParagraphFormat::default()
+                            },
+                            items: Vec::new(),
+                        });
+                    }
                     if let Some(draft) = cx.drafts.get_mut(first) {
                         draft
                             .items
@@ -374,6 +386,14 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     };
     let space = |abs: Abs| (abs > Abs::zero()).then(|| twips(abs));
     let provenance = cx.id(block.span, block.location);
+    // A paragraph's border is a solid line.
+    if stroke.dash.is_some() {
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "border-style".into(),
+            element: format!("{} rule", block.element),
+            at: Some(provenance),
+        });
+    }
     cx.drafts.push(Draft {
         style: "Normal".into(),
         format: ParagraphFormat {
@@ -393,9 +413,9 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     );
 }
 
-/// Writes an element as a picture of its box as Folio lays it out (SPEC
-/// §5.3, §3.5), described by [`alt`]; its description in italics where
-/// layout has no box for it.
+/// Writes an element as pictures of its box as Folio lays it out (SPEC
+/// §5.3, §3.5), one for each page it is on, described by [`alt`]; its
+/// description in italics where layout has no box for it.
 pub(super) fn picture(cx: &mut Cx<'_>, block: &TextBlock) {
     let provenance = cx.id(block.span, block.location);
     let alt = alt(cx, block);
@@ -403,33 +423,42 @@ pub(super) fn picture(cx: &mut Cx<'_>, block: &TextBlock) {
     // build out for measurement and reports nothing (SPEC §2.3).
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
-    let fragment = folio_core::layout::pages(cx.db, pass)
+    let fragments: Vec<Fragment> = folio_core::layout::pages(cx.db, pass)
         .as_ref()
-        .and_then(|pages| outer_box(pages, block.location))
-        .filter(|f| super::drawing::shown(f.size));
-    let item = match fragment.and_then(|f| cx.render.export(&f, &alt, provenance)) {
-        Some(picture) => Inline::Picture(picture),
-        None => Inline::Run(Run {
+        .map(|pages| outer_boxes(pages, block.location))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|f| super::drawing::shown(f.size))
+        .collect();
+    let mut items: Vec<Inline> = fragments
+        .iter()
+        .filter_map(|f| cx.render.export(f, &alt, provenance))
+        .map(Inline::Picture)
+        .collect();
+    if items.is_empty() {
+        items.push(Inline::Run(Run {
             text: alt,
             format: RunFormat {
                 italic: Some(true),
                 ..RunFormat::default()
             },
             provenance,
-        }),
-    };
+        }));
+    }
     let style = paragraph_style(cx, block);
-    cx.drafts.push(Draft {
-        style,
-        format: ParagraphFormat::default(),
-        items: vec![Item::Inline(item)],
-    });
+    for item in items {
+        cx.drafts.push(Draft {
+            style: style.clone(),
+            format: ParagraphFormat::default(),
+            items: vec![Item::Inline(item)],
+        });
+    }
 }
 
-/// The box of the element at `location` on the first page that shows it:
-/// the outermost fragment there that carries its location, which holds
-/// the boxes of its parts, which carry it too.
-fn outer_box(pages: &folio_core::layout::Pages, location: Location) -> Option<Fragment> {
+/// The boxes of the element at `location`, one on each page that shows
+/// part of it: the outermost fragment there that carries its location,
+/// which holds the boxes of its parts, which carry it too.
+fn outer_boxes(pages: &folio_core::layout::Pages, location: Location) -> Vec<Fragment> {
     fn walk(fragment: &Fragment, location: Location) -> Option<&Fragment> {
         if fragment.location() == location {
             return Some(fragment);
@@ -448,8 +477,9 @@ fn outer_box(pages: &folio_core::layout::Pages, location: Location) -> Option<Fr
     pages
         .pages
         .iter()
-        .find_map(|page| walk(&page.fragment, location))
+        .filter_map(|page| walk(&page.fragment, location))
         .cloned()
+        .collect()
 }
 
 /// The description of a picture of an element: its `alt`, else the text

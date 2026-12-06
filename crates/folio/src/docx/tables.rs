@@ -740,13 +740,14 @@ fn blocks(
 }
 
 /// Writes an element shown with a render template of a header and a body
-/// as a one-cell table (SPEC §5.3, #983): its header the header row, the
-/// rest of what it holds the body row ([`super::templates::body`]). The
+/// as a one-cell table (SPEC §5.3, #983): its header the first row, the
+/// rest of what it holds the second ([`super::templates::body`]). The
 /// table is framed as the element's box is: its borders the table's, its
-/// padding the cell margins, its background the cells' fill, and its
-/// header's bottom border the rule below the header row. Its style is
-/// named by the element's `export-name`, else its element's name, as a
-/// grid's is.
+/// padding the cell margins and its background the cells' fill, in a
+/// table style named by the element's `export-name`, else its element's
+/// name, as a grid's is. The header's own borders, background and padding
+/// are its cell's, formatted directly. The header row is not a repeated
+/// header row, as layout sets the header once.
 pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a TextBlock) {
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
@@ -756,13 +757,8 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         items: vec![Item::Table(index)],
     });
     let props = cx.props;
-    let frame = CellLook::of(&BlockBox::of(
-        &block.style,
-        props,
-        block.span,
-        Abs::zero(),
-        Abs::zero(),
-    ));
+    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let frame = CellLook::of(&boxed);
     let head = CellLook::of(&BlockBox::of(
         &header.style,
         props,
@@ -782,8 +778,56 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         margins: frame.margins,
         fill: None,
         cell_fill: frame.fill,
-        header_rule: head.bottom,
+        header_rule: None,
     };
+    // Space around a table is its paragraphs': Word has no space before
+    // or after a table.
+    let id = cx.id(block.span, block.location);
+    for (property, space) in [
+        ("space-before", boxed.space_before),
+        ("space-after", boxed.space_after),
+    ] {
+        if space > Abs::zero() {
+            cx.omitted.push(folio_ooxml::docx::Omitted {
+                property: property.into(),
+                element: block.element.to_string(),
+                at: Some(id),
+            });
+        }
+    }
+    // The header's cell: its own borders, background and padding.
+    let mut head_format = CellFormat::default();
+    let mut direct = Vec::new();
+    let sides = CellBorders {
+        top: head.top.map(Some),
+        left: head.left.map(Some),
+        bottom: head.bottom.map(Some),
+        right: head.right.map(Some),
+    };
+    if sides != CellBorders::default() {
+        head_format.borders = Some(sides);
+        direct.push("border");
+    }
+    if head.fill.is_some() {
+        head_format.shading = Some(head.fill);
+        direct.push("background");
+    }
+    if head.margins != Margins::default() {
+        let m = (&frame.margins, &head.margins);
+        head_format.margins = Some(Margins {
+            top: m.0.top + m.1.top,
+            left: m.0.left + m.1.left,
+            bottom: m.0.bottom + m.1.bottom,
+            right: m.0.right + m.1.right,
+        });
+        direct.push("padding");
+    }
+    if !direct.is_empty() {
+        let id = cx.id(header.span, header.location);
+        for property in direct {
+            cx.report_direct(property, header, DirectReason::NoStyleEquivalent, id);
+        }
+    }
     let name = super::styles::export_name(props, &block.style)
         .unwrap_or_else(|| block.element.name.to_string());
     let width = twips(cx.width).max(20);
@@ -791,27 +835,27 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         block.style.value(props, props.builtin("breakable")),
         Some(Value::Bool(false))
     );
-    let inner = (cx.width - super::styles::points(look.margins.left + look.margins.right))
-        .max(Abs::pt(1.0));
     let (outer, depth) = (cx.width, cx.depth);
     let mut rows = Vec::with_capacity(2);
-    for header_row in [true, false] {
+    for (first, format) in [(true, head_format), (false, CellFormat::default())] {
+        let margins = format.margins.unwrap_or(look.margins);
         let start = cx.drafts.len();
-        (cx.width, cx.depth) = (inner, 0);
-        match header_row {
+        cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
+        cx.depth = 0;
+        match first {
             true => cx.block(header),
             false => super::templates::body(cx, block),
         }
         (cx.width, cx.depth) = (outer, depth);
         rows.push(RowDraft {
-            header: header_row,
-            cant_split: header_row || !breakable,
+            header: false,
+            cant_split: first || !breakable,
             min_height: None,
             cells: vec![CellDraft {
                 span: 1,
                 merge: RowMerge::None,
                 width,
-                format: CellFormat::default(),
+                format,
                 content: start..cx.drafts.len(),
             }],
         });

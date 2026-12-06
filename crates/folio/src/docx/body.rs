@@ -135,11 +135,6 @@ impl<'a> Cx<'a> {
             }
             _ => {}
         }
-        // The generic export of a render template (SPEC §5.3), where it is
-        // not the element's text.
-        if own && super::templates::export(self, block) {
-            return;
-        }
         // A float placed where it is anchored, or where it fits, is in the
         // flow in Word too; one placed elsewhere is not yet (#982).
         let placed = matches!(
@@ -156,6 +151,11 @@ impl<'a> Cx<'a> {
         }
         if own && super::notes::is_margin_note(block) {
             super::notes::warn_margin_note(self, block);
+        }
+        // The generic export of a render template (SPEC §5.3), where it is
+        // not the element's text.
+        if own && super::templates::export(self, block) {
+            return;
         }
         let item = own && super::numbering::is_item(block);
         if item {
@@ -466,7 +466,8 @@ impl<'a> Cx<'a> {
                         // The trailer is set flush with the end of the
                         // line, after a tab to a stop there.
                         if paragraph.trailer == Some(from) {
-                            let text = self.page.text_width();
+                            // In a table's cell, the cell's width.
+                            let text = self.page.text_width().min(styles::twips(self.width));
                             let indent = format.indent_start.unwrap_or(0).max(0) as u32;
                             format.end_tab = Some(text.saturating_sub(indent).max(1));
                             piece = format!("\t{}", piece.trim_start());

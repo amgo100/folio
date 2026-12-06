@@ -176,7 +176,10 @@ fn each_template_exports_by_its_class() {
         "{slope}"
     );
     let rows = rows(slope);
-    assert!(rows[0].contains("<w:tblHeader/>"), "{slope}");
+    assert_eq!(rows.len(), 2, "{slope}");
+    // Layout sets the header once: Word does not repeat it on a page the
+    // table continues on.
+    assert!(!slope.contains("<w:tblHeader/>"), "{slope}");
     // The header's `row` is a table of its own in the header row, the
     // badge's cell framed as the badge is.
     assert!(rows[0].contains("<w:tbl>"), "{}", rows[0]);
@@ -304,6 +307,13 @@ fn a_header_frames_a_grid_in_the_body() {
     assert_eq!(blocks[1], "<w:p></w:p>");
     let rows = rows(blocks[0]);
     assert_eq!(text(rows[0]), "Forces");
+    // The rule below the header is its cell's own bottom border.
+    assert!(
+        rows[0].contains(r#"<w:tcBorders><w:bottom w:val="single" w:sz="4""#),
+        "{}",
+        rows[0]
+    );
+    assert!(!rows[1].contains("<w:tcBorders>"), "{}", rows[1]);
     // The body row holds the grid's table, of two columns.
     assert!(rows[1].contains("<w:tbl>"), "{}", rows[1]);
     assert_eq!(text(rows[1]), "xPairs of forces.");
@@ -333,11 +343,14 @@ impl Component for Widgets {
         )]);
         let mut summary = ElementSchema::new(name("summary"), ElementKind::Block);
         summary.body = Body::Content(ContentKind::Blocks);
+        let mut points = ElementSchema::new(name("points"), ElementKind::Block);
+        points.body = Body::Content(ContentKind::Blocks);
         let mut declarations = Declarations::new();
-        declarations.elements = EcoVec::from([chart, summary]);
+        declarations.elements = EcoVec::from([chart, summary, points]);
         declarations.mappings = EcoVec::from([
             MappingDecl::new(name("chart"), []).with_fallback(Fallback::Picture),
             MappingDecl::new(name("summary"), [Target::Docx]),
+            MappingDecl::new(name("points"), [Target::Docx]),
         ]);
         declarations
     }
@@ -348,6 +361,21 @@ impl Component for Widgets {
         _target: Target,
         _instance: &Instance,
     ) -> Option<EcoVec<ExportBlock>> {
+        let paragraph = |text: &str| {
+            EcoVec::from([ExportBlock::Paragraph(EcoVec::from([ExportInline::Text(
+                text.into(),
+            )]))])
+        };
+        if element == "points" {
+            return Some(EcoVec::from([ExportBlock::List {
+                numbered: true,
+                items: EcoVec::from([
+                    paragraph("Mass"),
+                    EcoVec::from([ExportBlock::Paragraph(EcoVec::new())]),
+                    paragraph("Weight"),
+                ]),
+            }]));
+        }
         (element == "summary").then(|| {
             EcoVec::from([
                 ExportBlock::Paragraph(EcoVec::new()),
@@ -395,4 +423,29 @@ fn empty_component_paragraphs_are_not_written() {
     let blocks = top_level(&document);
     assert_eq!(blocks.len(), 1, "{blocks:#?}");
     assert_eq!(text(blocks[0]), "In summary.");
+}
+
+/// A list item that shows nothing keeps its number.
+#[test]
+fn empty_list_items_keep_their_marker() {
+    let (document, _, _) = compile(&widgets("#widgets.points[Ignored.]\n"));
+    let blocks = top_level(&document);
+    let texts: Vec<String> = blocks.iter().map(|b| text(b)).collect();
+    assert_eq!(texts, ["1.Mass", "2.", "3.Weight"], "{blocks:#?}");
+}
+
+/// An element laid out across pages is a picture of each page's part.
+#[test]
+fn pictures_span_the_pages_of_their_element() {
+    let paragraphs: String = (1..=60)
+        .map(|n| format!("Line {n} of a long note.\n\n"))
+        .collect();
+    let (document, _, _) = compile(&world(
+        "page { page-size: A5; }\n\
+         note { breakable: true; }\n\
+         render note { body: slot() shape(rect((0, 0), (1, 1))); }\n",
+        &format!("#element note() {{ kind: block\n body: blocks }}\n\n#note[{paragraphs}]\n"),
+    ));
+    let pictures = document.matches("<w:drawing>").count();
+    assert!(pictures > 1, "{pictures} pictures: {document}");
 }

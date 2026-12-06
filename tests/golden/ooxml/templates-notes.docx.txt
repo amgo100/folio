@@ -64,7 +64,7 @@
       <w:tblPr>
         <w:tblStyle w:val="ExampleTable"/>
         <w:tblW w:type="dxa" w:w="6690"/>
-        <w:tblLook w:firstColumn="0" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0620"/>
+        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
       </w:tblPr>
       <w:tblGrid>
         <w:gridCol w:w="6690"/>
@@ -72,7 +72,6 @@
       <w:tr>
         <w:trPr>
           <w:cantSplit/>
-          <w:tblHeader/>
         </w:trPr>
         <w:tc>
           <w:tcPr>
@@ -226,7 +225,7 @@
       <w:tblPr>
         <w:tblStyle w:val="ExampleTable"/>
         <w:tblW w:type="dxa" w:w="6690"/>
-        <w:tblLook w:firstColumn="0" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0620"/>
+        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
       </w:tblPr>
       <w:tblGrid>
         <w:gridCol w:w="6690"/>
@@ -234,7 +233,6 @@
       <w:tr>
         <w:trPr>
           <w:cantSplit/>
-          <w:tblHeader/>
         </w:trPr>
         <w:tc>
           <w:tcPr>
