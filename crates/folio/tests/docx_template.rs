@@ -1,0 +1,224 @@
+//! DOCX builds on a Word template (SPEC §11.2, `docx-template`, D-111-1):
+//! the document's root names a `.dotx` file, relative to the stylesheet,
+//! whose styles the document reuses by name; a variant can name another
+//! or none; a file Folio cannot use is an error at the declaration, and
+//! the document keeps Folio's own styles.
+
+use std::io::{Cursor, Read, Write};
+
+use folio::{Name, Severity, Target, World};
+
+/// The corpus's template, which `assets/generate.py` writes.
+fn school() -> Vec<u8> {
+    std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/wordtemplate/assets/school.dotx"
+    ))
+    .unwrap()
+}
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                        lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                        [variants.sheet]\ntargets = [\"docx\", \"pdf\"]\n\n\
+                        [variants.plain]\ntargets = [\"docx\"]\nstyles = [\"styles/plain.fsty\"]\n";
+
+const TEXT: &str = "#doc(title: [Forces])\n\n= Newton's laws\n\nA resultant force.\n";
+
+fn world(styles: &str, template: Option<Vec<u8>>) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("styles/main.fsty", styles).unwrap();
+    world
+        .set_source("styles/plain.fsty", "doc { docx-template: none; }\n")
+        .unwrap();
+    world.set_source("main.fol", TEXT).unwrap();
+    if let Some(bytes) = template {
+        world.set_file("templates/school.dotx", bytes).unwrap();
+    }
+    world
+}
+
+type Parts = Vec<(String, String)>;
+type Diagnostics = Vec<(Severity, String, Option<String>)>;
+
+fn compile(world: &World, variant: &str, target: Target) -> (Parts, Diagnostics) {
+    let variant = Name::new(variant).unwrap();
+    let compiled = folio::compile(world, target, Some(&variant)).unwrap();
+    let diagnostics = compiled
+        .diagnostics
+        .iter()
+        .map(|d| {
+            (
+                d.severity,
+                d.message.to_string(),
+                d.code.as_ref().map(|c| c.to_string()),
+            )
+        })
+        .collect();
+    let mut parts = Vec::new();
+    if let Some(bytes) = compiled.output
+        && target == Target::Docx
+    {
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+        for i in 0..archive.len() {
+            let mut file = archive.by_index(i).unwrap();
+            let name = file.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            parts.push((name, String::from_utf8_lossy(&data).into_owned()));
+        }
+    }
+    (parts, diagnostics)
+}
+
+fn part<'a>(parts: &'a Parts, name: &str) -> &'a str {
+    &parts
+        .iter()
+        .find(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("no part {name}"))
+        .1
+}
+
+const STYLES: &str = "doc { docx-template: \"../templates/school.dotx\"; }\n";
+
+#[test]
+fn a_document_reuses_its_templates_styles() {
+    let world = world(STYLES, Some(school()));
+    let (parts, diagnostics) = compile(&world, "sheet", Target::Docx);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let body = part(&parts, "word/document.xml");
+    assert!(body.contains(r#"<w:pStyle w:val="Titel"/>"#), "{body}");
+    assert!(body.contains(r#"<w:pStyle w:val="Kop1"/>"#), "{body}");
+    let styles = part(&parts, "word/styles.xml");
+    assert!(styles.contains(r#"w:styleId="SchoolQuestion""#), "{styles}");
+    // The template's page and headers, as the stylesheet sets neither.
+    assert!(
+        body.contains(r#"<w:pgSz w:w="12240" w:h="15840"/>"#),
+        "{body}"
+    );
+    assert!(parts.iter().any(|(n, _)| n == "word/templateHeader1.xml"));
+    // A PDF build does not read the template.
+    let (_, diagnostics) = compile(&world, "sheet", Target::Pdf);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}
+
+#[test]
+fn a_variant_can_write_on_folios_own_styles() {
+    let world = world(STYLES, Some(school()));
+    let (parts, diagnostics) = compile(&world, "plain", Target::Docx);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let styles = part(&parts, "word/styles.xml");
+    assert!(!styles.contains("SchoolQuestion"), "{styles}");
+    assert!(part(&parts, "word/document.xml").contains(r#"<w:pStyle w:val="Heading1"/>"#));
+}
+
+#[test]
+fn a_declared_page_is_the_documents_own() {
+    let styles = format!("{STYLES}page {{ page-size: A5; }}\n");
+    let world = world(&styles, Some(school()));
+    let (parts, _) = compile(&world, "sheet", Target::Docx);
+    let body = part(&parts, "word/document.xml");
+    assert!(
+        body.contains(r#"<w:pgSz w:w="8391" w:h="11906"/>"#),
+        "{body}"
+    );
+    // No margin is declared: the template's.
+    assert!(body.contains(r#"w:top="1080""#), "{body}");
+}
+
+fn errors(diagnostics: &Diagnostics, code: &str) -> Vec<String> {
+    diagnostics
+        .iter()
+        .filter(|(s, _, c)| *s == Severity::Error && c.as_deref() == Some(code))
+        .map(|(_, m, _)| m.clone())
+        .collect()
+}
+
+#[test]
+fn a_missing_or_broken_template_is_an_error_at_the_declaration() {
+    let (parts, diagnostics) = compile(&world(STYLES, None), "sheet", Target::Docx);
+    assert_eq!(
+        errors(&diagnostics, "docx-template"),
+        ["the template `templates/school.dotx` does not exist"],
+        "{diagnostics:?}"
+    );
+    // The document keeps Folio's own styles.
+    if !parts.is_empty() {
+        assert!(!part(&parts, "word/styles.xml").contains("SchoolQuestion"));
+    }
+    let (_, diagnostics) = compile(
+        &world(STYLES, Some(b"not a zip".to_vec())),
+        "sheet",
+        Target::Docx,
+    );
+    assert_eq!(
+        errors(&diagnostics, "docx-template"),
+        [
+            "cannot use the template `templates/school.dotx`: the template is not a Word file (no zip archive)"
+        ],
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn wrong_values_are_errors_in_the_stylesheet() {
+    let world = world("doc { docx-template: 12; }\n", Some(school()));
+    let (_, diagnostics) = compile(&world, "sheet", Target::Docx);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|(s, m, _)| *s == Severity::Error
+                && m.starts_with("wrong value for `docx-template`")),
+        "{diagnostics:?}"
+    );
+    let world = world_outside();
+    let (_, diagnostics) = compile(&world, "sheet", Target::Docx);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|(_, m, _)| m
+                == "`docx-template`: `../../school.dotx` is not a file of the project"),
+        "{diagnostics:?}"
+    );
+}
+
+fn world_outside() -> World {
+    world(
+        "doc { docx-template: \"../../school.dotx\"; }\n",
+        Some(school()),
+    )
+}
+
+#[test]
+fn macros_are_left_out_with_a_warning() {
+    let mut archive = zip::ZipArchive::new(Cursor::new(school())).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.start_file(
+        "word/vbaProject.bin",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    out.write_all(b"macros").unwrap();
+    let file = out.finish().unwrap().into_inner();
+    let (parts, diagnostics) = compile(&world(STYLES, Some(file)), "sheet", Target::Docx);
+    assert_eq!(
+        diagnostics
+            .iter()
+            .map(|(s, m, c)| (*s, m.as_str(), c.as_deref()))
+            .collect::<Vec<_>>(),
+        [(
+            Severity::Warning,
+            "the template `templates/school.dotx` holds macros, which are left out",
+            Some("docx-template")
+        )]
+    );
+    assert!(!parts.iter().any(|(n, _)| n.contains("vbaProject")));
+}

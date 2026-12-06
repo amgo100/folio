@@ -1,0 +1,43 @@
+#doc(title: [Forces and motion: worksheet], subject: "Year 12 physics")
+
+#element exercise() {
+  kind: block
+  body: blocks
+}
+
+#element response() {
+  kind: block
+  body: blocks
+}
+
+#element method() {
+  kind: block
+  body: blocks
+}
+
+#element term() {
+  kind: inline
+  body: inline
+}
+
+= Newton's laws
+
+A #term[resultant force] on a body changes its momentum at a rate equal to the force. Where the forces on a body balance, it stays at rest or moves at a constant velocity.
+
+#method[Draw a free-body diagram first, then resolve each force along the direction of motion.]
+
+#exercise[
+  A trolley of mass #qty("1.5", "kg") is pulled along a level bench by a force of #qty("6.0", "N"). Friction on it is #qty("1.5", "N"). Find its acceleration.
+]
+
+#response[
+  The resultant force is #qty("4.5", "N"), so the acceleration is #qty("3.0", "m s^-2").
+]
+
+#exercise[
+  A ball is thrown vertically upwards. Name the forces on it at the top of its flight.
+]
+
+#response[
+  Its weight alone, if air resistance is neglected.
+]

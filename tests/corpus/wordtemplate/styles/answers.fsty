@@ -1,0 +1,3 @@
+// The answers on Folio's own styles: no template (D-111-1).
+doc { docx-template: none; }
+response { display: block; export-name: "Answer"; color: #1f5fa8; }
