@@ -37,6 +37,7 @@
 //! render templates as the text of their pieces ([`templates`], #983).
 
 mod body;
+mod dotx;
 mod drawing;
 mod fields;
 mod notes;
@@ -204,6 +205,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         },
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
+        template: dotx::template(db, build, styled),
     };
     Some(Made {
         docx,

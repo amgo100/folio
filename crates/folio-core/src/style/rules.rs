@@ -1675,6 +1675,10 @@ impl<'a> Compiler<'a> {
                     && property.name.name.as_str() == "slide-break"
                 {
                     self.slide_break(values, decl)
+                } else if property.name.namespace.is_none()
+                    && property.name.name.as_str() == "docx-template"
+                {
+                    self.docx_template(values, decl)
                 } else {
                     values.declaration(decl)
                 };
@@ -2072,6 +2076,36 @@ impl<'a> Compiler<'a> {
             return None;
         };
         Some(PptxTemplate { path, span })
+    }
+
+    /// The value of a `docx-template` declaration (SPEC §11.2, D-111-1):
+    /// `none`, or the path of a `.dotx` file relative to the stylesheet,
+    /// which must stay inside the project, as an import's does. The value
+    /// is the path in the project, so that the DOCX writer finds the file
+    /// whichever stylesheet named it.
+    fn docx_template(&self, values: &Values<'_>, decl: ast::Declaration<'_>) -> Option<Declared> {
+        let span = decl.to_untyped().span();
+        match values.declaration(decl)? {
+            Declared::Value(eval::Value::Str(text)) => match values.file.join(&text) {
+                Some(path) => Some(Declared::Value(eval::Value::Str(path.as_str().into()))),
+                None => {
+                    self.error(
+                        span,
+                        eco_format!("`docx-template`: `{text}` is not a file of the project"),
+                    );
+                    None
+                }
+            },
+            none @ Declared::Value(eval::Value::None) => Some(none),
+            _ => {
+                self.error(
+                    span,
+                    "wrong value for `docx-template`: it takes the path of a `.dotx` file, \
+                     as a string, or `none`",
+                );
+                None
+            }
+        }
     }
 
     /// Compiles a slide layout (SPEC §11.3): an area for each placeholder,

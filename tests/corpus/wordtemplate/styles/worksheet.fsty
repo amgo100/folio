@@ -1,0 +1,22 @@
+// The worksheet on the school's template (SPEC §11.2, D-111-1). The
+// template's styles of the same names are reused: its `heading 1`, its
+// `Title`, its `question` and its `key term`. The page size and margins
+// are the template's, as no rule here declares them.
+doc {
+  docx-template: "../assets/school.dotx";
+  font: "Source Serif 4";
+  font-size: 11pt;
+}
+
+@export theme {
+  accent1: #1f5fa8;
+}
+
+heading { font-size: 14pt; space-before: 10pt; space-after: 4pt; keep-with-next: true; }
+paragraph { space-after: 4pt; }
+exercise { export-name: "Question"; space-before: 6pt; space-after: 6pt; }
+term { export-name: "Key Term"; font-weight: bold; }
+response { display: none; }
+method { export-name: "Method"; font-style: italic; space-after: 6pt; }
+
+page footer { content: "Forces worksheet"; font-size: 8pt; align: end; }

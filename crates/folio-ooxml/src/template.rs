@@ -197,7 +197,7 @@ impl Template {
 
 /// A size in bytes as a limit's message gives it: in MB where it is whole
 /// MB.
-fn size_text(n: u64) -> String {
+pub(crate) fn size_text(n: u64) -> String {
     match n % (1 << 20) {
         0 => format!("{} MB", n >> 20),
         _ => format!("{n} bytes"),
@@ -205,17 +205,17 @@ fn size_text(n: u64) -> String {
 }
 
 /// A zip archive being read within limits.
-struct Archive {
-    zip: zip::ZipArchive<Cursor<Vec<u8>>>,
+pub(crate) struct Archive {
+    pub(crate) zip: zip::ZipArchive<Cursor<Vec<u8>>>,
     limits: Limits,
     unpacked: u64,
     /// The relationships left out because they point outside the package.
-    external: usize,
+    pub(crate) external: usize,
 }
 
 impl Archive {
     /// The bytes of an entry, or `None` when there is none of that name.
-    fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, TemplateError> {
+    pub(crate) fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, TemplateError> {
         let limits = self.limits;
         let mut file = match self.zip.by_name(name) {
             Ok(file) => file,
@@ -251,7 +251,7 @@ impl Archive {
     }
 
     /// A part with its relationships.
-    fn part(&mut self, name: &str) -> Result<TemplatePart, TemplateError> {
+    pub(crate) fn part(&mut self, name: &str) -> Result<TemplatePart, TemplateError> {
         let bytes = self
             .read(name)?
             .ok_or_else(|| TemplateError::Missing(name.to_owned()))?;
@@ -272,28 +272,45 @@ impl Archive {
     }
 }
 
+impl Archive {
+    /// Opens a template's file within the limits on its size and its
+    /// number of entries; the others hold as its parts are read.
+    pub(crate) fn open(file: &[u8], limits: Limits) -> Result<Self, TemplateError> {
+        if file.len() as u64 > limits.file_bytes {
+            return Err(TemplateError::Limit(format!(
+                "the file is larger than {}",
+                size_text(limits.file_bytes)
+            )));
+        }
+        let zip =
+            zip::ZipArchive::new(Cursor::new(file.to_vec())).map_err(|_| TemplateError::NotZip)?;
+        if zip.len() > limits.entries {
+            return Err(TemplateError::Limit(format!(
+                "it has more than {} entries",
+                limits.entries
+            )));
+        }
+        Ok(Self {
+            zip,
+            limits,
+            unpacked: 0,
+            external: 0,
+        })
+    }
+
+    /// Whether the package holds macros (a `vbaProject` part).
+    pub(crate) fn has_macros(&self) -> bool {
+        (0..self.zip.len()).any(|i| {
+            self.zip.name_for_index(i).is_some_and(|name| {
+                name.is_ok_and(|n| n.to_ascii_lowercase().ends_with("vbaproject.bin"))
+            })
+        })
+    }
+}
+
 /// Reads a template.
 pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateError> {
-    if file.len() as u64 > limits.file_bytes {
-        return Err(TemplateError::Limit(format!(
-            "the file is larger than {}",
-            size_text(limits.file_bytes)
-        )));
-    }
-    let zip =
-        zip::ZipArchive::new(Cursor::new(file.to_vec())).map_err(|_| TemplateError::NotZip)?;
-    if zip.len() > limits.entries {
-        return Err(TemplateError::Limit(format!(
-            "it has more than {} entries",
-            limits.entries
-        )));
-    }
-    let mut archive = Archive {
-        zip,
-        limits,
-        unpacked: 0,
-        external: 0,
-    };
+    let mut archive = Archive::open(file, limits)?;
     let root = archive.read("_rels/.rels")?;
     let root = match root {
         Some(root) => parse_rels(&root, "", "_rels/.rels", limits, &mut 0)?,
@@ -364,11 +381,7 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
         others.insert(part.name.clone(), part);
     }
     unsupported.sort();
-    let macros = (0..archive.zip.len()).any(|i| {
-        archive.zip.name_for_index(i).is_some_and(|name| {
-            name.is_ok_and(|n| n.to_ascii_lowercase().ends_with("vbaproject.bin"))
-        })
-    });
+    let macros = archive.has_macros();
     Ok(Template {
         size,
         master_id,
@@ -383,7 +396,7 @@ pub fn read_template(file: &[u8], limits: Limits) -> Result<Template, TemplateEr
 }
 
 /// Resolves a relationship's target against its source's folder.
-fn resolve(dir: &str, target: &str) -> Option<String> {
+pub(crate) fn resolve(dir: &str, target: &str) -> Option<String> {
     let mut segments: Vec<&str> = match target.strip_prefix('/') {
         Some(_) => Vec::new(),
         None => dir.split('/').filter(|s| !s.is_empty()).collect(),
@@ -402,7 +415,7 @@ fn resolve(dir: &str, target: &str) -> Option<String> {
 
 /// Walks an XML part within the depth limit, calling `f` on each start
 /// (or empty) element with the path of local names above it.
-fn walk(
+pub(crate) fn walk(
     bytes: &[u8],
     name: &str,
     limits: Limits,
@@ -436,13 +449,13 @@ fn walk(
     }
 }
 
-fn local<'a>(start: &'a BytesStart<'_>) -> &'a str {
+pub(crate) fn local<'a>(start: &'a BytesStart<'_>) -> &'a str {
     let name = start.name().0;
     name.rsplit(':').next().unwrap_or(name)
 }
 
 /// An attribute's value by its local name.
-fn attr(start: &BytesStart<'_>, key: &str) -> Option<String> {
+pub(crate) fn attr(start: &BytesStart<'_>, key: &str) -> Option<String> {
     start.attributes().flatten().find_map(|a| {
         let name = a.key.as_ref();
         (name.rsplit(':').next() == Some(key))
@@ -457,7 +470,7 @@ fn attr(start: &BytesStart<'_>, key: &str) -> Option<String> {
 
 /// The relationship an element names: its prefixed `id` (`r:id`), not
 /// the plain numeric `id` beside it.
-fn relationship_id(start: &BytesStart<'_>) -> Option<String> {
+pub(crate) fn relationship_id(start: &BytesStart<'_>) -> Option<String> {
     start.attributes().flatten().find_map(|a| {
         let key = a.key.as_ref();
         (key.contains(':') && key.ends_with(":id"))
@@ -470,7 +483,7 @@ fn relationship_id(start: &BytesStart<'_>) -> Option<String> {
     })
 }
 
-fn parse_rels(
+pub(crate) fn parse_rels(
     bytes: &[u8],
     dir: &str,
     name: &str,
