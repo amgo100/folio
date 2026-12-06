@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use folio_component::{Abs, Location, Mapping, Value};
+use folio_core::style::ComputedStyle;
 use folio_core::text::SpaceKind;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::{
@@ -275,13 +276,19 @@ impl<'a> Cx<'a> {
     /// around that one and, in the body, the blocks around it; and the
     /// fields content overrides around it set.
     fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
+        self.style_for(&paragraph.style)
+    }
+
+    /// The style of a paragraph of text in the computed style `style`,
+    /// written now, as [`Self::style_of`] gives a paragraph's.
+    fn style_for(&mut self, style: &ComputedStyle) -> (Option<Noted>, Mask) {
         let mask = self
             .enclosing
             .iter()
             .filter_map(|b| self.masks.get(&b.location))
             .fold(0, |m, f| m | f);
         let (props, refs) = (self.props, &self.refs);
-        let run = styles::run_format(props, &paragraph.style, refs);
+        let run = styles::run_format(props, style, refs);
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
             let signature = Signature::new(&run, &ParagraphFormat::default(), &self.defaults);
@@ -303,6 +310,9 @@ impl<'a> Cx<'a> {
                 .and_then(|b| styles::paragraph_format(props, &b.style).align),
             ..ParagraphFormat::default()
         };
+        // The frame and fill of a template of block properties only
+        // (SPEC §5.3).
+        super::templates::frame(self, &mut format);
         let Some((source, block, at)) = found else {
             let flow = styles::flow(props, &self.enclosing, None);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
@@ -332,6 +342,29 @@ impl<'a> Cx<'a> {
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
+    /// Notes a paragraph that is written in the style `style_for` gave,
+    /// and returns the id its draft takes.
+    fn note_paragraph(&mut self, noted: Option<Noted>, mask: Mask) -> String {
+        match noted {
+            Some((source, signature, ancestor, Some(flow))) => self
+                .styles
+                .body_paragraph(source, signature, mask, ancestor, flow),
+            Some((source, signature, ancestor, None)) => {
+                self.styles.paragraph(source, signature, mask, ancestor)
+            }
+            None => "Normal".into(),
+        }
+    }
+
+    /// The id of the style a paragraph written now in text of the computed
+    /// style `style` takes, as a paragraph of the text stage would: for
+    /// content that is not the text stage's, such as a component's output
+    /// or a picture of an element (#983).
+    pub(super) fn paragraph_style(&mut self, style: &ComputedStyle) -> String {
+        let (noted, mask) = self.style_for(style);
+        self.note_paragraph(noted, mask)
+    }
+
     /// Writes a paragraph of the text stage, then the footnotes anchored
     /// in it.
     pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
@@ -347,14 +380,9 @@ impl<'a> Cx<'a> {
         };
         let items = self.runs(&context, &mut format);
         // Only a paragraph that is written counts towards its styles.
-        let style = match noted {
-            Some((source, signature, ancestor, flow)) if !items.is_empty() => match flow {
-                Some(flow) => self
-                    .styles
-                    .body_paragraph(source, signature, mask, ancestor, flow),
-                None => self.styles.paragraph(source, signature, mask, ancestor),
-            },
-            _ => "Normal".into(),
+        let style = match items.is_empty() {
+            false => self.note_paragraph(noted, mask),
+            true => "Normal".into(),
         };
         let provenance = self.id(paragraph.span, paragraph.location);
         // Only what is written is reported.
@@ -520,7 +548,7 @@ impl<'a> Cx<'a> {
     fn inline_math(
         &mut self,
         formula: usize,
-        style: &folio_core::style::ComputedStyle,
+        style: &ComputedStyle,
         context: &RunContext<'_>,
         items: &mut Vec<Item>,
     ) {
@@ -972,4 +1000,6 @@ fn merge_paragraph(format: &mut ParagraphFormat, direct: &ParagraphFormat) {
     format.space_before = format.space_before.or(direct.space_before);
     format.space_after = format.space_after.or(direct.space_after);
     format.align = format.align.or(direct.align);
+    format.borders = format.borders.or(direct.borders);
+    format.shading = format.shading.or(direct.shading);
 }

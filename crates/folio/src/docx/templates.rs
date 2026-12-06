@@ -7,7 +7,10 @@
 //! makes, as the text stage collects them:
 //!
 //! - **Block properties only**: the element's text in the style its
-//!   `export-name` names, as any block's.
+//!   `export-name` names (a variant of `Normal` without one), with the
+//!   borders, padding and background of its innermost framed block, its
+//!   own or a part's such as a `box`, as the style's frame and fill
+//!   ([`frame`]).
 //! - **A header and a body**: a one-cell table, the header its first row
 //!   (not a repeated header row, as layout sets it once) and the rest the
 //!   row below, framed as the element's box is: its borders the table's,
@@ -36,14 +39,16 @@ use folio_component::{
 use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::BlockBox;
 use folio_core::text::{TableRole, TextBlock, TextFlow, TextImage};
-use folio_ooxml::docx::{Border, BuiltinStyle, Inline, ParagraphFormat, Run, RunFormat};
+use folio_ooxml::docx::{
+    Border, FrameSide, Inline, ParagraphBorders, ParagraphFormat, Run, RunFormat,
+};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::theme::Rgb;
 use folio_syntax::Span;
 
 use super::Cx;
 use super::body::{Draft, Item};
-use super::styles::{self, Signature, StyleSource, twips};
+use super::styles::twips;
 
 /// What the export of templates keeps track of while a document is
 /// written.
@@ -61,44 +66,9 @@ pub(super) struct State {
 }
 
 /// The paragraph style a component's output takes in `owner`, as the
-/// text stage's paragraphs take theirs: `Footnote Text` in a footnote,
-/// else the style of the nearest enclosing block that names one, from the
-/// style mapping, else `Normal`. Formatting content overrides around it
-/// set does not make a style.
+/// text stage's paragraphs take theirs (the style mapping's choice).
 fn paragraph_style(cx: &mut Cx<'_>, owner: &TextBlock) -> String {
-    let props = cx.props;
-    let mask = cx
-        .enclosing
-        .iter()
-        .filter_map(|b| cx.masks.get(&b.location))
-        .fold(0, |m, f| m | f);
-    let run = styles::run_format(props, &owner.style, &cx.refs);
-    if cx.note_style {
-        let source = StyleSource::Builtin(BuiltinStyle::FootnoteText);
-        let signature = Signature::new(&run, &ParagraphFormat::default(), &cx.defaults);
-        return cx.styles.paragraph(source, signature, mask, None);
-    }
-    let found = cx
-        .enclosing
-        .iter()
-        .enumerate()
-        .rev()
-        .find_map(|(i, block)| {
-            styles::block_style(props, block, &cx.headings).map(|s| (s, *block, i))
-        });
-    let Some((source, block, at)) = found else {
-        return "Normal".into();
-    };
-    let ancestor = cx.enclosing[..at]
-        .iter()
-        .rev()
-        .find_map(|outer| styles::block_style(props, outer, &cx.headings).filter(|s| *s != source));
-    let mut format = styles::paragraph_format(props, &block.style);
-    if let StyleSource::Builtin(BuiltinStyle::Heading(level)) = &source {
-        format.outline_level = Some((*level).clamp(1, 9) - 1);
-    }
-    let signature = Signature::new(&run, &format, &cx.defaults);
-    cx.styles.paragraph(source, signature, mask, ancestor)
+    cx.paragraph_style(&owner.style)
 }
 
 /// Writes a component's output for an instance, in place of its content.
@@ -321,6 +291,65 @@ pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
             true
         }
         None => false,
+    }
+}
+
+/// The frame and fill of the paragraphs written now, as a template of
+/// block properties only exports them (SPEC §5.3): the borders, padding
+/// and background of the innermost block around them that has a border or
+/// a background and is the block of such an element or of a part its
+/// template makes (such as a `box`), which go into the paragraphs' style.
+/// Word draws one frame around consecutive paragraphs that have the same.
+pub(super) fn frame(cx: &Cx<'_>, format: &mut ParagraphFormat) {
+    let props = cx.props;
+    for (i, block) in cx.enclosing.iter().enumerate().rev() {
+        // The element the block is, or whose part it is.
+        let Some(element) = cx.enclosing[..=i]
+            .iter()
+            .rev()
+            .find(|b| b.part.is_none() && b.span == block.span)
+        else {
+            continue;
+        };
+        if !matches!(
+            cx.mappings.and_then(|m| m.get(&element.location)),
+            Some(Mapping::Template(ExportClass::Block))
+        ) {
+            continue;
+        }
+        let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+        let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
+            stroke.as_ref().map(|stroke| {
+                let folio_component::Paint::Solid(color) = &stroke.paint;
+                FrameSide {
+                    border: Border {
+                        width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
+                        color: Rgb(color.r, color.g, color.b),
+                    },
+                    space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
+                }
+            })
+        };
+        let borders = ParagraphBorders {
+            top: side(&boxed.border.top, boxed.padding.top),
+            left: side(&boxed.border.left, boxed.padding.left),
+            bottom: side(&boxed.border.bottom, boxed.padding.bottom),
+            right: side(&boxed.border.right, boxed.padding.right),
+        };
+        let fill = boxed.background.as_ref().map(|paint| {
+            let folio_component::Paint::Solid(color) = paint;
+            Rgb(color.r, color.g, color.b)
+        });
+        if borders == ParagraphBorders::default() && fill.is_none() {
+            continue;
+        }
+        if borders != ParagraphBorders::default() {
+            format.borders = Some(borders);
+        }
+        if fill.is_some() {
+            format.shading = Some(fill);
+        }
+        return;
     }
 }
 

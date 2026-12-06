@@ -246,6 +246,8 @@ const KEEP_NEXT: Mask = 1 << 8;
 const KEEP_LINES: Mask = 1 << 9;
 const VERT: Mask = 1 << 10;
 const BREAK: Mask = 1 << 11;
+const FRAME: Mask = 1 << 12;
+const SHADING: Mask = 1 << 13;
 
 /// The fields of a signature that a property sets.
 pub(super) fn mask_of(property: &str) -> Mask {
@@ -262,6 +264,10 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "keep-together" => KEEP_LINES,
         "baseline-shift" => VERT,
         "break-before" => BREAK,
+        "border" | "border-top" | "border-right" | "border-bottom" | "border-left" | "padding"
+        | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" | "padding-start"
+        | "padding-end" => FRAME,
+        "background" => SHADING,
         _ => 0,
     }
 }
@@ -312,6 +318,12 @@ impl Signature {
         if mask & BREAK != 0 {
             p.page_break_before = f.page_break_before;
         }
+        if mask & FRAME != 0 {
+            p.borders = f.borders;
+        }
+        if mask & SHADING != 0 {
+            p.shading = f.shading;
+        }
         out
     }
 }
@@ -354,8 +366,8 @@ pub(super) fn complete_run(run: &RunFormat, defaults: &Defaults) -> RunFormat {
 }
 
 /// A paragraph's style formatting with every field said: no space, the
-/// default alignment, no keeps, no page break. What styles do not hold
-/// (indents, ruled lines, tabs) is left out.
+/// default alignment, no keeps, no page break, no frame or fill. What
+/// styles do not hold (indents, ruled lines, tabs) is left out.
 fn complete_paragraph(paragraph: &ParagraphFormat, defaults: &Defaults) -> ParagraphFormat {
     ParagraphFormat {
         keep_next: Some(paragraph.keep_next.unwrap_or(false)),
@@ -370,6 +382,8 @@ fn complete_paragraph(paragraph: &ParagraphFormat, defaults: &Defaults) -> Parag
                 .unwrap_or(Align::Start),
         ),
         outline_level: paragraph.outline_level,
+        borders: Some(paragraph.borders.unwrap_or_default()),
+        shading: Some(paragraph.shading.flatten()),
         ..ParagraphFormat::default()
     }
 }
@@ -434,6 +448,8 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
         space_after: differs(&mine.space_after, &base.space_after),
         align: differs(&mine.align, &base.align),
         outline_level: (level(mine) != level(base)).then_some(level(mine)),
+        borders: differs(&mine.borders, &base.borders),
+        shading: differs(&mine.shading, &base.shading),
         ..ParagraphFormat::default()
     }
 }
@@ -492,6 +508,8 @@ fn paragraph_fields(paragraph: &ParagraphFormat) -> Vec<(&'static str, Mask)> {
         (paragraph.keep_next.is_some(), "keep-with-next", KEEP_NEXT),
         (paragraph.keep_lines.is_some(), "keep-together", KEEP_LINES),
         (paragraph.page_break_before.is_some(), "break-before", BREAK),
+        (paragraph.borders.is_some(), "border", FRAME),
+        (paragraph.shading.is_some(), "background", SHADING),
     ] {
         if set {
             out.push((name, mask));

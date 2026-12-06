@@ -33,8 +33,8 @@ pub use body::{Block, Inline, Paragraph, Run};
 pub use fields::Field;
 pub use sections::{HeaderFooter, PageSetup, Section, SectionStart};
 pub use styles::{
-    Align, Border, BuiltinStyle, Color, Defaults, FontRef, ParagraphFormat, ParagraphStyle,
-    RunFormat, VertAlign,
+    Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, ParagraphBorders,
+    ParagraphFormat, ParagraphStyle, RunFormat, VertAlign,
 };
 pub use tables::{Cell, Row, RowMerge, Table, TableStyle};
 

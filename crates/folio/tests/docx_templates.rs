@@ -144,6 +144,15 @@ fn text(xml: &str) -> String {
         .collect()
 }
 
+/// The definition of a style, by its id.
+fn style_of<'a>(styles: &'a str, id: &str) -> &'a str {
+    let start = styles
+        .find(&format!(r#"w:styleId="{id}""#))
+        .unwrap_or_else(|| panic!("no style {id}"));
+    let rest = &styles[start..];
+    &rest[..rest.find("</w:style>").unwrap()]
+}
+
 /// The paragraph styles of some XML, in order.
 fn paragraph_styles(xml: &str) -> Vec<&str> {
     xml.split(r#"<w:pStyle w:val=""#)
@@ -207,11 +216,25 @@ fn each_template_exports_by_its_class() {
     assert!(styles.contains(r#"<w:name w:val="Example Table"/>"#));
     assert!(paragraph_styles(slope).contains(&"Example"), "{slope}");
 
-    // Block properties only: the text in the style its export name names,
-    // outside any table.
+    // Block properties only: the text outside any table, in a style of
+    // its export name with the element's frame and fill.
     let short = find("A stone is dropped");
     assert!(short.starts_with("<w:p"), "{short}");
-    assert_eq!(paragraph_styles(short), ["Example"]);
+    let id = paragraph_styles(short)[0];
+    assert!(id.starts_with("Example"), "{short}");
+    let framed = style_of(&styles, id);
+    assert!(
+        framed.contains(r#"<w:basedOn w:val="Example"/>"#),
+        "{framed}"
+    );
+    assert!(
+        framed.contains(r#"<w:left w:val="single" w:sz="12" w:space="11" w:color="1F5FA8"/>"#),
+        "{framed}"
+    );
+    assert!(framed.contains(r#"<w:top w:val="nil"/>"#), "{framed}");
+    assert!(framed.contains(r#"w:fill="E8EEF7""#), "{framed}");
+    // The paragraphs in the boxes' tables take the main style, unframed.
+    assert!(!style_of(&styles, "Example").contains("<w:pBdr>"));
 
     // A grid: a table of two columns, the name beside the formula.
     let range = find("Range on level ground");
@@ -510,4 +533,49 @@ fn footnotes_in_a_picture_follow_it() {
     assert!(blocks[0].contains("<w:drawing>"), "{}", blocks[0]);
     assert_eq!(text(blocks[1]), "1\u{a0}Its source.", "{}", blocks[1]);
     assert_eq!(paragraph_styles(blocks[1]), ["FootnoteText"]);
+}
+
+/// A template's framed `box` in an element without an export name, as
+/// the exam's `markscheme-box` is: its paragraphs take a variant of
+/// `Normal` with the box's frame, padding and fill, and Word draws one
+/// frame around them.
+#[test]
+fn a_framed_box_frames_its_paragraphs() {
+    let (document, styles, messages) = compile(&world(
+        "reply > box { border: 0.5pt solid #000000; padding: 4pt 6pt; background: #f2f2f2; }\n\
+         render reply { body: box(slot()); }\n",
+        "#element reply() { kind: block\n body: blocks }\n\n\
+         Before.\n\n#reply[First line.\n\nSecond line.]\n\nAfter.\n",
+    ));
+    assert!(
+        messages.iter().all(|m| !m.starts_with("mapping-")),
+        "{messages:?}"
+    );
+    assert!(!document.contains("<w:tbl>"), "{document}");
+    let blocks = top_level(&document);
+    assert_eq!(blocks.len(), 4, "{blocks:#?}");
+    let inside: Vec<&str> = blocks[1..3]
+        .iter()
+        .map(|b| paragraph_styles(b)[0])
+        .collect();
+    assert_eq!(inside[0], inside[1]);
+    assert!(paragraph_styles(blocks[0]).iter().all(|s| *s != inside[0]));
+    let framed = style_of(&styles, inside[0]);
+    assert!(
+        framed.contains(r#"<w:basedOn w:val="Normal"/>"#),
+        "{framed}"
+    );
+    for side in ["top", "bottom"] {
+        assert!(
+            framed.contains(&format!(
+                r#"<w:{side} w:val="single" w:sz="4" w:space="4" w:color="000000"/>"#
+            )),
+            "{framed}"
+        );
+    }
+    assert!(
+        framed.contains(r#"<w:left w:val="single" w:sz="4" w:space="6" w:color="000000"/>"#),
+        "{framed}"
+    );
+    assert!(framed.contains(r#"w:fill="F2F2F2""#), "{framed}");
 }
