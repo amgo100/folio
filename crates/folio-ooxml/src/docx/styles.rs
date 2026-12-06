@@ -263,8 +263,9 @@ pub struct ParagraphFormat {
     pub keep_next: Option<bool>,
     /// Its lines kept on one page, or explicitly not.
     pub keep_lines: Option<bool>,
-    /// Starts a page.
-    pub page_break_before: bool,
+    /// Starts a page, or explicitly not, as a style based on one that
+    /// starts a page says.
+    pub page_break_before: Option<bool>,
     /// Space above, in twentieths of a point.
     pub space_before: Option<u32>,
     /// Space below, in twentieths of a point.
@@ -301,7 +302,7 @@ impl ParagraphFormat {
         let flags = [
             (self.keep_next.is_some(), "keep-with-next"),
             (self.keep_lines.is_some(), "keep-together"),
-            (self.page_break_before, "break-before"),
+            (self.page_break_before.is_some(), "break-before"),
             (self.space_before.is_some(), "space-before"),
             (self.space_after.is_some(), "space-after"),
             (self.line_exact.is_some(), "leading"),
@@ -327,8 +328,8 @@ impl ParagraphFormat {
         if let Some(keep) = self.keep_lines {
             on_off(w, "w:keepLines", keep);
         }
-        if self.page_break_before {
-            w.empty("w:pageBreakBefore", &[]);
+        if let Some(start) = self.page_break_before {
+            on_off(w, "w:pageBreakBefore", start);
         }
         if let Some(border) = self.border_bottom {
             w.start("w:pBdr", &[]);
@@ -557,9 +558,10 @@ impl Default for Defaults {
     }
 }
 
-/// Writes `styles.xml`: the defaults in the document's language, `Normal`,
-/// the default paragraph font, `styles`, then the built-in styles that
-/// `used` names but `styles` does not define.
+/// Writes `styles.xml`: the defaults in the document's language, `Normal`
+/// (as `styles` defines it, else as Word does), the default paragraph
+/// font, the rest of `styles`, then the built-in styles that `used` names
+/// but `styles` does not define.
 pub(crate) fn write(
     defaults: &Defaults,
     language: &str,
@@ -588,8 +590,11 @@ pub(crate) fn write(
         .filter(|s| s.kind == StyleKind::Paragraph)
         .map(|s| s.id.as_str())
         .collect();
-    if !defined.contains(&"Normal") {
-        write_style(&mut w, &BuiltinStyle::Normal.style(), true);
+    // `Normal` first, as `styles` defines it or as Word does.
+    let is_normal = |s: &ParagraphStyle| s.id == "Normal" && s.kind == StyleKind::Paragraph;
+    match styles.iter().find(|s| is_normal(s)) {
+        Some(normal) => write_style(&mut w, normal, true),
+        None => write_style(&mut w, &BuiltinStyle::Normal.style(), true),
     }
     w.start(
         "w:style",
@@ -604,12 +609,8 @@ pub(crate) fn write(
     w.empty("w:semiHidden", &[]);
     w.empty("w:unhideWhenUsed", &[]);
     w.end("w:style");
-    for style in styles {
-        write_style(
-            &mut w,
-            style,
-            style.id == "Normal" && style.kind == StyleKind::Paragraph,
-        );
+    for style in styles.iter().filter(|s| !is_normal(s)) {
+        write_style(&mut w, style, false);
     }
     let mut written: Vec<String> = defined.iter().map(|s| (*s).to_owned()).collect();
     written.push("Normal".into());
@@ -728,5 +729,27 @@ mod tests {
             run.contains(r#"<w:rPr><w:rStyle w:val="KeyTerm"/><w:i/>"#),
             "{run}"
         );
+    }
+
+    #[test]
+    fn a_defined_normal_is_written_first() {
+        let mut normal = ParagraphStyle::new("Normal", "Normal");
+        normal.paragraph.space_after = Some(100);
+        let chapter = ParagraphStyle::new("Chapter", "Chapter");
+        let xml = String::from_utf8(write(
+            &Defaults::default(),
+            "en-GB",
+            &[chapter, normal],
+            &[],
+        ))
+        .unwrap();
+        let first = xml.find("<w:style ").unwrap();
+        assert!(
+            xml[first..].starts_with(
+                r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="100"/></w:pPr>"#
+            ),
+            "{xml}"
+        );
+        assert_eq!(xml.matches(r#"w:styleId="Normal""#).count(), 1, "{xml}");
     }
 }

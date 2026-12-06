@@ -215,8 +215,9 @@ impl<'a> Cx<'a> {
             };
             let rule = !matches!(value("rule-stroke"), Some(Value::None));
             for _ in 0..lines {
+                let style = self.styles.exact_paragraph(&self.defaults);
                 self.drafts.push(Draft {
-                    style: "Normal".into(),
+                    style,
                     format: ParagraphFormat {
                         line_exact: Some(twips(spacing).clamp(20, MAX_LINE)),
                         border_bottom: rule.then_some(RULE),
@@ -233,8 +234,9 @@ impl<'a> Cx<'a> {
             );
             return;
         }
+        let style = self.styles.exact_paragraph(&self.defaults);
         self.drafts.push(Draft {
-            style: "Normal".into(),
+            style,
             format: ParagraphFormat::default(),
             items: vec![Item::Space {
                 location: block.location,
@@ -266,9 +268,10 @@ impl<'a> Cx<'a> {
     }
 
     /// The style of the paragraphs written now: the source of the nearest
-    /// enclosing block that gives one, with the paragraph's signature and
-    /// the source of the nearest exported block around that one, or `None`
-    /// for `Normal`; and the fields content overrides around it set.
+    /// enclosing block that gives one, else `Normal` (D-988-1), with the
+    /// paragraph's signature, the source of the nearest exported block
+    /// around that one and, in the body, the blocks around it; and the
+    /// fields content overrides around it set.
     fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
         let mask = self
             .enclosing
@@ -280,7 +283,7 @@ impl<'a> Cx<'a> {
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
             let signature = Signature::new(&run, &ParagraphFormat::default(), &self.defaults);
-            return (Some((source, signature, None)), mask);
+            return (Some((source, signature, None, None)), mask);
         }
         let found = self
             .enclosing
@@ -290,13 +293,23 @@ impl<'a> Cx<'a> {
             .find_map(|(i, block)| {
                 styles::block_style(props, block, &self.headings).map(|s| (s, *block, i))
             });
+        // Alignment is inherited: the innermost block's is the paragraph's.
+        let mut format = ParagraphFormat {
+            align: self
+                .enclosing
+                .last()
+                .and_then(|b| styles::paragraph_format(props, &b.style).align),
+            ..ParagraphFormat::default()
+        };
         let Some((source, block, at)) = found else {
-            return (None, mask);
+            let flow = styles::flow(props, &self.enclosing, None);
+            let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
+            let signature = Signature::new(&run, &format, &self.defaults);
+            return (Some((normal, signature, None, Some(flow))), mask);
         };
         let ancestor = self.enclosing[..at].iter().rev().find_map(|outer| {
             styles::block_style(props, outer, &self.headings).filter(|s| *s != source)
         });
-        let mut format = styles::paragraph_format(props, &block.style);
         // A heading is a level of the outline whatever its style is named,
         // so that Word's navigation pane and contents read it.
         let heading = block.part.is_none()
@@ -313,7 +326,8 @@ impl<'a> Cx<'a> {
             _ => {}
         }
         let signature = Signature::new(&run, &format, &self.defaults);
-        (Some((source, signature, ancestor)), mask)
+        let flow = styles::flow(props, &self.enclosing, Some(at));
+        (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
     /// Writes a paragraph of the text stage, then the footnotes anchored
@@ -332,9 +346,12 @@ impl<'a> Cx<'a> {
         let items = self.runs(&context, &mut format);
         // Only a paragraph that is written counts towards its styles.
         let style = match noted {
-            Some((source, signature, ancestor)) if !items.is_empty() => {
-                self.styles.paragraph(source, signature, mask, ancestor)
-            }
+            Some((source, signature, ancestor, flow)) if !items.is_empty() => match flow {
+                Some(flow) => self
+                    .styles
+                    .body_paragraph(source, signature, mask, ancestor, flow),
+                None => self.styles.paragraph(source, signature, mask, ancestor),
+            },
             _ => "Normal".into(),
         };
         let provenance = self.id(paragraph.span, paragraph.location);
@@ -912,9 +929,14 @@ pub(super) fn finish(
     (body, std::mem::take(&mut cx.render.exported), made.styles)
 }
 
-/// A paragraph's style source, signature and nearest exported ancestor's
-/// source, before it is noted.
-type Noted = (StyleSource, Signature, Option<StyleSource>);
+/// A paragraph's style source, signature, nearest exported ancestor's
+/// source and, in the body, the blocks around it, before it is noted.
+type Noted = (
+    StyleSource,
+    Signature,
+    Option<StyleSource>,
+    Option<styles::Flow>,
+);
 
 /// What a paragraph's own text is in: the paragraph, the fields content
 /// overrides around it set, and whether its style is of an export name
