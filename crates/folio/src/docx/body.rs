@@ -1044,7 +1044,11 @@ fn anchor_floats(
         {
             let style = styles.iter().find(|s| s.id == at);
             found = style.and_then(|s| s.paragraph.page_break_before);
-            id = style.and_then(|s| s.based_on.as_deref());
+            // A style based on none is based on `Normal`, as written.
+            id = match style.and_then(|s| s.based_on.as_deref()) {
+                None if at != "Normal" => Some("Normal"),
+                based => based,
+            };
             depth += 1;
         }
         found == Some(true)
@@ -1138,7 +1142,12 @@ fn anchor_floats(
                 .filter(|line| line.line == 0)
                 .filter_map(|line| draft_of.get(&line.paragraph).copied())
                 .find(|&d| candidate(d));
-            last = !alone && found.is_none() && default.is_some();
+            // Where text from an earlier paragraph goes on past the float's
+            // page, the paragraph before it stays its anchor.
+            let text_after = pages.pages[place.page + 1..]
+                .iter()
+                .any(|page| !page.lines.is_empty());
+            last = !alone && found.is_none() && default.is_some() && !text_after;
             anchor = match alone || last {
                 true => Some(found.unwrap_or(count)),
                 false => found.or(default),
@@ -1229,16 +1238,23 @@ fn anchor_floats(
     // ignores it, which the body's next block takes.
     let mut carried = false;
     for (index, block) in old.into_iter().map(Some).chain([None]).enumerate() {
-        // After a page of floats, the text starts a page again.
-        let page = (own_paragraphs(&anchors, index, body) || carried) && index < furniture;
+        // After a page of floats, the text starts a page again; a carried
+        // break goes to the first paragraph of floats' own, if any.
+        let (own_page, took) = own_paragraphs(&anchors, index, carried, body);
+        let page = (own_page || (carried && !took)) && index < furniture;
+        if took {
+            carried = false;
+        }
         let Some(block) = block else {
             moved.push(body.len());
             break;
         };
         if anchors.iter().any(|a| a.blocks.contains(&index)) {
             moved.push(body.len());
-            if let Block::Paragraph(paragraph) = &block {
-                carried |= breaks(paragraph);
+            // Only a float's first block can carry its block's page break:
+            // a break inside the float is the float's own.
+            if anchors.iter().any(|a| a.blocks.start == index) {
+                carried |= starts_page(&block, &breaks);
             }
             continue;
         }
@@ -1295,9 +1311,15 @@ fn low(page: bool) -> Paragraph {
 
 /// Writes the paragraphs of their own that anchor floats before block
 /// `index`: one for the floats of each page of floats, on a new page, and
-/// one for each other float with no paragraph to anchor it. Returns
-/// whether it wrote a page of floats.
-fn own_paragraphs(anchors: &[Anchor], index: usize, body: &mut Vec<Block>) -> bool {
+/// one for each other float with no paragraph to anchor it, the first of
+/// them starting a page where a break is `carried`. Returns whether it
+/// wrote a page of floats, and whether it wrote any paragraph.
+fn own_paragraphs(
+    anchors: &[Anchor],
+    index: usize,
+    carried: bool,
+    body: &mut Vec<Block>,
+) -> (bool, bool) {
     let mut done: Vec<Own> = Vec::new();
     for anchor in anchors.iter().filter(|a| a.at == index) {
         let Some(own) = anchor.own else { continue };
@@ -1310,13 +1332,31 @@ fn own_paragraphs(anchors: &[Anchor], index: usize, body: &mut Vec<Block>) -> bo
             .filter(|a| a.at == index && a.own == Some(own))
             .map(|a| Inline::Anchored(Box::new(a.drawing.clone())))
             .collect();
+        let page = matches!(own, Own::Page(_)) || (carried && done.len() == 1);
         let paragraph = Paragraph {
             content,
-            ..low(matches!(own, Own::Page(_)))
+            ..low(page)
         };
         body.push(Block::Paragraph(paragraph));
     }
-    done.iter().any(|own| matches!(own, Own::Page(_)))
+    (
+        done.iter().any(|own| matches!(own, Own::Page(_))),
+        !done.is_empty(),
+    )
+}
+
+/// Whether a block starts a page: a paragraph that does, or a table whose
+/// first cell's first paragraph does, as a grid's page break is written.
+fn starts_page(block: &Block, breaks: &dyn Fn(&Paragraph) -> bool) -> bool {
+    match block {
+        Block::Paragraph(paragraph) => breaks(paragraph),
+        Block::Table(table) => table
+            .rows
+            .first()
+            .and_then(|row| row.cells.first())
+            .and_then(|cell| cell.content.first())
+            .is_some_and(|block| starts_page(block, breaks)),
+    }
 }
 
 /// A paragraph's style source, signature, nearest exported ancestor's

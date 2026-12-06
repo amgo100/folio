@@ -491,3 +491,19 @@ fn a_page_break_before_a_float_stays_in_the_body() {
         .expect(&xml);
     assert!(next.contains("<w:pageBreakBefore/>"), "{xml}");
 }
+
+#[test]
+fn a_page_break_inside_a_float_stays_in_it() {
+    let text = "Before the figure.\n\n\
+                #figure(class: \"top\")[#image(\"box-60.svg\", alt: \"Top\")][A caption]\n\n\
+                After the figure.\n";
+    let (xml, _) = compile(&world(
+        "figure.top { placement: top; }\ncaption { break-before: page; }\n",
+        text,
+    ));
+    assert!(xml.contains("<wp:anchor"), "{xml}");
+    // The caption's break is the float's own: layout breaks no page in
+    // the flow for it.
+    let after = paragraph_starting(&xml, "After the figure.");
+    assert!(!after.contains("<w:pageBreakBefore/>"), "{after}");
+}
