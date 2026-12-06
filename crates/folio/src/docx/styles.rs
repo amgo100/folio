@@ -678,10 +678,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
         master = Some(&flow.master);
         // The blocks whose spaces reach it by its place: from its style's
         // block, inside the innermost cell.
-        let spaced = flow
-            .source
-            .filter(|s| *s >= flow.from)
-            .unwrap_or(flow.from);
+        let spaced = flow.source.filter(|s| *s >= flow.from).unwrap_or(flow.from);
         let spacing: Vec<&Around> = flow.blocks.iter().skip(spaced).collect();
         let page_break = !section
             && flow
@@ -1365,7 +1362,12 @@ impl Made {
             return (id.to_owned(), None, ParagraphFormat::default(), Vec::new());
         };
         let Some((style, signature)) = &self.paragraph_style[index] else {
-            return ("Normal".into(), None, ParagraphFormat::default(), Vec::new());
+            return (
+                "Normal".into(),
+                None,
+                ParagraphFormat::default(),
+                Vec::new(),
+            );
         };
         let own = &self.paragraph_signature[index];
         let mask = self.paragraph_mask[index];
