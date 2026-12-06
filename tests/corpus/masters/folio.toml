@@ -4,3 +4,8 @@ edition = "2027"
 compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/masters.fsty"]
+
+# SPEC §11.2: the booklet as a Word document too, each page master a
+# section with its first, odd and even headers and footers.
+[variants.booklet]
+targets = ["pdf", "docx"]

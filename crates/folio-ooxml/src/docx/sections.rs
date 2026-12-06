@@ -1,8 +1,23 @@
-//! Sections (SPEC §11.2): the page size and margins of the document's one
-//! section, written as the body's last `w:sectPr`. Page masters as
-//! sections, with their headers and footers, are #980's.
+//! Sections (SPEC §11.2): page masters as Word sections. Each section has
+//! the page size, orientation and margins of its master, says how it
+//! starts (on the next page, or the next odd or even one), and names the
+//! header and footer parts of its first, odd and even pages. The last
+//! section's properties are the body's last `w:sectPr`; each other's end
+//! the section's last paragraph.
+//!
+//! Word's sections hold what a master can say in Word, and nothing else:
+//! a first page of other margins than the section's other pages, or pages
+//! of the `blank` master that padding adds, are the caller's to report.
 
+use std::collections::HashMap;
+
+use crate::ns;
+use crate::opc::{Error, Package, PartId, RelId, rel_type};
+use crate::provenance::{Emitted, ProvenanceLog};
 use crate::xml::XmlWriter;
+
+use super::body::{Inline, Paragraph, write_paragraph_props, write_run};
+use super::fields::write_field;
 
 /// A page size and margins, in twentieths of a point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -13,16 +28,24 @@ pub struct PageSetup {
     pub height: u32,
     /// The top margin.
     pub top: u32,
-    /// The right margin.
+    /// The right margin: the outer one where margins are mirrored
+    /// ([`super::Docx::mirrored`]).
     pub right: u32,
     /// The bottom margin.
     pub bottom: u32,
-    /// The left margin.
+    /// The left margin: the inner one where margins are mirrored.
     pub left: u32,
+    /// How far the header stands from the page's top edge; never more
+    /// than the top margin.
+    pub header: u32,
+    /// How far the footer stands from the page's bottom edge; never more
+    /// than the bottom margin.
+    pub footer: u32,
 }
 
 impl Default for PageSetup {
-    /// A4 with one-inch margins.
+    /// A4 with one-inch margins, its header and footer half an inch from
+    /// the edge.
     fn default() -> Self {
         Self {
             width: 11_906,
@@ -31,6 +54,8 @@ impl Default for PageSetup {
             right: 1_440,
             bottom: 1_440,
             left: 1_440,
+            header: 708,
+            footer: 708,
         }
     }
 }
@@ -40,22 +65,239 @@ impl PageSetup {
     pub fn text_width(&self) -> u32 {
         self.width.saturating_sub(self.left + self.right)
     }
+
+    /// Whether its pages are wider than they are tall.
+    pub fn landscape(&self) -> bool {
+        self.width > self.height
+    }
 }
 
-/// Writes a section's properties: its page size and margins, its header
-/// and footer half an inch from the edge, or at the margin where that is
-/// less.
-pub(crate) fn write_section(w: &mut XmlWriter, page: &PageSetup) {
-    w.start("w:sectPr", &[]);
-    w.empty(
-        "w:pgSz",
-        &[
-            ("w:w", &page.width.to_string()),
-            ("w:h", &page.height.to_string()),
-        ],
+/// How a section starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum SectionStart {
+    /// On the next page.
+    #[default]
+    NextPage,
+    /// On the next odd page, after a blank even one if need be.
+    OddPage,
+    /// On the next even page, after a blank odd one if need be.
+    EvenPage,
+}
+
+impl SectionStart {
+    fn value(self) -> &'static str {
+        match self {
+            Self::NextPage => "nextPage",
+            Self::OddPage => "oddPage",
+            Self::EvenPage => "evenPage",
+        }
+    }
+}
+
+/// The headers, or the footers, of a section: each the paragraphs it
+/// holds, empty for one that shows nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct HeaderFooter {
+    /// Odd pages', and every page's where neither of the others is given.
+    pub default: Vec<Paragraph>,
+    /// The section's first page's ([`Section::title_page`]).
+    pub first: Vec<Paragraph>,
+    /// Even pages', where the document has even headers and footers of
+    /// their own ([`super::Docx::even_and_odd`]).
+    pub even: Vec<Paragraph>,
+}
+
+impl HeaderFooter {
+    /// Whether every one of them shows nothing.
+    pub fn is_empty(&self) -> bool {
+        self.default.is_empty() && self.first.is_empty() && self.even.is_empty()
+    }
+}
+
+/// A section: a run of the body's blocks on the pages of one master.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Section {
+    /// The index of its first block in the body. The first section starts
+    /// at the first block, and each other where the one before it ends.
+    pub from: usize,
+    /// Its page.
+    pub page: PageSetup,
+    /// How it starts; the first section starts the document.
+    pub start: SectionStart,
+    /// Whether its first page has a header and footer of its own.
+    pub title_page: bool,
+    /// Its headers.
+    pub headers: HeaderFooter,
+    /// Its footers.
+    pub footers: HeaderFooter,
+}
+
+impl Section {
+    /// A section of a page, with no header or footer.
+    pub fn new(page: PageSetup) -> Self {
+        Self {
+            page,
+            ..Self::default()
+        }
+    }
+}
+
+/// The content type of a header part.
+const HEADER: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml";
+/// The content type of a footer part.
+const FOOTER: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
+/// The relationship from the document to a header part.
+const HEADER_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+/// The relationship from the document to a footer part.
+const FOOTER_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+
+/// The header and footer parts of each section, by kind: what its
+/// `w:sectPr` names.
+#[derive(Debug, Default)]
+pub(crate) struct References {
+    /// For each section, its references: (`header` or `footer`, `default`,
+    /// `first` or `even`, the relationship's id).
+    by_section: Vec<Vec<(&'static str, &'static str, RelId)>>,
+}
+
+/// Adds the header and footer parts the sections name, each part once
+/// for each distinct content, related to `document`. With no header or
+/// footer anywhere, it adds none, and the sections name none.
+///
+/// A section names every kind of header and footer the document uses
+/// (its first page's only where it has one of its own, its even pages'
+/// where the document has them), so that none inherits the section's
+/// before it: one that shows nothing is a part with an empty paragraph.
+pub(crate) fn add_parts(
+    pkg: &mut Package,
+    document: PartId,
+    sections: &[Section],
+    even_and_odd: bool,
+    log: &mut ProvenanceLog,
+) -> Result<References, Error> {
+    let mut refs = References::default();
+    if sections
+        .iter()
+        .all(|s| s.headers.is_empty() && s.footers.is_empty())
+    {
+        return Ok(refs);
+    }
+    let mut parts: HashMap<(&'static str, &Vec<Paragraph>), RelId> = HashMap::new();
+    let mut count = [0u32; 2];
+    for section in sections {
+        let mut mine = Vec::new();
+        for (tag, set) in [("header", &section.headers), ("footer", &section.footers)] {
+            let mut kinds = vec![("default", &set.default)];
+            if section.title_page {
+                kinds.push(("first", &set.first));
+            }
+            if even_and_odd {
+                kinds.push(("even", &set.even));
+            }
+            for (kind, paragraphs) in kinds {
+                let id = match parts.get(&(tag, paragraphs)) {
+                    Some(id) => id.clone(),
+                    None => {
+                        let header = tag == "header";
+                        let n = &mut count[usize::from(!header)];
+                        *n += 1;
+                        let name = format!("/word/{tag}{n}.xml");
+                        let (content_type, rel) = match header {
+                            true => (HEADER, HEADER_REL),
+                            false => (FOOTER, FOOTER_REL),
+                        };
+                        let xml = part_xml(tag, paragraphs, &name, log);
+                        let part = pkg.add_part(&name, content_type, xml)?;
+                        let id = pkg.relate(document, rel, part);
+                        parts.insert((tag, paragraphs), id.clone());
+                        id
+                    }
+                };
+                mine.push((tag, kind, id));
+            }
+        }
+        refs.by_section.push(mine);
+    }
+    Ok(refs)
+}
+
+/// A header (`w:hdr`) or footer (`w:ftr`) part of paragraphs, an empty
+/// one where it has none.
+fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut ProvenanceLog) -> Vec<u8> {
+    let root = match tag {
+        "header" => "w:hdr",
+        _ => "w:ftr",
+    };
+    let mut w = XmlWriter::new();
+    w.start(
+        root,
+        &[("xmlns:w", ns::WORDML), ("xmlns:r", rel_type::NAMESPACE)],
     );
-    let header = page.top.min(708).to_string();
-    let footer = page.bottom.min(708).to_string();
+    if paragraphs.is_empty() {
+        w.empty("w:p", &[]);
+    }
+    for (index, paragraph) in paragraphs.iter().enumerate() {
+        let index = index as u32;
+        w.start("w:p", &[]);
+        write_paragraph_props(&mut w, paragraph);
+        for inline in &paragraph.content {
+            match inline {
+                Inline::Run(run) => {
+                    write_run(&mut w, &run.text, &run.format);
+                    log.record(name, index, Emitted::Run(run.text.clone()), run.provenance);
+                }
+                Inline::Field(field) => {
+                    write_field(&mut w, &field.instruction, &field.result, &field.format);
+                    log.record(
+                        name,
+                        index,
+                        Emitted::Run(field.result.clone()),
+                        field.provenance,
+                    );
+                }
+                // Furniture is text and fields: a picture would need the
+                // part's own relationships.
+                Inline::Picture(_) => {}
+            }
+        }
+        w.end("w:p");
+    }
+    w.end(root);
+    w.finish()
+}
+
+/// Writes the properties of section `index` of `sections`: its header
+/// and footer references, how it starts, its page size, orientation and
+/// margins, and whether its first page is its own.
+pub(crate) fn write_section(
+    w: &mut XmlWriter,
+    sections: &[Section],
+    index: usize,
+    refs: &References,
+) {
+    let section = &sections[index];
+    let page = &section.page;
+    w.start("w:sectPr", &[]);
+    for (tag, kind, id) in refs.by_section.get(index).into_iter().flatten() {
+        let element = match *tag {
+            "header" => "w:headerReference",
+            _ => "w:footerReference",
+        };
+        w.empty(element, &[("w:type", kind), ("r:id", id.as_str())]);
+    }
+    if index > 0 {
+        w.empty("w:type", &[("w:val", section.start.value())]);
+    }
+    let (width, height) = (page.width.to_string(), page.height.to_string());
+    let mut size = vec![("w:w", width.as_str()), ("w:h", height.as_str())];
+    if page.landscape() {
+        size.push(("w:orient", "landscape"));
+    }
+    w.empty("w:pgSz", &size);
+    let header = page.header.min(page.top).to_string();
+    let footer = page.footer.min(page.bottom).to_string();
     w.empty(
         "w:pgMar",
         &[
@@ -68,5 +310,26 @@ pub(crate) fn write_section(w: &mut XmlWriter, page: &PageSetup) {
             ("w:gutter", "0"),
         ],
     );
+    if section.title_page {
+        w.empty("w:titlePg", &[]);
+    }
     w.end("w:sectPr");
+}
+
+/// Writes the `w:pPr` of a paragraph that ends section `index`: its style
+/// and formatting, then the section's properties.
+pub(crate) fn write_ending_paragraph_props(
+    w: &mut XmlWriter,
+    paragraph: &Paragraph,
+    sections: &[Section],
+    index: usize,
+    refs: &References,
+) {
+    w.start("w:pPr", &[]);
+    if paragraph.style != "Normal" {
+        w.empty("w:pStyle", &[("w:val", &paragraph.style)]);
+    }
+    paragraph.format.write_inner(w);
+    write_section(w, sections, index, refs);
+    w.end("w:pPr");
 }

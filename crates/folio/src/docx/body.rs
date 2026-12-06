@@ -79,9 +79,11 @@ const RULE: Border = Border {
 impl<'a> Cx<'a> {
     /// Writes a block and what it holds.
     pub(super) fn block(&mut self, block: &'a TextBlock) {
+        let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         self.block_inner(block);
         self.enclosing.pop();
+        super::sections::leave(self, block, entered);
     }
 
     fn block_inner(&mut self, block: &'a TextBlock) {
@@ -790,6 +792,7 @@ pub(super) fn finish(
         .unwrap_or_default();
     let mut body = Vec::with_capacity(drafts.len());
     for draft in drafts {
+        cx.sections.block_of.push(body.len());
         let (style, para_run, direct, reasons) = made.paragraph(&draft.style);
         let mut format = draft.format;
         merge_paragraph(&mut format, &direct);
