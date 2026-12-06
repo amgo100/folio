@@ -386,9 +386,11 @@ fn a_named_masters_trailers_stand_at_its_own_margin() {
     );
     let (parts, _) = compile(&world);
     let document = part(&parts, "word/document.xml");
-    // A5 landscape less 25mm and 15mm: 11906 - 1417 - 850 twips.
+    // The question and its part are tables (their templates place a
+    // `grid`, SPEC §5.3), so the part's marks stand at the end of its
+    // cell, whose columns layout sizes in the landscape master's body.
     assert!(
-        document.contains(r#"<w:tab w:val="right" w:pos="9639"/>"#),
+        document.contains(r#"<w:tab w:val="right" w:pos="8674"/>"#),
         "{document}"
     );
 }
