@@ -1142,11 +1142,14 @@ fn anchor_floats(
                 .filter(|line| line.line == 0)
                 .filter_map(|line| draft_of.get(&line.paragraph).copied())
                 .find(|&d| candidate(d));
-            // Where text from an earlier paragraph goes on past the float's
-            // page, the paragraph before it stays its anchor.
+            // Where its nearest paragraph goes on past the float's page, that
+            // paragraph stays its anchor: Word sets the float where it
+            // starts, the nearest it can.
+            let nearest = default.and_then(|d| floats.paragraphs.get(&d)).copied();
             let text_after = pages.pages[place.page + 1..]
                 .iter()
-                .any(|page| !page.lines.is_empty());
+                .flat_map(|page| page.lines.iter())
+                .any(|line| Some(line.paragraph) == nearest);
             last = !alone && found.is_none() && default.is_some() && !text_after;
             anchor = match alone || last {
                 true => Some(found.unwrap_or(count)),
@@ -1321,6 +1324,10 @@ fn own_paragraphs(
     body: &mut Vec<Block>,
 ) -> (bool, bool) {
     let mut done: Vec<Own> = Vec::new();
+    // A page of floats here starts the page a carried break would.
+    let paged = anchors
+        .iter()
+        .any(|a| a.at == index && matches!(a.own, Some(Own::Page(_))));
     for anchor in anchors.iter().filter(|a| a.at == index) {
         let Some(own) = anchor.own else { continue };
         if done.contains(&own) {
@@ -1332,7 +1339,7 @@ fn own_paragraphs(
             .filter(|a| a.at == index && a.own == Some(own))
             .map(|a| Inline::Anchored(Box::new(a.drawing.clone())))
             .collect();
-        let page = matches!(own, Own::Page(_)) || (carried && done.len() == 1);
+        let page = matches!(own, Own::Page(_)) || (carried && !paged && done.len() == 1);
         let paragraph = Paragraph {
             content,
             ..low(page)
