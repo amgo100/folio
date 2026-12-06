@@ -803,7 +803,6 @@
   <w:p>
     <w:pPr>
       <w:pStyle w:val="Footer"/>
-      <w:pageBreakBefore/>
     </w:pPr>
     <w:r>
       <w:fldChar w:fldCharType="begin"/>

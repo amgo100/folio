@@ -86,6 +86,10 @@ impl<'a> Cx<'a> {
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         self.block_inner(block);
+        // The body's walk ends with its root, before any furniture's.
+        if self.enclosing.len() == 1 {
+            self.render.floats.body.get_or_insert(self.drafts.len());
+        }
         self.enclosing.pop();
         super::sections::leave(self, block, entered);
     }
@@ -206,10 +210,6 @@ impl<'a> Cx<'a> {
                 }],
             });
             self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
-        }
-        // The body's walk ends with its root, before any furniture's.
-        if self.enclosing.len() == 1 {
-            self.render.floats.body.get_or_insert(self.drafts.len());
         }
         if let Some(kind) = float {
             self.render.floats.open -= 1;
@@ -1105,8 +1105,9 @@ fn anchor_floats(
                 false => found.or(default),
             };
         }
-        // Not at the paragraph after it: where layout sets it on the page.
-        let moved = anchor != after;
+        // Not at the paragraph after it, or not on its page: where layout
+        // sets it on the page.
+        let moved = anchor != after || anchor.and_then(page_of) != Some(place.page);
         let blocks = blocks_of(float.drafts.clone());
         let (horizontal, vertical, wrap, distance) = match float.kind {
             FloatKind::Placed => {
@@ -1179,18 +1180,25 @@ fn anchor_floats(
     }
     // The body again, the floats' blocks in their text boxes, and where
     // each block went.
+    // Where the body ends and its furniture starts: no page of floats
+    // passes its page break on to a header or footer.
+    let furniture = block_of.get(count).copied().unwrap_or(body.len());
     let old = std::mem::take(body);
     let mut moved = Vec::with_capacity(old.len() + 1);
     for (index, block) in old.into_iter().map(Some).chain([None]).enumerate() {
         // After a page of floats, the text starts a page again.
-        let page = own_paragraphs(&anchors, index, body);
-        moved.push(body.len());
-        let Some(block) = block else { break };
+        let page = own_paragraphs(&anchors, index, body) && index < furniture;
+        let Some(block) = block else {
+            moved.push(body.len());
+            break;
+        };
         if anchors.iter().any(|a| a.blocks.contains(&index)) {
+            moved.push(body.len());
             continue;
         }
         match block {
             Block::Paragraph(mut paragraph) => {
+                moved.push(body.len());
                 let anchored = anchors
                     .iter()
                     .filter(|a| a.own.is_none() && a.at == index)
@@ -1201,12 +1209,17 @@ fn anchor_floats(
             }
             table => {
                 // Word joins two tables that nothing parts, as a float
-                // moved out from between them did.
+                // moved out from between them did: a paragraph as low as
+                // Word sets one parts them.
                 if matches!(body.last(), Some(Block::Table(_))) || page {
                     let mut parting = Paragraph::default();
                     parting.format.page_break_before = page;
+                    parting.format.line_exact = Some(20);
+                    parting.format.space_before = Some(0);
+                    parting.format.space_after = Some(0);
                     body.push(Block::Paragraph(parting));
                 }
+                moved.push(body.len());
                 body.push(table);
             }
         }

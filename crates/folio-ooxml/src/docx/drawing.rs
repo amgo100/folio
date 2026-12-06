@@ -505,9 +505,14 @@ pub(crate) fn write_anchored(
                             written = write_boxed_block(w, block, parts);
                         }
                     }
-                    // A text box ends with a paragraph, as every story does.
+                    // A text box ends with a paragraph, as every story does:
+                    // after a table, one as low as Word sets one.
                     if written.is_ok() && !matches!(blocks.last(), Some(Block::Paragraph(_))) {
-                        written = write_boxed_paragraph(w, &Paragraph::default(), parts);
+                        let mut last = Paragraph::default();
+                        last.format.line_exact = Some(20);
+                        last.format.space_before = Some(0);
+                        last.format.space_after = Some(0);
+                        written = write_boxed_paragraph(w, &last, parts);
                     }
                 })
             });
