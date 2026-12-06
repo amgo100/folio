@@ -2597,7 +2597,7 @@
     <w:p/>
     <w:sectPr>
       <w:pgSz w:h="11906" w:w="8391"/>
-      <w:pgMar w:bottom="850" w:footer="708" w:gutter="0" w:header="708" w:left="850" w:right="850" w:top="850"/>
+      <w:pgMar w:bottom="850" w:footer="305" w:gutter="0" w:header="305" w:left="850" w:right="850" w:top="850"/>
     </w:sectPr>
   </w:body>
 </w:document>
