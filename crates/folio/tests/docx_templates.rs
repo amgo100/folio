@@ -1,0 +1,398 @@
+//! Render templates in DOCX builds (SPEC §5.3, §11.2, §3.5): an element
+//! shown with a template exports by the template's Office class: a header
+//! and a body as a one-cell table framed as the element's box, a grid or
+//! row as a table, a rule as a ruled paragraph, its text in its style
+//! otherwise, and graphic primitives and nested layouts as a picture, the
+//! latter with a `mapping-fallback` warning. A component's elements that
+//! fall back to a picture are described by their `alt`, and a component's
+//! paragraph that shows nothing is not written.
+
+use std::io::{Cursor, Read};
+
+use ecow::EcoVec;
+use folio::{Name, Registry, Target, World};
+use folio_component::{
+    Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
+    ElementSchema, ExportBlock, ExportInline, Fallback, FieldDecl, FieldType, Instance,
+    MappingDecl,
+};
+
+fn name(text: &str) -> Name {
+    Name::new(text).unwrap()
+}
+
+/// The templates corpus, which `tests/corpus/templates` builds as notes
+/// for PDF and DOCX.
+fn corpus() -> World {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/templates");
+    let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap();
+    let mut world = World::new(&read("folio.toml")).unwrap();
+    world.set_source("main.fol", &read("main.fol")).unwrap();
+    world
+        .set_source("styles/templates.fsty", &read("styles/templates.fsty"))
+        .unwrap();
+    world
+}
+
+/// A world of the templates corpus's stylesheet and more, and `text`.
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.notes]\ntargets = [\"docx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}"),
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// The document and styles parts of the compiled file, and the build's
+/// diagnostics as `code: message`.
+fn compile(world: &World) -> (String, String, Vec<String>) {
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| format!("{}: {}", d.code.as_deref().unwrap_or("-"), d.message))
+        .collect();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut read = |name: &str| {
+        let mut file = archive.by_name(name).unwrap();
+        let mut text = String::new();
+        file.read_to_string(&mut text).unwrap();
+        text
+    };
+    (read("word/document.xml"), read("word/styles.xml"), messages)
+}
+
+/// The body's top-level blocks: each table whole, each paragraph whole.
+fn top_level(document: &str) -> Vec<&str> {
+    let body = &document[document.find("<w:body>").unwrap() + 8..];
+    let mut out = Vec::new();
+    let mut rest = body;
+    loop {
+        let (open, close) = if rest.starts_with("<w:tbl>") {
+            ("<w:tbl>", "</w:tbl>")
+        } else if rest.starts_with("<w:p>") {
+            ("<w:p>", "</w:p>")
+        } else {
+            break;
+        };
+        // The end of this block, past the blocks of the same kind it holds.
+        let mut depth = 0;
+        let mut at = 0;
+        loop {
+            let next_open = rest[at..].find(open).map(|i| i + at);
+            let next_close = rest[at..].find(close).map(|i| i + at).unwrap();
+            match next_open {
+                Some(o) if o < next_close => {
+                    depth += 1;
+                    at = o + open.len();
+                }
+                _ => {
+                    depth -= 1;
+                    at = next_close + close.len();
+                    if depth == 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        out.push(&rest[..at]);
+        rest = &rest[at..];
+    }
+    out
+}
+
+/// The rows of a table, without the rows of tables in its cells.
+fn rows(table: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut depth, mut start) = (0, None);
+    let mut at = 0;
+    while let Some(i) = table[at..].find('<').map(|i| i + at) {
+        let tag = &table[i..];
+        if tag.starts_with("<w:tbl>") {
+            depth += 1;
+        } else if tag.starts_with("</w:tbl>") {
+            depth -= 1;
+        } else if depth == 1 && tag.starts_with("<w:tr>") {
+            start = Some(i);
+        } else if depth == 1 && tag.starts_with("</w:tr>") {
+            out.push(&table[start.take().unwrap()..i + 7]);
+        }
+        at = i + 1;
+    }
+    out
+}
+
+/// The text of the runs in some XML.
+fn text(xml: &str) -> String {
+    xml.split("<w:t")
+        .skip(1)
+        .filter(|rest| rest.starts_with('>') || rest.starts_with(' '))
+        .map(|rest| {
+            let start = rest.find('>').unwrap() + 1;
+            &rest[start..rest.find("</w:t>").unwrap()]
+        })
+        .collect()
+}
+
+/// The paragraph styles of some XML, in order.
+fn paragraph_styles(xml: &str) -> Vec<&str> {
+    xml.split(r#"<w:pStyle w:val=""#)
+        .skip(1)
+        .map(|rest| &rest[..rest.find('"').unwrap()])
+        .collect()
+}
+
+#[test]
+fn each_template_exports_by_its_class() {
+    let (document, styles, messages) = compile(&corpus());
+    // Inline formulas are their reading until OMML; nothing falls back.
+    assert!(
+        messages.iter().all(|m| !m.starts_with("mapping-")),
+        "{messages:?}"
+    );
+    let blocks = top_level(&document);
+    let find = |needle: &str| {
+        *blocks
+            .iter()
+            .find(|b| b.contains(needle))
+            .unwrap_or_else(|| panic!("no block holds {needle:?}: {blocks:#?}"))
+    };
+
+    // A header and a body: a one-cell table, the header its header row.
+    let slope = find("Projectile on a slope");
+    assert!(slope.starts_with("<w:tbl>"), "{slope}");
+    assert!(
+        slope.contains(r#"<w:tblStyle w:val="ExampleTable"/>"#),
+        "{slope}"
+    );
+    let rows = rows(slope);
+    assert!(rows[0].contains("<w:tblHeader/>"), "{slope}");
+    // The header's `row` is a table of its own in the header row, the
+    // badge's cell framed as the badge is.
+    assert!(rows[0].contains("<w:tbl>"), "{}", rows[0]);
+    assert!(text(rows[0]).starts_with("Example 1.1: Projectile on a slope"));
+    assert!(text(rows[0]).ends_with("extension"), "{}", rows[0]);
+    assert!(rows[0].contains(r#"w:color="1F5FA8""#), "{}", rows[0]);
+    // The body below it: the statement, a rule, the solution.
+    let body = rows.last().unwrap();
+    assert!(text(body).starts_with("A particle is projected"), "{body}");
+    assert!(body.contains("<w:pBdr><w:bottom"), "{body}");
+    assert!(text(body).contains("Resolve along"), "{body}");
+    // The table style is framed as the element: its left border, padding
+    // and background. Its name keeps clear of the paragraph style's.
+    let style = &styles[styles.find(r#"w:styleId="ExampleTable""#).unwrap()..];
+    let style = &style[..style.find("</w:style>").unwrap()];
+    assert!(
+        style.contains(r#"<w:left w:val="single" w:sz="12" w:space="0" w:color="1F5FA8"/>"#),
+        "{style}"
+    );
+    assert!(
+        style.contains(r#"<w:left w:w="227" w:type="dxa"/>"#),
+        "{style}"
+    );
+    assert!(style.contains(r#"w:fill="E8EEF7""#), "{style}");
+    assert!(styles.contains(r#"<w:name w:val="Example Table"/>"#));
+    assert!(paragraph_styles(slope).contains(&"Example"), "{slope}");
+
+    // Block properties only: the text in the style its export name names,
+    // outside any table.
+    let short = find("A stone is dropped");
+    assert!(short.starts_with("<w:p"), "{short}");
+    assert_eq!(paragraph_styles(short), ["Example"]);
+
+    // A grid: a table of two columns, the name beside the formula.
+    let range = find("Range on level ground");
+    assert!(range.starts_with("<w:tbl>"), "{range}");
+    assert_eq!(range.matches("<w:gridCol ").count(), 2, "{range}");
+    assert!(range.contains("<w:drawing>"), "{range}");
+
+    // An inline element's template: runs in its style.
+    let first = find("A projectile moves");
+    assert!(
+        first.contains("<w:b/><w:bCs/></w:rPr><w:t xml:space=\"preserve\"> downwards"),
+        "{first}"
+    );
+}
+
+/// A template with graphic primitives is a picture of the element as
+/// Folio lays it out, its text the picture's description: the export
+/// the §5.3 table gives it, not a fallback.
+#[test]
+fn graphic_templates_are_pictures() {
+    let (document, _, messages) = compile(&world(
+        "render note { body: slot() shape(rect((0, 0), (1, 1))); }\n",
+        "#element note() { kind: block\n body: blocks }\n\n\
+         Before.\n\n#note[A drawn note.]\n\nAfter.\n",
+    ));
+    assert!(
+        messages.iter().all(|m| !m.starts_with("mapping-")),
+        "{messages:?}"
+    );
+    let blocks = top_level(&document);
+    assert_eq!(blocks.len(), 3, "{blocks:#?}");
+    assert!(blocks[1].contains("<w:drawing>"), "{}", blocks[1]);
+    assert!(
+        blocks[1].contains(r#"descr="A drawn note.""#),
+        "{}",
+        blocks[1]
+    );
+    assert_eq!(text(blocks[1]), "");
+}
+
+/// A layout in a cell of another of its template's layouts is a picture,
+/// with a warning once for the element.
+#[test]
+fn nested_layouts_fall_back_to_a_picture() {
+    let (document, _, messages) = compile(&world(
+        "render card { body: row(grid(field(title), slot(), columns: 2), stack(\"Side\")); }\n",
+        "#element card(title: str) { kind: block\n body: blocks }\n\n\
+         #card(title: \"One\")[First.]\n\n#card(title: \"Two\")[Second.]\n",
+    ));
+    let fallbacks: Vec<&String> = messages
+        .iter()
+        .filter(|m| m.starts_with("mapping-fallback"))
+        .collect();
+    assert_eq!(
+        fallbacks,
+        [
+            "mapping-fallback: `project.card` is exported to DOCX as a picture: its render \
+             template nests a layout in another's cell, which Word's tables cannot hold"
+        ],
+        "{messages:?}"
+    );
+    let blocks = top_level(&document);
+    assert_eq!(blocks.len(), 2, "{blocks:#?}");
+    assert!(
+        blocks.iter().all(|b| b.contains("<w:drawing>")),
+        "{blocks:#?}"
+    );
+    assert!(
+        blocks[0].contains(r#"descr="One First. Side""#),
+        "{}",
+        blocks[0]
+    );
+    assert!(!document.contains("<w:tbl>"), "{document}");
+}
+
+/// A header with no body part keeps the element's content in the body
+/// row; a template's grid in the body is a table in that row.
+#[test]
+fn a_header_frames_a_grid_in_the_body() {
+    let (document, _, messages) = compile(&world(
+        "card { border: 1pt solid #000000; padding: 2mm; export-name: \"Card\"; }\n\
+         card > header { border-bottom: 0.5pt solid #000000; }\n\
+         render card { header: strong(field(title)); body: grid(\"x\", slot(), columns: 2); }\n",
+        "#element card(title: str) { kind: block\n body: blocks }\n\n\
+         #card(title: \"Forces\")[Pairs of forces.]\n",
+    ));
+    assert!(
+        messages.iter().all(|m| !m.starts_with("mapping-")),
+        "{messages:?}"
+    );
+    let blocks = top_level(&document);
+    assert_eq!(blocks.len(), 2, "{blocks:#?}");
+    assert_eq!(blocks[1], "<w:p></w:p>");
+    let rows = rows(blocks[0]);
+    assert_eq!(text(rows[0]), "Forces");
+    // The body row holds the grid's table, of two columns.
+    assert!(rows[1].contains("<w:tbl>"), "{}", rows[1]);
+    assert_eq!(text(rows[1]), "xPairs of forces.");
+    assert!(blocks[0].contains(r#"<w:tblStyle w:val="CardTable"/>"#));
+}
+
+/// A component's elements that fall back to a picture, and the output it
+/// gives for those it maps itself.
+struct Widgets;
+
+impl Component for Widgets {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new("widgets").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf, Target::Docx],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut chart = ElementSchema::new(name("chart"), ElementKind::Block);
+        chart.body = Body::Content(ContentKind::Blocks);
+        chart.fields = EcoVec::from([FieldDecl::with_default(
+            name("alt"),
+            FieldType::Str,
+            folio_component::Value::Str("".into()),
+        )]);
+        let mut summary = ElementSchema::new(name("summary"), ElementKind::Block);
+        summary.body = Body::Content(ContentKind::Blocks);
+        let mut declarations = Declarations::new();
+        declarations.elements = EcoVec::from([chart, summary]);
+        declarations.mappings = EcoVec::from([
+            MappingDecl::new(name("chart"), []).with_fallback(Fallback::Picture),
+            MappingDecl::new(name("summary"), [Target::Docx]),
+        ]);
+        declarations
+    }
+
+    fn export(
+        &self,
+        element: &str,
+        _target: Target,
+        _instance: &Instance,
+    ) -> Option<EcoVec<ExportBlock>> {
+        (element == "summary").then(|| {
+            EcoVec::from([
+                ExportBlock::Paragraph(EcoVec::new()),
+                ExportBlock::Paragraph(EcoVec::from([ExportInline::Text("".into())])),
+                ExportBlock::Paragraph(EcoVec::from([ExportInline::Text("In summary.".into())])),
+            ])
+        })
+    }
+}
+
+fn widgets(text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\n\n[variants.notes]\ntargets = [\"docx\"]\n\n\
+                    [components]\nwidgets = { version = \"0.0.0\" }\n";
+    let mut registry = Registry::new();
+    registry.register(Widgets).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(manifest, None)
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+#[test]
+fn pictures_of_fallbacks_are_described_by_their_alt() {
+    let (document, _, _) = compile(&widgets(
+        "#widgets.chart(alt: \"The path of a ball\")[A parabola.]\n\n\
+         #widgets.chart[Its range.]\n",
+    ));
+    let blocks = top_level(&document);
+    assert_eq!(blocks.len(), 2, "{blocks:#?}");
+    assert!(
+        blocks[0].contains(r#"descr="The path of a ball""#),
+        "{}",
+        blocks[0]
+    );
+    // Without one, the text the picture shows.
+    assert!(blocks[1].contains(r#"descr="Its range.""#), "{}", blocks[1]);
+}
+
+#[test]
+fn empty_component_paragraphs_are_not_written() {
+    let (document, _, _) = compile(&widgets("#widgets.summary[Ignored.]\n"));
+    let blocks = top_level(&document);
+    assert_eq!(blocks.len(), 1, "{blocks:#?}");
+    assert_eq!(text(blocks[0]), "In summary.");
+}

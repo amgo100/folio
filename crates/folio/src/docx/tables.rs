@@ -738,3 +738,89 @@ fn blocks(
     }
     out
 }
+
+/// Writes an element shown with a render template of a header and a body
+/// as a one-cell table (SPEC §5.3, #983): its header the header row, the
+/// rest of what it holds the body row ([`super::templates::body`]). The
+/// table is framed as the element's box is: its borders the table's, its
+/// padding the cell margins, its background the cells' fill, and its
+/// header's bottom border the rule below the header row. Its style is
+/// named by the element's `export-name`, else its element's name, as a
+/// grid's is.
+pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a TextBlock) {
+    let index = cx.tables.drafts.len();
+    cx.tables.drafts.push(None);
+    cx.drafts.push(Draft {
+        style: "Normal".into(),
+        format: Default::default(),
+        items: vec![Item::Table(index)],
+    });
+    let props = cx.props;
+    let frame = CellLook::of(&BlockBox::of(
+        &block.style,
+        props,
+        block.span,
+        Abs::zero(),
+        Abs::zero(),
+    ));
+    let head = CellLook::of(&BlockBox::of(
+        &header.style,
+        props,
+        header.span,
+        Abs::zero(),
+        Abs::zero(),
+    ));
+    let look = Look {
+        borders: TableBorders {
+            top: frame.top,
+            left: frame.left,
+            bottom: frame.bottom,
+            right: frame.right,
+            inside_h: None,
+            inside_v: None,
+        },
+        margins: frame.margins,
+        fill: None,
+        cell_fill: frame.fill,
+        header_rule: head.bottom,
+    };
+    let name = super::styles::export_name(props, &block.style)
+        .unwrap_or_else(|| block.element.name.to_string());
+    let width = twips(cx.width).max(20);
+    let breakable = !matches!(
+        block.style.value(props, props.builtin("breakable")),
+        Some(Value::Bool(false))
+    );
+    let inner = (cx.width - super::styles::points(look.margins.left + look.margins.right))
+        .max(Abs::pt(1.0));
+    let (outer, depth) = (cx.width, cx.depth);
+    let mut rows = Vec::with_capacity(2);
+    for header_row in [true, false] {
+        let start = cx.drafts.len();
+        (cx.width, cx.depth) = (inner, 0);
+        match header_row {
+            true => cx.block(header),
+            false => super::templates::body(cx, block),
+        }
+        (cx.width, cx.depth) = (outer, depth);
+        rows.push(RowDraft {
+            header: header_row,
+            cant_split: header_row || !breakable,
+            min_height: None,
+            cells: vec![CellDraft {
+                span: 1,
+                merge: RowMerge::None,
+                width,
+                format: CellFormat::default(),
+                content: start..cx.drafts.len(),
+            }],
+        });
+    }
+    cx.tables.drafts[index] = Some(TableDraft {
+        name,
+        look,
+        columns: vec![width],
+        rows,
+        end: cx.drafts.len(),
+    });
+}

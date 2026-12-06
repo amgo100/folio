@@ -1,18 +1,83 @@
-//! Render templates and components' own output (SPEC §5.3, §11.2): the
-//! output a component gives for the instances it maps to DOCX itself, and
-//! the generic export of the templates others are shown with (#983).
+//! Render templates and components' own output (SPEC §5.3, §11.2, §3.5):
+//! the output a component gives for the instances it maps to DOCX itself,
+//! and the generic export of the templates others are shown with.
 //!
-//! Until the generic export, an element shown with a template is written
-//! as the text of the pieces its template places, in order, which the
-//! text stage collects as blocks; the target mappings warn of it.
+//! The generic export goes by the template's Office class (§5.3's table),
+//! as the target mappings record it, and by the pieces its expansion
+//! makes, as the text stage collects them:
+//!
+//! - **Block properties only**: the element's text in the style its
+//!   `export-name` names, as any block's.
+//! - **A header and a body**: a one-cell table, the header its header row
+//!   and the rest the body row, framed as the element's box is: its
+//!   borders the table's, its padding the cell margins, its background
+//!   the cells' fill, and a rule below the header its header's bottom
+//!   border, in a table style named by its `export-name` ([`super::tables::framed`]).
+//! - **A `grid` or `row`**: a table, as a `grid` element's (SPEC §7.4),
+//!   wherever the template places it; a `rule` a paragraph with a rule
+//!   below it.
+//! - **`badge`, `strong`, `emph`, `field` and `counter`**: runs in the
+//!   formatting their style gives, as any inline text's.
+//! - **Graphic primitives**, and layouts nested in another's cell, which
+//!   Word's tables could only approximate: a picture of the element as
+//!   Folio lays it out (SVG with a PNG fallback), described by its `alt`,
+//!   else its text. Nested layouts warn with `mapping-fallback`.
 
-use folio_component::{ExportBlock, ExportInline, Value};
-use folio_core::text::{TextBlock, TextFlow, TextImage};
-use folio_ooxml::docx::{Inline, ParagraphFormat, RunFormat};
+use std::collections::{HashMap, HashSet};
+
+use ecow::EcoString;
+use folio_component::{
+    Abs, ExportBlock, ExportClass, ExportInline, Fragment, FragmentItem, Location, Mapping,
+    QualifiedName, Value,
+};
+use folio_core::diag::{self, Diagnostic};
+use folio_core::layout::BlockBox;
+use folio_core::text::{TableRole, TextBlock, TextFlow, TextImage};
+use folio_ooxml::docx::{Border, Inline, ParagraphFormat, Run, RunFormat};
 use folio_ooxml::provenance::ProvenanceId;
+use folio_ooxml::theme::Rgb;
+use folio_syntax::Span;
 
 use super::Cx;
 use super::body::{Draft, Item};
+use super::styles::{self, Signature, twips};
+
+/// What the export of templates keeps track of while a document is
+/// written.
+#[derive(Debug, Default)]
+pub(super) struct State {
+    /// The `alt` of each element instance that has one, read from the
+    /// document tree when the first picture is described.
+    alts: Option<HashMap<Location, EcoString>>,
+    /// The elements whose fallback to a picture has been reported.
+    warned: HashSet<QualifiedName>,
+}
+
+/// The paragraph style a component's output takes in `owner`: the style
+/// of the nearest enclosing block that names one, from the style
+/// mapping, else `Normal`.
+fn paragraph_style(cx: &mut Cx<'_>, owner: &TextBlock) -> String {
+    let props = cx.props;
+    let found = cx
+        .enclosing
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(i, block)| {
+            styles::block_style(props, block, &cx.headings).map(|s| (s, *block, i))
+        });
+    let Some((source, block, at)) = found else {
+        return "Normal".into();
+    };
+    let ancestor = cx.enclosing[..at]
+        .iter()
+        .rev()
+        .find_map(|outer| styles::block_style(props, outer, &cx.headings).filter(|s| *s != source));
+    let run = styles::run_format(props, &owner.style, &cx.refs);
+    let format = styles::paragraph_format(props, &block.style);
+    let signature = Signature::new(&run, &format, &cx.defaults);
+    cx.styles.paragraph(source, signature, 0, ancestor)
+}
 
 /// Writes a component's output for an instance, in place of its content.
 pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: &'a TextBlock) {
@@ -22,8 +87,14 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                 let provenance = cx.id(owner.span, owner.location);
                 let mut items = Vec::new();
                 inline_items(cx, inlines, &RunFormat::default(), provenance, &mut items);
+                // A paragraph that shows nothing is not written, as the
+                // text stage writes none.
+                if items.is_empty() {
+                    continue;
+                }
+                let style = paragraph_style(cx, owner);
                 cx.drafts.push(Draft {
-                    style: "Normal".into(),
+                    style,
                     format: ParagraphFormat::default(),
                     items,
                 });
@@ -45,12 +116,9 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                     }
                     let provenance = cx.id(owner.span, owner.location);
                     if let Some(draft) = cx.drafts.get_mut(first) {
-                        draft.items.insert(
-                            0,
-                            Item::Inline(Inline::Run(folio_ooxml::docx::Run::new(
-                                &marker, provenance,
-                            ))),
-                        );
+                        draft
+                            .items
+                            .insert(0, Item::Inline(Inline::Run(Run::new(&marker, provenance))));
                     }
                 }
             }
@@ -82,8 +150,9 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                 let provenance = cx.id(owner.span, owner.location);
                 let line = cx.width;
                 if let Some(picture) = cx.render.picture(&image, line, provenance) {
+                    let style = paragraph_style(cx, owner);
                     cx.drafts.push(Draft {
-                        style: "Normal".into(),
+                        style,
                         format: ParagraphFormat::default(),
                         items: vec![Item::Inline(Inline::Picture(picture))],
                     });
@@ -121,7 +190,7 @@ fn inline_items(
 ) {
     for inline in inlines {
         match inline {
-            ExportInline::Text(text) => {
+            ExportInline::Text(text) if !text.is_empty() => {
                 cx.push_run(items, text.to_string(), format.clone(), provenance);
             }
             ExportInline::Strong(inner) => {
@@ -143,5 +212,319 @@ fn inline_items(
             }
             _ => {}
         }
+    }
+}
+
+/// Writes an element's own block by the generic export of the template it
+/// is shown with, where that export is not its text: a picture for
+/// graphic primitives and nested layouts, a one-cell table for a header
+/// and a body. Returns whether it wrote the block; the caller writes it as
+/// any other block otherwise, its template's grids and rules through
+/// [`part`].
+pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
+    let class = match cx.mappings.and_then(|m| m.get(&block.location)) {
+        Some(Mapping::Template(class)) => Some(class),
+        // An element the core defines, which has no mapping: its
+        // template's pieces tell how it exports.
+        None => None,
+        Some(_) => return false,
+    };
+    if class == Some(ExportClass::Graphic) {
+        // The table's own export of graphic primitives (SPEC §5.3), not a
+        // fallback: the export report says its text is in the picture.
+        let provenance = cx.id(block.span, block.location);
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "template".into(),
+            element: block.element.to_string(),
+            at: Some(provenance),
+        });
+        picture(cx, block);
+        return true;
+    }
+    if nested(block, block.span, false) {
+        if cx.templates.warned.insert(block.element.clone()) {
+            diag::report(
+                cx.db,
+                Diagnostic::warning(
+                    block.span,
+                    EcoString::from(format!(
+                        "`{}` is exported to DOCX as a picture: its render template nests a \
+                         layout in another's cell, which Word's tables cannot hold",
+                        block.element
+                    )),
+                )
+                .with_code("mapping-fallback")
+                .with_hint(
+                    "a template whose rows and grids do not nest exports as tables (SPEC §5.3); \
+                     this is said once for the instances of the element",
+                ),
+            );
+        }
+        let provenance = cx.id(block.span, block.location);
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "template".into(),
+            element: block.element.to_string(),
+            at: Some(provenance),
+        });
+        picture(cx, block);
+        return true;
+    }
+    let header = block.children.iter().find_map(|child| match child {
+        TextFlow::Block(part) if is_header(part, block.span) => Some(part),
+        _ => None,
+    });
+    match header {
+        Some(header) => {
+            super::tables::framed(cx, block, header);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Whether a block is the header part a template made for the element
+/// made by `span`. The pieces a template makes carry its element's span,
+/// and its layouts and their cells locations of their own.
+fn is_header(block: &TextBlock, span: Span) -> bool {
+    block.span == span
+        && block
+            .part
+            .as_ref()
+            .is_some_and(|p| p.as_str() == folio_core::style::HEADER_PART)
+}
+
+/// Writes the content of an element shown with a template of a header and
+/// a body as the body row of its table: what it holds but its header.
+pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
+    for child in &block.children {
+        match child {
+            TextFlow::Block(part) if is_header(part, block.span) => {}
+            TextFlow::Block(part) => cx.block(part),
+            TextFlow::Paragraph(index) => {
+                let paragraph = &cx.collected.paragraphs[*index];
+                cx.paragraph(paragraph);
+            }
+        }
+    }
+}
+
+/// Whether a template's layout (a `row` or `grid`) of the element made
+/// by `span` stands in a cell of another of its layouts, below `block`.
+fn nested(block: &TextBlock, span: Span, inside: bool) -> bool {
+    block.children.iter().any(|child| match child {
+        TextFlow::Block(part) if part.span == span && part.part.is_some() => {
+            let layout = matches!(part.table, Some(TableRole::Grid { .. }));
+            (layout && inside) || nested(part, span, inside || layout)
+        }
+        _ => false,
+    })
+}
+
+/// Writes a part a template made that Word has an equivalent of: a `row`
+/// or `grid` as a table, and a `rule` as an empty paragraph with a rule
+/// below it. Returns whether it wrote the part.
+pub(super) fn part<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
+    let Some(name) = &block.part else {
+        return false;
+    };
+    // An element exported as its text has its template's pieces as
+    // paragraphs. The element is the nearest enclosing block of its span
+    // that is no part.
+    let element = cx
+        .enclosing
+        .iter()
+        .rev()
+        .find(|b| b.part.is_none() && b.span == block.span);
+    if let Some(element) = element
+        && let Some(mapping) = cx.mappings.and_then(|m| m.get(&element.location))
+        && !matches!(mapping, Mapping::Template(_))
+    {
+        return false;
+    }
+    if let Some(TableRole::Grid { .. }) = block.table {
+        super::tables::grid(cx, block);
+        return true;
+    }
+    if name.as_str() == "rule" && block.children.is_empty() {
+        rule(cx, block);
+        return true;
+    }
+    false
+}
+
+/// The greatest height Word gives a line exactly (1,584pt), in twentieths
+/// of a point.
+const MAX_LINE: u32 = 31_680;
+
+/// A template's `rule`: an empty paragraph one rule high with the rule
+/// below it, spaced as the rule is.
+fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
+    let props = cx.props;
+    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let Some(stroke) = [&boxed.border.top, &boxed.border.bottom]
+        .into_iter()
+        .find_map(|s| s.as_ref())
+    else {
+        return;
+    };
+    let folio_component::Paint::Solid(color) = &stroke.paint;
+    let border = Border {
+        width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
+        color: Rgb(color.r, color.g, color.b),
+    };
+    let space = |abs: Abs| (abs > Abs::zero()).then(|| twips(abs));
+    let provenance = cx.id(block.span, block.location);
+    cx.drafts.push(Draft {
+        style: "Normal".into(),
+        format: ParagraphFormat {
+            space_before: space(boxed.space_before),
+            space_after: space(boxed.space_after),
+            line_exact: Some(twips(stroke.thickness).clamp(20, MAX_LINE)),
+            border_bottom: Some(border),
+            ..ParagraphFormat::default()
+        },
+        items: Vec::new(),
+    });
+    cx.report_direct(
+        "rule",
+        block,
+        folio_ooxml::report::DirectReason::NoStyleEquivalent,
+        provenance,
+    );
+}
+
+/// Writes an element as a picture of its box as Folio lays it out (SPEC
+/// §5.3, §3.5), described by [`alt`]; its description in italics where
+/// layout has no box for it.
+pub(super) fn picture(cx: &mut Cx<'_>, block: &TextBlock) {
+    let provenance = cx.id(block.span, block.location);
+    let alt = alt(cx, block);
+    // The last layout pass of the page-number fixpoint, which lays the
+    // build out for measurement and reports nothing (SPEC §2.3).
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let fragment = folio_core::layout::pages(cx.db, pass)
+        .as_ref()
+        .and_then(|pages| outer_box(pages, block.location))
+        .filter(|f| super::drawing::shown(f.size));
+    let item = match fragment.and_then(|f| cx.render.export(&f, &alt, provenance)) {
+        Some(picture) => Inline::Picture(picture),
+        None => Inline::Run(Run {
+            text: alt,
+            format: RunFormat {
+                italic: Some(true),
+                ..RunFormat::default()
+            },
+            provenance,
+        }),
+    };
+    let style = paragraph_style(cx, block);
+    cx.drafts.push(Draft {
+        style,
+        format: ParagraphFormat::default(),
+        items: vec![Item::Inline(item)],
+    });
+}
+
+/// The box of the element at `location` on the first page that shows it:
+/// the outermost fragment there that carries its location, which holds
+/// the boxes of its parts, which carry it too.
+fn outer_box(pages: &folio_core::layout::Pages, location: Location) -> Option<Fragment> {
+    fn walk(fragment: &Fragment, location: Location) -> Option<&Fragment> {
+        if fragment.location() == location {
+            return Some(fragment);
+        }
+        // Breadth before depth: a shallower box of the element first.
+        let groups = || {
+            fragment.items.iter().filter_map(|(_, item)| match item {
+                FragmentItem::Group(group) => Some(group),
+                _ => None,
+            })
+        };
+        groups()
+            .find(|g| g.location() == location)
+            .or_else(|| groups().find_map(|g| walk(g, location)))
+    }
+    pages
+        .pages
+        .iter()
+        .find_map(|page| walk(&page.fragment, location))
+        .cloned()
+}
+
+/// The description of a picture of an element: its `alt`, else the text
+/// it shows, else its name.
+pub(super) fn alt(cx: &mut Cx<'_>, block: &TextBlock) -> String {
+    let alts = cx.templates.alts.get_or_insert_with(|| {
+        let mut out = HashMap::new();
+        if let Some(root) = folio_core::pipeline::selected_root(cx.db, cx.build) {
+            collect_alts(root, &mut out);
+        }
+        out
+    });
+    if let Some(alt) = alts.get(&block.location) {
+        return alt.to_string();
+    }
+    let mut text = String::new();
+    block_text(cx, block, &mut text);
+    match text.is_empty() {
+        true => block.element.to_string(),
+        false => text,
+    }
+}
+
+/// The text of the paragraphs in a block, its words separated by single
+/// spaces, without the characters that stand for objects.
+fn block_text(cx: &Cx<'_>, block: &TextBlock, out: &mut String) {
+    for child in &block.children {
+        match child {
+            TextFlow::Paragraph(index) => {
+                let text = cx.collected.paragraphs[*index].paragraph.text.as_str();
+                for word in text.split(|c: char| c.is_whitespace() || c == '\u{FFFC}') {
+                    if !word.is_empty() {
+                        if !out.is_empty() {
+                            out.push(' ');
+                        }
+                        out.push_str(word);
+                    }
+                }
+            }
+            TextFlow::Block(child) => block_text(cx, child, out),
+        }
+    }
+}
+
+/// Records the `alt` of `element` and of the elements in its content.
+fn collect_alts(element: &folio_core::eval::Element, out: &mut HashMap<Location, EcoString>) {
+    if let Some(folio_core::eval::Value::Str(alt)) = element.fields.get("alt")
+        && !alt.trim().is_empty()
+    {
+        out.insert(element.location, alt.clone());
+    }
+    for (_, value) in element.fields.iter() {
+        collect_value(value, out);
+    }
+}
+
+fn collect_value(value: &folio_core::eval::Value, out: &mut HashMap<Location, EcoString>) {
+    use folio_core::eval::{Node, Value};
+    match value {
+        Value::Content(content) => {
+            for node in content.nodes() {
+                match node {
+                    Node::Element(element) => collect_alts(element, out),
+                    Node::Slot(slot) => {
+                        collect_value(&Value::Content(slot.body.clone()), out);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items.iter() {
+                collect_value(item, out);
+            }
+        }
+        _ => {}
     }
 }

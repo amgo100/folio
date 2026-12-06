@@ -106,6 +106,10 @@ impl<'a> Cx<'a> {
             super::tables::grid(self, block);
             return;
         }
+        // A render template's grids, rows and rules (SPEC §5.3).
+        if !own && super::templates::part(self, block) {
+            return;
+        }
         // A component's own output for the instance, in place of its
         // content.
         if own && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location)) {
@@ -114,17 +118,7 @@ impl<'a> Cx<'a> {
         }
         match self.mappings.and_then(|m| m.get(&block.location)) {
             Some(Mapping::Picture) if own => {
-                let provenance = self.id(block.span, block.location);
-                self.drafts.push(Draft {
-                    style: "Normal".into(),
-                    format: ParagraphFormat::default(),
-                    items: vec![Item::Laid {
-                        location: block.location,
-                        alt: block.element.to_string(),
-                        provenance,
-                        cropped: false,
-                    }],
-                });
+                super::templates::picture(self, block);
                 return;
             }
             Some(Mapping::Placeholder) if own => {
@@ -140,6 +134,11 @@ impl<'a> Cx<'a> {
                 return;
             }
             _ => {}
+        }
+        // The generic export of a render template (SPEC §5.3), where it is
+        // not the element's text.
+        if own && super::templates::export(self, block) {
+            return;
         }
         // A float placed where it is anchored, or where it fits, is in the
         // flow in Word too; one placed elsewhere is not yet (#982).
