@@ -1,0 +1,267 @@
+//! Tables in DOCX builds (SPEC §11.2, §7.4): a grid is a Word table whose
+//! columns are as wide as Folio's layout makes them, its cells spanning
+//! columns and rows, its header rows repeated and its rows kept whole
+//! unless `row-breakable`, in a table style named by its `export-name` or
+//! its element's name; the base stylesheet's light rules are the default
+//! table style, and a cell keeps the images, formulas and tables it holds.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.notes]\ntargets = [\"docx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!(
+                "page {{ page-size: A4; margin-inner: 25mm; margin-outer: 25mm; }}\n\
+                 doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}"
+            ),
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// The document and styles parts of the compiled file, and the build's
+/// diagnostics.
+fn compile(world: &World) -> (String, String, Vec<String>) {
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut read = |name: &str| {
+        let mut file = archive.by_name(name).unwrap();
+        let mut text = String::new();
+        file.read_to_string(&mut text).unwrap();
+        text
+    };
+    (read("word/document.xml"), read("word/styles.xml"), messages)
+}
+
+/// The widths of a table's columns, in twentieths of a point.
+fn columns(table: &str) -> Vec<u32> {
+    table
+        .split(r#"<w:gridCol w:w=""#)
+        .skip(1)
+        .map(|rest| rest[..rest.find('"').unwrap()].parse().unwrap())
+        .collect()
+}
+
+#[test]
+fn grids_are_tables_with_layouts_tracks_spans_and_header_rows() {
+    let world = world(
+        "",
+        "#grid(column-tracks: (2cm, 1fr, 1fr), header-rows: 1)[\n\
+         | Run | Length | Period |\n\
+         | #cell(rowspan: 2)[1] | 0.2 m | 0.9 s |\n\
+         | 0.3 m | 1.1 s |\n\
+         | #cell(colspan: 3)[Mean] |\n\
+         ]\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(document.matches("<w:tbl>").count(), 1, "{document}");
+    // The first column as wide as its track; the columns fill the 160 mm
+    // between the margins (4,535 twentieths of a point), the fractions
+    // sharing the rest.
+    let widths = columns(&document);
+    assert_eq!(widths.len(), 3);
+    assert_eq!(widths[0], 1134);
+    assert!(widths[1].abs_diff(widths[2]) <= 1, "{widths:?}");
+    assert!(widths.iter().sum::<u32>().abs_diff(9071) <= 2, "{widths:?}");
+    assert!(document.contains(r#"<w:tblStyle w:val="grid"/>"#));
+    // Four rows, the first a header row repeated on every page, each kept
+    // on one page.
+    assert_eq!(document.matches("<w:tr>").count(), 4);
+    assert_eq!(document.matches("<w:tblHeader/>").count(), 1);
+    let first_row = &document[document.find("<w:tr>").unwrap()..document.find("</w:tr>").unwrap()];
+    assert!(first_row.contains("<w:tblHeader/>"), "{first_row}");
+    assert_eq!(document.matches("<w:cantSplit/>").count(), 4);
+    // The cell spanning two rows starts a merge the next row continues;
+    // the one spanning three columns is one cell of the last row.
+    assert!(document.contains(r#"<w:vMerge w:val="restart"/>"#));
+    assert_eq!(document.matches("<w:vMerge/>").count(), 1);
+    assert!(document.contains(r#"<w:gridSpan w:val="3"/>"#));
+    // A document ends with a paragraph after its last table.
+    let end = document.rfind("</w:tbl>").unwrap();
+    assert!(document[end..].contains("<w:p>"), "{document}");
+    // The cells' text, in order.
+    let cells: Vec<usize> = ["Run", "Period", "0.2", "1.1", "Mean"]
+        .iter()
+        .map(|c| document.find(&format!(">{c}")).expect(&document))
+        .collect();
+    assert!(cells.is_sorted(), "{document}");
+}
+
+#[test]
+fn breakable_rows_may_split() {
+    let world = world(
+        "grid { row-breakable: true; }\n",
+        "#grid(column-tracks: 2)[\n| a | b |\n]\n",
+    );
+    let (document, _, _) = compile(&world);
+    assert!(document.contains("<w:tbl>"));
+    assert!(!document.contains("<w:cantSplit/>"), "{document}");
+    assert!(!document.contains("<w:tblHeader/>"), "{document}");
+}
+
+#[test]
+fn table_styles_are_named_and_hold_the_cells_look() {
+    let world = world(
+        "grid.ruled cell { border-bottom: 0.5pt solid #808080; padding: 2pt 4pt; \
+         background: #eeeeee; }\n\
+         grid.ruled > cell:first { background: #ffcc00; }\n\
+         grid.named { export-name: \"Results\"; }\n",
+        "#grid(column-tracks: 2)[\n| a | b |\n]\n\n\
+         #grid(class: \"ruled\", column-tracks: 2)[\n| c | d |\n| e | f |\n]\n\n\
+         #grid(column-tracks: 2)[\n| g | h |\n]\n\n\
+         #grid(class: \"named\", column-tracks: 2)[\n| i | j |\n]\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The default table style: the base stylesheet's rules of 0.8pt above
+    // and below and 0.4pt under the header rows, cells padded a quarter
+    // and half of 11pt.
+    let default = &styles[styles.find(r#"w:styleId="FolioTable""#).expect(&styles)..];
+    let default = &default[..default.find("</w:style>").unwrap()];
+    assert!(styles.contains(r#"<w:style w:type="table" w:default="1" w:styleId="FolioTable">"#));
+    assert!(default.contains(r#"<w:top w:val="single" w:sz="6" w:space="0" w:color="000000"/>"#));
+    assert!(default.contains(r#"<w:insideH w:val="nil"/>"#));
+    assert!(default.contains(
+        r#"<w:tblCellMar><w:top w:w="55" w:type="dxa"/><w:left w:w="110" w:type="dxa"/>"#
+    ));
+    assert!(default.contains(r#"<w:tblStylePr w:type="firstRow">"#));
+    // Grids that look alike share a style named after their element; one
+    // that looks otherwise is numbered; an export name names its own.
+    assert!(styles.contains(r#"<w:style w:type="table" w:styleId="grid"><w:name w:val="grid"/>"#));
+    assert!(styles.contains(r#"w:styleId="grid2"><w:name w:val="grid 2"/>"#));
+    let used: Vec<&str> = document
+        .split(r#"<w:tblStyle w:val=""#)
+        .skip(1)
+        .map(|rest| &rest[..rest.find('"').unwrap()])
+        .collect();
+    assert_eq!(used[..3], ["grid", "grid2", "grid"]);
+    // Its name is the paragraphs' style's too where they take it, as
+    // `Results Table`.
+    assert!(used[3].starts_with("Results"), "{used:?}");
+    assert!(
+        styles.contains(&format!(
+            r#"w:styleId="{}"><w:name w:val="Results"#,
+            used[3]
+        )),
+        "{styles}"
+    );
+    // The ruled grid's style: the cells' rule between rows, their padding
+    // as cell margins and their fill.
+    let ruled = &styles[styles.find(r#"w:styleId="grid2""#).unwrap()..];
+    let ruled = &ruled[..ruled.find("</w:style>").unwrap()];
+    assert!(
+        ruled.contains(r#"<w:insideH w:val="single" w:sz="4" w:space="0" w:color="808080"/>"#),
+        "{ruled}"
+    );
+    assert!(
+        ruled.contains(r#"<w:left w:w="80" w:type="dxa"/>"#),
+        "{ruled}"
+    );
+    assert!(ruled.contains(r#"<w:shd w:val="clear" w:color="auto" w:fill="EEEEEE"/>"#));
+    // The cell that looks otherwise says so itself.
+    assert_eq!(
+        document
+            .matches(r#"<w:shd w:val="clear" w:color="auto" w:fill="FFCC00"/>"#)
+            .count(),
+        1,
+        "{document}"
+    );
+}
+
+#[test]
+fn cells_keep_images_formulas_and_tables() {
+    let mut world = world(
+        "cell { padding: 0pt; }\n",
+        "#grid(column-tracks: (3cm, 1fr))[\n\
+         #cell[#image(\"wide.svg\", width: 100%, alt: \"A box.\")]\n\
+         #cell[\n  $ s = u t $\n\n  #grid(column-tracks: 2)[\n  | x | y |\n  ]\n]\n\
+         ]\n",
+    );
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1000"><rect width="4000" height="1000"/></svg>"#;
+    world.set_file("wide.svg", svg.to_vec()).unwrap();
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The image as wide as its cell: 3 cm, a quarter as high, in EMU.
+    assert!(
+        document.contains(r#"<wp:extent cx="1080000" cy="270000"/>"#),
+        "{document}"
+    );
+    // The display formula a picture with its reading.
+    assert!(document.contains(r#"descr="s = u t""#), "{document}");
+    // A table in a cell, followed by the paragraph a cell ends with.
+    assert_eq!(document.matches("<w:tbl>").count(), 2);
+    let inner = document.find("</w:tbl>").unwrap();
+    assert!(
+        document[inner..].starts_with("</w:tbl><w:p></w:p></w:tc>"),
+        "{document}"
+    );
+}
+
+#[test]
+fn tables_side_by_side_are_kept_apart() {
+    let world = world(
+        "",
+        "#grid(column-tracks: 2)[\n| a | b |\n]\n#grid(column-tracks: 2)[\n| c | d |\n]\n",
+    );
+    let (document, _, _) = compile(&world);
+    // Word joins tables with nothing between them: an empty paragraph
+    // keeps them two.
+    assert!(
+        document.contains("</w:tbl><w:p></w:p><w:tbl>"),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_cell_that_looks_otherwise_keeps_the_styles_other_sides() {
+    let world = world(
+        "grid > cell:first { border-left: 1pt solid #ff0000; }\n",
+        "#grid(column-tracks: 2, header-rows: 1)[\n| a | b |\n| c | d |\n]\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // Its own left side, and nothing that would remove the grid's rule
+    // above it or the header rule below it.
+    assert_eq!(document.matches("<w:tcBorders>").count(), 1, "{document}");
+    assert!(
+        document.contains(
+            r#"<w:tcBorders><w:left w:val="single" w:sz="8" w:space="0" w:color="FF0000"/></w:tcBorders>"#
+        ),
+        "{document}"
+    );
+    assert!(!document.contains(r#"w:val="nil""#), "{document}");
+}
+
+#[test]
+fn a_section_that_ends_with_a_table_ends_after_it() {
+    let world = world(
+        "heading.part { break-before: odd-page; }\n",
+        "#grid(column-tracks: 2)[\n| a | b |\n]\n\n#heading(class: \"part\")[Part two]\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The first section's properties in an empty paragraph after the
+    // table, as Word keeps one there; the second's at the body's end.
+    let table = document.find("</w:tbl>").expect(&document);
+    assert!(
+        document[table..].starts_with("</w:tbl><w:p><w:pPr><w:sectPr>"),
+        "{document}"
+    );
+    assert_eq!(document.matches("<w:sectPr>").count(), 2, "{document}");
+}

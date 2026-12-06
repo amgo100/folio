@@ -53,6 +53,9 @@ pub(super) enum Item {
         location: Location,
         part: Option<folio_component::Name>,
     },
+    /// Where a table stands, by its index in [`super::tables`]'s drafts:
+    /// the drafts after it, to its end, are its cells'.
+    Table(usize),
 }
 
 /// A paragraph before the pictures of layout's boxes are made.
@@ -753,15 +756,16 @@ fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity>
 
 /// Makes the body from the drafts: the boxes of layout the drafts name,
 /// laid out once, as pictures, and the spaces as tall as layout makes
-/// them; the styles made, and each paragraph and run in them with what
-/// it says beyond them, reported. Returns the body, the boxes exported and
-/// the styles.
+/// them, and tables of their cells' drafts; the styles made, and each
+/// paragraph and run in them with what it says beyond them, reported.
+/// Returns the body, the boxes exported, the styles and the table styles.
 pub(super) fn finish(
     cx: &mut Cx<'_>,
 ) -> (
     Vec<Block>,
     Vec<folio_component::Fragment>,
     Vec<folio_ooxml::docx::ParagraphStyle>,
+    Vec<folio_ooxml::docx::TableStyle>,
 ) {
     let drafts = std::mem::take(&mut cx.drafts);
     let made = cx.styles.make(&cx.defaults);
@@ -773,7 +777,7 @@ pub(super) fn finish(
                 wanted.insert(*location);
             }
             Item::Space { .. } => spaces = true,
-            Item::Inline(_) | Item::Styled { .. } => {}
+            Item::Inline(_) | Item::Styled { .. } | Item::Table(_) => {}
         }
     }
     let pages = match wanted.is_empty() && !spaces {
@@ -790,9 +794,13 @@ pub(super) fn finish(
     let boxes = pages
         .map(|p| drawing::boxes(p, &wanted))
         .unwrap_or_default();
-    let mut body = Vec::with_capacity(drafts.len());
+    let mut blocks = Vec::with_capacity(drafts.len());
     for draft in drafts {
-        cx.sections.block_of.push(body.len());
+        let mut body = Vec::new();
+        let mark = match draft.items.as_slice() {
+            [Item::Table(k)] => Some(*k),
+            _ => None,
+        };
         let (style, para_run, direct, reasons) = made.paragraph(&draft.style);
         let mut format = draft.format;
         merge_paragraph(&mut format, &direct);
@@ -818,6 +826,7 @@ pub(super) fn finish(
         for item in draft.items {
             match item {
                 Item::Inline(inline) => paragraph.content.push(inline),
+                Item::Table(_) => {}
                 Item::Styled {
                     run,
                     character,
@@ -905,11 +914,18 @@ pub(super) fn finish(
                 }
             }
         }
-        if !(empty_space && only_space) {
+        if !(empty_space && only_space) && mark.is_none() {
             body.push(Block::Paragraph(paragraph));
         }
+        blocks.push((mark, body));
     }
-    (body, std::mem::take(&mut cx.render.exported), made.styles)
+    let (body, table_styles) = super::tables::assemble(cx, blocks, &made.styles);
+    (
+        body,
+        std::mem::take(&mut cx.render.exported),
+        made.styles,
+        table_styles,
+    )
 }
 
 /// A paragraph's style source, signature and nearest exported ancestor's
