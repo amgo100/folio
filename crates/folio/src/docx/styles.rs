@@ -4,15 +4,22 @@
 //!
 //! Paragraphs are grouped by their *source*, the export name of their
 //! nearest block that has one (or Word's built-in heading, title or
-//! footnote style), and by the *signature* of their computed style: the
-//! text and paragraph formatting the style gives. The most common
-//! signature of a source is its main style, named as the source is
-//! ("Question"); each other signature is a style "Question 2", … based on
-//! the main one and recording only what differs from it. A main style is
-//! based on the main style of the nearest exported ancestor its instances
-//! have, and records only what differs from that. Runs in an inline
-//! element with an export name are grouped alike into character styles,
-//! whose signature is what the element changes of the text around it.
+//! footnote style, or `Normal` for a paragraph in no exported block,
+//! D-988-1), and by the *signature* of their computed style: the text
+//! formatting the style gives, and the paragraph formatting of the blocks
+//! around the paragraph from the one that gives its source inwards (their
+//! greatest spaces, their keeps, the innermost's alignment), with a page
+//! break before the first paragraph of a block that starts a page. The
+//! most common signature of a source is its main style, named as the
+//! source is ("Question"); each other signature is a style "Question 2",
+//! … based on the main one and recording only what differs from it. A
+//! main style is based on the main style of the nearest exported ancestor
+//! its instances have, else on `Normal`, and records only what differs
+//! from that. `Normal` itself holds the most common signature of the
+//! paragraphs of no export name, so that restyling it in Word restyles
+//! plain text. Runs in an inline element with an export name are grouped
+//! alike into character styles, whose signature is what the element
+//! changes of the text around it.
 //!
 //! Formatting that comes from a content override (SPEC §5.4: an
 //! `override` field, a `#styled` span or block, or a scoped rule) does not
@@ -23,9 +30,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use folio_component::{Abs, Location, Value};
+use ecow::EcoString;
+use folio_component::{Abs, Location, Name, Value};
 use folio_core::style::{ComputedStyle, Properties};
-use folio_core::text::TextBlock;
+use folio_core::text::{TableRole, TextBlock};
 use folio_ooxml::docx::{
     Align, BuiltinStyle, Color, Defaults, FontRef, ParagraphFormat, ParagraphStyle, RunFormat,
     VertAlign,
@@ -205,12 +213,17 @@ pub(super) fn block_style(
     }
 }
 
-/// The built-in style an export name names: `Title`, `Heading 1` …
-/// `Heading 9` and `Footnote Text`, by their English names in any case.
+/// The built-in style an export name names: `Normal`, `Title`,
+/// `Heading 1` … `Heading 9` and `Footnote Text`, by their English names
+/// in any case.
 fn builtin_named(name: &str) -> Option<BuiltinStyle> {
-    let builtins = [BuiltinStyle::Title, BuiltinStyle::FootnoteText]
-        .into_iter()
-        .chain((1..=9).map(BuiltinStyle::Heading));
+    let builtins = [
+        BuiltinStyle::Normal,
+        BuiltinStyle::Title,
+        BuiltinStyle::FootnoteText,
+    ]
+    .into_iter()
+    .chain((1..=9).map(BuiltinStyle::Heading));
     builtins.into_iter().find(|builtin| {
         name.eq_ignore_ascii_case(&builtin.name())
             || name.eq_ignore_ascii_case(&builtin.display_name())
@@ -232,6 +245,7 @@ const ALIGN: Mask = 1 << 7;
 const KEEP_NEXT: Mask = 1 << 8;
 const KEEP_LINES: Mask = 1 << 9;
 const VERT: Mask = 1 << 10;
+const BREAK: Mask = 1 << 11;
 
 /// The fields of a signature that a property sets.
 pub(super) fn mask_of(property: &str) -> Mask {
@@ -247,6 +261,7 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "keep-with-next" => KEEP_NEXT,
         "keep-together" => KEEP_LINES,
         "baseline-shift" => VERT,
+        "break-before" => BREAK,
         _ => 0,
     }
 }
@@ -294,6 +309,9 @@ impl Signature {
         if mask & KEEP_LINES != 0 {
             p.keep_lines = f.keep_lines;
         }
+        if mask & BREAK != 0 {
+            p.page_break_before = f.page_break_before;
+        }
         out
     }
 }
@@ -336,12 +354,13 @@ pub(super) fn complete_run(run: &RunFormat, defaults: &Defaults) -> RunFormat {
 }
 
 /// A paragraph's style formatting with every field said: no space, the
-/// default alignment, no keeps. What styles do not hold (indents, ruled
-/// lines, tabs, breaks) is left out.
+/// default alignment, no keeps, no page break. What styles do not hold
+/// (indents, ruled lines, tabs) is left out.
 fn complete_paragraph(paragraph: &ParagraphFormat, defaults: &Defaults) -> ParagraphFormat {
     ParagraphFormat {
         keep_next: Some(paragraph.keep_next.unwrap_or(false)),
         keep_lines: Some(paragraph.keep_lines.unwrap_or(false)),
+        page_break_before: Some(paragraph.page_break_before.unwrap_or(false)),
         space_before: Some(paragraph.space_before.unwrap_or(0)),
         space_after: Some(paragraph.space_after.unwrap_or(0)),
         align: Some(
@@ -410,6 +429,7 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
     ParagraphFormat {
         keep_next: differs(&mine.keep_next, &base.keep_next),
         keep_lines: differs(&mine.keep_lines, &base.keep_lines),
+        page_break_before: differs(&mine.page_break_before, &base.page_break_before),
         space_before: differs(&mine.space_before, &base.space_before),
         space_after: differs(&mine.space_after, &base.space_after),
         align: differs(&mine.align, &base.align),
@@ -471,6 +491,7 @@ fn paragraph_fields(paragraph: &ParagraphFormat) -> Vec<(&'static str, Mask)> {
         (paragraph.align.is_some(), "align", ALIGN),
         (paragraph.keep_next.is_some(), "keep-with-next", KEEP_NEXT),
         (paragraph.keep_lines.is_some(), "keep-together", KEEP_LINES),
+        (paragraph.page_break_before.is_some(), "break-before", BREAK),
     ] {
         if set {
             out.push((name, mask));
@@ -492,6 +513,176 @@ pub(super) fn reason(mask: Mask, field: Mask, otherwise: DirectReason) -> Direct
     }
 }
 
+/// How a block starts a page (SPEC §7.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Starts {
+    /// It does not.
+    Nothing,
+    /// `break-before: page`: on a new page, in Word a page break before
+    /// its first paragraph.
+    Page,
+    /// `break-before: page(name)`, `odd-page` or `even-page`: in a new
+    /// section, which starts the page itself.
+    Section,
+}
+
+/// What a block around a paragraph gives it of its spaces, keeps and page
+/// break.
+#[derive(Debug, Clone)]
+struct Around {
+    /// The block, by its instance and part.
+    key: (Location, Option<Name>),
+    space_before: u32,
+    space_after: u32,
+    keep_next: bool,
+    keep_together: bool,
+    starts: Starts,
+}
+
+/// The blocks around a paragraph of the body, outermost first, which the
+/// paragraph formatting of its signature comes from once every paragraph
+/// is known ([`Styles::make`]): Folio's spaces, keeps and page breaks are
+/// a block's, and Word's a paragraph's.
+#[derive(Debug, Clone)]
+pub(super) struct Flow {
+    blocks: Vec<Around>,
+    /// The first of `blocks` whose spaces and keeps may reach the
+    /// paragraph by its place in them: the innermost table cell, which
+    /// those outside do not reach.
+    from: usize,
+    /// The one of `blocks` that gives the paragraph its style, whose
+    /// spaces and keeps every paragraph in it takes; none for `Normal`.
+    source: Option<usize>,
+    /// The named master its page is of (`break-before: page(name)` on
+    /// the innermost block that names one), which a section carries.
+    master: Option<EcoString>,
+}
+
+/// The blocks around a paragraph of the body, `enclosing` outermost
+/// first, of which the one at `source` gives its style (none for
+/// `Normal`).
+pub(super) fn flow(props: &Properties, enclosing: &[&TextBlock], source: Option<usize>) -> Flow {
+    let mut master = None;
+    let blocks = enclosing
+        .iter()
+        .map(|block| {
+            let format = paragraph_format(props, &block.style);
+            let starts = match block.style.value(props, props.builtin("break-before")) {
+                Some(Value::Keyword(k)) if k.as_str() == "page" => Starts::Page,
+                Some(Value::Keyword(k)) if matches!(k.as_str(), "odd-page" | "even-page") => {
+                    Starts::Section
+                }
+                // As the sections take it: a master by its name.
+                Some(Value::Call(name, args)) if name.as_str() == "page" => match args.first() {
+                    Some(Value::Keyword(name)) => {
+                        master = Some(EcoString::from(name.as_str()));
+                        Starts::Section
+                    }
+                    _ => Starts::Nothing,
+                },
+                _ => Starts::Nothing,
+            };
+            Around {
+                key: (block.location, block.part.clone()),
+                space_before: format.space_before.unwrap_or(0),
+                space_after: format.space_after.unwrap_or(0),
+                keep_next: format.keep_next.unwrap_or(false),
+                keep_together: format.keep_lines.unwrap_or(false),
+                starts,
+            }
+        })
+        .collect();
+    let from = enclosing
+        .iter()
+        .rposition(|b| b.part.is_none() && matches!(b.table, Some(TableRole::Cell(_))))
+        .unwrap_or(0);
+    Flow {
+        blocks,
+        from,
+        source,
+        master,
+    }
+}
+
+/// The paragraph formatting the blocks around each paragraph of the body
+/// give it, in `signatures`. The block that gives its style gives each
+/// of its paragraphs its spaces and keeps, as a style does, and those
+/// around it give none. The blocks inside it (every block, for `Normal`)
+/// give theirs by the paragraph's place in them, as Folio's block model
+/// does: the greatest space before of the blocks it is the first
+/// paragraph of and after of those it is the last of, as Folio collapses
+/// them; the lines kept together in a block kept together, kept with the
+/// next paragraph inside it and at the end of a block kept with the
+/// next. The alignment is the innermost block's, as it is inherited. And
+/// a page break goes before the first paragraph of a block with
+/// `break-before: page`, except where a section starts the page already:
+/// at the document's start, where the master changes, or at a block that
+/// starts a section.
+fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
+    // The first and last paragraph of each block.
+    let mut ends: HashMap<&(Location, Option<Name>), (usize, usize)> = HashMap::new();
+    for (i, used) in paragraphs.iter().enumerate() {
+        for block in used.flow.iter().flat_map(|f| &f.blocks) {
+            ends.entry(&block.key)
+                .and_modify(|(_, last)| *last = i)
+                .or_insert((i, i));
+        }
+    }
+    let mut master: Option<&Option<EcoString>> = None;
+    for (i, used) in paragraphs.iter().enumerate() {
+        let Some(flow) = &used.flow else {
+            continue;
+        };
+        let first = |b: &Around| ends[&b.key].0 == i;
+        let last = |b: &Around| ends[&b.key].1 == i;
+        let section = master.is_none_or(|m| *m != flow.master)
+            || flow
+                .blocks
+                .iter()
+                .any(|b| first(b) && b.starts == Starts::Section);
+        master = Some(&flow.master);
+        let source = flow.source.and_then(|s| flow.blocks.get(s));
+        // The blocks inside the source and the innermost cell.
+        let inside = flow.source.map_or(flow.from, |s| flow.from.max(s + 1));
+        let placed: Vec<&Around> = flow.blocks.iter().skip(inside).collect();
+        let max = |a: Option<u32>, b: Option<u32>| a.max(b).unwrap_or(0);
+        let paragraph = &mut signatures[i].paragraph;
+        paragraph.space_before = Some(max(
+            source.map(|s| s.space_before),
+            placed
+                .iter()
+                .filter(|b| first(b))
+                .map(|b| b.space_before)
+                .max(),
+        ));
+        paragraph.space_after = Some(max(
+            source.map(|s| s.space_after),
+            placed
+                .iter()
+                .filter(|b| last(b))
+                .map(|b| b.space_after)
+                .max(),
+        ));
+        paragraph.keep_lines =
+            Some(source.is_some_and(|s| s.keep_together) || placed.iter().any(|b| b.keep_together));
+        paragraph.keep_next = Some(
+            source.is_some_and(|s| s.keep_next)
+                || placed.iter().any(|b| match last(b) {
+                    true => b.keep_next,
+                    false => b.keep_together,
+                }),
+        );
+        // Of any block, a grid's included, whose first paragraph it is.
+        paragraph.page_break_before = Some(
+            !section
+                && flow
+                    .blocks
+                    .iter()
+                    .any(|b| first(b) && b.starts == Starts::Page),
+        );
+    }
+}
+
 /// A paragraph that takes a style of a source.
 #[derive(Debug, Clone)]
 struct ParagraphUse {
@@ -500,6 +691,14 @@ struct ParagraphUse {
     mask: Mask,
     /// The source of its nearest exported ancestor, other than its own.
     ancestor: Option<StyleSource>,
+    /// For a paragraph of the body, the blocks around it, which give its
+    /// signature its paragraph formatting.
+    flow: Option<Flow>,
+    /// Whether its lines are of an exact height, as a ruled line's and a
+    /// kept space's are: its signature is its source's main one without
+    /// space, keeps or page break, and it does not count towards which
+    /// signature is the main one.
+    exact: bool,
 }
 
 /// An instance of an inline element with an export name.
@@ -537,12 +736,53 @@ impl Styles {
         mask: Mask,
         ancestor: Option<StyleSource>,
     ) -> String {
+        self.note(source, signature, mask, ancestor, None)
+    }
+
+    /// Notes a paragraph of `Normal` whose lines are of an exact height,
+    /// as a ruled line's and a kept space's are, and returns the
+    /// provisional id its draft takes: it is in `Normal`'s formatting
+    /// without its space, keeps or page break, so that it is as tall as
+    /// its lines.
+    pub(super) fn exact_paragraph(&mut self, defaults: &Defaults) -> String {
+        let source = StyleSource::Builtin(BuiltinStyle::Normal);
+        let id = self.note(source, Signature::defaults(defaults), 0, None, None);
+        if let Some(last) = self.paragraphs.last_mut() {
+            last.exact = true;
+        }
+        id
+    }
+
+    /// Notes a paragraph of the body, whose signature takes its spaces,
+    /// keeps and page break from the blocks around it once every
+    /// paragraph is known, and returns the provisional id its draft takes.
+    pub(super) fn body_paragraph(
+        &mut self,
+        source: StyleSource,
+        signature: Signature,
+        mask: Mask,
+        ancestor: Option<StyleSource>,
+        flow: Flow,
+    ) -> String {
+        self.note(source, signature, mask, ancestor, Some(flow))
+    }
+
+    fn note(
+        &mut self,
+        source: StyleSource,
+        signature: Signature,
+        mask: Mask,
+        ancestor: Option<StyleSource>,
+        flow: Option<Flow>,
+    ) -> String {
         let ancestor = ancestor.filter(|a| *a != source);
         self.paragraphs.push(ParagraphUse {
             source,
             signature,
             mask,
             ancestor,
+            flow,
+            exact: false,
         });
         format!("{PROVISIONAL}{}", self.paragraphs.len() - 1)
     }
@@ -575,7 +815,13 @@ impl Styles {
     /// the order sources are first used, their ids and names unique.
     pub(super) fn make(&self, defaults: &Defaults) -> Made {
         let mut names = Names::default();
-        let normal = Signature::defaults(defaults);
+        let normal_source = StyleSource::Builtin(BuiltinStyle::Normal);
+        let mut signatures: Vec<Signature> = self
+            .paragraphs
+            .iter()
+            .map(|p| p.signature.clone())
+            .collect();
+        flow_into(&self.paragraphs, &mut signatures);
 
         // Paragraph styles.
         let paragraph_sources = first_used(self.paragraphs.iter().map(|p| &p.source));
@@ -585,17 +831,35 @@ impl Styles {
             let uses: Vec<usize> = (0..self.paragraphs.len())
                 .filter(|&i| self.paragraphs[i].source == *source)
                 .collect();
-            let main = most_common(
+            // A signature that starts a page is the main one only where no
+            // other is, so that a style based on the main one, and the
+            // pictures and formulas written in `Normal`, do not start one.
+            let signatures_ref = &signatures;
+            let voters = |breaks: bool| {
                 uses.iter()
-                    .filter(|&&i| self.paragraphs[i].mask == 0)
-                    .map(|&i| &self.paragraphs[i].signature),
-            )
-            .unwrap_or(&self.paragraphs[uses[0]].signature)
-            .clone();
+                    .filter(move |&&i| {
+                        let used = &self.paragraphs[i];
+                        let starts = signatures_ref[i].paragraph.page_break_before == Some(true);
+                        used.mask == 0 && !used.exact && starts == breaks
+                    })
+                    .map(move |&i| &signatures_ref[i])
+            };
+            let main = most_common(voters(false))
+                .or_else(|| most_common(voters(true)))
+                .unwrap_or(&signatures[uses[0]])
+                .clone();
             let first = groups.len();
             for &i in &uses {
-                let used = &self.paragraphs[i];
-                let signature = used.signature.masked(used.mask, &main);
+                if self.paragraphs[i].exact {
+                    signatures[i] = main.clone();
+                    let paragraph = &mut signatures[i].paragraph;
+                    paragraph.space_before = Some(0);
+                    paragraph.space_after = Some(0);
+                    paragraph.keep_next = Some(false);
+                    paragraph.keep_lines = Some(false);
+                    paragraph.page_break_before = Some(false);
+                }
+                let signature = signatures[i].masked(self.paragraphs[i].mask, &main);
                 paragraph_group[i] = group_of(&mut groups, first, source, signature, &main);
             }
         }
@@ -627,7 +891,8 @@ impl Styles {
         // exported ancestor its paragraphs have most, unless that would
         // make a loop.
         let mut based: HashMap<StyleSource, StyleSource> = HashMap::new();
-        for source in &paragraph_sources {
+        // `Normal` is based on no style.
+        for source in paragraph_sources.iter().filter(|s| **s != normal_source) {
             let ancestors = self
                 .paragraphs
                 .iter()
@@ -650,6 +915,10 @@ impl Styles {
         }
         let main_of =
             |source: &StyleSource| groups.iter().position(|g| g.main && g.source == *source);
+        // The formatting of `Normal`: its paragraphs' main signature, else
+        // the defaults', which `docDefaults` hold.
+        let defaults_signature = Signature::defaults(defaults);
+        let normal = main_of(&normal_source).map_or(&defaults_signature, |n| &groups[n].signature);
         let mut styles = Vec::new();
         for group in &groups {
             let mut style = ParagraphStyle::new(&group.id, &group.name);
@@ -657,13 +926,25 @@ impl Styles {
                 true => based.get(&group.source).and_then(&main_of),
                 false => main_of(&group.source),
             };
-            let base_signature = base.map_or(&normal, |b| &groups[b].signature);
+            // A style based on no other is based on `Normal`, and `Normal`
+            // on the defaults.
+            let base_signature = match base {
+                Some(b) => &groups[b].signature,
+                None if group.main && group.source == normal_source => &defaults_signature,
+                None => normal,
+            };
             style.based_on = base.map(|b| groups[b].id.clone());
             style.run = run_diff(&group.signature.run, &base_signature.run);
             style.run.vert = None;
             style.paragraph = paragraph_diff(&group.signature.paragraph, &base_signature.paragraph);
             styles.push(style);
         }
+        // `Normal` first, as Word lists it.
+        if let Some(n) = main_of(&normal_source) {
+            let style = styles.remove(n);
+            styles.insert(0, style);
+        }
+        let normal = normal.clone();
 
         // Character styles.
         let character_sources = first_used(self.characters.iter().map(|c| &c.name));
@@ -771,11 +1052,7 @@ impl Styles {
                 .iter()
                 .map(|&g| (groups[g].id.clone(), groups[g].signature.clone()))
                 .collect(),
-            paragraph_signature: self
-                .paragraphs
-                .iter()
-                .map(|p| p.signature.clone())
-                .collect(),
+            paragraph_signature: signatures,
             paragraph_mask: self.paragraphs.iter().map(|p| p.mask).collect(),
             character_style: character_group
                 .iter()
@@ -786,7 +1063,7 @@ impl Styles {
                     )
                 })
                 .collect(),
-            normal: normal.run,
+            normal,
         }
     }
 }
@@ -931,8 +1208,8 @@ pub(super) struct Made {
     /// Each noted inline element's character style id, and the text
     /// formatting the style gives over its paragraph's.
     character_style: Vec<(String, RunFormat)>,
-    /// The text formatting of `Normal`.
-    normal: RunFormat,
+    /// The formatting of `Normal`.
+    normal: Signature,
 }
 
 impl Made {
@@ -980,7 +1257,7 @@ impl Made {
         mask: Mask,
         otherwise: DirectReason,
     ) -> (RunFormat, Vec<(&'static str, DirectReason)>) {
-        let para = para.unwrap_or(&self.normal);
+        let para = para.unwrap_or(&self.normal.run);
         let character = character.map(|c| &self.character_style[c]);
         let expected = in_styles(para, character.map(|(_, f)| f));
         let mut direct = run_diff(run, &expected);

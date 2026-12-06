@@ -41,6 +41,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Every line of body text stands on the page’s baseline grid, whatever its leading: the lines of a paragraph are one grid line apart, and a paragraph after a heading, a display or a table starts on the grid again. wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge</w:t>
       </w:r>
@@ -54,6 +57,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A display snaps as a block: the space after it grows, so that the next line lands on the grid.</w:t>
       </w:r>
@@ -107,6 +113,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum</w:t>
       </w:r>
@@ -120,6 +129,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A table snaps as a block too.</w:t>
       </w:r>
@@ -146,10 +158,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">Run</w:t>
             </w:r>
           </w:p>
@@ -160,10 +168,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">Frequency</w:t>
             </w:r>
           </w:p>
@@ -174,10 +178,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">Speed</w:t>
             </w:r>
           </w:p>
@@ -193,10 +193,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">1</w:t>
             </w:r>
           </w:p>
@@ -207,10 +203,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">100 Hz</w:t>
             </w:r>
           </w:p>
@@ -221,10 +213,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">340 m/s</w:t>
             </w:r>
           </w:p>
@@ -240,10 +228,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">2</w:t>
             </w:r>
           </w:p>
@@ -254,10 +238,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">200 Hz</w:t>
             </w:r>
           </w:p>
@@ -268,10 +248,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">340 m/s</w:t>
             </w:r>
           </w:p>
@@ -287,10 +263,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">3</w:t>
             </w:r>
           </w:p>
@@ -301,10 +273,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">250 Hz</w:t>
             </w:r>
           </w:p>
@@ -315,10 +283,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">330 m/s</w:t>
             </w:r>
           </w:p>
@@ -326,20 +290,25 @@
       </w:tr>
     </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:sz w:val="18"/>
-          <w:szCs w:val="18"/>
-        </w:rPr>
         <w:t xml:space="preserve">A figure’s caption, set in its own size.</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity</w:t>
       </w:r>
@@ -353,6 +322,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">With </w:t>
       </w:r>
@@ -377,6 +349,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Its lines stand on a grid of half the page’s step, closer than whole grid lines would put them; the line after it is on the page’s grid again.</w:t>
       </w:r>
@@ -438,10 +413,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">Run</w:t>
             </w:r>
           </w:p>
@@ -452,10 +423,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">Frequency</w:t>
             </w:r>
           </w:p>
@@ -466,10 +433,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">Speed</w:t>
             </w:r>
           </w:p>
@@ -485,10 +448,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">1</w:t>
             </w:r>
           </w:p>
@@ -499,10 +458,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">100 Hz</w:t>
             </w:r>
           </w:p>
@@ -513,10 +468,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">340 m/s</w:t>
             </w:r>
           </w:p>
@@ -532,10 +483,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">2</w:t>
             </w:r>
           </w:p>
@@ -546,10 +493,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">200 Hz</w:t>
             </w:r>
           </w:p>
@@ -560,10 +503,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">340 m/s</w:t>
             </w:r>
           </w:p>
@@ -579,10 +518,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">3</w:t>
             </w:r>
           </w:p>
@@ -593,10 +528,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">250 Hz</w:t>
             </w:r>
           </w:p>
@@ -607,10 +538,6 @@
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:sz w:val="18"/>
-                <w:szCs w:val="18"/>
-              </w:rPr>
               <w:t xml:space="preserve">330 m/s</w:t>
             </w:r>
           </w:p>
@@ -618,6 +545,9 @@
       </w:tr>
     </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A table with </w:t>
       </w:r>
@@ -706,6 +636,14 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="90"/>
+      <w:jc w:val="left"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="18"/>
+      <w:szCs w:val="18"/>
+    </w:rPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -720,7 +658,8 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="320"/>
+      <w:spacing w:after="320" w:before="0"/>
+      <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
       <w:b/>
@@ -737,6 +676,7 @@
     <w:pPr>
       <w:keepNext/>
       <w:spacing w:after="80" w:before="180"/>
+      <w:jc w:val="both"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
@@ -756,11 +696,39 @@
       <w:szCs w:val="30"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="100"/>
+      <w:jc w:val="both"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="20"/>
+      <w:szCs w:val="20"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="120" w:before="120"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
   <w:style w:styleId="FootnoteText" w:type="paragraph">
     <w:name w:val="footnote text"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="0"/>
+      <w:jc w:val="both"/>
+    </w:pPr>
     <w:rPr>
       <w:sz w:val="16"/>
       <w:szCs w:val="16"/>
@@ -772,6 +740,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:before="0"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>

@@ -75,6 +75,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal2"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -83,6 +84,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal3"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -91,6 +93,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal3"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -123,6 +126,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal4"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -135,551 +139,400 @@
         <w:t xml:space="preserve">.</w:t>
       </w:r>
     </w:p>
-    <w:tbl>
-      <w:tblPr>
-        <w:tblStyle w:val="question"/>
-        <w:tblW w:type="dxa" w:w="9638"/>
-        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-      </w:tblPr>
-      <w:tblGrid>
-        <w:gridCol w:w="454"/>
-        <w:gridCol w:w="9184"/>
-      </w:tblGrid>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="454"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">1</w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="9184"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:t xml:space="preserve">A cyclist rides along a straight, level road. She passes a marker post at </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">4.0 m s</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">−1</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> and then accelerates uniformly</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:sz w:val="15"/>
-                <w:szCs w:val="15"/>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">2</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> at </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">0.80 m s</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">−2</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> for </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">6.0 s</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">.</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="FootnoteText"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:sz w:val="15"/>
-                <w:szCs w:val="15"/>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">2 </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">Her acceleration is the same in size and direction throughout.</w:t>
-            </w:r>
-          </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate her speed at the end of the acceleration.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="15"/>
-                      <w:szCs w:val="15"/>
-                      <w:vertAlign w:val="superscript"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">3</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="FootnoteText"/>
-                  </w:pPr>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="15"/>
-                      <w:szCs w:val="15"/>
-                      <w:vertAlign w:val="superscript"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">3 </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">Give your answer to two significant figures.</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">v = u + a t = 4.0 + 0.80 × 6.0</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">M1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:br/>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">v = 8.8 m s^(−1)</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="15"/>
-                      <w:szCs w:val="15"/>
-                      <w:vertAlign w:val="superscript"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">4</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="FootnoteText"/>
-                  </w:pPr>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="15"/>
-                      <w:szCs w:val="15"/>
-                      <w:vertAlign w:val="superscript"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">4 </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">Accept </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">9 m s</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:vertAlign w:val="superscript"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">−1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> from correct working.</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Show that she travels about </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">38 m</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> while she accelerates.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">s = u t + 1/2 a t^2 = 4.0 × 6.0 + 1/2 × 0.80 × 6.0^2</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">M1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:br/>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">s = 38.4 m</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">Or </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">s = 1/2 (u + v) t</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve"> with </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">v</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve"> from (a). The answer must be given to at least three significant figures.</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">The combined mass of the cyclist and her bicycle is </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">85 kg</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">. Newton’s second law relates the resultant force on a body to its acceleration: </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">vec(F) = m vec(a)</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">.</w:t>
-                  </w:r>
-                </w:p>
-                <w:tbl>
-                  <w:tblPr>
-                    <w:tblStyle w:val="part"/>
-                    <w:tblW w:type="dxa" w:w="8674"/>
-                    <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-                  </w:tblPr>
-                  <w:tblGrid>
-                    <w:gridCol w:w="510"/>
-                    <w:gridCol w:w="8164"/>
-                  </w:tblGrid>
-                  <w:tr>
-                    <w:trPr>
-                      <w:cantSplit/>
-                    </w:trPr>
-                    <w:tc>
-                      <w:tcPr>
-                        <w:tcW w:type="dxa" w:w="510"/>
-                      </w:tcPr>
-                      <w:p>
-                        <w:r>
-                          <w:t xml:space="preserve">(i)</w:t>
-                        </w:r>
-                      </w:p>
-                    </w:tc>
-                    <w:tc>
-                      <w:tcPr>
-                        <w:tcW w:type="dxa" w:w="8164"/>
-                      </w:tcPr>
-                      <w:p>
-                        <w:pPr>
-                          <w:tabs>
-                            <w:tab w:pos="8164" w:val="right"/>
-                          </w:tabs>
-                        </w:pPr>
-                        <w:r>
-                          <w:t xml:space="preserve">Explain why the law is written in terms of vectors.</w:t>
-                        </w:r>
-                        <w:r>
-                          <w:t xml:space="preserve"> </w:t>
-                          <w:tab/>
-                          <w:t xml:space="preserve">[1]</w:t>
-                        </w:r>
-                      </w:p>
-                      <w:p>
-                        <w:r>
-                          <w:t xml:space="preserve">Force and acceleration have direction as well as size, and the acceleration is in the direction of the resultant force. </w:t>
-                        </w:r>
-                        <w:r>
-                          <w:rPr>
-                            <w:sz w:val="19"/>
-                            <w:szCs w:val="19"/>
-                          </w:rPr>
-                          <w:t xml:space="preserve">B1</w:t>
-                        </w:r>
-                      </w:p>
-                    </w:tc>
-                  </w:tr>
-                </w:tbl>
-                <w:p/>
-                <w:tbl>
-                  <w:tblPr>
-                    <w:tblStyle w:val="part"/>
-                    <w:tblW w:type="dxa" w:w="8674"/>
-                    <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-                  </w:tblPr>
-                  <w:tblGrid>
-                    <w:gridCol w:w="510"/>
-                    <w:gridCol w:w="8164"/>
-                  </w:tblGrid>
-                  <w:tr>
-                    <w:trPr>
-                      <w:cantSplit/>
-                    </w:trPr>
-                    <w:tc>
-                      <w:tcPr>
-                        <w:tcW w:type="dxa" w:w="510"/>
-                      </w:tcPr>
-                      <w:p>
-                        <w:r>
-                          <w:t xml:space="preserve">(ii)</w:t>
-                        </w:r>
-                      </w:p>
-                    </w:tc>
-                    <w:tc>
-                      <w:tcPr>
-                        <w:tcW w:type="dxa" w:w="8164"/>
-                      </w:tcPr>
-                      <w:p>
-                        <w:pPr>
-                          <w:tabs>
-                            <w:tab w:pos="8164" w:val="right"/>
-                          </w:tabs>
-                        </w:pPr>
-                        <w:r>
-                          <w:t xml:space="preserve">Calculate the resultant force on the cyclist while she accelerates.</w:t>
-                        </w:r>
-                        <w:r>
-                          <w:t xml:space="preserve"> </w:t>
-                          <w:tab/>
-                          <w:t xml:space="preserve">[1]</w:t>
-                        </w:r>
-                      </w:p>
-                      <w:p>
-                        <w:r>
-                          <w:rPr>
-                            <w:i/>
-                            <w:iCs/>
-                          </w:rPr>
-                          <w:t xml:space="preserve">F = m a = 85 × 0.80 = 68 N</w:t>
-                        </w:r>
-                        <w:r>
-                          <w:t xml:space="preserve"> </w:t>
-                        </w:r>
-                        <w:r>
-                          <w:rPr>
-                            <w:sz w:val="19"/>
-                            <w:szCs w:val="19"/>
-                          </w:rPr>
-                          <w:t xml:space="preserve">B1</w:t>
-                        </w:r>
-                      </w:p>
-                    </w:tc>
-                  </w:tr>
-                </w:tbl>
-                <w:p/>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-        </w:tc>
-      </w:tr>
-    </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A cyclist rides along a straight, level road. She passes a marker post at </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">4.0 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and then accelerates uniformly</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> at </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">0.80 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> for </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">6.0 s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">2 </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Her acceleration is the same in size and direction throughout.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate her speed at the end of the acceleration.</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">3</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">3 </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Give your answer to two significant figures.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">v = u + a t = 4.0 + 0.80 × 6.0</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">M1</w:t>
+      </w:r>
+      <w:r>
+        <w:br/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">v = 8.8 m s^(−1)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">4</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="15"/>
+          <w:szCs w:val="15"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">4 </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Accept </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">9 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> from correct working.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Show that she travels about </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">38 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> while she accelerates.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">s = u t + 1/2 a t^2 = 4.0 × 6.0 + 1/2 × 0.80 × 6.0^2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">M1</w:t>
+      </w:r>
+      <w:r>
+        <w:br/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">s = 38.4 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Or </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">s = 1/2 (u + v) t</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> with </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">v</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> from (a). The answer must be given to at least three significant figures.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The combined mass of the cyclist and her bicycle is </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">85 kg</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Newton’s second law relates the resultant force on a body to its acceleration: </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">vec(F) = m vec(a)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(i)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Explain why the law is written in terms of vectors.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Force and acceleration have direction as well as size, and the acceleration is in the direction of the resultant force. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(ii)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the resultant force on the cyclist while she accelerates.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">F = m a = 85 × 0.80 = 68 N</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -688,429 +541,315 @@
         <w:t xml:space="preserve">(Total for Question 1: 6 marks)</w:t>
       </w:r>
     </w:p>
-    <w:tbl>
-      <w:tblPr>
-        <w:tblStyle w:val="question"/>
-        <w:tblW w:type="dxa" w:w="9638"/>
-        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-      </w:tblPr>
-      <w:tblGrid>
-        <w:gridCol w:w="454"/>
-        <w:gridCol w:w="9184"/>
-      </w:tblGrid>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="454"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">2</w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="9184"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:t xml:space="preserve">A ball is kicked from level ground with a velocity of </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">18 m s</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">−1</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> at </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">35°</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> to the horizontal. Treat the ball as a particle, and ignore air resistance in parts (a) to (c). Use the equations of motion, (</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">1</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">) to (</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">4</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">) on </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">page 7</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">.</w:t>
-            </w:r>
-          </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the horizontal and vertical components of the ball’s initial velocity.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">Horizontal: </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">18 cos 35 ° = 14.7 m s^(−1)</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:br/>
-                    <w:t xml:space="preserve">Vertical: </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">18 sin 35 ° = 10.3 m s^(−1)</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Show that the ball is in the air for about </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">2.1 s</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">The ball lands when its vertical displacement is zero: </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">0 = 10.3 t − 1/2 × 9.81 t^2</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">M1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:br/>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">t = (2 × 10.3)/9.81 = 2.10 s</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the horizontal distance the ball travels before it lands.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">s = 14.7 × 2.10</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">M1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">= 31 m</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">Allow an error carried forward from (a) and (b).</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(d)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">State and explain how the distance would change if air resistance were not negligible.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">The distance would be smaller. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> Air resistance opposes the motion, so it reduces the horizontal velocity, and the time of flight, of the ball. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-        </w:tc>
-      </w:tr>
-    </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">2</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A ball is kicked from level ground with a velocity of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">18 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> at </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">35°</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> to the horizontal. Treat the ball as a particle, and ignore air resistance in parts (a) to (c). Use the equations of motion, (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">) to (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">4</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">) on </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">page 7</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the horizontal and vertical components of the ball’s initial velocity.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Horizontal: </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">18 cos 35 ° = 14.7 m s^(−1)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+      <w:r>
+        <w:br/>
+        <w:t xml:space="preserve">Vertical: </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">18 sin 35 ° = 10.3 m s^(−1)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Show that the ball is in the air for about </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">2.1 s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The ball lands when its vertical displacement is zero: </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">0 = 10.3 t − 1/2 × 9.81 t^2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">M1</w:t>
+      </w:r>
+      <w:r>
+        <w:br/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">t = (2 × 10.3)/9.81 = 2.10 s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the horizontal distance the ball travels before it lands.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">s = 14.7 × 2.10</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">M1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">= 31 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Allow an error carried forward from (a) and (b).</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(d)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">State and explain how the distance would change if air resistance were not negligible.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The distance would be smaller. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> Air resistance opposes the motion, so it reduces the horizontal velocity, and the time of flight, of the ball. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -1119,571 +858,419 @@
         <w:t xml:space="preserve">(Total for Question 2: 8 marks)</w:t>
       </w:r>
     </w:p>
-    <w:tbl>
-      <w:tblPr>
-        <w:tblStyle w:val="question"/>
-        <w:tblW w:type="dxa" w:w="9638"/>
-        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-      </w:tblPr>
-      <w:tblGrid>
-        <w:gridCol w:w="454"/>
-        <w:gridCol w:w="9184"/>
-      </w:tblGrid>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="454"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">3</w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="9184"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:t xml:space="preserve">A child pulls a sledge across level snow with a rope, as shown in </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">Figure 1</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">. The tension </w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">T</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> in the rope is </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">40 N</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> and the rope is at an angle </w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">θ = 25 °</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> to the horizontal. The sledge has a mass of </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">12 kg</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> and moves at a constant velocity.</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:r>
-              <w:drawing>
-                <wp:inline distB="0" distL="0" distR="0" distT="0">
-                  <wp:extent cx="4082400" cy="2608200"/>
-                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                  <wp:docPr descr="A sledge on level snow pulled by a rope to the right at an angle theta above the horizontal. Arrows show the tension T along the rope, the weight W straight down, the normal contact force R straight up and the friction F to the left along the snow." id="1" name="Picture 1"/>
-                  <wp:cNvGraphicFramePr>
-                    <a:graphicFrameLocks noChangeAspect="1"/>
-                  </wp:cNvGraphicFramePr>
-                  <a:graphic>
-                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                      <pic:pic>
-                        <pic:nvPicPr>
-                          <pic:cNvPr descr="A sledge on level snow pulled by a rope to the right at an angle theta above the horizontal. Arrows show the tension T along the rope, the weight W straight down, the normal contact force R straight up and the friction F to the left along the snow." id="1" name="Picture 1"/>
-                          <pic:cNvPicPr/>
-                        </pic:nvPicPr>
-                        <pic:blipFill>
-                          <a:blip r:embed="rId4">
-                            <a:extLst>
-                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
-                              </a:ext>
-                            </a:extLst>
-                          </a:blip>
-                          <a:stretch>
-                            <a:fillRect/>
-                          </a:stretch>
-                        </pic:blipFill>
-                        <pic:spPr>
-                          <a:xfrm>
-                            <a:off x="0" y="0"/>
-                            <a:ext cx="4082400" cy="2608200"/>
-                          </a:xfrm>
-                          <a:prstGeom prst="rect">
-                            <a:avLst/>
-                          </a:prstGeom>
-                        </pic:spPr>
-                      </pic:pic>
-                    </a:graphicData>
-                  </a:graphic>
-                </wp:inline>
-              </w:drawing>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">Figure 1: The forces on the sledge: the tension </w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">T</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">, the weight </w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">W</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">, the normal contact force </w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">R</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve"> and the friction </w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">F</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">.</w:t>
-            </w:r>
-          </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Explain why the resultant force on the sledge is zero.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">The sledge moves at a constant velocity, so its acceleration is zero, and by Newton’s second law so is the resultant force. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the frictional force </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">F</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> on the sledge.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">F = T cos θ = 40 cos 25 °</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">C1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">= 36 N</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the normal contact force </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">R</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> on the sledge.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">R + T sin θ = m g</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">, so </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">R = 12 × 9.81 − 40 sin 25 °</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">M1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:br/>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">R = 101 N</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">Do not award the A1 for </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">R = 118 N</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">, which ignores the vertical component of the tension.</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(d)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the work done by the tension in the rope as the sledge moves </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">25 m</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">Work done </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">= T s cos θ = 40 × 25 × cos 25 °</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">M1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">= 910 J</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-        </w:tc>
-      </w:tr>
-    </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">3</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A child pulls a sledge across level snow with a rope, as shown in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. The tension </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">T</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> in the rope is </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">40 N</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and the rope is at an angle </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">θ = 25 °</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> to the horizontal. The sledge has a mass of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">12 kg</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and moves at a constant velocity.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal9"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="4284000" cy="2737000"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="A sledge on level snow pulled by a rope to the right at an angle theta above the horizontal. Arrows show the tension T along the rope, the weight W straight down, the normal contact force R straight up and the friction F to the left along the snow." id="1" name="Picture 1"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="A sledge on level snow pulled by a rope to the right at an angle theta above the horizontal. Arrows show the tension T along the rope, the weight W straight down, the normal contact force R straight up and the friction F to the left along the snow." id="1" name="Picture 1"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId4">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="4284000" cy="2737000"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal10"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Figure 1: The forces on the sledge: the tension </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">T</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, the weight </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">W</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, the normal contact force </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">R</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and the friction </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">F</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Explain why the resultant force on the sledge is zero.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The sledge moves at a constant velocity, so its acceleration is zero, and by Newton’s second law so is the resultant force. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the frictional force </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">F</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> on the sledge.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">F = T cos θ = 40 cos 25 °</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">C1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">= 36 N</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the normal contact force </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">R</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> on the sledge.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">R + T sin θ = m g</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, so </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">R = 12 × 9.81 − 40 sin 25 °</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">M1</w:t>
+      </w:r>
+      <w:r>
+        <w:br/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">R = 101 N</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Do not award the A1 for </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">R = 118 N</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, which ignores the vertical component of the tension.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(d)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the work done by the tension in the rope as the sledge moves </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">25 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Work done </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">= T s cos θ = 40 × 25 × cos 25 °</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">M1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">= 910 J</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -1692,467 +1279,333 @@
         <w:t xml:space="preserve">(Total for Question 3: 7 marks)</w:t>
       </w:r>
     </w:p>
-    <w:tbl>
-      <w:tblPr>
-        <w:tblStyle w:val="question"/>
-        <w:tblW w:type="dxa" w:w="9638"/>
-        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-      </w:tblPr>
-      <w:tblGrid>
-        <w:gridCol w:w="454"/>
-        <w:gridCol w:w="9184"/>
-      </w:tblGrid>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="454"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">4</w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="9184"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:t xml:space="preserve">A student makes a resistor from a wire of length </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">1.50 m</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> and cross-sectional area </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">0.20 mm</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">2</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">. The wire is made of constantan, a metal whose resistivity is </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">4.9×10</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">−7</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> Ω m</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">.</w:t>
-            </w:r>
-          </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Show that the resistance of the wire is about </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">3.7 Ω</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A = 0.20 × 10^(−6) m^2</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">C1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:br/>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">R = (ρ L)/A = (4.9 × 10^(−7) × 1.50)/(0.20 × 10^(−6)) = 3.68 Ω</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">The wire is connected across a cell of electromotive force </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">ε = 1.50 V</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> and internal resistance </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">r = 0.80 Ω</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">.</w:t>
-                  </w:r>
-                </w:p>
-                <w:tbl>
-                  <w:tblPr>
-                    <w:tblStyle w:val="part"/>
-                    <w:tblW w:type="dxa" w:w="8674"/>
-                    <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-                  </w:tblPr>
-                  <w:tblGrid>
-                    <w:gridCol w:w="510"/>
-                    <w:gridCol w:w="8164"/>
-                  </w:tblGrid>
-                  <w:tr>
-                    <w:trPr>
-                      <w:cantSplit/>
-                    </w:trPr>
-                    <w:tc>
-                      <w:tcPr>
-                        <w:tcW w:type="dxa" w:w="510"/>
-                      </w:tcPr>
-                      <w:p>
-                        <w:r>
-                          <w:t xml:space="preserve">(i)</w:t>
-                        </w:r>
-                      </w:p>
-                    </w:tc>
-                    <w:tc>
-                      <w:tcPr>
-                        <w:tcW w:type="dxa" w:w="8164"/>
-                      </w:tcPr>
-                      <w:p>
-                        <w:pPr>
-                          <w:tabs>
-                            <w:tab w:pos="8164" w:val="right"/>
-                          </w:tabs>
-                        </w:pPr>
-                        <w:r>
-                          <w:t xml:space="preserve">Calculate the current in the wire.</w:t>
-                        </w:r>
-                        <w:r>
-                          <w:t xml:space="preserve"> </w:t>
-                          <w:tab/>
-                          <w:t xml:space="preserve">[2]</w:t>
-                        </w:r>
-                      </w:p>
-                      <w:p>
-                        <w:r>
-                          <w:rPr>
-                            <w:i/>
-                            <w:iCs/>
-                          </w:rPr>
-                          <w:t xml:space="preserve">I = ε/(R + r) = 1.50/(3.68 + 0.80)</w:t>
-                        </w:r>
-                        <w:r>
-                          <w:t xml:space="preserve"> </w:t>
-                        </w:r>
-                        <w:r>
-                          <w:rPr>
-                            <w:sz w:val="19"/>
-                            <w:szCs w:val="19"/>
-                          </w:rPr>
-                          <w:t xml:space="preserve">M1</w:t>
-                        </w:r>
-                        <w:r>
-                          <w:t xml:space="preserve"> </w:t>
-                        </w:r>
-                        <w:r>
-                          <w:rPr>
-                            <w:i/>
-                            <w:iCs/>
-                          </w:rPr>
-                          <w:t xml:space="preserve">= 0.34 A</w:t>
-                        </w:r>
-                        <w:r>
-                          <w:t xml:space="preserve"> </w:t>
-                        </w:r>
-                        <w:r>
-                          <w:rPr>
-                            <w:sz w:val="19"/>
-                            <w:szCs w:val="19"/>
-                          </w:rPr>
-                          <w:t xml:space="preserve">A1</w:t>
-                        </w:r>
-                      </w:p>
-                    </w:tc>
-                  </w:tr>
-                </w:tbl>
-                <w:p/>
-                <w:tbl>
-                  <w:tblPr>
-                    <w:tblStyle w:val="part"/>
-                    <w:tblW w:type="dxa" w:w="8674"/>
-                    <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-                  </w:tblPr>
-                  <w:tblGrid>
-                    <w:gridCol w:w="510"/>
-                    <w:gridCol w:w="8164"/>
-                  </w:tblGrid>
-                  <w:tr>
-                    <w:trPr>
-                      <w:cantSplit/>
-                    </w:trPr>
-                    <w:tc>
-                      <w:tcPr>
-                        <w:tcW w:type="dxa" w:w="510"/>
-                      </w:tcPr>
-                      <w:p>
-                        <w:r>
-                          <w:t xml:space="preserve">(ii)</w:t>
-                        </w:r>
-                      </w:p>
-                    </w:tc>
-                    <w:tc>
-                      <w:tcPr>
-                        <w:tcW w:type="dxa" w:w="8164"/>
-                      </w:tcPr>
-                      <w:p>
-                        <w:pPr>
-                          <w:tabs>
-                            <w:tab w:pos="8164" w:val="right"/>
-                          </w:tabs>
-                        </w:pPr>
-                        <w:r>
-                          <w:t xml:space="preserve">Calculate the potential difference across the terminals of the cell.</w:t>
-                        </w:r>
-                        <w:r>
-                          <w:t xml:space="preserve"> </w:t>
-                          <w:tab/>
-                          <w:t xml:space="preserve">[1]</w:t>
-                        </w:r>
-                      </w:p>
-                      <w:p>
-                        <w:r>
-                          <w:rPr>
-                            <w:i/>
-                            <w:iCs/>
-                          </w:rPr>
-                          <w:t xml:space="preserve">V = ε − I r = 1.50 − 0.335 × 0.80 = 1.23 V</w:t>
-                        </w:r>
-                        <w:r>
-                          <w:t xml:space="preserve"> </w:t>
-                        </w:r>
-                        <w:r>
-                          <w:rPr>
-                            <w:sz w:val="19"/>
-                            <w:szCs w:val="19"/>
-                          </w:rPr>
-                          <w:t xml:space="preserve">B1</w:t>
-                        </w:r>
-                      </w:p>
-                    </w:tc>
-                  </w:tr>
-                </w:tbl>
-                <w:p/>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the number of electrons that pass through the wire in </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">2.0 min</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">Δ Q = I Δ t = 0.335 × 120 = 40 C</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">M1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:br/>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">N = (Δ Q)/e = 40/(1.60 × 10^(−19)) = 2.5 × 10^20</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-        </w:tc>
-      </w:tr>
-    </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">4</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A student makes a resistor from a wire of length </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1.50 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and cross-sectional area </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">0.20 mm</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. The wire is made of constantan, a metal whose resistivity is </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">4.9×10</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−7</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> Ω m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Show that the resistance of the wire is about </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">3.7 Ω</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">A = 0.20 × 10^(−6) m^2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">C1</w:t>
+      </w:r>
+      <w:r>
+        <w:br/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">R = (ρ L)/A = (4.9 × 10^(−7) × 1.50)/(0.20 × 10^(−6)) = 3.68 Ω</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The wire is connected across a cell of electromotive force </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">ε = 1.50 V</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and internal resistance </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">r = 0.80 Ω</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(i)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the current in the wire.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">I = ε/(R + r) = 1.50/(3.68 + 0.80)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">M1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">= 0.34 A</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(ii)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the potential difference across the terminals of the cell.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">V = ε − I r = 1.50 − 0.335 × 0.80 = 1.23 V</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the number of electrons that pass through the wire in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">2.0 min</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">Δ Q = I Δ t = 0.335 × 120 = 40 C</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">M1</w:t>
+      </w:r>
+      <w:r>
+        <w:br/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">N = (Δ Q)/e = 40/(1.60 × 10^(−19)) = 2.5 × 10^20</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -2161,442 +1614,331 @@
         <w:t xml:space="preserve">(Total for Question 4: 7 marks)</w:t>
       </w:r>
     </w:p>
-    <w:tbl>
-      <w:tblPr>
-        <w:tblStyle w:val="question"/>
-        <w:tblW w:type="dxa" w:w="9638"/>
-        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-      </w:tblPr>
-      <w:tblGrid>
-        <w:gridCol w:w="454"/>
-        <w:gridCol w:w="9184"/>
-      </w:tblGrid>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="454"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">5</w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="9184"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:t xml:space="preserve">A microphone connected to an oscilloscope detects the sound from a loudspeaker. </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">Figure 2</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> shows the trace on the screen. The time-base is set to </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">0.50 ms</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> per division and the Y-gain to </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">2.0 V</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> per division.</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:r>
-              <w:drawing>
-                <wp:inline distB="0" distL="0" distR="0" distT="0">
-                  <wp:extent cx="3207600" cy="2566080"/>
-                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                  <wp:docPr descr="An oscilloscope screen of ten by eight divisions showing a sine wave. One cycle spans four horizontal divisions, and the peaks are two and a half divisions above and below the centre line." id="2" name="Picture 2"/>
-                  <wp:cNvGraphicFramePr>
-                    <a:graphicFrameLocks noChangeAspect="1"/>
-                  </wp:cNvGraphicFramePr>
-                  <a:graphic>
-                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                      <pic:pic>
-                        <pic:nvPicPr>
-                          <pic:cNvPr descr="An oscilloscope screen of ten by eight divisions showing a sine wave. One cycle spans four horizontal divisions, and the peaks are two and a half divisions above and below the centre line." id="2" name="Picture 2"/>
-                          <pic:cNvPicPr/>
-                        </pic:nvPicPr>
-                        <pic:blipFill>
-                          <a:blip r:embed="rId6"/>
-                          <a:stretch>
-                            <a:fillRect/>
-                          </a:stretch>
-                        </pic:blipFill>
-                        <pic:spPr>
-                          <a:xfrm>
-                            <a:off x="0" y="0"/>
-                            <a:ext cx="3207600" cy="2566080"/>
-                          </a:xfrm>
-                          <a:prstGeom prst="rect">
-                            <a:avLst/>
-                          </a:prstGeom>
-                        </pic:spPr>
-                      </pic:pic>
-                    </a:graphicData>
-                  </a:graphic>
-                </wp:inline>
-              </w:drawing>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">Figure 2: The trace on the oscilloscope screen.</w:t>
-            </w:r>
-          </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Determine the frequency of the sound.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">One cycle spans four divisions, so the period is </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">4 × 0.50 ms = 2.0 ms</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">C1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:br/>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">f = 1/T = 500 Hz</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Determine the peak voltage of the signal from the microphone.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">2.5 × 2.0 V = 5.0 V</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">The speed of sound in air is </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">340 m s</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:vertAlign w:val="superscript"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">−1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">. Calculate the wavelength of the sound.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">λ = v/f = 340/500</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">M1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">= 0.68 m</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(d)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Explain the difference between a progressive wave and a stationary wave in terms of the phase of neighbouring points.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[3]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">In a progressive wave, the phase changes continuously from point to point along the wave, so neighbouring points within a wavelength are out of phase. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> In a stationary wave, all points between two neighbouring nodes vibrate in phase, </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> and points on either side of a node are in antiphase. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-        </w:tc>
-      </w:tr>
-    </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">5</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A microphone connected to an oscilloscope detects the sound from a loudspeaker. </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> shows the trace on the screen. The time-base is set to </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">0.50 ms</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> per division and the Y-gain to </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">2.0 V</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> per division.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal9"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="3366000" cy="2692800"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="An oscilloscope screen of ten by eight divisions showing a sine wave. One cycle spans four horizontal divisions, and the peaks are two and a half divisions above and below the centre line." id="2" name="Picture 2"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="An oscilloscope screen of ten by eight divisions showing a sine wave. One cycle spans four horizontal divisions, and the peaks are two and a half divisions above and below the centre line." id="2" name="Picture 2"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId6"/>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="3366000" cy="2692800"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal10"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Figure 2: The trace on the oscilloscope screen.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Determine the frequency of the sound.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">One cycle spans four divisions, so the period is </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">4 × 0.50 ms = 2.0 ms</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">C1</w:t>
+      </w:r>
+      <w:r>
+        <w:br/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">f = 1/T = 500 Hz</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Determine the peak voltage of the signal from the microphone.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">2.5 × 2.0 V = 5.0 V</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">The speed of sound in air is </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">340 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Calculate the wavelength of the sound.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">λ = v/f = 340/500</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">M1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">= 0.68 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(d)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Explain the difference between a progressive wave and a stationary wave in terms of the phase of neighbouring points.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[3]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">In a progressive wave, the phase changes continuously from point to point along the wave, so neighbouring points within a wavelength are out of phase. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> In a stationary wave, all points between two neighbouring nodes vibrate in phase, </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and points on either side of a node are in antiphase. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -2605,485 +1947,395 @@
         <w:t xml:space="preserve">(Total for Question 5: 8 marks)</w:t>
       </w:r>
     </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">6</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Light from a laser passes through two narrow slits, and the fringes are seen on a screen. The table gives the measurements.</w:t>
+      </w:r>
+    </w:p>
     <w:tbl>
       <w:tblPr>
-        <w:tblStyle w:val="question"/>
-        <w:tblW w:type="dxa" w:w="9638"/>
-        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+        <w:tblStyle w:val="grid"/>
+        <w:tblW w:type="dxa" w:w="9637"/>
+        <w:tblLook w:firstColumn="0" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0620"/>
       </w:tblPr>
       <w:tblGrid>
-        <w:gridCol w:w="454"/>
-        <w:gridCol w:w="9184"/>
+        <w:gridCol w:w="3799"/>
+        <w:gridCol w:w="5838"/>
       </w:tblGrid>
       <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+          <w:tblHeader/>
+        </w:trPr>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:type="dxa" w:w="454"/>
+            <w:tcW w:type="dxa" w:w="3799"/>
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">6</w:t>
+              <w:t xml:space="preserve">Quantity</w:t>
             </w:r>
           </w:p>
         </w:tc>
         <w:tc>
           <w:tcPr>
-            <w:tcW w:type="dxa" w:w="9184"/>
+            <w:tcW w:type="dxa" w:w="5838"/>
           </w:tcPr>
           <w:p>
             <w:r>
-              <w:t xml:space="preserve">Light from a laser passes through two narrow slits, and the fringes are seen on a screen. The table gives the measurements.</w:t>
+              <w:t xml:space="preserve">Value</w:t>
             </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="grid"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0620"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="3799"/>
-              <w:gridCol w:w="5385"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-                <w:tblHeader/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="3799"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">Quantity</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="5385"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">Value</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="3799"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">Wavelength of the light, </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">λ</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="5385"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">633 nm</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="3799"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">Slit separation, </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">s</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="5385"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(0.25 ± 0.01) mm</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="3799"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">Distance from the slits to the screen, </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">D</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="5385"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">2.40 m</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the fringe separation </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">w</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">, using equation (</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">11</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">).</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">w = (λ D)/s = (633 × 10^(−9) × 2.40)/(0.25 × 10^(−3))</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">C1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">= 6.1 mm</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Explain why the two slits act as coherent sources.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">The light from both slits comes from the same laser, so it has the same frequency, </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> and a constant phase difference between the slits. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the percentage uncertainty in </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">w</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> that the uncertainty in </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">s</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> alone gives.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">0.01/0.25 × 100 = 4 %</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">M1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:br/>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">w</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> is inversely proportional to </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">s</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">, so the uncertainty in </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">w</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> is also </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">4 %</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="3799"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Wavelength of the light, </w:t>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:i/>
+                <w:iCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">λ</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="5838"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">633 nm</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="3799"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Slit separation, </w:t>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:i/>
+                <w:iCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">s</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="5838"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">(0.25 ± 0.01) mm</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="3799"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Distance from the slits to the screen, </w:t>
+            </w:r>
+            <w:r>
+              <w:rPr>
+                <w:i/>
+                <w:iCs/>
+              </w:rPr>
+              <w:t xml:space="preserve">D</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="5838"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">2.40 m</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the fringe separation </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">w</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, using equation (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">11</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">).</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">w = (λ D)/s = (633 × 10^(−9) × 2.40)/(0.25 × 10^(−3))</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">C1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">= 6.1 mm</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Explain why the two slits act as coherent sources.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The light from both slits comes from the same laser, so it has the same frequency, </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and a constant phase difference between the slits. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the percentage uncertainty in </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">w</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> that the uncertainty in </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> alone gives.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">0.01/0.25 × 100 = 4 %</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">M1</w:t>
+      </w:r>
+      <w:r>
+        <w:br/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">w</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> is inversely proportional to </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, so the uncertainty in </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">w</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> is also </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">4 %</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -3092,458 +2344,345 @@
         <w:t xml:space="preserve">(Total for Question 6: 6 marks)</w:t>
       </w:r>
     </w:p>
-    <w:tbl>
-      <w:tblPr>
-        <w:tblStyle w:val="question"/>
-        <w:tblW w:type="dxa" w:w="9638"/>
-        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-      </w:tblPr>
-      <w:tblGrid>
-        <w:gridCol w:w="454"/>
-        <w:gridCol w:w="9184"/>
-      </w:tblGrid>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="454"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">7</w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:type="dxa" w:w="9184"/>
-          </w:tcPr>
-          <w:p>
-            <w:r>
-              <w:t xml:space="preserve">A string of length </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">0.65 m</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> is stretched between two fixed points with a tension of </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">52 N</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">. Its mass per unit length is </w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">μ = 1.2 × 10^(−3) kg m^(−1)</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">. The frequency of its first harmonic is given by equation (</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">12</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">), which is </w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">f = v/(2 L)</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> for waves that travel along the string at the speed</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:drawing>
-                <wp:inline distB="0" distL="0" distR="0" distT="0">
-                  <wp:extent cx="522416" cy="414769"/>
-                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                  <wp:docPr descr="v = sqrt(T/μ)" id="3" name="Picture 3"/>
-                  <wp:cNvGraphicFramePr>
-                    <a:graphicFrameLocks noChangeAspect="1"/>
-                  </wp:cNvGraphicFramePr>
-                  <a:graphic>
-                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                      <pic:pic>
-                        <pic:nvPicPr>
-                          <pic:cNvPr descr="v = sqrt(T/μ)" id="3" name="Picture 3"/>
-                          <pic:cNvPicPr/>
-                        </pic:nvPicPr>
-                        <pic:blipFill>
-                          <a:blip r:embed="rId7">
-                            <a:extLst>
-                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
-                              </a:ext>
-                            </a:extLst>
-                          </a:blip>
-                          <a:stretch>
-                            <a:fillRect/>
-                          </a:stretch>
-                        </pic:blipFill>
-                        <pic:spPr>
-                          <a:xfrm>
-                            <a:off x="0" y="0"/>
-                            <a:ext cx="522416" cy="414769"/>
-                          </a:xfrm>
-                          <a:prstGeom prst="rect">
-                            <a:avLst/>
-                          </a:prstGeom>
-                        </pic:spPr>
-                      </pic:pic>
-                    </a:graphicData>
-                  </a:graphic>
-                </wp:inline>
-              </w:drawing>
-            </w:r>
-          </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the frequency of the first harmonic.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[3]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">v = sqrt(52/(1.2 × 10^(−3)))</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">C1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">= 208 m s^(−1)</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">C1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:br/>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">f = v/(2 L) = 208/1.30 = 160 Hz</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">A1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">State the positions of the nodes and the antinodes when the string vibrates at its first harmonic.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">A node at each fixed end of the string. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> One antinode, at its centre. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">The tension is increased to four times its value. State the new frequency of the first harmonic, and explain your answer.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">The frequency is proportional to </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:i/>
-                      <w:iCs/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">sqrt(T)</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">, so it doubles, </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> to </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">320 Hz</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:trPr>
-                <w:cantSplit/>
-              </w:trPr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">(d)</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Question 2</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">, on </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">page 2</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">, assumed no air resistance. Suggest why a similar assumption is reasonable for the string in this question.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:r>
-                    <w:t xml:space="preserve">The string is thin and moves through a small amplitude, so the drag of the air on it is small compared with the tension. </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="19"/>
-                      <w:szCs w:val="19"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">B1</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
-        </w:tc>
-      </w:tr>
-    </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">7</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A string of length </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">0.65 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> is stretched between two fixed points with a tension of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">52 N</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Its mass per unit length is </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">μ = 1.2 × 10^(−3) kg m^(−1)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. The frequency of its first harmonic is given by equation (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">12</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">), which is </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">f = v/(2 L)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> for waves that travel along the string at the speed</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="522416" cy="414769"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="v = sqrt(T/μ)" id="3" name="Picture 3"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="v = sqrt(T/μ)" id="3" name="Picture 3"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId7">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="522416" cy="414769"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(a)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the frequency of the first harmonic.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[3]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">v = sqrt(52/(1.2 × 10^(−3)))</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">C1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">= 208 m s^(−1)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">C1</w:t>
+      </w:r>
+      <w:r>
+        <w:br/>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">f = v/(2 L) = 208/1.30 = 160 Hz</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">A1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(b)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">State the positions of the nodes and the antinodes when the string vibrates at its first harmonic.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A node at each fixed end of the string. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> One antinode, at its centre. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(c)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">The tension is increased to four times its value. State the new frequency of the first harmonic, and explain your answer.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[2]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The frequency is proportional to </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">sqrt(T)</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, so it doubles, </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> to </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">320 Hz</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">(d)</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:tabs>
+          <w:tab w:pos="9638" w:val="right"/>
+        </w:tabs>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Question 2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, on </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">page 2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, assumed no air resistance. Suggest why a similar assumption is reasonable for the string in this question.</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+        <w:tab/>
+        <w:t xml:space="preserve">[1]</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The string is thin and moves through a small amplitude, so the drag of the air on it is small compared with the tension. </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="19"/>
+          <w:szCs w:val="19"/>
+        </w:rPr>
+        <w:t xml:space="preserve">B1</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -4147,6 +3286,9 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="110" w:before="110"/>
+    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -4161,7 +3303,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="360"/>
+      <w:spacing w:after="360" w:before="0"/>
     </w:pPr>
     <w:rPr>
       <w:rFonts w:asciiTheme="majorHAnsi" w:cstheme="majorBidi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi"/>
@@ -4171,11 +3313,106 @@
       <w:szCs w:val="36"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="44"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="44" w:before="44"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="44"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal5" w:type="paragraph">
+    <w:name w:val="Normal 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="330"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal7" w:type="paragraph">
+    <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:rPr>
+      <w:i/>
+      <w:iCs/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="0"/>
+      <w:jc w:val="right"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="200"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal10" w:type="paragraph">
+    <w:name w:val="Normal 10"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepLines/>
+      <w:spacing w:after="200" w:before="0"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+    <w:rPr>
+      <w:i/>
+      <w:iCs/>
+    </w:rPr>
+  </w:style>
   <w:style w:styleId="FootnoteText" w:type="paragraph">
     <w:name w:val="footnote text"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
+    </w:pPr>
     <w:rPr>
       <w:sz w:val="18"/>
       <w:szCs w:val="18"/>
@@ -4216,60 +3453,6 @@
         <w:left w:type="dxa" w:w="110"/>
         <w:bottom w:type="dxa" w:w="55"/>
         <w:right w:type="dxa" w:w="110"/>
-      </w:tblCellMar>
-    </w:tblPr>
-    <w:tblStylePr w:type="firstRow">
-      <w:tcPr>
-        <w:tcBorders>
-          <w:bottom w:color="000000" w:space="0" w:sz="3" w:val="single"/>
-        </w:tcBorders>
-      </w:tcPr>
-    </w:tblStylePr>
-  </w:style>
-  <w:style w:styleId="question" w:type="table">
-    <w:name w:val="question"/>
-    <w:uiPriority w:val="59"/>
-    <w:tblPr>
-      <w:tblBorders>
-        <w:top w:val="nil"/>
-        <w:left w:val="nil"/>
-        <w:bottom w:val="nil"/>
-        <w:right w:val="nil"/>
-        <w:insideH w:val="nil"/>
-        <w:insideV w:val="nil"/>
-      </w:tblBorders>
-      <w:tblCellMar>
-        <w:top w:type="dxa" w:w="0"/>
-        <w:left w:type="dxa" w:w="0"/>
-        <w:bottom w:type="dxa" w:w="0"/>
-        <w:right w:type="dxa" w:w="0"/>
-      </w:tblCellMar>
-    </w:tblPr>
-    <w:tblStylePr w:type="firstRow">
-      <w:tcPr>
-        <w:tcBorders>
-          <w:bottom w:color="000000" w:space="0" w:sz="3" w:val="single"/>
-        </w:tcBorders>
-      </w:tcPr>
-    </w:tblStylePr>
-  </w:style>
-  <w:style w:styleId="part" w:type="table">
-    <w:name w:val="part"/>
-    <w:uiPriority w:val="59"/>
-    <w:tblPr>
-      <w:tblBorders>
-        <w:top w:val="nil"/>
-        <w:left w:val="nil"/>
-        <w:bottom w:val="nil"/>
-        <w:right w:val="nil"/>
-        <w:insideH w:val="nil"/>
-        <w:insideV w:val="nil"/>
-      </w:tblBorders>
-      <w:tblCellMar>
-        <w:top w:type="dxa" w:w="0"/>
-        <w:left w:type="dxa" w:w="0"/>
-        <w:bottom w:type="dxa" w:w="0"/>
-        <w:right w:type="dxa" w:w="0"/>
       </w:tblCellMar>
     </w:tblPr>
     <w:tblStylePr w:type="firstRow">
@@ -4426,9 +3609,9 @@
   </a:themeElements>
 </a:theme>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-20537 bytes, sha256 bb662cd3b9cd5d13f3783b0142225095414c0e00bcbc56e98c82118f4076cc0b
+22097 bytes, sha256 dc53c57ff4ceee5cb3f3b513ee7178f669327aa21adf14364459ce3f2832ffe0
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-27056 bytes, sha256 7717b423c457cdb118923150f12e35462cdcf7533eb9487b97d4630e9605a232
+29447 bytes, sha256 58e11db59af1650714a5d0d144b3aaac3d759d94167b113bb6508302dc69c108
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 7221 bytes, sha256 2ecafa6c543c7ac6ee31ed86dd450834d9dcc5581cd9407a362c4e322c9ddd39
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
