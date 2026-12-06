@@ -63,37 +63,60 @@ pub(crate) struct Out<'a> {
     /// The index of the next paragraph, counted in document order through
     /// tables' cells.
     pub(crate) paragraph: u32,
+    /// The section that each block of the body ends, but the last
+    /// section, by the block's index.
+    pub(crate) ends: &'a dyn Fn(usize) -> Option<usize>,
+    /// Writes the properties of a paragraph that ends a section.
+    pub(crate) ending: &'a dyn Fn(&mut XmlWriter, &Paragraph, usize),
 }
 
-/// Writes blocks: paragraphs, and tables with the blocks of their cells.
+/// Writes the body's blocks: paragraphs, the last of a section with the
+/// section's properties, and tables with the blocks of their cells. A
+/// section, or the body, that ends with a table ends with an empty
+/// paragraph after it, as Word keeps one.
 pub(crate) fn write_blocks(
     w: &mut XmlWriter,
     blocks: &[Block],
     out: &mut Out<'_>,
 ) -> Result<(), Error> {
-    for block in blocks {
-        write_block(w, block, out)?;
+    for (index, block) in blocks.iter().enumerate() {
+        let ends = (out.ends)(index);
+        match block {
+            Block::Paragraph(paragraph) => write_paragraph(w, paragraph, ends, out)?,
+            Block::Table(_) => {
+                write_block(w, block, out)?;
+                if ends.is_some() || index + 1 == blocks.len() {
+                    write_paragraph(w, &Paragraph::default(), ends, out)?;
+                }
+            }
+        }
     }
     Ok(())
 }
 
+/// Writes a block of a table's cell.
 fn write_block(w: &mut XmlWriter, block: &Block, out: &mut Out<'_>) -> Result<(), Error> {
     match block {
-        Block::Paragraph(paragraph) => write_paragraph(w, paragraph, out),
+        Block::Paragraph(paragraph) => write_paragraph(w, paragraph, None, out),
         Block::Table(table) => table.write(w, &mut |w, block| write_block(w, block, out)),
     }
 }
 
-/// Writes a paragraph and records what it holds in the provenance log.
+/// Writes a paragraph, with the properties of the section it ends if
+/// any, and records what it holds in the provenance log.
 fn write_paragraph(
     w: &mut XmlWriter,
     paragraph: &Paragraph,
+    ends: Option<usize>,
     out: &mut Out<'_>,
 ) -> Result<(), Error> {
     let index = out.paragraph;
     out.paragraph += 1;
     w.start("w:p", &[]);
-    write_paragraph_props(w, paragraph);
+    match ends {
+        Some(section) => (out.ending)(w, paragraph, section),
+        None => write_paragraph_props(w, paragraph),
+    }
     for inline in &paragraph.content {
         match inline {
             Inline::Run(run) => {

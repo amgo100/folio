@@ -247,3 +247,21 @@ fn a_cell_that_looks_otherwise_keeps_the_styles_other_sides() {
     );
     assert!(!document.contains(r#"w:val="nil""#), "{document}");
 }
+
+#[test]
+fn a_section_that_ends_with_a_table_ends_after_it() {
+    let world = world(
+        "heading.part { break-before: odd-page; }\n",
+        "#grid(column-tracks: 2)[\n| a | b |\n]\n\n#heading(class: \"part\")[Part two]\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The first section's properties in an empty paragraph after the
+    // table, as Word keeps one there; the second's at the body's end.
+    let table = document.find("</w:tbl>").expect(&document);
+    assert!(
+        document[table..].starts_with("</w:tbl><w:p><w:pPr><w:sectPr>"),
+        "{document}"
+    );
+    assert_eq!(document.matches("<w:sectPr>").count(), 2, "{document}");
+}

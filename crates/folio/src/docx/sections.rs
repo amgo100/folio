@@ -1,50 +1,730 @@
-//! Sections (SPEC §11.2): the document's one section, with the page size
-//! and margins of its page master. Page masters as sections, with their
-//! headers and footers, are #980's: until then, a document with other
-//! masters, or with headers and footers, is warned of once.
+//! Sections (SPEC §11.2, §7.1, §7.8): page masters as Word sections.
+//!
+//! - Each master the document's blocks are on is a section with the
+//!   master's page size, orientation and margins. A block with
+//!   `break-before: page(name)` starts a section of master `name` on the
+//!   next page, and the content after it a section of the master before,
+//!   as Folio's pages follow the leaf they start at; consecutive blocks
+//!   that ask for the same master share one. `break-before: odd-page` and
+//!   `even-page` start a section on the next odd or even page, as only a
+//!   section can in Word.
+//! - Each section's headers and footers are its master's `page header`
+//!   and `page footer`: `page-number()` a `PAGE` field, and the running
+//!   marks `first-mark(x)` and `last-mark(x)` `STYLEREF` fields where the
+//!   paragraphs of the marks of `x` have a Word style of their own, which
+//!   Word's search of the page for the style's first or last paragraph,
+//!   else the last before the page, matches. The first section's first
+//!   page has its own (`titlePg`) where `page:first` gives it other ones,
+//!   and even pages theirs (`evenAndOddHeaders`) where the document is
+//!   two-sided or `page:left` gives them other ones; a two-sided document
+//!   mirrors its margins (`mirrorMargins`).
+//!
+//! What Word cannot express is left out and listed in the export report:
+//! a first or left-hand page's own size and margins (a section's pages
+//! share them), the `blank` master's `content` and padding to
+//! `page-count-multiple`, and a running mark no style picks out.
+//! Components' page furniture (`turn-over()`) is left out with a warning
+//! until components map it.
 
-use folio_core::db::{Build, Db};
+use ecow::EcoString;
+use folio_component::{Abs, Value};
 use folio_core::layout::PageMaster;
-use folio_core::style::Styled;
-use folio_ooxml::docx::PageSetup;
+use folio_core::style::{ComputedStyle, MasterStyle, Styled};
+use folio_core::text::TextBlock;
+use folio_ooxml::docx::{
+    Block, BuiltinStyle, Field, Inline, PageSetup, Paragraph, ParagraphFormat, ParagraphStyle, Run,
+    RunFormat, Section, SectionStart,
+};
+use folio_ooxml::provenance::ProvenanceId;
 
-use super::styles::twips;
-use super::warn_unsupported;
+use super::body::{Draft, Item};
+use super::styles::{self, Signature, StyleSource, twips};
+use super::{Cx, warn_unsupported};
 
-/// The page of the document's section: its master's size and margins.
-pub(super) fn page_setup(db: &dyn Db, build: Build<'_>, styled: &Styled) -> PageSetup {
+/// The page of the document's own master: its size and margins.
+pub(super) fn page_setup(styled: &Styled) -> PageSetup {
     let props = &*styled.properties;
-    let master = PageMaster::of(&styled.page, props);
-    // Another page, or headers and footers, which sections will carry. A
-    // master that only names the same page, such as the built-in `blank`
-    // one, changes nothing.
-    let furnished = |style: &folio_core::style::ComputedStyle| {
-        !matches!(
-            style.value(props, props.builtin("content")),
-            None | Some(folio_component::Value::None | folio_component::Value::Auto)
-        )
-    };
-    if styled.masters.iter().any(|m| {
-        PageMaster::of(&m.page, props) != master || furnished(&m.header) || furnished(&m.footer)
-    }) {
-        warn_unsupported(
-            db,
-            build,
-            "Word gets the document's own page master as its one section, without headers or \
-             footers, until page masters become sections",
-        );
-    }
+    let style = styled.master(None, false, false);
+    setup(&PageMaster::of(&style.page, props), style, styled)
+}
+
+/// The page of a master: its size and margins, with its header and footer
+/// centred in the top and bottom margins, as Folio sets them, for a line
+/// of their text.
+fn setup(master: &PageMaster, style: &MasterStyle, styled: &Styled) -> PageSetup {
+    let props = &*styled.properties;
     let body = master.body;
     let size = master.size;
     let bottom = size.height - body.origin.y - body.size.height;
     // Word's pages are 1 to 22 inches a side.
-    let side = |pt: folio_component::Abs| twips(pt).clamp(1_440, 31_680);
+    let side = |pt: Abs| twips(pt).clamp(1_440, 31_680);
+    let (top, bottom) = (twips(body.origin.y), twips(bottom));
+    // A line is about 1.2 times its font's size.
+    let line = |part: &ComputedStyle| match part.value(props, props.builtin("font-size")) {
+        Some(Value::Length(size)) => twips(*size * 1.2),
+        _ => 240,
+    };
+    let centred = |margin: u32, part: &ComputedStyle| margin.saturating_sub(line(part)) / 2;
     PageSetup {
         width: side(size.width),
         height: side(size.height),
-        top: twips(body.origin.y),
+        top,
         right: twips(master.far),
-        bottom: twips(bottom),
+        bottom,
         left: twips(body.origin.x),
+        header: centred(top, &style.header),
+        footer: centred(bottom, &style.footer),
     }
 }
+
+/// What the walk of the body records for sections: where masters change
+/// and which blocks may set running marks.
+#[derive(Debug)]
+pub(super) struct Tracker<'a> {
+    /// The styled document, whose masters give the page of the blocks
+    /// being written.
+    styled: &'a Styled,
+    /// The named masters of the blocks being written, outermost first.
+    stack: Vec<EcoString>,
+    /// From the draft at each index on: the master (`None` for the
+    /// document's own), and whether a section starts there on an odd or
+    /// even page.
+    changes: Vec<(usize, Option<EcoString>, Option<SectionStart>)>,
+    /// The blocks that may set running marks, with the draft of their
+    /// first paragraph of text.
+    marks: Vec<(&'a TextBlock, usize)>,
+    /// The index in the body of each draft's first block.
+    pub(super) block_of: Vec<usize>,
+}
+
+impl<'a> Tracker<'a> {
+    /// A tracker of the blocks of a styled document.
+    pub(super) fn new(styled: &'a Styled) -> Self {
+        Self {
+            styled,
+            stack: Vec::new(),
+            changes: Vec::new(),
+            marks: Vec::new(),
+            block_of: Vec::new(),
+        }
+    }
+}
+
+/// Makes the page of the master the blocks being written are on the one
+/// their content is measured by: its width between the margins.
+fn use_master(cx: &mut Cx<'_>) {
+    let styled = cx.sections.styled;
+    let name = cx.sections.stack.last().map(EcoString::as_str);
+    let style = styled.master(name, false, false);
+    let master = PageMaster::of(&style.page, &styled.properties);
+    cx.page = setup(&master, style, styled);
+    cx.width = master.body.size.width;
+}
+
+/// What [`enter`] did, for [`leave`].
+pub(super) struct Entered {
+    named: bool,
+    from: usize,
+}
+
+/// Notes a block that starts: the master it asks for, a page it starts
+/// on, and where its drafts begin.
+pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
+    let props = cx.props;
+    let from = cx.drafts.len();
+    let mut named = false;
+    match block.style.value(props, props.builtin("break-before")) {
+        Some(Value::Call(name, args)) if name.as_str() == "page" => {
+            if let Some(Value::Keyword(master)) = args.first() {
+                cx.sections.stack.push(master.as_str().into());
+                named = true;
+                let master = cx.sections.stack.last().cloned();
+                cx.sections.changes.push((from, master, None));
+                use_master(cx);
+            }
+        }
+        Some(Value::Keyword(k)) if matches!(k.as_str(), "odd-page" | "even-page") => {
+            let start = match k.as_str() {
+                "odd-page" => SectionStart::OddPage,
+                _ => SectionStart::EvenPage,
+            };
+            let master = cx.sections.stack.last().cloned();
+            cx.sections.changes.push((from, master, Some(start)));
+        }
+        _ => {}
+    }
+    Entered { named, from }
+}
+
+/// Notes a block that ends: the master after it, and the drafts of a
+/// block that may set a running mark.
+pub(super) fn leave<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, entered: Entered) {
+    let to = cx.drafts.len();
+    if entered.named {
+        cx.sections.stack.pop();
+        let master = cx.sections.stack.last().cloned();
+        cx.sections.changes.push((to, master, None));
+        use_master(cx);
+    }
+    if !cx.note_style && block.part.is_none() && sets_mark(cx, block) {
+        // Its first paragraph of text, as the core takes a mark's text
+        // from (SPEC §7.8): not a space or a picture before it.
+        let text = (entered.from..to).find(|&d| {
+            cx.drafts[d]
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Styled { .. } | Item::Inline(Inline::Run(_))))
+        });
+        if let Some(draft) = text {
+            cx.sections.marks.push((block, draft));
+        }
+    }
+}
+
+/// Whether a block sets a running mark (SPEC §7.8): `running-mark: true`,
+/// or `auto` on a heading or a section.
+fn sets_mark(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    match block
+        .style
+        .value(cx.props, cx.props.builtin("running-mark"))
+    {
+        Some(Value::Bool(sets)) => *sets,
+        _ => {
+            block.element.namespace.is_none()
+                && matches!(block.element.name.as_str(), "heading" | "section")
+        }
+    }
+}
+
+/// Whether `block` is an element `name` names in `first-mark(name)`: a
+/// built-in element by its name, a component's by its name, qualified or
+/// not.
+fn is_of(block: &TextBlock, name: &str) -> bool {
+    let element = &block.element;
+    element.name.as_str() == name
+        || element.namespace.as_ref().is_some_and(|ns| {
+            name.strip_prefix(ns.as_str())
+                .and_then(|r| r.strip_prefix('.'))
+                == Some(element.name.as_str())
+        })
+}
+
+/// The sections of the document, each from the index of its first draft,
+/// with its master's headers and footers, made once the body's drafts
+/// are; [`finish`] gives them their blocks once the body is made.
+pub(super) struct Made {
+    sections: Vec<Section>,
+    /// For each section, the furniture drafts of its headers' and its
+    /// footers' default, first and even kinds.
+    furniture: Vec<[Option<usize>; 6]>,
+    /// The first furniture draft: the body's drafts are those before it.
+    first_draft: usize,
+    /// The running marks' fields.
+    pending: Vec<Pending>,
+    pub(super) mirrored: bool,
+    pub(super) even_and_odd: bool,
+}
+
+/// One section before its headers and footers: the draft it starts at,
+/// its master and how it starts.
+struct Plan {
+    from: usize,
+    master: Option<EcoString>,
+    start: SectionStart,
+}
+
+/// Makes the sections from what the walk recorded, with their headers and
+/// footers, and lists what Word cannot express.
+pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
+    let props = &*styled.properties;
+    let plans = plans(&cx.sections.changes);
+    let refs = cx.refs.clone();
+
+    let value =
+        |style: &ComputedStyle, name: &str| style.value(props, props.builtin(name)).cloned();
+    let default = styled.master(None, false, false);
+    let mirrored =
+        matches!(value(&default.page, "sides"), Some(Value::Keyword(k)) if k.as_str() == "two");
+    let differs = |a: &ComputedStyle, b: &ComputedStyle| {
+        value(a, "content") != value(b, "content")
+            || styles::run_format(props, a, &refs) != styles::run_format(props, b, &refs)
+            || styles::paragraph_format(props, a) != styles::paragraph_format(props, b)
+    };
+    let even_and_odd = mirrored
+        || plans.iter().any(|plan| {
+            let name = plan.master.as_deref();
+            let (right, left) = (
+                styled.master(name, false, false),
+                styled.master(name, false, true),
+            );
+            differs(&right.header, &left.header) || differs(&right.footer, &left.footer)
+        });
+
+    let first_draft = cx.drafts.len();
+    let mut pending = Vec::new();
+    let mut furnished = Vec::with_capacity(plans.len());
+    // The masters whose pages have been checked, so that what is left out
+    // of each is reported once.
+    let mut checked: Vec<Option<EcoString>> = Vec::new();
+    let mut sections = Vec::with_capacity(plans.len());
+    for (index, plan) in plans.iter().enumerate() {
+        let name = plan.master.as_deref();
+        let right = styled.master(name, false, false);
+        let left = styled.master(name, false, true);
+        let first = styled.master(name, true, false);
+        let master = PageMaster::of(&right.page, props);
+        // `page:first` is the build's first page: the first section's.
+        let title_page = index == 0
+            && (differs(&first.header, &right.header) || differs(&first.footer, &right.footer));
+        let label = |prefix: &str| match name {
+            Some(name) => format!("page.{name}{prefix}"),
+            None => format!("page{prefix}"),
+        };
+        if index == 0 && PageMaster::of(&first.page, props) != master {
+            omit_page(cx, &first.page, &right.page, props, &label(":first"));
+        }
+        // A left-hand page is the right-hand one mirrored where the
+        // document is two-sided, and the same where it is not.
+        if !checked.contains(&plan.master) {
+            checked.push(plan.master.clone());
+            if PageMaster::of(&left.page, props) != master {
+                omit_page(cx, &left.page, &right.page, props, &label(":left"));
+            }
+            // Word mirrors the margins of every section or of none.
+            if value(&right.page, "sides") != value(&default.page, "sides") {
+                omit(cx, "sides", &label(""));
+            }
+        }
+        let mut section = Section {
+            page: setup(&master, right, styled),
+            start: plan.start,
+            title_page,
+            ..Section::default()
+        };
+        // The cached result of a page number: an odd page's for odd pages
+        // and the first, an even page's for even pages. Word updates it as
+        // it lays pages out.
+        let numbers = [1, 1, 2];
+        let mut drafts = [None; 6];
+        for (at, part) in [(0, "header"), (3, "footer")] {
+            let of = |m: &MasterStyle| match part {
+                "header" => m.header.clone(),
+                _ => m.footer.clone(),
+            };
+            drafts[at] = furniture(cx, part, &of(right), numbers[0], &mut pending);
+            if title_page {
+                drafts[at + 1] = furniture(cx, part, &of(first), numbers[1], &mut pending);
+            }
+            if even_and_odd {
+                drafts[at + 2] = furniture(cx, part, &of(left), numbers[2], &mut pending);
+            }
+        }
+        furnished.push(drafts);
+        section.from = plan.from;
+        sections.push(section);
+    }
+
+    // The pages of the `blank` master are Word's own blank pages.
+    let blank = styled.master(Some("blank"), false, false);
+    let multiple =
+        matches!(value(&default.page, "page-count-multiple"), Some(Value::Int(n)) if n > 1);
+    let breaks = plans.iter().any(|p| p.start != SectionStart::NextPage);
+    if multiple {
+        omit(cx, "page-count-multiple", "page");
+    }
+    if (multiple || breaks)
+        && !matches!(
+            value(&blank.page, "content"),
+            None | Some(Value::None | Value::Auto)
+        )
+    {
+        omit(cx, "content", "page.blank");
+    }
+    if multiple || breaks {
+        let (default, left) = (
+            styled.master(None, false, false),
+            styled.master(None, false, true),
+        );
+        for (part, mine, others) in [
+            (
+                "page.blank header",
+                &blank.header,
+                [&default.header, &left.header],
+            ),
+            (
+                "page.blank footer",
+                &blank.footer,
+                [&default.footer, &left.footer],
+            ),
+        ] {
+            if others.iter().any(|other| differs(mine, other)) {
+                omit(cx, "content", part);
+            }
+        }
+    }
+    Made {
+        sections,
+        furniture: furnished,
+        first_draft,
+        pending,
+        mirrored,
+        even_and_odd,
+    }
+}
+
+/// The sections of the drafts: one from the first draft, and another
+/// wherever the master changes or a page is asked for. Consecutive
+/// blocks of one master share a section.
+fn plans(changes: &[(usize, Option<EcoString>, Option<SectionStart>)]) -> Vec<Plan> {
+    let mut plans = vec![Plan {
+        from: 0,
+        master: None,
+        start: SectionStart::NextPage,
+    }];
+    for (from, master, start) in changes {
+        let last = plans.last_mut().expect("there is a first section");
+        if last.from == *from {
+            // No draft is on the section before: it is this one.
+            last.master = master.clone();
+            if let Some(start) = start {
+                last.start = *start;
+            }
+            // A section that only continues the one before it is not one.
+            let n = plans.len();
+            if n > 1
+                && plans[n - 1].start == SectionStart::NextPage
+                && plans[n - 2].master == plans[n - 1].master
+            {
+                plans.pop();
+            }
+        } else if *master != last.master || start.is_some() {
+            plans.push(Plan {
+                from: *from,
+                master: master.clone(),
+                start: start.unwrap_or_default(),
+            });
+        }
+    }
+    plans
+}
+
+/// Gives the made sections their first blocks in the body, from the
+/// drafts they start at, and their headers and footers: the furniture's
+/// paragraphs, which the style mapping styled with the body's and which
+/// are taken off the body's end, with the running marks' fields made from
+/// the body's styles.
+pub(super) fn finish(
+    cx: &mut Cx<'_>,
+    made: Made,
+    body: &mut Vec<Block>,
+    styles: &[ParagraphStyle],
+) -> Vec<Section> {
+    let blocks = cx.sections.block_of.clone();
+    let start = blocks.get(made.first_draft).copied().unwrap_or(body.len());
+    let mut furniture: Vec<Paragraph> = body
+        .split_off(start.min(body.len()))
+        .iter()
+        .map(|b| paragraph_of(b).clone())
+        .collect();
+    let at = |draft: usize| blocks.get(draft).map(|&b| b - start);
+    for mark in &made.pending {
+        let field = style_ref(cx, body, styles, &mark.name, mark.last);
+        let Some(paragraph) = at(mark.draft).and_then(|i| furniture.get_mut(i)) else {
+            continue;
+        };
+        match field {
+            Some(field) => paragraph.content[mark.inline] = Inline::Field(field),
+            None => omit(cx, mark.function, &mark.element),
+        }
+    }
+    // A mark that could not be made is left out.
+    for paragraph in &mut furniture {
+        paragraph
+            .content
+            .retain(|i| !matches!(i, Inline::Field(f) if f.instruction.is_empty()));
+        tidy(&mut paragraph.content);
+    }
+    let paragraphs = |draft: Option<usize>| -> Vec<Paragraph> {
+        draft
+            .and_then(at)
+            .and_then(|i| furniture.get(i))
+            .filter(|p| !p.content.is_empty())
+            .cloned()
+            .into_iter()
+            .collect()
+    };
+    let end = body.len();
+    made.sections
+        .into_iter()
+        .zip(made.furniture)
+        .map(|(mut section, drafts)| {
+            section.from = match blocks.get(section.from) {
+                Some(&block) if section.from < made.first_draft => block,
+                // After the body's last draft: at its end.
+                _ => end,
+            };
+            for (set, at) in [(&mut section.headers, 0), (&mut section.footers, 3)] {
+                set.default = paragraphs(drafts[at]);
+                set.first = paragraphs(drafts[at + 1]);
+                set.even = paragraphs(drafts[at + 2]);
+            }
+            section
+        })
+        .collect()
+}
+
+/// Lists in the export report the properties of `page` that differ from
+/// `base`'s and that a section cannot give some of its pages alone.
+fn omit_page(
+    cx: &mut Cx<'_>,
+    page: &ComputedStyle,
+    base: &ComputedStyle,
+    props: &folio_core::style::Properties,
+    element: &str,
+) {
+    for property in [
+        "page-size",
+        "margin-top",
+        "margin-bottom",
+        "margin-inner",
+        "margin-outer",
+    ] {
+        let id = props.builtin(property);
+        if page.value(props, id) != base.value(props, id) {
+            omit(cx, property, element);
+        }
+    }
+}
+
+/// Lists a property left out of the document in the export report.
+fn omit(cx: &mut Cx<'_>, property: &str, element: &str) {
+    cx.omitted.push(folio_ooxml::docx::Omitted {
+        property: property.to_owned(),
+        element: element.to_owned(),
+        at: None,
+    });
+}
+
+/// A running mark's field, made once the body's styles are.
+struct Pending {
+    /// The draft of the furniture paragraph and the index of the field in
+    /// it.
+    draft: usize,
+    inline: usize,
+    /// The element whose marks it prints, and whether the last.
+    name: EcoString,
+    last: bool,
+    /// `first-mark` or `last-mark`, and the part it is in, for the report.
+    function: &'static str,
+    element: String,
+}
+
+/// The draft of a header or footer of style `style`: its `content` as
+/// text and fields, as a paragraph that the style mapping gives the style
+/// `Header` or `Footer` (`Header 2` … based on it for another look).
+/// `None` where it prints nothing. Furniture of the same content and look
+/// is one draft.
+fn furniture(
+    cx: &mut Cx<'_>,
+    part: &'static str,
+    style: &ComputedStyle,
+    page: u32,
+    pending: &mut Vec<Pending>,
+) -> Option<usize> {
+    let props = cx.props;
+    let value = style.value(props, props.builtin("content"))?;
+    let pieces = match value {
+        Value::None | Value::Auto => return None,
+        Value::Array(items) => items.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    let run = styles::run_format(props, style, &cx.refs);
+    let paragraph = styles::paragraph_format(props, style);
+    let key = (part, value.clone(), run.clone(), paragraph.clone(), page);
+    if let Some((_, draft)) = cx.furniture_looks.iter().find(|(k, _)| *k == key) {
+        return *draft;
+    }
+    let root = &cx.collected.root;
+    let provenance = cx.id(root.span, root.location);
+    let element = format!("page {part}");
+    let mut content: Vec<Inline> = Vec::new();
+    let mut marks = Vec::new();
+    for piece in pieces {
+        match piece {
+            Value::Str(text) => content.push(Inline::Run(Run::new(text, provenance))),
+            Value::Call(name, args) => match name.as_str() {
+                "page-number" => content.push(Inline::Field(Field {
+                    instruction: "PAGE".into(),
+                    result: page.to_string(),
+                    format: RunFormat::default(),
+                    provenance,
+                })),
+                which @ ("first-mark" | "last-mark") => {
+                    let function = if which == "first-mark" {
+                        "first-mark"
+                    } else {
+                        "last-mark"
+                    };
+                    let target = match args.first() {
+                        Some(Value::Keyword(name)) => Some(EcoString::from(name.as_str())),
+                        Some(Value::Str(name)) => Some(name.clone()),
+                        _ => None,
+                    };
+                    match target {
+                        Some(name) => {
+                            marks.push((content.len(), name, function));
+                            // Its instruction and result once the styles
+                            // are made.
+                            content.push(Inline::Field(Field {
+                                instruction: String::new(),
+                                result: String::new(),
+                                format: RunFormat::default(),
+                                provenance,
+                            }));
+                        }
+                        None => omit(cx, function, &element),
+                    }
+                }
+                function => {
+                    omit(cx, function, &element);
+                    if cx.warned.insert("furniture") {
+                        warn_unsupported(
+                            cx.db,
+                            cx.build,
+                            "Word leaves out the page furniture of components, such as \
+                             `turn-over()`, until components map it",
+                        );
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+    let draft = (!tidy(&mut content)).then(|| {
+        // The marks' places, after tidying, which keeps every field, in
+        // order.
+        let draft = cx.drafts.len();
+        let placeholders = (0..content.len())
+            .filter(|&i| matches!(&content[i], Inline::Field(f) if f.instruction.is_empty()));
+        for (inline, (_, name, function)) in placeholders.zip(marks) {
+            pending.push(Pending {
+                draft,
+                inline,
+                name,
+                last: function == "last-mark",
+                function,
+                element: element.clone(),
+            });
+        }
+        let signature = Signature::new(&run, &paragraph, &cx.defaults);
+        let base = match part {
+            "header" => "Header",
+            _ => "Footer",
+        };
+        let id = cx
+            .styles
+            .paragraph(StyleSource::Named(base.into()), signature, 0, None);
+        cx.drafts.push(Draft {
+            style: id,
+            format: ParagraphFormat::default(),
+            items: content.into_iter().map(Item::Inline).collect(),
+        });
+        draft
+    });
+    cx.furniture_looks.push((key, draft));
+    draft
+}
+
+/// Trims furniture as Folio prints it, where text beside a function that
+/// prints nothing is not printed at the edge of the line, and drops empty
+/// runs. Whether nothing is left.
+fn tidy(content: &mut Vec<Inline>) -> bool {
+    if let Some(Inline::Run(run)) = content.first_mut() {
+        run.text = run.text.trim_start().to_owned();
+    }
+    if let Some(Inline::Run(run)) = content.last_mut() {
+        run.text = run.text.trim_end().to_owned();
+    }
+    content.retain(|inline| !matches!(inline, Inline::Run(run) if run.text.is_empty()));
+    content.is_empty()
+}
+
+/// The paragraph of a block of the body; a table's is an empty paragraph
+/// in `Normal`, which is no running mark's.
+fn paragraph_of(block: &Block) -> &Paragraph {
+    static TABLE: std::sync::LazyLock<Paragraph> = std::sync::LazyLock::new(Paragraph::default);
+    match block {
+        Block::Paragraph(paragraph) => paragraph,
+        Block::Table(_) => &TABLE,
+    }
+}
+
+/// The `STYLEREF` field that prints the first or last running mark of
+/// element `name` on the page: where the first paragraphs of the blocks
+/// that set its marks share a style that no other paragraph of the body
+/// has. `None` where they do not, or no block sets one.
+fn style_ref(
+    cx: &Cx<'_>,
+    body: &[Block],
+    styles: &[ParagraphStyle],
+    name: &str,
+    last: bool,
+) -> Option<Field> {
+    let blocks = &cx.sections.block_of;
+    let firsts: Vec<usize> = cx
+        .sections
+        .marks
+        .iter()
+        .filter(|(block, ..)| is_of(block, name))
+        .filter_map(|(_, draft)| blocks.get(*draft).copied())
+        .filter(|&b| b < body.len())
+        .collect();
+    let first = paragraph_of(&body[*firsts.first()?]);
+    let style = &first.style;
+    // Body text is never a mark's alone.
+    if style == "Normal"
+        || firsts
+            .iter()
+            .any(|&b| paragraph_of(&body[b]).style != *style)
+    {
+        return None;
+    }
+    let only_marks = body
+        .iter()
+        .enumerate()
+        .all(|(i, b)| paragraph_of(b).style != *style || firsts.contains(&i));
+    if !only_marks {
+        return None;
+    }
+    let style_name = styles
+        .iter()
+        .find(|s| s.id == *style)
+        .map(|s| s.name.clone())
+        .or_else(|| BuiltinStyle::from_id(style).map(BuiltinStyle::name))
+        // A field's argument cannot hold a quotation mark, and a
+        // backslash in it escapes what follows.
+        .filter(|name| !name.contains(['"', '\\']))?;
+    // The first mark's text, which Word shows until it updates the field.
+    let mut result = String::new();
+    let mut provenance: Option<ProvenanceId> = None;
+    for inline in &first.content {
+        if let Inline::Run(run) = inline {
+            result.push_str(&run.text);
+            provenance.get_or_insert(run.provenance);
+        }
+    }
+    let switch = if last { " \\l" } else { "" };
+    Some(Field {
+        instruction: format!("STYLEREF \"{style_name}\"{switch}"),
+        result: result.trim().to_owned(),
+        format: RunFormat::default(),
+        provenance: provenance?,
+    })
+}
+
+/// The furniture drafts made so far, by their content, look and page
+/// number: each its draft, or `None` where it prints nothing.
+pub(super) type Looks = Vec<(
+    (&'static str, Value, RunFormat, ParagraphFormat, u32),
+    Option<usize>,
+)>;

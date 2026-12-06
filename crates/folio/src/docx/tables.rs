@@ -570,7 +570,12 @@ pub(super) fn assemble(
 ) -> (Vec<Block>, Vec<TableStyle>) {
     let drafts = std::mem::take(&mut cx.tables.drafts);
     if drafts.is_empty() {
-        return (made.into_iter().flat_map(|(_, b)| b).collect(), Vec::new());
+        let mut body = Vec::new();
+        for (_, blocks) in made {
+            cx.sections.block_of.push(body.len());
+            body.extend(blocks);
+        }
+        return (body, Vec::new());
     }
     // The styles: one per name and look, numbered where looks differ,
     // their ids and names clear of the paragraph styles' and Word's.
@@ -636,11 +641,19 @@ pub(super) fn assemble(
         .collect();
     let mut made: Vec<Option<Vec<Block>>> = made.into_iter().map(|(_, b)| Some(b)).collect();
     let mut tables = drafts;
-    let mut body = blocks(0..made.len(), &mut made, &mut tables, &ids, &marks);
-    // A document ends with a paragraph, as Word keeps one after a table.
-    if matches!(body.last(), Some(Block::Table(_))) {
-        body.push(Block::Paragraph(Paragraph::default()));
-    }
+    let mut block_of = vec![0; made.len()];
+    let body = blocks(
+        0..made.len(),
+        &mut made,
+        &mut tables,
+        &ids,
+        &marks,
+        &mut Placed {
+            block_of: &mut block_of,
+            table: None,
+        },
+    );
+    cx.sections.block_of = block_of;
     (body, styles)
 }
 
@@ -657,6 +670,15 @@ fn style(id: &str, name: &str, default: bool, look: &Look) -> TableStyle {
     }
 }
 
+/// Where the drafts' blocks stand in the body: the index of each draft's
+/// first block, or of the table it is in (SPEC §11.2's sections start at
+/// blocks of the body).
+struct Placed<'p> {
+    block_of: &'p mut [usize],
+    /// The index of the body's table the drafts being placed are in.
+    table: Option<usize>,
+}
+
 /// The blocks of a range of drafts: tables in place of their marks, and
 /// an empty paragraph between two tables, which Word would join.
 fn blocks(
@@ -665,15 +687,26 @@ fn blocks(
     tables: &mut [Option<TableDraft>],
     ids: &[String],
     marks: &HashMap<usize, usize>,
+    placed: &mut Placed<'_>,
 ) -> Vec<Block> {
     let mut out: Vec<Block> = Vec::new();
     let mut i = range.start;
     while i < range.end {
         let Some(draft) = marks.get(&i).and_then(|&k| Some((k, tables[k].take()?))) else {
+            placed.block_of[i] = placed.table.unwrap_or(out.len());
             out.extend(made[i].take().unwrap_or_default());
             i += 1;
             continue;
         };
+        if matches!(out.last(), Some(Block::Table(_))) {
+            out.push(Block::Paragraph(Paragraph::default()));
+        }
+        let outer = placed.table;
+        let at = outer.unwrap_or(out.len());
+        placed.table = Some(at);
+        for slot in &mut placed.block_of[i..draft.1.end.max(i + 1)] {
+            *slot = at;
+        }
         let (k, draft) = draft;
         let rows = draft
             .rows
@@ -690,14 +723,12 @@ fn blocks(
                         merge: cell.merge,
                         width: cell.width,
                         format: cell.format,
-                        content: blocks(cell.content, made, tables, ids, marks),
+                        content: blocks(cell.content, made, tables, ids, marks, placed),
                     })
                     .collect(),
             })
             .collect();
-        if matches!(out.last(), Some(Block::Table(_))) {
-            out.push(Block::Paragraph(Paragraph::default()));
-        }
+        placed.table = outer;
         out.push(Block::Table(Table {
             style: ids[k].clone(),
             columns: draft.columns,

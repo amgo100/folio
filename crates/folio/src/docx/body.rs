@@ -82,9 +82,11 @@ const RULE: Border = Border {
 impl<'a> Cx<'a> {
     /// Writes a block and what it holds.
     pub(super) fn block(&mut self, block: &'a TextBlock) {
+        let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         self.block_inner(block);
         self.enclosing.pop();
+        super::sections::leave(self, block, entered);
     }
 
     fn block_inner(&mut self, block: &'a TextBlock) {
