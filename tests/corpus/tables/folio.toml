@@ -4,3 +4,7 @@ edition = "2027"
 compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/tables.fsty"]
+
+# The results as a PDF and as a Word document with real tables (SPEC §11.2).
+[variants.results]
+targets = ["pdf", "docx"]

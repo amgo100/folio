@@ -649,10 +649,13 @@ fn tidy(content: &mut Vec<Inline>) -> bool {
     content.is_empty()
 }
 
-/// The paragraph of a block of the body.
+/// The paragraph of a block of the body; a table's is an empty paragraph
+/// in `Normal`, which is no running mark's.
 fn paragraph_of(block: &Block) -> &Paragraph {
+    static TABLE: std::sync::LazyLock<Paragraph> = std::sync::LazyLock::new(Paragraph::default);
     match block {
         Block::Paragraph(paragraph) => paragraph,
+        Block::Table(_) => &TABLE,
     }
 }
 

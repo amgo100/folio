@@ -79,271 +79,607 @@
         <w:t xml:space="preserve">A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second. A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second. A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second.</w:t>
       </w:r>
     </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">Run</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">Frequency</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">Speed</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">Wavelength</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">Kind</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">Medium</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">1</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">100 Hz</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">340 m/s</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">3.400 m</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">transverse</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">string</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">2</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">200 Hz</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">340 m/s</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">1.700 m</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">longitudinal</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">string</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">3</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">250 Hz</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">330 m/s</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">1.320 m</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">transverse</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">spring</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">4</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">300 Hz</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">343 m/s</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">1.143 m</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">longitudinal</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">string</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">5</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">400 Hz</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">341 m/s</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">0.853 m</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">transverse</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">string</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">6</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">500 Hz</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">339 m/s</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">0.678 m</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">longitudinal</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">spring</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">7</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">650 Hz</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">342 m/s</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">0.526 m</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">transverse</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">string</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">8</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">800 Hz</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">340 m/s</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">0.425 m</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">longitudinal</w:t>
-      </w:r>
-    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblStyle w:val="grid"/>
+        <w:tblW w:type="dxa" w:w="9866"/>
+        <w:tblLook w:firstColumn="0" w:firstRow="1" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0620"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="526"/>
+        <w:gridCol w:w="1165"/>
+        <w:gridCol w:w="1165"/>
+        <w:gridCol w:w="1165"/>
+        <w:gridCol w:w="1165"/>
+        <w:gridCol w:w="4680"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+          <w:tblHeader/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="526"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Run</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Frequency</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Speed</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Wavelength</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Kind</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="4680"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Medium</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="526"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">1</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">100 Hz</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">340 m/s</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">3.400 m</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">transverse</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="4680"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">string</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="526"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">2</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">200 Hz</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">340 m/s</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">1.700 m</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">longitudinal</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="4680"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">string</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="526"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">3</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">250 Hz</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">330 m/s</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">1.320 m</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">transverse</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="4680"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">spring</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="526"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">4</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">300 Hz</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">343 m/s</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">1.143 m</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">longitudinal</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="4680"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">string</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="526"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">5</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">400 Hz</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">341 m/s</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">0.853 m</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">transverse</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="4680"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">string</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="526"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">6</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">500 Hz</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">339 m/s</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">0.678 m</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">longitudinal</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="4680"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">spring</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="526"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">7</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">650 Hz</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">342 m/s</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">0.526 m</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">transverse</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="4680"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">string</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="526"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">8</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">800 Hz</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">340 m/s</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">0.425 m</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="1165"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">longitudinal</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="4680"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">string</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
     <w:p>
       <w:pPr>
         <w:sectPr>
@@ -356,9 +692,6 @@
           <w:pgMar w:bottom="794" w:footer="301" w:gutter="0" w:header="301" w:left="1247" w:right="794" w:top="794"/>
         </w:sectPr>
       </w:pPr>
-      <w:r>
-        <w:t xml:space="preserve">string</w:t>
-      </w:r>
     </w:p>
     <w:p>
       <w:pPr>
@@ -530,6 +863,60 @@
       <w:sz w:val="16"/>
       <w:szCs w:val="16"/>
     </w:rPr>
+  </w:style>
+  <w:style w:default="1" w:styleId="FolioTable" w:type="table">
+    <w:name w:val="Folio Table"/>
+    <w:uiPriority w:val="59"/>
+    <w:tblPr>
+      <w:tblBorders>
+        <w:top w:color="000000" w:space="0" w:sz="6" w:val="single"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:color="000000" w:space="0" w:sz="6" w:val="single"/>
+        <w:right w:val="nil"/>
+        <w:insideH w:val="nil"/>
+        <w:insideV w:val="nil"/>
+      </w:tblBorders>
+      <w:tblCellMar>
+        <w:top w:type="dxa" w:w="50"/>
+        <w:left w:type="dxa" w:w="100"/>
+        <w:bottom w:type="dxa" w:w="50"/>
+        <w:right w:type="dxa" w:w="100"/>
+      </w:tblCellMar>
+    </w:tblPr>
+    <w:tblStylePr w:type="firstRow">
+      <w:tcPr>
+        <w:tcBorders>
+          <w:bottom w:color="000000" w:space="0" w:sz="3" w:val="single"/>
+        </w:tcBorders>
+      </w:tcPr>
+    </w:tblStylePr>
+  </w:style>
+  <w:style w:styleId="grid" w:type="table">
+    <w:name w:val="grid"/>
+    <w:uiPriority w:val="59"/>
+    <w:tblPr>
+      <w:tblBorders>
+        <w:top w:color="000000" w:space="0" w:sz="6" w:val="single"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:color="000000" w:space="0" w:sz="6" w:val="single"/>
+        <w:right w:val="nil"/>
+        <w:insideH w:color="808080" w:space="0" w:sz="3" w:val="single"/>
+        <w:insideV w:val="nil"/>
+      </w:tblBorders>
+      <w:tblCellMar>
+        <w:top w:type="dxa" w:w="40"/>
+        <w:left w:type="dxa" w:w="80"/>
+        <w:bottom w:type="dxa" w:w="40"/>
+        <w:right w:type="dxa" w:w="80"/>
+      </w:tblCellMar>
+    </w:tblPr>
+    <w:tblStylePr w:type="firstRow">
+      <w:tcPr>
+        <w:tcBorders>
+          <w:bottom w:color="000000" w:space="0" w:sz="3" w:val="single"/>
+        </w:tcBorders>
+      </w:tcPr>
+    </w:tblStylePr>
   </w:style>
 </w:styles>
 == word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)

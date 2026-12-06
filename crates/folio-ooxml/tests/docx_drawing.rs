@@ -10,7 +10,7 @@ use folio_ooxml::content::{EMU_PER_PT, Picture};
 use folio_ooxml::docx::drawing::{
     Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
 };
-use folio_ooxml::docx::{Docx, Inline, Paragraph, Run};
+use folio_ooxml::docx::{Block, Docx, Inline, Paragraph, Run};
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::{Emitted, ProvenanceId};
 
@@ -49,8 +49,8 @@ fn run(text: &str, provenance: u32) -> Inline {
 fn docx() -> Docx {
     let figure = Anchored {
         content: Floated::TextBox(vec![
-            paragraph(vec![Inline::Picture(picture("A ramp", 2))]),
-            paragraph(vec![run("Figure 1: Forces on a ramp", 3)]),
+            Block::Paragraph(paragraph(vec![Inline::Picture(picture("A ramp", 2))])),
+            Block::Paragraph(paragraph(vec![run("Figure 1: Forces on a ramp", 3)])),
         ]),
         width: 400 * EMU_PER_PT,
         height: 120 * EMU_PER_PT,
@@ -198,7 +198,7 @@ fn styles_only_text_boxes_name_are_written() {
         ..Paragraph::new(folio_ooxml::docx::BuiltinStyle::Heading(2))
     };
     let boxed = Anchored {
-        content: Floated::TextBox(vec![caption]),
+        content: Floated::TextBox(vec![Block::Paragraph(caption)]),
         width: 100 * EMU_PER_PT,
         height: 20 * EMU_PER_PT,
         horizontal: Position::Offset(Relative::Margin, 0),

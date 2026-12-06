@@ -405,3 +405,18 @@ fn the_same_document_gives_the_same_bytes() {
         .unwrap();
     assert_eq!(a, b);
 }
+
+#[test]
+fn a_float_holds_its_table() {
+    let text = "Before the table.\n\n\
+                #figure(class: \"top\")[#grid(column-tracks: (1fr, 1fr), header-rows: 1)[\n\
+                | Quantity | Unit |\n|---|---|\n| mass | kilogram |\n]][Units]\n\n\
+                After the table.\n";
+    let (xml, _) = compile(&world("figure.top { placement: top; }\n", text));
+    let anchor = &xml[xml.find("<wp:anchor ").expect(&xml)..xml.find("</wp:anchor>").unwrap()];
+    // The table is in the text box, not in the body.
+    assert!(anchor.contains("<w:tbl>"), "{anchor}");
+    assert!(runs(anchor).contains("kilogram"));
+    assert_eq!(xml.matches("<w:tbl>").count(), 1, "{xml}");
+    assert!(runs(anchor).contains("Units"));
+}

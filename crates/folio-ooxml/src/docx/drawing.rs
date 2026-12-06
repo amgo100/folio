@@ -14,7 +14,7 @@ use crate::opc::{Error, Package, PartId};
 use crate::provenance::{Emitted, ProvenanceId, ProvenanceLog};
 use crate::xml::XmlWriter;
 
-use super::body::{Inline, Paragraph, write_paragraph_props, write_run};
+use super::body::{Block, Inline, Paragraph, paragraphs, write_paragraph_props, write_run};
 use super::fields::write_field;
 
 /// The namespace of Word 2010's shapes (`wps:`), which text boxes are.
@@ -55,9 +55,9 @@ pub struct Anchored {
 pub enum Floated {
     /// A picture, at the drawing's size.
     Picture(Picture),
-    /// A text box of paragraphs, without a border, fill or inner margins,
+    /// A text box of blocks, without a border, fill or inner margins,
     /// which grows to fit them. Its paragraphs hold no anchored drawings.
-    TextBox(Vec<Paragraph>),
+    TextBox(Vec<Block>),
 }
 
 /// A position along one axis of the page.
@@ -492,7 +492,7 @@ pub(crate) fn write_anchored(
             w.end("w:r");
             parts.picture_logged(picture);
         }
-        Floated::TextBox(paragraphs) => {
+        Floated::TextBox(blocks) => {
             let mut written = Ok(());
             w.start("w:r", &[]);
             w.start("mc:AlternateContent", &[]);
@@ -500,9 +500,9 @@ pub(crate) fn write_anchored(
             w.start("w:drawing", &[]);
             write_anchor(w, &frame, id, |w| {
                 write_text_box_graphic(w, anchored.width, anchored.height, |w| {
-                    for paragraph in paragraphs {
+                    for block in blocks {
                         if written.is_ok() {
-                            written = write_boxed_paragraph(w, paragraph, parts);
+                            written = write_boxed_block(w, block, parts);
                         }
                     }
                 })
@@ -518,19 +518,26 @@ pub(crate) fn write_anchored(
 }
 
 /// The styles of the paragraphs of the text boxes anchored in a
-/// paragraph, in order.
-pub(crate) fn boxed_styles(paragraph: &Paragraph) -> impl Iterator<Item = &String> {
-    paragraph
-        .content
-        .iter()
-        .filter_map(|inline| match inline {
-            Inline::Anchored(anchored) => match &anchored.content {
-                Floated::TextBox(paragraphs) => Some(paragraphs.iter().map(|p| &p.style)),
-                Floated::Picture(_) => None,
-            },
-            _ => None,
-        })
-        .flatten()
+/// paragraph, in order, those of their tables' cells included.
+pub(crate) fn boxed_styles(paragraph: &Paragraph) -> Vec<&String> {
+    let mut out = Vec::new();
+    for inline in &paragraph.content {
+        if let Inline::Anchored(anchored) = inline
+            && let Floated::TextBox(blocks) = &anchored.content
+        {
+            out.extend(paragraphs(blocks).into_iter().map(|p| &p.style));
+        }
+    }
+    out
+}
+
+/// Writes a block of a text box: a paragraph, or a table and the blocks
+/// of its cells.
+fn write_boxed_block(w: &mut XmlWriter, block: &Block, parts: &mut Parts<'_>) -> Result<(), Error> {
+    match block {
+        Block::Paragraph(paragraph) => write_boxed_paragraph(w, paragraph, parts),
+        Block::Table(table) => table.write(w, &mut |w, block| write_boxed_block(w, block, parts)),
+    }
 }
 
 /// Writes a paragraph of a text box: its runs, fields and inline

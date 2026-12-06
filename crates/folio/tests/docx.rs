@@ -188,12 +188,6 @@ fn later_parts_fall_back_with_a_warning() {
             .any(|m| m.starts_with("Word gets footnotes as paragraphs")),
         "{messages:?}"
     );
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.starts_with("Word gets a table's cells as paragraphs")),
-        "{messages:?}"
-    );
     let document = part(&parts, "word/document.xml");
     // The footnote after its paragraph, in Word's footnote style.
     let note = document

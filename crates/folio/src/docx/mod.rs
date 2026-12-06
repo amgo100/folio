@@ -14,6 +14,9 @@
 //!   Word's headings and title restyled as Folio's stylesheets make them),
 //!   and the theme's fonts and colours from the document's fonts and
 //!   `@export theme`.
+//! - **Tables** ([`tables`]): grids as Word tables in named table
+//!   styles, their columns as wide as Folio's layout makes them and their
+//!   header rows repeated.
 //! - **Pictures** ([`drawing`]): images in the line; drawings, display
 //!   formulas and pictures of fallbacks as Folio lays them out, SVG with a
 //!   PNG fallback (SPEC §9.4).
@@ -30,9 +33,9 @@
 //!
 //! What later parts of M5 map is written in a simple form that opens in
 //! Word, with a warning: lists' markers as text ([`numbering`], #107),
-//! references as their text ([`fields`], #108), grids' cells as
-//! paragraphs ([`tables`], #981), footnotes after the paragraph of
-//! their anchor ([`notes`], #110), and render templates as the text of their pieces ([`templates`], #983).
+//! references as their text ([`fields`], #108), footnotes after the
+//! paragraph of their anchor ([`notes`], #110), and render templates as
+//! the text of their pieces ([`templates`], #983).
 
 mod body;
 mod drawing;
@@ -176,11 +179,12 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         direct: Vec::new(),
         depth: 0,
         note_style: false,
+        tables: tables::Tables::default(),
     };
     cx.block(&collected.root);
 
     let made = sections::make(&mut cx, styled);
-    let (mut body, exported, styles) = body::finish(&mut cx);
+    let (mut body, exported, styles, table_styles) = body::finish(&mut cx);
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
     let sections = sections::finish(&mut cx, made, &mut body, &styles);
     let (title, subject) = crate::pipeline::doc_metadata(db, build);
@@ -193,6 +197,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         even_and_odd,
         defaults: cx.defaults.clone(),
         styles,
+        table_styles,
         body,
         metadata: folio_ooxml::deck::Metadata {
             title: title.map(|t| t.to_string()),
@@ -508,6 +513,8 @@ struct Cx<'a> {
     depth: u8,
     /// Whether the blocks being written are a footnote's.
     note_style: bool,
+    /// The tables written so far.
+    tables: tables::Tables,
 }
 
 impl Cx<'_> {
