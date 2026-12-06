@@ -185,8 +185,9 @@ fn rule(value: &Value) -> Option<Line> {
 pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
+    let style = cx.table_mark();
     cx.drafts.push(Draft {
-        style: "Normal".into(),
+        style,
         format: Default::default(),
         items: vec![Item::Table(index)],
     });
@@ -319,7 +320,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     );
     let mut rows_out = Vec::with_capacity(rows);
     let mut header_rule_direct = false;
-    let (width, depth) = (cx.width, cx.depth);
+    let (width, depth, around) = (cx.width, cx.depth, cx.cell);
+    // The blocks outside a cell give its paragraphs no spaces or keeps.
+    cx.cell = cx.enclosing.len();
     for (r, owners) in owner.iter().enumerate() {
         let mut row = RowDraft {
             header: r < header_rows,
@@ -433,6 +436,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         }
         rows_out.push(row);
     }
+    cx.cell = around;
     // The rule below the last of several header rows is the grid's,
     // formatted directly on that row's cells.
     if header_rule_direct {
@@ -698,6 +702,9 @@ fn blocks(
             i += 1;
             continue;
         };
+        // The paragraph that starts a page before the table, if any.
+        let first = placed.table.unwrap_or(out.len());
+        out.extend(made[i].take().unwrap_or_default());
         if matches!(out.last(), Some(Block::Table(_))) {
             out.push(Block::Paragraph(Paragraph::default()));
         }
@@ -707,6 +714,7 @@ fn blocks(
         for slot in &mut placed.block_of[i..draft.1.end.max(i + 1)] {
             *slot = at;
         }
+        placed.block_of[i] = first;
         let (k, draft) = draft;
         let rows = draft
             .rows
@@ -752,8 +760,9 @@ fn blocks(
 pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a TextBlock) {
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
+    let style = cx.table_mark();
     cx.drafts.push(Draft {
-        style: "Normal".into(),
+        style,
         format: Default::default(),
         items: vec![Item::Table(index)],
     });
@@ -821,7 +830,9 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         block.style.value(props, props.builtin("breakable")),
         Some(Value::Bool(false))
     );
-    let (outer, depth) = (cx.width, cx.depth);
+    let (outer, depth, around) = (cx.width, cx.depth, cx.cell);
+    // Nor do the element's and those around it its cell's.
+    cx.cell = cx.enclosing.len();
     let mut rows = Vec::with_capacity(2);
     for (first, format) in [(true, head_format), (false, CellFormat::default())] {
         let margins = format.margins.unwrap_or(look.margins);
@@ -850,6 +861,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
             }],
         });
     }
+    cx.cell = around;
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,

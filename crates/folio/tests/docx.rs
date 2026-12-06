@@ -336,10 +336,17 @@ fn a_main_style_is_based_on_its_nearest_exported_ancestor() {
     assert!(messages.is_empty(), "{messages:?}");
     let document = part(&parts, "word/document.xml");
     let styles = part(&parts, "word/styles.xml");
+    // The list's space before is its first item's and its space after its
+    // last's (#994), so the last item is a variant of the first's style.
     assert_eq!(
         paragraph_styles(document),
-        ["Example", "ExampleList", "ExampleList"],
+        ["Example", "ExampleList", "ExampleList2"],
         "{document}"
+    );
+    let last = style(styles, "ExampleList2");
+    assert!(
+        last.contains(r#"<w:basedOn w:val="ExampleList"/>"#),
+        "{last}"
     );
     let list = style(styles, "ExampleList");
     assert!(list.contains(r#"<w:basedOn w:val="Example"/>"#), "{list}");
