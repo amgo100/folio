@@ -207,6 +207,10 @@ impl<'a> Cx<'a> {
             });
             self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
         }
+        // The body's walk ends with its root, before any furniture's.
+        if self.enclosing.len() == 1 {
+            self.render.floats.body.get_or_insert(self.drafts.len());
+        }
         if let Some(kind) = float {
             self.render.floats.open -= 1;
             let end = self.drafts.len();
@@ -1018,7 +1022,8 @@ fn anchor_floats(
     }
     let emu = |abs: Abs| (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64;
     let block_of = &cx.sections.block_of;
-    let count = block_of.len();
+    // The body's own drafts: a float is never anchored in furniture.
+    let count = floats.body.unwrap_or(block_of.len()).min(block_of.len());
     // The blocks of the body that drafts `range` made.
     let blocks_of = |range: std::ops::Range<usize>| {
         let start = block_of.get(range.start).copied().unwrap_or(body.len());
@@ -1100,7 +1105,8 @@ fn anchor_floats(
                 false => found.or(default),
             };
         }
-        let moved = anchor != default;
+        // Not at the paragraph after it: where layout sets it on the page.
+        let moved = anchor != after;
         let blocks = blocks_of(float.drafts.clone());
         let (horizontal, vertical, wrap, distance) = match float.kind {
             FloatKind::Placed => {
@@ -1176,7 +1182,8 @@ fn anchor_floats(
     let old = std::mem::take(body);
     let mut moved = Vec::with_capacity(old.len() + 1);
     for (index, block) in old.into_iter().map(Some).chain([None]).enumerate() {
-        own_paragraphs(&anchors, index, body);
+        // After a page of floats, the text starts a page again.
+        let page = own_paragraphs(&anchors, index, body);
         moved.push(body.len());
         let Some(block) = block else { break };
         if anchors.iter().any(|a| a.blocks.contains(&index)) {
@@ -1189,9 +1196,19 @@ fn anchor_floats(
                     .filter(|a| a.own.is_none() && a.at == index)
                     .map(|a| Inline::Anchored(Box::new(a.drawing.clone())));
                 paragraph.content.splice(0..0, anchored);
+                paragraph.format.page_break_before |= page;
                 body.push(Block::Paragraph(paragraph));
             }
-            other => body.push(other),
+            table => {
+                // Word joins two tables that nothing parts, as a float
+                // moved out from between them did.
+                if matches!(body.last(), Some(Block::Table(_))) || page {
+                    let mut parting = Paragraph::default();
+                    parting.format.page_break_before = page;
+                    body.push(Block::Paragraph(parting));
+                }
+                body.push(table);
+            }
         }
     }
     for block in &mut cx.sections.block_of {
@@ -1201,8 +1218,9 @@ fn anchor_floats(
 
 /// Writes the paragraphs of their own that anchor floats before block
 /// `index`: one for the floats of each page of floats, on a new page, and
-/// one for each other float with no paragraph to anchor it.
-fn own_paragraphs(anchors: &[Anchor], index: usize, body: &mut Vec<Block>) {
+/// one for each other float with no paragraph to anchor it. Returns
+/// whether it wrote a page of floats.
+fn own_paragraphs(anchors: &[Anchor], index: usize, body: &mut Vec<Block>) -> bool {
     let mut done: Vec<Own> = Vec::new();
     for anchor in anchors.iter().filter(|a| a.at == index) {
         let Some(own) = anchor.own else { continue };
@@ -1222,6 +1240,7 @@ fn own_paragraphs(anchors: &[Anchor], index: usize, body: &mut Vec<Block>) {
         paragraph.format.page_break_before = matches!(own, Own::Page(_));
         body.push(Block::Paragraph(paragraph));
     }
+    done.iter().any(|own| matches!(own, Own::Page(_)))
 }
 
 /// A paragraph's style source, signature and nearest exported ancestor's

@@ -420,3 +420,55 @@ fn a_float_holds_its_table() {
     assert_eq!(xml.matches("<w:tbl>").count(), 1, "{xml}");
     assert!(runs(anchor).contains("Units"));
 }
+
+#[test]
+fn the_text_after_a_page_of_floats_starts_a_page() {
+    let text = format!(
+        "Before the figure.\n\n\
+         #figure(class: \"page\")[#image(\"box-60.svg\", alt: \"Alone\")][On its own]\n\n\
+         {FILLER}\n\n{FILLER}\n\n{FILLER}\n\n{FILLER}\n\n{FILLER}\n\n{FILLER}\n\n{FILLER}\n\n\
+         {FILLER}\n\n{FILLER}\n\n{FILLER}\n"
+    );
+    let (xml, _) = compile(&world("figure.page { placement: page; }\n", &text));
+    let paragraphs = paragraphs(&xml);
+    let at = paragraphs
+        .iter()
+        .position(|p| p.contains("<wp:anchor"))
+        .expect(&xml);
+    assert!(paragraphs[at].contains("<w:pageBreakBefore/>"));
+    // The page of floats holds only them: the next paragraph starts a
+    // page.
+    let next = paragraphs.get(at + 1).expect(&xml);
+    assert!(next.contains("<w:pageBreakBefore/>"), "{next}");
+}
+
+#[test]
+fn a_wrap_float_with_no_text_beside_it_moves_on_as_in_folio() {
+    let text = "A paragraph before the figure.\n\n\
+                #figure[#image(\"box-60.svg\", alt: \"Last\", width: 30mm)][Last]\n";
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
+    // Layout moves it to the top of a page of its own; so does Word, not
+    // level with the paragraph before it.
+    let anchoring = paragraphs(&xml)
+        .into_iter()
+        .find(|p| p.contains("<wp:anchor"))
+        .expect(&xml);
+    assert!(!own_text(anchoring).starts_with("A paragraph"), "{xml}");
+    assert!(anchoring.contains("<w:pageBreakBefore/>"), "{anchoring}");
+    assert_eq!(position(anchoring, 'V').0, "margin");
+    assert!(anchoring.contains("<wp:wrapSquare"));
+}
+
+#[test]
+fn tables_a_float_parted_stay_two_tables() {
+    let grid = "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n]\n\n";
+    let text = format!(
+        "{grid}#figure(class: \"top\")[#image(\"box-60.svg\", alt: \"Between\")][Between]\n\n\
+         {grid}After the tables.\n"
+    );
+    let (xml, _) = compile(&world("figure.top { placement: top; }\n", &text));
+    let body = &xml[..xml.find("<w:sectPr").unwrap_or(xml.len())];
+    // An empty paragraph between the tables keeps them apart.
+    assert!(!body.contains("</w:tbl><w:tbl>"), "{body}");
+    assert_eq!(body.matches("<w:tbl>").count(), 2);
+}

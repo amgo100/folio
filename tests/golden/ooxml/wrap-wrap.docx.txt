@@ -458,6 +458,114 @@
         <w:t xml:space="preserve">charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement wave velocity force field particle acceleration energy charge mass displacement</w:t>
       </w:r>
     </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pageBreakBefore/>
+      </w:pPr>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="76200" distL="76200" distR="76200" distT="0" layoutInCell="1" locked="0" relativeHeight="251658247" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="margin">
+                  <wp:align>outside</wp:align>
+                </wp:positionH>
+                <wp:positionV relativeFrom="margin">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="4140000" cy="1059319"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="largest"/>
+                <wp:docPr descr="" id="7" name="figure"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="4140000" cy="1059319"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:r>
+                              <w:drawing>
+                                <wp:inline distB="0" distL="0" distR="0" distT="0">
+                                  <wp:extent cx="1440000" cy="720000"/>
+                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                                  <wp:docPr descr="A tall wave" id="8" name="Picture 8"/>
+                                  <wp:cNvGraphicFramePr>
+                                    <a:graphicFrameLocks noChangeAspect="1"/>
+                                  </wp:cNvGraphicFramePr>
+                                  <a:graphic>
+                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                      <pic:pic>
+                                        <pic:nvPicPr>
+                                          <pic:cNvPr descr="A tall wave" id="8" name="Picture 8"/>
+                                          <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                          <a:blip r:embed="rId11">
+                                            <a:extLst>
+                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId12"/>
+                                              </a:ext>
+                                            </a:extLst>
+                                          </a:blip>
+                                          <a:stretch>
+                                            <a:fillRect/>
+                                          </a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                          <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="1440000" cy="720000"/>
+                                          </a:xfrm>
+                                          <a:prstGeom prst="rect">
+                                            <a:avLst/>
+                                          </a:prstGeom>
+                                        </pic:spPr>
+                                      </pic:pic>
+                                    </a:graphicData>
+                                  </a:graphic>
+                                </wp:inline>
+                              </w:drawing>
+                            </w:r>
+                          </w:p>
+                          <w:p>
+                            <w:r>
+                              <w:rPr>
+                                <w:sz w:val="16"/>
+                                <w:szCs w:val="16"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">Figure 4: A figure that fits beside no text of its page stands at the top of the next.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+    </w:p>
     <w:sectPr>
       <w:headerReference r:id="rId4" w:type="default"/>
       <w:headerReference r:id="rId4" w:type="even"/>
@@ -481,6 +589,8 @@
   <Relationship Id="rId8" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId9" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId10" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId11" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId12" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -693,6 +803,7 @@
   <w:p>
     <w:pPr>
       <w:pStyle w:val="Footer"/>
+      <w:pageBreakBefore/>
     </w:pPr>
     <w:r>
       <w:fldChar w:fldCharType="begin"/>
@@ -743,3 +854,7 @@
 6642 bytes, sha256 2a21fe213b2ff6c8894743453fe7cdac0e4937b8e5ab6663dd9bdbc8816c5617
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 9144 bytes, sha256 d7c757bee2b1425e19a1cf497124f558f8d3e852678d149193656795a7c82561
+== word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+7103 bytes, sha256 f731f38e7b09174a062eba25c09ee59a925d27e428cd496bda2e2a01199a7f2f
+== word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+9104 bytes, sha256 940cc4f43b4e6e675f8cc253d20ce714f3a05095ffa595d6ff4f1214fb0152ef

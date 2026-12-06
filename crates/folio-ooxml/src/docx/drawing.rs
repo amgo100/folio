@@ -505,6 +505,10 @@ pub(crate) fn write_anchored(
                             written = write_boxed_block(w, block, parts);
                         }
                     }
+                    // A text box ends with a paragraph, as every story does.
+                    if written.is_ok() && !matches!(blocks.last(), Some(Block::Paragraph(_))) {
+                        written = write_boxed_paragraph(w, &Paragraph::default(), parts);
+                    }
                 })
             });
             written?;

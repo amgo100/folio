@@ -1100,6 +1100,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pageBreakBefore/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The paper ends with a short paragraph, and the floats that still wait come after it, each on a page of floats.</w:t>
       </w:r>

@@ -348,6 +348,9 @@ pub(super) struct Floats {
     /// The paragraph of the text stage each draft of the body's own
     /// paragraphs was made from, by draft.
     pub(super) paragraphs: HashMap<usize, usize>,
+    /// How many drafts the body made, once its walk is done: those after
+    /// it are its headers' and footers'.
+    pub(super) body: Option<usize>,
 }
 
 /// A float the walk met.
