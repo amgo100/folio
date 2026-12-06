@@ -14,7 +14,7 @@ use crate::opc::{Error, Package, PartId};
 use crate::provenance::{Emitted, ProvenanceId, ProvenanceLog};
 use crate::xml::XmlWriter;
 
-use super::body::{Block, Inline, Paragraph, paragraphs, write_paragraph_props, write_run};
+use super::body::{Block, Inline, Paragraph, write_paragraph_props, write_run};
 use super::fields::write_field;
 
 /// The namespace of Word 2010's shapes (`wps:`), which text boxes are.
@@ -527,20 +527,6 @@ pub(crate) fn write_anchored(
         }
     }
     Ok(())
-}
-
-/// The styles of the paragraphs of the text boxes anchored in a
-/// paragraph, in order, those of their tables' cells included.
-pub(crate) fn boxed_styles(paragraph: &Paragraph) -> Vec<&String> {
-    let mut out = Vec::new();
-    for inline in &paragraph.content {
-        if let Inline::Anchored(anchored) = inline
-            && let Floated::TextBox(blocks) = &anchored.content
-        {
-            out.extend(paragraphs(blocks).into_iter().map(|p| &p.style));
-        }
-    }
-    out
 }
 
 /// Writes a block of a text box: a paragraph, or a table and the blocks

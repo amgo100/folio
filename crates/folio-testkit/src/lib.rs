@@ -16,6 +16,9 @@
 //!   `cargo test` (`tests/fuzz.rs`).
 //! - [`fuzz_image`] holds the body of the `image` fuzz target (image files
 //!   read, written to PDF and rendered), which [`fuzz`] registers.
+//! - [`fuzz_template`] holds the body of the `template` fuzz target (Word
+//!   and PowerPoint templates read, and a document written on a Word one),
+//!   which [`fuzz`] registers.
 //! - [`ooxml`] normalises DOCX and PPTX packages into golden text and
 //!   gathers the Office outputs of the corpus that `tests/office/check.py`
 //!   validates (SPEC §14.2).
@@ -33,6 +36,7 @@ pub mod columns;
 pub mod corpus;
 pub mod fuzz;
 pub mod fuzz_image;
+pub mod fuzz_template;
 pub mod golden;
 pub mod ooxml;
 pub mod refdoc;

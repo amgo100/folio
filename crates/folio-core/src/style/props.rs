@@ -129,6 +129,12 @@ impl Properties {
         let mut office: Vec<Name> = office.into_iter().collect();
         office.sort();
         office.dedup();
+        // A built-in `docx-*` property is not an open-ended one.
+        office.retain(|name| {
+            !BUILTINS
+                .iter()
+                .any(|b| b.name.namespace.is_none() && b.name.name == *name)
+        });
         for name in office {
             this.push(Property {
                 name: QualifiedName::unqualified(name),
@@ -1203,6 +1209,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         "export-as",
         kw(&["image", "native"]),
         Value::Keyword(n("image")),
+        Paint,
+    );
+    // SPEC §11.2, D-111-1: the Word template (`.dotx`) a DOCX build is
+    // written on, read on `doc`: a path relative to the stylesheet, which
+    // the style stage resolves to a path in the project.
+    prop(
+        "docx-template",
+        any_of([PropertyType::None, Str]),
+        Value::None,
         Paint,
     );
 

@@ -250,6 +250,7 @@ Applies to any element, for Office files.
 | --- | --- | --- | --- | --- |
 | `export-name` | `none`, or the name of a Word or PowerPoint style | `none` | no | ignored |
 | `export-as` | `image` (a picture: SVG with a PNG fallback), `native` (reserved: warns, and exports a picture) | `image` | no | `native` warns |
+| `docx-template` | On `doc`: `none`, or the path of a Word template (`.dotx`), relative to the stylesheet and inside the project. A DOCX build is written on it: the template's styles of the document's style names are reused, and its theme, page setup and headers apply where the stylesheets set none ([SPEC §11.2](../SPEC.md#112-docx)). A variant can name another, or `none` | `none` | no | yes |
 | `docx-*`, `pptx-*` | Any value: any name that starts with `docx-` or `pptx-` is a property | `none` | no | ignored |
 
 ## Math

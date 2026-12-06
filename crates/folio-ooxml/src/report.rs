@@ -1,10 +1,13 @@
 //! The export report (SPEC §2.5, §5.5, §11.2): what a DOCX or PPTX file
 //! could not say as Office says it.
 //!
-//! A writer collects three kinds of item: properties with no Office
+//! A writer collects four kinds of item: properties with no Office
 //! equivalent, which the file leaves out; direct formatting it had to use;
-//! and the fonts the file's recipients need. Items are kept once each, in
-//! the order first reported, so the report is the same on every run.
+//! the fonts the file's recipients need; and, for DOCX, where each of the
+//! document's styles landed (the mapping report of SPEC §11.2): defined
+//! by Folio, or reused from the document's Word template. Items are kept
+//! once each, in the order first reported, so the report is the same on
+//! every run.
 
 use std::collections::BTreeMap;
 
@@ -24,6 +27,29 @@ pub enum DirectReason {
     /// style of its own (SPEC §11.2): giving it one in a stylesheet makes
     /// the formatting a style.
     NoExportName,
+}
+
+/// What a style of the mapping report styles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum ReportStyleKind {
+    /// Paragraphs.
+    Paragraph,
+    /// Runs.
+    Character,
+    /// Tables.
+    Table,
+}
+
+/// Where a style of the mapping report landed (SPEC §11.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum StyleOrigin {
+    /// Folio defines it in the file.
+    Folio,
+    /// The document's Word template has a style of its name, which the
+    /// file reuses in its place.
+    Template,
 }
 
 /// One item of the report.
@@ -53,6 +79,26 @@ pub enum ReportItem {
         count: u32,
         /// Where it was first met.
         first: Option<ProvenanceId>,
+    },
+    /// Where one of the document's styles landed (the mapping report,
+    /// SPEC §11.2).
+    Style {
+        /// The style's name, as the document's export names give it.
+        name: String,
+        /// What it styles.
+        kind: ReportStyleKind,
+        /// Whether Folio defines it or the template's style is reused.
+        origin: StyleOrigin,
+        /// Its id in the file: the template's style's, for a reused one.
+        id: String,
+        /// The id of the style it is based on in the file, if any.
+        based_on: Option<String>,
+        /// For a style Folio defines, the properties it records beyond
+        /// the style it is based on; for a reused one, the properties
+        /// whose values in the document's stylesheets differ from the
+        /// template's, which the file shows as the template has them. As
+        /// stylesheets name them.
+        differences: Vec<String>,
     },
     /// A font the file uses, which recipients need unless it is embedded.
     Font {
@@ -143,6 +189,42 @@ impl ExportReport {
                 },
             ),
         }
+    }
+
+    /// Reports where one of the document's styles landed. A style is
+    /// reported once, by kind and name.
+    pub fn style(
+        &mut self,
+        name: &str,
+        kind: ReportStyleKind,
+        origin: StyleOrigin,
+        id: &str,
+        based_on: Option<String>,
+        differences: Vec<String>,
+    ) {
+        let key = (3, name.to_owned(), String::new(), kind as u8);
+        if self.index.contains_key(&key) {
+            return;
+        }
+        self.push(
+            key,
+            ReportItem::Style {
+                name: name.to_owned(),
+                kind,
+                origin,
+                id: id.to_owned(),
+                based_on,
+                differences,
+            },
+        );
+    }
+
+    /// The mapping report: where each of the document's styles landed, in
+    /// the order reported.
+    pub fn styles(&self) -> impl Iterator<Item = &ReportItem> {
+        self.items
+            .iter()
+            .filter(|item| matches!(item, ReportItem::Style { .. }))
     }
 
     fn push(&mut self, key: (u8, String, String, u8), item: ReportItem) {

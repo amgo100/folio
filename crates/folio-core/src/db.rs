@@ -588,7 +588,8 @@ pub enum FileKind {
     /// An image, named by an `image` element.
     Image,
     /// A PowerPoint template, named by a slide master's `pptx-template`
-    /// (SPEC §11.3).
+    /// (SPEC §11.3), or a Word template, named by the document's
+    /// `docx-template` (SPEC §11.2).
     Template,
 }
 

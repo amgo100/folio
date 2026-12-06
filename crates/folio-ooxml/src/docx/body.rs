@@ -24,12 +24,22 @@ pub enum Block {
     Table(Table),
 }
 
-/// The paragraphs of blocks, in order, those of tables' cells included.
+/// The paragraphs of blocks, in order, those of tables' cells and of the
+/// text boxes anchored in them included.
 pub(crate) fn paragraphs(blocks: &[Block]) -> Vec<&Paragraph> {
     fn walk<'a>(blocks: &'a [Block], out: &mut Vec<&'a Paragraph>) {
         for block in blocks {
             match block {
-                Block::Paragraph(paragraph) => out.push(paragraph),
+                Block::Paragraph(paragraph) => {
+                    out.push(paragraph);
+                    for inline in &paragraph.content {
+                        if let Inline::Anchored(anchored) = inline
+                            && let super::drawing::Floated::TextBox(boxed) = &anchored.content
+                        {
+                            walk(boxed, out);
+                        }
+                    }
+                }
                 Block::Table(table) => {
                     for row in &table.rows {
                         for cell in &row.cells {
