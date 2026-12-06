@@ -25,16 +25,15 @@
 //!   formatting their style gives, as any inline text's.
 //! - **Graphic primitives**, and layouts nested in another's cell, which
 //!   Word's tables could only approximate: a picture of the element as
-//!   Folio lays it out (SVG with a PNG fallback), one for each page it is
-//!   on, described by its `alt`, else its text, and followed by the
-//!   footnotes anchored in it. Nested layouts warn with `mapping-fallback`.
+//!   Folio lays it out (SVG with a PNG fallback), its slices across pages
+//!   one below the other, described by its `alt`, else its text, and
+//!   followed by the footnotes anchored in it. Nested layouts warn with `mapping-fallback`.
 
 use std::collections::{HashMap, HashSet};
 
 use ecow::EcoString;
 use folio_component::{
-    Abs, ExportBlock, ExportClass, ExportInline, Fragment, FragmentItem, Location, Mapping,
-    QualifiedName, Value,
+    Abs, ExportBlock, ExportClass, ExportInline, Location, Mapping, QualifiedName, Value,
 };
 use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::BlockBox;
@@ -61,10 +60,6 @@ pub(super) struct State {
     warned: HashSet<QualifiedName>,
     /// The elements whose dashed frame has been reported.
     dashed: HashSet<Location>,
-    /// The boxes of each element instance, one for each page that shows
-    /// part of it, read from the last layout pass when the first picture
-    /// is made ([`boxes`]).
-    boxes: Option<HashMap<Location, Vec<Fragment>>>,
 }
 
 /// The paragraph style a component's output takes in `owner`, as the
@@ -572,49 +567,26 @@ fn rule(cx: &mut Cx<'_>, block: &TextBlock) {
     );
 }
 
-/// Writes an element as pictures of its box as Folio lays it out (SPEC
-/// §5.3, §3.5), one for each page it is on, described by [`alt`]; its
-/// description in italics for a page whose box cannot be drawn, or where
-/// layout has no box for it. The footnotes anchored in it follow, as they
-/// stand outside its box.
+/// Writes an element as a picture of its box as Folio lays it out (SPEC
+/// §5.3, §3.5), its slices on pages that follow one another one below the
+/// other, as the body's pictures of layout's boxes are made
+/// ([`super::drawing::boxes`]), described by [`alt`]; its description in
+/// italics where layout has no box for it. The footnotes anchored in it
+/// follow, as they stand outside its box.
 pub(super) fn picture<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     let provenance = cx.id(block.span, block.location);
     let alt = alt(cx, block);
-    let fragments: Vec<Fragment> = boxes(cx)
-        .get(&block.location)
-        .into_iter()
-        .flatten()
-        .filter(|f| super::drawing::shown(f.size))
-        .cloned()
-        .collect();
-    let described = |alt: &str| {
-        Inline::Run(Run {
-            text: alt.to_owned(),
-            format: RunFormat {
-                italic: Some(true),
-                ..RunFormat::default()
-            },
-            provenance,
-        })
-    };
-    let mut items: Vec<Inline> = fragments
-        .iter()
-        .map(|f| match cx.render.export(f, &alt, provenance) {
-            Some(picture) => Inline::Picture(picture),
-            None => described(&alt),
-        })
-        .collect();
-    if items.is_empty() {
-        items.push(described(&alt));
-    }
     let style = paragraph_style(cx, block);
-    for item in items {
-        cx.drafts.push(Draft {
-            style: style.clone(),
-            format: ParagraphFormat::default(),
-            items: vec![Item::Inline(item)],
-        });
-    }
+    cx.drafts.push(Draft {
+        style,
+        format: ParagraphFormat::default(),
+        items: vec![Item::Laid {
+            location: block.location,
+            alt,
+            provenance,
+            cropped: false,
+        }],
+    });
     notes(cx, block);
 }
 
@@ -630,62 +602,6 @@ fn notes<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             TextFlow::Block(child) => notes(cx, child),
         }
     }
-}
-
-/// The boxes of every element instance in the last layout pass of the
-/// page-number fixpoint, which lays the build out for measurement and
-/// reports nothing (SPEC §2.3): on each page that shows part of it, the
-/// outermost fragment that carries its location, which holds the boxes
-/// of its parts, which carry it too. Read once a document.
-fn boxes<'c>(cx: &'c mut Cx<'_>) -> &'c HashMap<Location, Vec<Fragment>> {
-    let (db, build) = (cx.db, cx.build);
-    cx.templates.boxes.get_or_insert_with(|| {
-        let settled = folio_core::pipeline::settle(db, build).clone();
-        let pass = build.pass_of(db, settled);
-        let mut out: HashMap<Location, Vec<Fragment>> = HashMap::new();
-        let Some(pages) = folio_core::layout::pages(db, pass).as_ref() else {
-            return out;
-        };
-        // Each fragment that carries a location no fragment around it
-        // carries: an element's box, or each of its pieces where layout
-        // splits it on a page, in the order of the pages; an image's box
-        // as a fragment of its own.
-        fn walk(
-            fragment: &Fragment,
-            inside: &mut Vec<Location>,
-            out: &mut HashMap<Location, Vec<Fragment>>,
-        ) {
-            let location = fragment.location();
-            let own = location != Location::DETACHED && !inside.contains(&location);
-            if own {
-                out.entry(location).or_default().push(fragment.clone());
-                inside.push(location);
-            }
-            for (_, item) in &fragment.items {
-                match item {
-                    FragmentItem::Group(group) => walk(group, inside, out),
-                    FragmentItem::Image(image)
-                        if image.location != Location::DETACHED
-                            && !inside.contains(&image.location) =>
-                    {
-                        let mut boxed = Fragment::new(image.size);
-                        boxed
-                            .items
-                            .push((folio_component::Point::zero(), item.clone()));
-                        out.entry(image.location).or_default().push(boxed);
-                    }
-                    _ => {}
-                }
-            }
-            if own {
-                inside.pop();
-            }
-        }
-        for page in &pages.pages {
-            walk(&page.fragment, &mut Vec::new(), &mut out);
-        }
-        out
-    })
 }
 
 /// The description of a picture of an element: its `alt`, else the text

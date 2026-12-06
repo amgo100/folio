@@ -474,7 +474,7 @@ fn empty_list_items_keep_their_marker() {
     assert_eq!(texts, ["1.Mass", "2.", "3.Weight"], "{blocks:#?}");
 }
 
-/// An element laid out across pages is a picture of each page's part.
+/// An element laid out across pages is a picture of all of it.
 #[test]
 fn pictures_span_the_pages_of_their_element() {
     let paragraphs: String = (1..=60)
@@ -486,8 +486,17 @@ fn pictures_span_the_pages_of_their_element() {
          render note { body: slot() shape(rect((0, 0), (1, 1))); }\n",
         &format!("#element note() {{ kind: block\n body: blocks }}\n\n#note[{paragraphs}]\n"),
     ));
-    let pictures = document.matches("<w:drawing>").count();
-    assert!(pictures > 1, "{pictures} pictures: {document}");
+    // One picture of its slices, one below the other: taller than the
+    // body of an A5 page.
+    assert_eq!(document.matches("<w:drawing>").count(), 1, "{document}");
+    let extent = &document[document.find("<wp:extent ").unwrap()..];
+    let cy: i64 = extent[extent.find("cy=\"").unwrap() + 4..]
+        .split('"')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(cy > 180 * 36_000, "{cy}");
 }
 
 /// A header that hiding leaves empty is no header: the element is its
@@ -695,4 +704,21 @@ fn normal_is_not_framed_by_all_its_paragraphs() {
     let normal = style_of(&styles, "Normal");
     assert!(!normal.contains("<w:pBdr>"), "{normal}");
     assert!(!normal.contains("w:fill=\"EEEEEE\""), "{normal}");
+}
+
+/// A float shown with a template is exported by its class and anchored
+/// where layout places it, as any float is.
+#[test]
+fn a_framed_float_is_anchored() {
+    let (document, _, _) = compile(&world(
+        "card { border: 1pt solid #000000; placement: top; }\n\
+         render card { header: strong(field(title)); body: slot(); }\n",
+        "#element card(title: str) { kind: float\n body: blocks }\n\n\
+         Before.\n\n#card(title: \"Forces\")[Pairs of forces.]\n\nAfter.\n",
+    ));
+    assert!(document.contains("<wp:anchor"), "{document}");
+    let anchored = &document[document.find("<wp:anchor").unwrap()..];
+    let anchored = &anchored[..anchored.find("</wp:anchor>").unwrap()];
+    assert!(anchored.contains("<w:tbl>"), "{anchored}");
+    assert_eq!(text(anchored), "ForcesPairs of forces.");
 }

@@ -164,15 +164,18 @@ impl<'a> Cx<'a> {
             super::notes::warn_margin_note(self, block);
         }
         // The generic export of a render template (SPEC §5.3), where it is
-        // not the element's text.
-        if own && super::templates::export(self, block) {
-            return;
-        }
-        let item = own && super::numbering::is_item(block);
+        // not the element's text, in place of what the block holds; a
+        // float so written is anchored as any other.
+        let exported = own && super::templates::export(self, block);
+        let item = own && !exported && super::numbering::is_item(block);
         if item {
             self.depth = self.depth.saturating_add(1);
         }
-        for child in &block.children {
+        let children = match exported {
+            true => &[][..],
+            false => &block.children[..],
+        };
+        for child in children {
             match child {
                 TextFlow::Paragraph(index) => {
                     let paragraph = &self.collected.paragraphs[*index];
@@ -188,6 +191,7 @@ impl<'a> Cx<'a> {
         }
         // A display formula of the block: a picture of its box, centred.
         if own
+            && !exported
             && let Some(math) = self
                 .collected
                 .maths
