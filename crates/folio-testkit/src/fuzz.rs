@@ -38,6 +38,7 @@ use folio_syntax::{NodeIds, Source, SyntaxNode, parse, parse_stylesheet};
 use crate::corpus;
 
 pub use crate::fuzz_image::image;
+pub use crate::fuzz_template::template;
 
 /// The body of a fuzz target.
 pub type Body = fn(&[u8]);
@@ -58,6 +59,7 @@ pub const TARGETS: &[(&str, Body)] = &[
     ("wire", wire),
     ("tex", tex),
     ("image", image),
+    ("template", template),
 ];
 
 /// The regression inputs of a target: `fuzz/regressions/<target>/`.
@@ -2008,6 +2010,11 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         crate::fuzz_image::seeds()
             .into_iter()
             .map(|(name, bytes)| ("image", name, bytes)),
+    );
+    out.extend(
+        crate::fuzz_template::seeds()
+            .into_iter()
+            .map(|(name, bytes)| ("template", name, bytes)),
     );
     out
 }

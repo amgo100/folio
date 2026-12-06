@@ -1,0 +1,17 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/worksheet.fsty"]
+
+# SPEC §11.2: a worksheet written on a school's Word template
+# (`docx-template`), whose styles, theme, page and headers it takes where
+# the stylesheet does not set its own; the mark scheme on Folio's own
+# styles (D-111-1: a variant may choose another template, or none).
+[variants.worksheet]
+targets = ["docx"]
+
+[variants.answers]
+targets = ["docx"]
+styles = ["styles/answers.fsty"]

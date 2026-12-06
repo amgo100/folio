@@ -17,9 +17,12 @@
 //! - [`tables`]: tables (#981);
 //! - [`drawing`]: pictures in the line (anchored floats, #982);
 //! - [`notes`]: footnotes and margin notes (#110);
-//! - [`templates`]: the export of render templates (#983).
+//! - [`templates`]: the export of render templates (#983);
+//! - [`dotx`]: Word templates (`docx-template`, #111): a document written
+//!   on a school's `.dotx`, and the mapping report.
 
 pub mod body;
+pub mod dotx;
 pub mod drawing;
 pub mod fields;
 pub mod notes;
@@ -30,6 +33,7 @@ pub mod tables;
 pub mod templates;
 
 pub use body::{Block, Inline, Paragraph, Run};
+pub use dotx::{DocxTemplate, Dotx, DotxError, read_dotx};
 pub use fields::Field;
 pub use sections::{HeaderFooter, PageSetup, Section, SectionStart};
 pub use styles::{
@@ -85,6 +89,9 @@ pub struct Docx {
     /// What the caller left out because Word cannot express it, for the
     /// export report.
     pub omitted: Vec<Omitted>,
+    /// The Word template the document is written on (SPEC §11.2,
+    /// `docx-template`), if any.
+    pub template: Option<DocxTemplate>,
 }
 
 /// A property the caller left out of the document, for the export report.
@@ -127,6 +134,7 @@ impl Default for Docx {
             metadata: Metadata::default(),
             direct: Vec::new(),
             omitted: Vec::new(),
+            template: None,
         }
     }
 }
@@ -148,8 +156,25 @@ impl Docx {
         body::paragraphs(&self.body).into_iter()
     }
 
-    /// Writes the document.
+    /// Writes the document: on its template, where it has one.
     pub fn write(&self, options: &ZipOptions) -> Result<Written, Error> {
+        match &self.template {
+            Some(template) => {
+                let (docx, placed, report) = dotx::prepare(self, template);
+                docx.write_package(options, Some((template, &placed)), report)
+            }
+            None => self.write_package(options, None, ExportReport::new()),
+        }
+    }
+
+    /// Writes the package, on a template whose styles are placed so, with
+    /// the report so far.
+    fn write_package(
+        &self,
+        options: &ZipOptions,
+        template: Option<(&DocxTemplate, &dotx::Placed)>,
+        mut report: ExportReport,
+    ) -> Result<Written, Error> {
         let mut pkg = Package::new();
         let document = pkg.add_part(DOCUMENT, content_type::DOCX_DOCUMENT, Vec::new())?;
         pkg.relate_package(rel_type::OFFICE_DOCUMENT, document);
@@ -167,17 +192,23 @@ impl Docx {
                 used.push(paragraph.style.clone());
             }
         }
-        let styles = pkg.add_part(
-            "/word/styles.xml",
-            content_type::DOCX_STYLES,
-            styles::write(
-                &self.defaults,
-                &self.language,
-                &self.styles,
-                &used,
-                &self.table_styles,
-            ),
-        )?;
+        let on_template = template
+            .and_then(|(template, placed)| dotx::styles_xml(template, placed, &self.language));
+        if template.is_none() {
+            dotx::report_own(self, &used, &mut report);
+        }
+        let styles_xml = match on_template {
+            Some(xml) => xml,
+            None => {
+                // A template without styles: the document's own.
+                let (own, tables) = match template {
+                    Some((_, placed)) => (placed.styles(), placed.table_styles()),
+                    None => (&self.styles[..], &self.table_styles[..]),
+                };
+                styles::write(&self.defaults, &self.language, own, &used, tables)
+            }
+        };
+        let styles = pkg.add_part("/word/styles.xml", content_type::DOCX_STYLES, styles_xml)?;
         pkg.relate(document, rel_type::STYLES, styles);
         let settings = pkg.add_part(
             "/word/settings.xml",
@@ -185,18 +216,20 @@ impl Docx {
             settings(self.mirrored, self.even_and_odd),
         )?;
         pkg.relate(document, rel_type::SETTINGS, settings);
-        let theme = pkg.add_part(
-            "/word/theme/theme1.xml",
-            content_type::THEME,
-            self.theme.to_xml(),
-        )?;
+        let theme_xml = match template {
+            Some((template, _)) => dotx::theme_xml(template, &self.theme),
+            None => self.theme.to_xml(),
+        };
+        let theme = pkg.add_part("/word/theme/theme1.xml", content_type::THEME, theme_xml)?;
         pkg.relate(document, rel_type::THEME, theme);
+        if let Some((template, _)) = template {
+            dotx::add_numbering(&mut pkg, document, template)?;
+        }
 
         let mut log = ProvenanceLog::new();
-        let body = self.document(&mut pkg, document, &mut log)?;
+        let body = self.document(&mut pkg, document, &mut log, template.map(|(t, _)| t))?;
         pkg.set_data(document, body);
 
-        let mut report = ExportReport::new();
         for direct in &self.direct {
             report.direct(
                 &direct.property,
@@ -222,9 +255,17 @@ impl Docx {
         pkg: &mut Package,
         document: PartId,
         log: &mut ProvenanceLog,
+        template: Option<&DocxTemplate>,
     ) -> Result<Vec<u8>, Error> {
         let sections = &self.kept_sections()[..];
         let refs = sections::add_parts(pkg, document, sections, self.even_and_odd, log)?;
+        // The template's headers and footers, where the sections have none.
+        let furniture = match template {
+            Some(template) => {
+                dotx::add_furniture(pkg, document, template, sections, self.even_and_odd)?
+            }
+            None => Vec::new(),
+        };
         // The section each block ends, but the last.
         let ends = |block: usize| {
             (1..sections.len())
@@ -258,11 +299,13 @@ impl Docx {
                 paragraph: 0,
                 ends: &ends,
                 ending: &|w, paragraph, section| {
-                    sections::write_ending_paragraph_props(w, paragraph, sections, section, &refs)
+                    dotx::write_ending_paragraph_props(
+                        w, paragraph, sections, section, &refs, &furniture,
+                    )
                 },
             },
         )?;
-        sections::write_section(&mut w, sections, sections.len() - 1, &refs);
+        dotx::write_section(&mut w, sections, sections.len() - 1, &refs, &furniture);
         w.end("w:body");
         w.end("w:document");
         Ok(w.finish())

@@ -690,7 +690,7 @@ pub(crate) fn write(
     w.finish()
 }
 
-fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bool) {
+pub(crate) fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bool) {
     let character = style.kind == StyleKind::Character;
     let mut attrs = vec![("w:type", if character { "character" } else { "paragraph" })];
     if default && !character {
