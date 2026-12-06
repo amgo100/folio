@@ -75,6 +75,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal2"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -83,6 +84,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal3"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -91,6 +93,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal3"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -123,6 +126,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal4"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -136,6 +140,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -207,6 +214,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(a)</w:t>
       </w:r>
@@ -326,6 +336,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(b)</w:t>
       </w:r>
@@ -391,43 +404,29 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+      </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">Or </w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">s = 1/2 (u + v) t</w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve"> with </w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">v</w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve"> from (a). The answer must be given to at least three significant figures.</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(c)</w:t>
       </w:r>
@@ -454,6 +453,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(i)</w:t>
       </w:r>
@@ -486,6 +488,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(ii)</w:t>
       </w:r>
@@ -525,6 +530,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -534,6 +542,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -584,6 +595,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(a)</w:t>
       </w:r>
@@ -647,6 +661,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(b)</w:t>
       </w:r>
@@ -715,6 +732,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(c)</w:t>
       </w:r>
@@ -774,15 +794,17 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+      </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">Allow an error carried forward from (a) and (b).</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(d)</w:t>
       </w:r>
@@ -825,6 +847,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -834,6 +859,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -886,6 +914,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal9"/>
+      </w:pPr>
       <w:r>
         <w:drawing>
           <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -931,71 +962,41 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal10"/>
+      </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">Figure 1: The forces on the sledge: the tension </w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">T</w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">, the weight </w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">W</w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">, the normal contact force </w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">R</w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve"> and the friction </w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">F</w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">.</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(a)</w:t>
       </w:r>
@@ -1028,6 +1029,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(b)</w:t>
       </w:r>
@@ -1097,6 +1101,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(c)</w:t>
       </w:r>
@@ -1176,29 +1183,23 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+      </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">Do not award the A1 for </w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">R = 118 N</w:t>
       </w:r>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">, which ignores the vertical component of the tension.</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(d)</w:t>
       </w:r>
@@ -1267,6 +1268,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -1276,6 +1280,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -1323,6 +1330,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(a)</w:t>
       </w:r>
@@ -1388,6 +1398,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(b)</w:t>
       </w:r>
@@ -1418,6 +1431,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(i)</w:t>
       </w:r>
@@ -1477,6 +1493,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(ii)</w:t>
       </w:r>
@@ -1516,6 +1535,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(c)</w:t>
       </w:r>
@@ -1581,6 +1603,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -1590,6 +1615,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -1622,6 +1650,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal9"/>
+      </w:pPr>
       <w:r>
         <w:drawing>
           <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -1661,15 +1692,17 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal10"/>
+      </w:pPr>
       <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
         <w:t xml:space="preserve">Figure 2: The trace on the oscilloscope screen.</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(a)</w:t>
       </w:r>
@@ -1732,6 +1765,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(b)</w:t>
       </w:r>
@@ -1771,6 +1807,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(c)</w:t>
       </w:r>
@@ -1842,6 +1881,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(d)</w:t>
       </w:r>
@@ -1894,6 +1936,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -1903,6 +1948,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -2050,6 +2098,9 @@
       </w:tr>
     </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(a)</w:t>
       </w:r>
@@ -2125,6 +2176,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(b)</w:t>
       </w:r>
@@ -2167,6 +2221,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(c)</w:t>
       </w:r>
@@ -2276,6 +2333,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -2285,6 +2345,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -2385,6 +2448,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(a)</w:t>
       </w:r>
@@ -2464,6 +2530,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(b)</w:t>
       </w:r>
@@ -2506,6 +2575,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(c)</w:t>
       </w:r>
@@ -2564,6 +2636,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">(d)</w:t>
       </w:r>
@@ -2605,6 +2680,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal8"/>
+      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -3208,6 +3286,9 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="110" w:before="110"/>
+    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -3222,7 +3303,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="360"/>
+      <w:spacing w:after="360" w:before="0"/>
     </w:pPr>
     <w:rPr>
       <w:rFonts w:asciiTheme="majorHAnsi" w:cstheme="majorBidi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi"/>
@@ -3232,11 +3313,106 @@
       <w:szCs w:val="36"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="44"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="44" w:before="44"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="44"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal5" w:type="paragraph">
+    <w:name w:val="Normal 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="330"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal7" w:type="paragraph">
+    <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:rPr>
+      <w:i/>
+      <w:iCs/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="0"/>
+      <w:jc w:val="right"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="200"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal10" w:type="paragraph">
+    <w:name w:val="Normal 10"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepLines/>
+      <w:spacing w:after="200" w:before="0"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+    <w:rPr>
+      <w:i/>
+      <w:iCs/>
+    </w:rPr>
+  </w:style>
   <w:style w:styleId="FootnoteText" w:type="paragraph">
     <w:name w:val="footnote text"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
+    </w:pPr>
     <w:rPr>
       <w:sz w:val="18"/>
       <w:szCs w:val="18"/>
