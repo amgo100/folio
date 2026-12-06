@@ -11,6 +11,8 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml" PartName="/word/header1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml" PartName="/word/footer1.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -78,10 +80,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId4">
+                    <a:blip r:embed="rId6">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -189,10 +191,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId6">
+                                          <a:blip r:embed="rId8">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId9"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -364,10 +366,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId4">
+                                          <a:blip r:embed="rId6">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -463,10 +465,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId4">
+                                          <a:blip r:embed="rId6">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -597,10 +599,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId8">
+                                          <a:blip r:embed="rId10">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId9"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId11"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -739,10 +741,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId8">
+                                          <a:blip r:embed="rId10">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId9"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId11"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -890,10 +892,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId6">
+                                          <a:blip r:embed="rId8">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId9"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -994,10 +996,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId10">
+                                          <a:blip r:embed="rId12">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId11"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId13"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -1063,10 +1065,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId4">
+                    <a:blip r:embed="rId6">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -1096,8 +1098,10 @@
       </w:r>
     </w:p>
     <w:sectPr>
+      <w:headerReference r:id="rId4" w:type="default"/>
+      <w:footerReference r:id="rId5" w:type="default"/>
       <w:pgSz w:h="8391" w:w="5953"/>
-      <w:pgMar w:bottom="680" w:footer="680" w:gutter="0" w:header="680" w:left="680" w:right="680" w:top="680"/>
+      <w:pgMar w:bottom="680" w:footer="256" w:gutter="0" w:header="232" w:left="680" w:right="680" w:top="680"/>
     </w:sectPr>
   </w:body>
 </w:document>
@@ -1107,14 +1111,16 @@
   <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
-  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId5" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId6" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId7" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId8" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId9" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId10" Target="media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId11" Target="media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId4" Target="header1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header"/>
+  <Relationship Id="rId5" Target="footer1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"/>
+  <Relationship Id="rId6" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId9" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId10" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId11" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId12" Target="media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId13" Target="media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1188,6 +1194,19 @@
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
+    <w:rPr>
+      <w:sz w:val="14"/>
+      <w:szCs w:val="14"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Footer" w:type="paragraph">
+    <w:name w:val="Footer"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:jc w:val="center"/>
+    </w:pPr>
     <w:rPr>
       <w:sz w:val="14"/>
       <w:szCs w:val="14"/>
@@ -1311,6 +1330,35 @@
     </a:fmtScheme>
   </a:themeElements>
 </a:theme>
+== word/header1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p/>
+</w:hdr>
+== word/footer1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:ftr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr>
+      <w:pStyle w:val="Footer"/>
+    </w:pPr>
+    <w:r>
+      <w:fldChar w:fldCharType="begin"/>
+    </w:r>
+    <w:r>
+      <w:instrText xml:space="preserve"> PAGE </w:instrText>
+    </w:r>
+    <w:r>
+      <w:fldChar w:fldCharType="separate"/>
+    </w:r>
+    <w:r>
+      <w:t xml:space="preserve">1</w:t>
+    </w:r>
+    <w:r>
+      <w:fldChar w:fldCharType="end"/>
+    </w:r>
+  </w:p>
+</w:ftr>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 3391 bytes, sha256 12808d210d2811af272913dbf29af8e17605e2cdd32a6019f054bba2bf4cd9a9
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)

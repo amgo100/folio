@@ -11,6 +11,9 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml" PartName="/word/header1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml" PartName="/word/footer1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml" PartName="/word/footer2.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -98,10 +101,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId4">
+                                          <a:blip r:embed="rId7">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -231,10 +234,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId6">
+                                          <a:blip r:embed="rId9">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -360,10 +363,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId6">
+                                          <a:blip r:embed="rId9">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -455,117 +458,13 @@
         <w:t xml:space="preserve">charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement wave velocity force field particle acceleration energy charge mass displacement</w:t>
       </w:r>
     </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pageBreakBefore/>
-      </w:pPr>
-      <w:r>
-        <mc:AlternateContent>
-          <mc:Choice Requires="wps">
-            <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="76200" distL="76200" distR="76200" distT="0" layoutInCell="1" locked="0" relativeHeight="251658247" simplePos="0">
-                <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="margin">
-                  <wp:align>outside</wp:align>
-                </wp:positionH>
-                <wp:positionV relativeFrom="margin">
-                  <wp:posOffset>0</wp:posOffset>
-                </wp:positionV>
-                <wp:extent cx="4140000" cy="1059319"/>
-                <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapSquare wrapText="largest"/>
-                <wp:docPr descr="" id="7" name="figure"/>
-                <wp:cNvGraphicFramePr/>
-                <a:graphic>
-                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-                    <wps:wsp>
-                      <wps:cNvSpPr txBox="1"/>
-                      <wps:spPr>
-                        <a:xfrm>
-                          <a:off x="0" y="0"/>
-                          <a:ext cx="4140000" cy="1059319"/>
-                        </a:xfrm>
-                        <a:prstGeom prst="rect">
-                          <a:avLst/>
-                        </a:prstGeom>
-                        <a:noFill/>
-                        <a:ln>
-                          <a:noFill/>
-                        </a:ln>
-                      </wps:spPr>
-                      <wps:txbx>
-                        <w:txbxContent>
-                          <w:p>
-                            <w:r>
-                              <w:drawing>
-                                <wp:inline distB="0" distL="0" distR="0" distT="0">
-                                  <wp:extent cx="1440000" cy="720000"/>
-                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                                  <wp:docPr descr="A tall wave" id="8" name="Picture 8"/>
-                                  <wp:cNvGraphicFramePr>
-                                    <a:graphicFrameLocks noChangeAspect="1"/>
-                                  </wp:cNvGraphicFramePr>
-                                  <a:graphic>
-                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                                      <pic:pic>
-                                        <pic:nvPicPr>
-                                          <pic:cNvPr descr="A tall wave" id="8" name="Picture 8"/>
-                                          <pic:cNvPicPr/>
-                                        </pic:nvPicPr>
-                                        <pic:blipFill>
-                                          <a:blip r:embed="rId8">
-                                            <a:extLst>
-                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId9"/>
-                                              </a:ext>
-                                            </a:extLst>
-                                          </a:blip>
-                                          <a:stretch>
-                                            <a:fillRect/>
-                                          </a:stretch>
-                                        </pic:blipFill>
-                                        <pic:spPr>
-                                          <a:xfrm>
-                                            <a:off x="0" y="0"/>
-                                            <a:ext cx="1440000" cy="720000"/>
-                                          </a:xfrm>
-                                          <a:prstGeom prst="rect">
-                                            <a:avLst/>
-                                          </a:prstGeom>
-                                        </pic:spPr>
-                                      </pic:pic>
-                                    </a:graphicData>
-                                  </a:graphic>
-                                </wp:inline>
-                              </w:drawing>
-                            </w:r>
-                          </w:p>
-                          <w:p>
-                            <w:r>
-                              <w:rPr>
-                                <w:sz w:val="16"/>
-                                <w:szCs w:val="16"/>
-                              </w:rPr>
-                              <w:t xml:space="preserve">Figure 4: A figure that fits beside no text of its page stands at the top of the next.</w:t>
-                            </w:r>
-                          </w:p>
-                        </w:txbxContent>
-                      </wps:txbx>
-                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
-                        <a:spAutoFit/>
-                      </wps:bodyPr>
-                    </wps:wsp>
-                  </a:graphicData>
-                </a:graphic>
-              </wp:anchor>
-            </w:drawing>
-          </mc:Choice>
-        </mc:AlternateContent>
-      </w:r>
-    </w:p>
     <w:sectPr>
+      <w:headerReference r:id="rId4" w:type="default"/>
+      <w:headerReference r:id="rId4" w:type="even"/>
+      <w:footerReference r:id="rId5" w:type="default"/>
+      <w:footerReference r:id="rId6" w:type="even"/>
       <w:pgSz w:h="11906" w:w="8391"/>
-      <w:pgMar w:bottom="850" w:footer="708" w:gutter="0" w:header="708" w:left="1020" w:right="850" w:top="850"/>
+      <w:pgMar w:bottom="850" w:footer="329" w:gutter="0" w:header="305" w:left="1020" w:right="850" w:top="850"/>
     </w:sectPr>
   </w:body>
 </w:document>
@@ -575,12 +474,13 @@
   <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
-  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId5" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId6" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId7" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId8" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId9" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId4" Target="header1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header"/>
+  <Relationship Id="rId5" Target="footer1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"/>
+  <Relationship Id="rId6" Target="footer2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"/>
+  <Relationship Id="rId7" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId9" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId10" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -649,11 +549,26 @@
       <w:szCs w:val="26"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Footer" w:type="paragraph">
+    <w:name w:val="Footer"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:jc w:val="center"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="16"/>
+      <w:szCs w:val="16"/>
+    </w:rPr>
+  </w:style>
 </w:styles>
 == word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:mirrorMargins/>
   <w:defaultTabStop w:val="720"/>
+  <w:evenAndOddHeaders/>
   <w:characterSpacingControl w:val="doNotCompress"/>
   <w:compat>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
@@ -767,6 +682,59 @@
     </a:fmtScheme>
   </a:themeElements>
 </a:theme>
+== word/header1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p/>
+</w:hdr>
+== word/footer1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:ftr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr>
+      <w:pStyle w:val="Footer"/>
+    </w:pPr>
+    <w:r>
+      <w:fldChar w:fldCharType="begin"/>
+    </w:r>
+    <w:r>
+      <w:instrText xml:space="preserve"> PAGE </w:instrText>
+    </w:r>
+    <w:r>
+      <w:fldChar w:fldCharType="separate"/>
+    </w:r>
+    <w:r>
+      <w:t xml:space="preserve">1</w:t>
+    </w:r>
+    <w:r>
+      <w:fldChar w:fldCharType="end"/>
+    </w:r>
+  </w:p>
+</w:ftr>
+== word/footer2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:ftr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr>
+      <w:pStyle w:val="Footer"/>
+    </w:pPr>
+    <w:r>
+      <w:fldChar w:fldCharType="begin"/>
+    </w:r>
+    <w:r>
+      <w:instrText xml:space="preserve"> PAGE </w:instrText>
+    </w:r>
+    <w:r>
+      <w:fldChar w:fldCharType="separate"/>
+    </w:r>
+    <w:r>
+      <w:t xml:space="preserve">2</w:t>
+    </w:r>
+    <w:r>
+      <w:fldChar w:fldCharType="end"/>
+    </w:r>
+  </w:p>
+</w:ftr>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 4885 bytes, sha256 8b064fa32fb6ef9e80e6122bc112b32a5b2ef8177ee9255c0f596456dde998ab
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -775,7 +743,3 @@
 6642 bytes, sha256 2a21fe213b2ff6c8894743453fe7cdac0e4937b8e5ab6663dd9bdbc8816c5617
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 9144 bytes, sha256 d7c757bee2b1425e19a1cf497124f558f8d3e852678d149193656795a7c82561
-== word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-7103 bytes, sha256 f731f38e7b09174a062eba25c09ee59a925d27e428cd496bda2e2a01199a7f2f
-== word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-9104 bytes, sha256 940cc4f43b4e6e675f8cc253d20ce714f3a05095ffa595d6ff4f1214fb0152ef

@@ -80,9 +80,11 @@ const RULE: Border = Border {
 impl<'a> Cx<'a> {
     /// Writes a block and what it holds.
     pub(super) fn block(&mut self, block: &'a TextBlock) {
+        let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         self.block_inner(block);
         self.enclosing.pop();
+        super::sections::leave(self, block, entered);
     }
 
     fn block_inner(&mut self, block: &'a TextBlock) {
@@ -834,6 +836,8 @@ pub(super) fn finish(
     let mut body = Vec::with_capacity(count);
     for (index, paragraphs) in made_drafts.into_iter().enumerate() {
         own_paragraphs(&anchors, index, &mut body);
+        // A float's drafts stand where the body goes on after it.
+        cx.sections.block_of.push(body.len());
         if anchors.iter().any(|a| a.drafts.contains(&index)) {
             continue;
         }
