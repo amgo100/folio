@@ -34,8 +34,11 @@
 //! What later parts of M5 map is written in a simple form that opens in
 //! Word, with a warning: lists' markers as text ([`numbering`], #107),
 //! references as their text ([`fields`], #108), footnotes after the
-//! paragraph of their anchor ([`notes`], #110), and render templates as
-//! the text of their pieces ([`templates`], #983).
+//! paragraph of their anchor ([`notes`], #110).
+//! - **Render templates** ([`templates`]): an element shown with one by
+//!   its template's Office class (SPEC §5.3): its text in its style, a
+//!   one-cell table for a header and a body, tables for grids, and a
+//!   picture for graphic primitives and nested layouts.
 
 mod body;
 mod dotx;
@@ -181,6 +184,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         depth: 0,
         note_style: false,
         tables: tables::Tables::default(),
+        templates: templates::State::default(),
     };
     cx.block(&collected.root);
 
@@ -517,6 +521,8 @@ struct Cx<'a> {
     note_style: bool,
     /// The tables written so far.
     tables: tables::Tables,
+    /// What the export of render templates keeps track of.
+    templates: templates::State,
 }
 
 impl Cx<'_> {

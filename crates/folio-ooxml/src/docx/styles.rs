@@ -254,6 +254,32 @@ pub struct Border {
     pub color: Rgb,
 }
 
+/// A side of a paragraph's frame: its border and the space between it and
+/// the text.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub struct FrameSide {
+    /// The border.
+    pub border: Border,
+    /// The space between the border and the text, in points (0 to 31).
+    pub space: u32,
+}
+
+/// The borders around a paragraph, side by side: Word draws one frame
+/// around consecutive paragraphs that have the same (SPEC §5.3). A side
+/// that is `None` has no border, so a frame with no sides says that a
+/// paragraph has none, as a style based on a framed one does.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct ParagraphBorders {
+    /// Above.
+    pub top: Option<FrameSide>,
+    /// At the start.
+    pub left: Option<FrameSide>,
+    /// Below.
+    pub bottom: Option<FrameSide>,
+    /// At the end.
+    pub right: Option<FrameSide>,
+}
+
 /// The formatting of a paragraph: each field `None` (or `false`) where it
 /// says nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -277,8 +303,15 @@ pub struct ParagraphFormat {
     pub indent_start: Option<i32>,
     /// Alignment.
     pub align: Option<Align>,
-    /// A line below, such as an answer line's.
+    /// A line below, such as an answer line's; a frame's bottom side,
+    /// where it has one, is drawn instead.
     pub border_bottom: Option<Border>,
+    /// Its frame: borders on its sides, which a block's `border` and
+    /// `padding` give.
+    pub borders: Option<ParagraphBorders>,
+    /// The fill behind it, which a block's `background` gives, or
+    /// explicitly none.
+    pub shading: Option<Option<Rgb>>,
     /// A right-aligned tab stop at this distance from the start, in
     /// twentieths of a point, for text set flush with the end of the line
     /// (a block trailer, SPEC §5.2).
@@ -309,6 +342,8 @@ impl ParagraphFormat {
             (self.indent_start.is_some(), "padding-start"),
             (self.align.is_some(), "align"),
             (self.border_bottom.is_some(), "border-bottom"),
+            (self.borders.is_some(), "border"),
+            (self.shading.is_some(), "background"),
             (self.end_tab.is_some(), "align-end"),
         ];
         for (set, name) in flags {
@@ -331,18 +366,44 @@ impl ParagraphFormat {
         if let Some(start) = self.page_break_before {
             on_off(w, "w:pageBreakBefore", start);
         }
-        if let Some(border) = self.border_bottom {
+        if self.borders.is_some() || self.border_bottom.is_some() {
+            let frame = self.borders.unwrap_or_default();
+            let rule = self
+                .border_bottom
+                .map(|border| FrameSide { border, space: 1 });
+            let bottom = frame.bottom.or(rule);
+            // A frame says each side, a side without a border as none; a
+            // rule alone says only its own.
+            let framed = self.borders.is_some();
             w.start("w:pBdr", &[]);
-            w.empty(
-                "w:bottom",
-                &[
-                    ("w:val", "single"),
-                    ("w:sz", &border.width.clamp(2, 96).to_string()),
-                    ("w:space", "1"),
-                    ("w:color", &border.color.hex()),
-                ],
-            );
+            for (name, side) in [
+                ("w:top", frame.top),
+                ("w:left", frame.left),
+                ("w:bottom", bottom),
+                ("w:right", frame.right),
+            ] {
+                match side {
+                    Some(side) => w.empty(
+                        name,
+                        &[
+                            ("w:val", "single"),
+                            ("w:sz", &side.border.width.clamp(2, 96).to_string()),
+                            ("w:space", &side.space.min(31).to_string()),
+                            ("w:color", &side.border.color.hex()),
+                        ],
+                    ),
+                    None if framed => w.empty(name, &[("w:val", "nil")]),
+                    None => {}
+                }
+            }
             w.end("w:pBdr");
+        }
+        if let Some(fill) = self.shading {
+            let fill = fill.map_or_else(|| "auto".to_owned(), |c| c.hex());
+            w.empty(
+                "w:shd",
+                &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &fill)],
+            );
         }
         if let Some(at) = self.end_tab {
             w.start("w:tabs", &[]);

@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use folio_component::{Abs, Location, Mapping, Value};
+use folio_core::style::ComputedStyle;
 use folio_core::text::SpaceKind;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::drawing::Anchored;
@@ -114,6 +115,10 @@ impl<'a> Cx<'a> {
             self.render.floats.open -= 1;
             return;
         }
+        // A render template's grids, rows and rules (SPEC §5.3).
+        if !own && super::templates::part(self, block) {
+            return;
+        }
         // A component's own output for the instance, in place of its
         // content.
         if own && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location)) {
@@ -122,17 +127,7 @@ impl<'a> Cx<'a> {
         }
         match self.mappings.and_then(|m| m.get(&block.location)) {
             Some(Mapping::Picture) if own => {
-                let provenance = self.id(block.span, block.location);
-                self.drafts.push(Draft {
-                    style: "Normal".into(),
-                    format: ParagraphFormat::default(),
-                    items: vec![Item::Laid {
-                        location: block.location,
-                        alt: block.element.to_string(),
-                        provenance,
-                        cropped: false,
-                    }],
-                });
+                super::templates::picture(self, block);
                 return;
             }
             Some(Mapping::Placeholder) if own => {
@@ -168,11 +163,22 @@ impl<'a> Cx<'a> {
         if own && super::notes::is_margin_note(block) {
             super::notes::warn_margin_note(self, block);
         }
-        let item = own && super::numbering::is_item(block);
+        // The generic export of a render template (SPEC §5.3), where it is
+        // not the element's text, in place of what the block holds; a
+        // float so written is anchored as any other.
+        let exported = match own {
+            true => super::templates::export(self, block),
+            false => None,
+        };
+        let item = own && exported.is_none() && super::numbering::is_item(block);
         if item {
             self.depth = self.depth.saturating_add(1);
         }
-        for child in &block.children {
+        let children = match exported {
+            Some(_) => &[][..],
+            None => &block.children[..],
+        };
+        for child in children {
             match child {
                 TextFlow::Paragraph(index) => {
                     let paragraph = &self.collected.paragraphs[*index];
@@ -187,7 +193,9 @@ impl<'a> Cx<'a> {
             self.depth = self.depth.saturating_sub(1);
         }
         // A display formula of the block: a picture of its box, centred.
+        // A picture of the element shows it already.
         if own
+            && exported != Some(super::templates::Exported::Picture)
             && let Some(math) = self
                 .collected
                 .maths
@@ -309,13 +317,19 @@ impl<'a> Cx<'a> {
     /// around that one and, in the body, the blocks around it; and the
     /// fields content overrides around it set.
     fn style_of(&mut self, paragraph: &CollectedParagraph) -> (Option<Noted>, Mask) {
+        self.style_for(&paragraph.style)
+    }
+
+    /// The style of a paragraph of text in the computed style `style`,
+    /// written now, as [`Self::style_of`] gives a paragraph's.
+    fn style_for(&mut self, style: &ComputedStyle) -> (Option<Noted>, Mask) {
         let mask = self
             .enclosing
             .iter()
             .filter_map(|b| self.masks.get(&b.location))
             .fold(0, |m, f| m | f);
         let (props, refs) = (self.props, &self.refs);
-        let run = styles::run_format(props, &paragraph.style, refs);
+        let run = styles::run_format(props, style, refs);
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
             let signature = Signature::new(&run, &ParagraphFormat::default(), &self.defaults);
@@ -337,6 +351,9 @@ impl<'a> Cx<'a> {
                 .and_then(|b| styles::paragraph_format(props, &b.style).align),
             ..ParagraphFormat::default()
         };
+        // The frame and fill of a template of block properties only
+        // (SPEC §5.3).
+        super::templates::frame(self, &mut format);
         let Some((source, block, at)) = found else {
             let flow = styles::flow(props, &self.enclosing, None);
             let normal = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::Normal);
@@ -366,6 +383,29 @@ impl<'a> Cx<'a> {
         (Some((source, signature, ancestor, Some(flow))), mask)
     }
 
+    /// Notes a paragraph that is written in the style `style_for` gave,
+    /// and returns the id its draft takes.
+    fn note_paragraph(&mut self, noted: Option<Noted>, mask: Mask) -> String {
+        match noted {
+            Some((source, signature, ancestor, Some(flow))) => self
+                .styles
+                .body_paragraph(source, signature, mask, ancestor, flow),
+            Some((source, signature, ancestor, None)) => {
+                self.styles.paragraph(source, signature, mask, ancestor)
+            }
+            None => "Normal".into(),
+        }
+    }
+
+    /// The id of the style a paragraph written now in text of the computed
+    /// style `style` takes, as a paragraph of the text stage would: for
+    /// content that is not the text stage's, such as a component's output
+    /// or a picture of an element (#983).
+    pub(super) fn paragraph_style(&mut self, style: &ComputedStyle) -> String {
+        let (noted, mask) = self.style_for(style);
+        self.note_paragraph(noted, mask)
+    }
+
     /// Writes a paragraph of the text stage, then the footnotes anchored
     /// in it.
     pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
@@ -381,14 +421,9 @@ impl<'a> Cx<'a> {
         };
         let items = self.runs(&context, &mut format);
         // Only a paragraph that is written counts towards its styles.
-        let style = match noted {
-            Some((source, signature, ancestor, flow)) if !items.is_empty() => match flow {
-                Some(flow) => self
-                    .styles
-                    .body_paragraph(source, signature, mask, ancestor, flow),
-                None => self.styles.paragraph(source, signature, mask, ancestor),
-            },
-            _ => "Normal".into(),
+        let style = match items.is_empty() {
+            false => self.note_paragraph(noted, mask),
+            true => "Normal".into(),
         };
         let provenance = self.id(paragraph.span, paragraph.location);
         // Only what is written is reported.
@@ -525,7 +560,8 @@ impl<'a> Cx<'a> {
                         // The trailer is set flush with the end of the
                         // line, after a tab to a stop there.
                         if paragraph.trailer == Some(from) {
-                            let text = self.page.text_width();
+                            // In a table's cell, the cell's width.
+                            let text = self.page.text_width().min(twips(self.width));
                             let indent = format.indent_start.unwrap_or(0).max(0) as u32;
                             format.end_tab = Some(text.saturating_sub(indent).max(1));
                             piece = format!("\t{}", piece.trim_start());
@@ -561,7 +597,7 @@ impl<'a> Cx<'a> {
     fn inline_math(
         &mut self,
         formula: usize,
-        style: &folio_core::style::ComputedStyle,
+        style: &ComputedStyle,
         context: &RunContext<'_>,
         items: &mut Vec<Item>,
     ) {
@@ -1393,4 +1429,6 @@ fn merge_paragraph(format: &mut ParagraphFormat, direct: &ParagraphFormat) {
     format.space_before = format.space_before.or(direct.space_before);
     format.space_after = format.space_after.or(direct.space_after);
     format.align = format.align.or(direct.align);
+    format.borders = format.borders.or(direct.borders);
+    format.shading = format.shading.or(direct.shading);
 }

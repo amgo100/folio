@@ -738,3 +738,123 @@ fn blocks(
     }
     out
 }
+
+/// Writes an element shown with a render template of a header and a body
+/// as a one-cell table (SPEC §5.3, #983): its header the first row, the
+/// rest of what it holds the second ([`super::templates::body`]), unless
+/// that is empty. The
+/// table is framed as the element's box is: its borders the table's, its
+/// padding the cell margins and its background the cells' fill, in a
+/// table style named by the element's `export-name`, else its element's
+/// name, as a grid's is. The header's own borders, background and padding
+/// are its cell's, formatted directly. The header row is not a repeated
+/// header row, as layout sets the header once.
+pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a TextBlock) {
+    let index = cx.tables.drafts.len();
+    cx.tables.drafts.push(None);
+    cx.drafts.push(Draft {
+        style: "Normal".into(),
+        format: Default::default(),
+        items: vec![Item::Table(index)],
+    });
+    let props = cx.props;
+    let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
+    let frame = CellLook::of(&boxed);
+    let head = CellLook::of(&BlockBox::of(
+        &header.style,
+        props,
+        header.span,
+        Abs::zero(),
+        Abs::zero(),
+    ));
+    let look = Look {
+        borders: TableBorders {
+            top: frame.top,
+            left: frame.left,
+            bottom: frame.bottom,
+            right: frame.right,
+            inside_h: None,
+            inside_v: None,
+        },
+        margins: frame.margins,
+        fill: None,
+        cell_fill: frame.fill,
+        header_rule: None,
+    };
+    // The header's cell: its own borders, background and padding.
+    let mut head_format = CellFormat::default();
+    let mut direct = Vec::new();
+    let sides = CellBorders {
+        top: head.top.map(Some),
+        left: head.left.map(Some),
+        bottom: head.bottom.map(Some),
+        right: head.right.map(Some),
+    };
+    if sides != CellBorders::default() {
+        head_format.borders = Some(sides);
+        direct.push("border");
+    }
+    if head.fill.is_some() {
+        head_format.shading = Some(head.fill);
+        direct.push("background");
+    }
+    if head.margins != Margins::default() {
+        let m = (&frame.margins, &head.margins);
+        head_format.margins = Some(Margins {
+            top: m.0.top + m.1.top,
+            left: m.0.left + m.1.left,
+            bottom: m.0.bottom + m.1.bottom,
+            right: m.0.right + m.1.right,
+        });
+        direct.push("padding");
+    }
+    if !direct.is_empty() {
+        let id = cx.id(header.span, header.location);
+        for property in direct {
+            cx.report_direct(property, header, DirectReason::NoStyleEquivalent, id);
+        }
+    }
+    let name = super::styles::export_name(props, &block.style)
+        .unwrap_or_else(|| block.element.name.to_string());
+    let width = twips(cx.width).max(20);
+    let breakable = !matches!(
+        block.style.value(props, props.builtin("breakable")),
+        Some(Value::Bool(false))
+    );
+    let (outer, depth) = (cx.width, cx.depth);
+    let mut rows = Vec::with_capacity(2);
+    for (first, format) in [(true, head_format), (false, CellFormat::default())] {
+        let margins = format.margins.unwrap_or(look.margins);
+        let start = cx.drafts.len();
+        cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
+        cx.depth = 0;
+        match first {
+            true => cx.block(header),
+            false => super::templates::body(cx, block),
+        }
+        (cx.width, cx.depth) = (outer, depth);
+        // A body that hiding left empty is no row.
+        if !first && start == cx.drafts.len() {
+            continue;
+        }
+        rows.push(RowDraft {
+            header: false,
+            cant_split: first || !breakable,
+            min_height: None,
+            cells: vec![CellDraft {
+                span: 1,
+                merge: RowMerge::None,
+                width,
+                format,
+                content: start..cx.drafts.len(),
+            }],
+        });
+    }
+    cx.tables.drafts[index] = Some(TableDraft {
+        name,
+        look,
+        columns: vec![width],
+        rows,
+        end: cx.drafts.len(),
+    });
+}
