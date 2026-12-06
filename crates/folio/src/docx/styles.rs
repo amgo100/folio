@@ -698,7 +698,8 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
                 .iter()
                 .skip(breaking)
                 .any(|b| first(b) && b.starts == Starts::Page);
-        starts[i] = section || page_break;
+        // In a cell no page starts: Word ignores a break there.
+        starts[i] = flow.cell == 0 && (section || page_break);
         let before = spacing
             .iter()
             .filter(|b| first(b))
@@ -981,8 +982,8 @@ impl Styles {
                 .or_else(|| most_common(voters(true, false)))
                 .or_else(|| most_common(voters(true, true)))
                 .cloned()
-                // Else the first used, without the spaces and page break
-                // of a ruled line's place.
+                // Else the first used, without the spaces, keeps and page
+                // break of a ruled line's place.
                 .unwrap_or_else(|| {
                     let at = uses
                         .iter()
@@ -995,6 +996,8 @@ impl Styles {
                         paragraph.space_before = Some(0);
                         paragraph.space_after = Some(0);
                         paragraph.page_break_before = Some(false);
+                        paragraph.keep_next = Some(false);
+                        paragraph.keep_lines = Some(false);
                     }
                     main
                 });
