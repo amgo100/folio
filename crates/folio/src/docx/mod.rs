@@ -28,12 +28,13 @@
 //!   fallbacks and input captions already (SPEC §10).
 //! - **Sections** ([`sections`]): each page master a section, with its
 //!   headers and footers.
+//! - **Floats** ([`drawing`]): text boxes anchored where layout places
+//!   them, and `wrap` floats beside the text.
 //!
 //! What later parts of M5 map is written in a simple form that opens in
 //! Word, with a warning: lists' markers as text ([`numbering`], #107),
-//! references as their text ([`fields`], #108), floats at their anchors
-//! (#982), footnotes after the paragraph of their anchor ([`notes`],
-//! #110).
+//! references as their text ([`fields`], #108), footnotes after the
+//! paragraph of their anchor ([`notes`], #110).
 //! - **Render templates** ([`templates`]): an element shown with one by
 //!   its template's Office class (SPEC §5.3): its text in its style, a
 //!   one-cell table for a header and a body, tables for grids, and a

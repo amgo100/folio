@@ -15,7 +15,7 @@
 //! - [`sections`]: sections, each a page master's page, and their header
 //!   and footer parts (SPEC §7.1);
 //! - [`tables`]: tables (#981);
-//! - [`drawing`]: pictures in the line (anchored floats, #982);
+//! - [`drawing`]: pictures in the line, and anchored drawings for floats;
 //! - [`notes`]: footnotes and margin notes (#110);
 //! - [`templates`]: the export of render templates (#983);
 //! - [`dotx`]: Word templates (`docx-template`, #111): a document written
@@ -150,8 +150,8 @@ impl Docx {
         }
     }
 
-    /// The paragraphs of the body, in order, those of tables' cells
-    /// included.
+    /// The paragraphs of the body, in order, those of tables' cells and
+    /// of anchored text boxes included.
     pub fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> {
         body::paragraphs(&self.body).into_iter()
     }
@@ -283,6 +283,8 @@ impl Docx {
                 ("xmlns:wp", ns::WORD_DRAWING),
                 ("xmlns:a", ns::DRAWINGML),
                 ("xmlns:pic", ns::PICTURE),
+                ("xmlns:wps", drawing::WORD_SHAPE),
+                ("xmlns:mc", drawing::COMPATIBILITY),
             ],
         );
         w.start("w:body", &[]);

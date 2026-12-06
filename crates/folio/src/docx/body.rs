@@ -2,12 +2,13 @@
 //! paragraph a paragraph of runs in its style, and the boxes of Folio's
 //! layout drawn as pictures once the walk knows which it needs.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use folio_component::{Abs, Location, Mapping, Value};
 use folio_core::style::ComputedStyle;
 use folio_core::text::SpaceKind;
 use folio_core::text::{CollectedParagraph, TableRole, TextBlock, TextFlow};
+use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::{
     Align, Block, Border, Inline, Paragraph, ParagraphFormat, Run, RunFormat, VertAlign,
 };
@@ -86,6 +87,10 @@ impl<'a> Cx<'a> {
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         self.block_inner(block);
+        // The body's walk ends with its root, before any furniture's.
+        if self.enclosing.len() == 1 {
+            self.render.floats.body.get_or_insert(self.drafts.len());
+        }
         self.enclosing.pop();
         super::sections::leave(self, block, entered);
     }
@@ -104,7 +109,10 @@ impl<'a> Cx<'a> {
             return;
         }
         if own && let Some(TableRole::Grid { .. }) = &block.table {
+            // A float in a table's cell stays in the flow.
+            self.render.floats.open += 1;
             super::tables::grid(self, block);
+            self.render.floats.open -= 1;
             return;
         }
         // A render template's grids, rows and rules (SPEC §5.3).
@@ -136,19 +144,21 @@ impl<'a> Cx<'a> {
             }
             _ => {}
         }
-        // A float placed where it is anchored, or where it fits, is in the
-        // flow in Word too; one placed elsewhere is not yet (#982).
-        let placed = matches!(
-            block.style.value(self.props, self.props.builtin("placement")),
-            Some(Value::Keyword(k)) if matches!(k.as_str(), "top" | "bottom" | "page" | "wrap")
-        );
-        if own && block.float && placed {
-            self.warn_once(
-                "float",
-                block.span,
-                "Word gets floats placed at the top or foot of a page, on a page of their own or \
-                 wrapped where they are anchored, until it gets anchored drawings",
-            );
+        // A float out of the flow, or beside it: its drafts become a text
+        // box anchored where layout places it ([`finish`]). One inside a
+        // float, a footnote or a margin note is part of what holds it.
+        let float = match own
+            && block.float
+            && self.render.floats.open == 0
+            && !self.note_style
+            && !super::notes::is_margin_note(block)
+        {
+            true => drawing::FloatKind::of(self.props, &block.style),
+            false => None,
+        };
+        let start = self.drafts.len();
+        if float.is_some() {
+            self.render.floats.open += 1;
         }
         if own && super::notes::is_margin_note(block) {
             super::notes::warn_margin_note(self, block);
@@ -166,7 +176,9 @@ impl<'a> Cx<'a> {
             match child {
                 TextFlow::Paragraph(index) => {
                     let paragraph = &self.collected.paragraphs[*index];
+                    self.render.floats.next = Some(*index);
                     self.paragraph(paragraph);
+                    self.render.floats.next = None;
                 }
                 TextFlow::Block(child) => self.block(child),
             }
@@ -198,6 +210,27 @@ impl<'a> Cx<'a> {
                 }],
             });
             self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
+        }
+        if let Some(kind) = float {
+            self.render.floats.open -= 1;
+            let end = self.drafts.len();
+            if end > start {
+                let space =
+                    |name: &str| match block.style.value(self.props, self.props.builtin(name)) {
+                        Some(Value::Length(length)) => (*length).max(Abs::zero()),
+                        _ => Abs::zero(),
+                    };
+                let space = (space("space-before"), space("space-after"));
+                let provenance = self.id(block.span, block.location);
+                self.render.floats.list.push(drawing::Float {
+                    location: block.location,
+                    provenance,
+                    name: block.element.to_string(),
+                    drafts: start..end,
+                    kind,
+                    space,
+                });
+            }
         }
     }
 
@@ -406,7 +439,15 @@ impl<'a> Cx<'a> {
                 );
             }
         }
+        // The paragraph of the body a float may be anchored at.
+        let next = self.render.floats.next.take();
         if !items.is_empty() {
+            if let Some(index) = next.filter(|_| !self.note_style) {
+                self.render
+                    .floats
+                    .paragraphs
+                    .insert(self.drafts.len(), index);
+            }
             self.drafts.push(Draft {
                 style,
                 format,
@@ -801,7 +842,8 @@ fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity>
 
 /// Makes the body from the drafts: the boxes of layout the drafts name,
 /// laid out once, as pictures, and the spaces as tall as layout makes
-/// them, and tables of their cells' drafts; the styles made, and each
+/// them, and tables of their cells' drafts; the floats anchored where
+/// layout places them; the styles made, and each
 /// paragraph and run in them with what it says beyond them, reported.
 /// Returns the body, the boxes exported, the styles and the table styles.
 pub(super) fn finish(
@@ -813,6 +855,7 @@ pub(super) fn finish(
     Vec<folio_ooxml::docx::TableStyle>,
 ) {
     let drafts = std::mem::take(&mut cx.drafts);
+    let floats = std::mem::take(&mut cx.render.floats);
     let made = cx.styles.make(&cx.defaults);
     let mut wanted = HashSet::new();
     let mut spaces = false;
@@ -825,7 +868,7 @@ pub(super) fn finish(
             Item::Inline(_) | Item::Styled { .. } | Item::Table(_) => {}
         }
     }
-    let pages = match wanted.is_empty() && !spaces {
+    let pages = match wanted.is_empty() && !spaces && floats.list.is_empty() {
         true => None,
         false => {
             // The last layout pass of the page-number fixpoint, which lays
@@ -964,13 +1007,391 @@ pub(super) fn finish(
         }
         blocks.push((mark, body));
     }
-    let (body, table_styles) = super::tables::assemble(cx, blocks, &made.styles);
+    let (mut body, table_styles) = super::tables::assemble(cx, blocks, &made.styles);
+    if let Some(pages) = pages {
+        anchor_floats(cx, &floats, pages, &made.styles, &mut body);
+    }
     (
         body,
         std::mem::take(&mut cx.render.exported),
         made.styles,
         table_styles,
     )
+}
+
+/// A float anchored where layout places it.
+struct Anchor {
+    /// The blocks of the body it holds.
+    blocks: std::ops::Range<usize>,
+    /// The block of the body whose paragraph anchors it, or, where it has
+    /// a paragraph of its own, the block before which that paragraph
+    /// stands.
+    at: usize,
+    own: Option<Own>,
+    drawing: Anchored,
+}
+
+/// Why a float is anchored in a paragraph of its own.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Own {
+    /// It is on a page of floats, this one, which starts a page.
+    Page(usize),
+    /// No paragraph of the body can anchor it: the float whose blocks
+    /// start at this one.
+    Alone(usize),
+}
+
+/// Anchors the floats Word gets as anchored text boxes (SPEC §11.2):
+/// those that layout places out of the flow, and `wrap` floats. Each is
+/// anchored at the paragraph after it, or, where that paragraph starts on
+/// another page than the float is placed on, at the first paragraph that
+/// starts on its page or after it, so that Word sets it on the page Folio
+/// does where Word breaks pages as Folio does. A float out of the flow
+/// stands where layout sets it from the top-left corner of the margins, a
+/// float on a page of floats at the top of a page of its own; a `wrap`
+/// float stands against its side level with the top of its paragraph,
+/// the text beside it. The blocks of the body each draft starts at
+/// ([`super::sections`]) are moved with the blocks.
+fn anchor_floats(
+    cx: &mut Cx<'_>,
+    floats: &drawing::Floats,
+    pages: &folio_core::layout::Pages,
+    styles: &[folio_ooxml::docx::ParagraphStyle],
+    body: &mut Vec<Block>,
+) {
+    use drawing::{FloatKind, Side};
+    // Whether a paragraph starts a page, by its own format or its style's
+    // and the styles that style is based on.
+    let breaks = |paragraph: &Paragraph| {
+        let mut found = paragraph.format.page_break_before;
+        let mut id = Some(paragraph.style.as_str());
+        let mut depth = 0;
+        while found.is_none()
+            && let Some(at) = id
+            && depth < 16
+        {
+            let style = styles.iter().find(|s| s.id == at);
+            found = style.and_then(|s| s.paragraph.page_break_before);
+            // A style based on none is based on `Normal`, as written.
+            id = match style.and_then(|s| s.based_on.as_deref()) {
+                None if at != "Normal" => Some("Normal"),
+                based => based,
+            };
+            depth += 1;
+        }
+        found == Some(true)
+    };
+    use folio_ooxml::docx::drawing::{
+        Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
+    };
+    if floats.list.is_empty() {
+        return;
+    }
+    let emu = |abs: Abs| (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64;
+    let block_of = &cx.sections.block_of;
+    // The body's own drafts: a float is never anchored in furniture.
+    let count = floats.body.unwrap_or(block_of.len()).min(block_of.len());
+    // The blocks of the body that drafts `range` made.
+    let blocks_of = |range: std::ops::Range<usize>| {
+        let start = block_of.get(range.start).copied().unwrap_or(body.len());
+        let end = block_of.get(range.end).copied().unwrap_or(body.len());
+        start..end.max(start)
+    };
+    let locations: HashSet<Location> = floats.list.iter().map(|f| f.location).collect();
+    let places = drawing::places(pages, &locations);
+    let chosen: Vec<(&drawing::Float, drawing::Place)> = floats
+        .list
+        .iter()
+        .filter_map(|float| {
+            let place = *places.get(&float.location)?;
+            match float.kind {
+                FloatKind::Placed if !place.out => None,
+                _ if blocks_of(float.drafts.clone()).is_empty() => None,
+                _ => Some((float, place)),
+            }
+        })
+        .collect();
+    let starts = drawing::starts(pages);
+    // The first draft of each paragraph of the text stage, as written.
+    let mut written: Vec<(usize, usize)> =
+        floats.paragraphs.iter().map(|(d, p)| (*d, *p)).collect();
+    written.sort_unstable();
+    let mut draft_of: HashMap<usize, usize> = HashMap::new();
+    for (draft, paragraph) in written {
+        draft_of.entry(paragraph).or_insert(draft);
+    }
+    let floated = |draft: usize| chosen.iter().any(|(f, _)| f.drafts.contains(&draft));
+    // A draft that can anchor a float: one that starts a paragraph of the
+    // body, not a table's cell.
+    let candidate = |draft: usize| {
+        !floated(draft)
+            && !blocks_of(draft..draft + 1).is_empty()
+            && matches!(body.get(block_of[draft]), Some(Block::Paragraph(_)))
+    };
+    // The page a draft starts on: its paragraph's, or, for one that no
+    // paragraph made (a display formula, a space, a table), that of the
+    // nearest after it that one made, else before it.
+    let page_of = |draft: usize| {
+        let known = |d: usize| {
+            floats
+                .paragraphs
+                .get(&d)
+                .filter(|_| !floated(d))
+                .and_then(|p| starts.get(p))
+                .copied()
+        };
+        (draft..count)
+            .find_map(known)
+            .or_else(|| (0..draft).rev().find_map(known))
+    };
+    // The top of the floats on each page of floats.
+    let mut tops: HashMap<usize, Abs> = HashMap::new();
+    for (_, place) in &chosen {
+        if pages.pages[place.page].lines.is_empty() {
+            let top = tops.entry(place.page).or_insert(place.at.y);
+            *top = (*top).min(place.at.y);
+        }
+    }
+    let mut anchors = Vec::new();
+    for &(float, place) in &chosen {
+        let after = (float.drafts.end..count).find(|&d| candidate(d));
+        let default = after.or_else(|| (0..float.drafts.start).rev().find(|&d| candidate(d)));
+        let mut anchor = default;
+        // A page of floats is a page of its own in Word too, which the
+        // floats' paragraph starts before the first paragraph after it.
+        let alone = pages.pages[place.page].lines.is_empty();
+        // Whether no paragraph starts on its page or after it, while its
+        // nearest stands on another page: it is anchored after the body.
+        let mut last = false;
+        if alone || default.and_then(page_of) != Some(place.page) {
+            let found = pages.pages[place.page..]
+                .iter()
+                .flat_map(|page| page.lines.iter())
+                .filter(|line| line.line == 0)
+                .filter_map(|line| draft_of.get(&line.paragraph).copied())
+                .find(|&d| candidate(d));
+            // Where its nearest paragraph goes on past the float's page, that
+            // paragraph stays its anchor: Word sets the float where it
+            // starts, the nearest it can.
+            let nearest = default.and_then(|d| floats.paragraphs.get(&d)).copied();
+            let text_after = pages.pages[place.page + 1..]
+                .iter()
+                .flat_map(|page| page.lines.iter())
+                .any(|line| Some(line.paragraph) == nearest);
+            last = !alone && found.is_none() && default.is_some() && !text_after;
+            anchor = match alone || last {
+                true => Some(found.unwrap_or(count)),
+                false => found.or(default),
+            };
+        }
+        // Not at the paragraph after it, or not on its page: where layout
+        // sets it on the page.
+        let moved = anchor != after || anchor.and_then(page_of) != Some(place.page);
+        let blocks = blocks_of(float.drafts.clone());
+        let (horizontal, vertical, wrap, distance) = match float.kind {
+            FloatKind::Placed => {
+                let top = tops.get(&place.page).copied().unwrap_or(Abs::zero());
+                (
+                    Position::Offset(Relative::Margin, emu(place.at.x)),
+                    Position::Offset(Relative::Margin, emu((place.at.y - top).max(Abs::zero()))),
+                    Wrap::TopAndBottom,
+                    Distance {
+                        top: emu(float.space.0),
+                        bottom: emu(float.space.1),
+                        ..Distance::default()
+                    },
+                )
+            }
+            FloatKind::Wrap {
+                side,
+                both,
+                gap,
+                line,
+            } => {
+                let (align, text) = match side {
+                    Side::Left => (PosAlign::Left, WrapText::Right),
+                    Side::Right => (PosAlign::Right, WrapText::Left),
+                    Side::Inner => (PosAlign::Inside, WrapText::Largest),
+                    Side::Outer => (PosAlign::Outside, WrapText::Largest),
+                };
+                let vertical = match (moved, line) {
+                    (true, _) => {
+                        Position::Offset(Relative::Margin, emu(place.at.y.max(Abs::zero())))
+                    }
+                    (false, true) => Position::Offset(Relative::Line, 0),
+                    (false, false) => Position::Offset(Relative::Paragraph, 0),
+                };
+                (
+                    Position::Align(Relative::Margin, align),
+                    vertical,
+                    Wrap::Square(if both { WrapText::Both } else { text }),
+                    Distance {
+                        top: 0,
+                        bottom: emu(gap),
+                        left: emu(gap),
+                        right: emu(gap),
+                    },
+                )
+            }
+        };
+        let block = |draft: usize| block_of.get(draft).copied().unwrap_or(body.len());
+        anchors.push(Anchor {
+            at: block(anchor.unwrap_or(float.drafts.start)),
+            own: match (alone, anchor) {
+                (true, _) => Some(Own::Page(place.page)),
+                (false, None) => Some(Own::Alone(blocks.start)),
+                (false, Some(_)) if last => Some(Own::Alone(blocks.start)),
+                (false, Some(_)) => None,
+            },
+            drawing: Anchored {
+                content: Floated::TextBox(body[blocks.clone()].to_vec()),
+                width: emu(place.size.width),
+                height: emu(place.size.height),
+                horizontal,
+                vertical,
+                wrap,
+                distance,
+                name: float.name.clone(),
+                alt: String::new(),
+                provenance: float.provenance,
+            },
+            blocks,
+        });
+    }
+    // The body again, the floats' blocks in their text boxes, and where
+    // each block went.
+    // Where the body ends and its furniture starts: no page of floats
+    // passes its page break on to a header or footer.
+    let furniture = block_of.get(count).copied().unwrap_or(body.len());
+    let old = std::mem::take(body);
+    let mut moved = Vec::with_capacity(old.len() + 1);
+    // A page break of a paragraph moved into a text box, where Word
+    // ignores it, which the body's next block takes.
+    let mut carried = false;
+    for (index, block) in old.into_iter().map(Some).chain([None]).enumerate() {
+        // After a page of floats, the text starts a page again; a carried
+        // break goes to the first paragraph of floats' own, if any.
+        let (own_page, took) = own_paragraphs(&anchors, index, carried, body);
+        let page = (own_page || (carried && !took)) && index < furniture;
+        if took {
+            carried = false;
+        }
+        let Some(block) = block else {
+            moved.push(body.len());
+            break;
+        };
+        if anchors.iter().any(|a| a.blocks.contains(&index)) {
+            moved.push(body.len());
+            // Only a float's first block can carry its block's page break:
+            // a break inside the float is the float's own.
+            if anchors.iter().any(|a| a.blocks.start == index) {
+                carried |= starts_page(&block, &breaks);
+            }
+            continue;
+        }
+        carried = false;
+        match block {
+            Block::Paragraph(mut paragraph) => {
+                moved.push(body.len());
+                let anchored = anchors
+                    .iter()
+                    .filter(|a| a.own.is_none() && a.at == index)
+                    .map(|a| Inline::Anchored(Box::new(a.drawing.clone())));
+                paragraph.content.splice(0..0, anchored);
+                if page {
+                    paragraph.format.page_break_before = Some(true);
+                }
+                body.push(Block::Paragraph(paragraph));
+            }
+            table => {
+                // Word joins two tables that nothing parts, as a float
+                // moved out from between them did: a paragraph as low as
+                // Word sets one parts them. One that starts a page is
+                // where the table's blocks start.
+                if page {
+                    moved.push(body.len());
+                }
+                if matches!(body.last(), Some(Block::Table(_))) || page {
+                    body.push(Block::Paragraph(low(page)));
+                }
+                if !page {
+                    moved.push(body.len());
+                }
+                body.push(table);
+            }
+        }
+    }
+    for block in &mut cx.sections.block_of {
+        *block = moved.get(*block).copied().unwrap_or(body.len());
+    }
+}
+
+/// An empty paragraph as low as Word sets one, without spacing, keeps or
+/// a page break but where `page` says, whatever `Normal` gives: one that
+/// anchors floats or parts tables without moving the text.
+fn low(page: bool) -> Paragraph {
+    let mut paragraph = Paragraph::default();
+    paragraph.format.page_break_before = Some(page);
+    paragraph.format.keep_next = Some(false);
+    paragraph.format.keep_lines = Some(false);
+    paragraph.format.line_exact = Some(20);
+    paragraph.format.space_before = Some(0);
+    paragraph.format.space_after = Some(0);
+    paragraph
+}
+
+/// Writes the paragraphs of their own that anchor floats before block
+/// `index`: one for the floats of each page of floats, on a new page, and
+/// one for each other float with no paragraph to anchor it, the first of
+/// them starting a page where a break is `carried`. Returns whether it
+/// wrote a page of floats, and whether it wrote any paragraph.
+fn own_paragraphs(
+    anchors: &[Anchor],
+    index: usize,
+    carried: bool,
+    body: &mut Vec<Block>,
+) -> (bool, bool) {
+    let mut done: Vec<Own> = Vec::new();
+    // A page of floats here starts the page a carried break would.
+    let paged = anchors
+        .iter()
+        .any(|a| a.at == index && matches!(a.own, Some(Own::Page(_))));
+    for anchor in anchors.iter().filter(|a| a.at == index) {
+        let Some(own) = anchor.own else { continue };
+        if done.contains(&own) {
+            continue;
+        }
+        done.push(own);
+        let content = anchors
+            .iter()
+            .filter(|a| a.at == index && a.own == Some(own))
+            .map(|a| Inline::Anchored(Box::new(a.drawing.clone())))
+            .collect();
+        let page = matches!(own, Own::Page(_)) || (carried && !paged && done.len() == 1);
+        let paragraph = Paragraph {
+            content,
+            ..low(page)
+        };
+        body.push(Block::Paragraph(paragraph));
+    }
+    (
+        done.iter().any(|own| matches!(own, Own::Page(_))),
+        !done.is_empty(),
+    )
+}
+
+/// Whether a block starts a page: a paragraph that does, or a table whose
+/// first cell's first paragraph does, as a grid's page break is written.
+fn starts_page(block: &Block, breaks: &dyn Fn(&Paragraph) -> bool) -> bool {
+    match block {
+        Block::Paragraph(paragraph) => breaks(paragraph),
+        Block::Table(table) => table
+            .rows
+            .first()
+            .and_then(|row| row.cells.first())
+            .and_then(|cell| cell.content.first())
+            .is_some_and(|block| starts_page(block, breaks)),
+    }
 }
 
 /// A paragraph's style source, signature, nearest exported ancestor's

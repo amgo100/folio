@@ -1,10 +1,287 @@
 //! Drawings in the body (SPEC §9.4, §11.2): pictures in the line, as
-//! `w:drawing` with `wp:inline`. Anchored drawings for floats and wrap
-//! floats (#982) are written here too.
+//! `w:drawing` with `wp:inline`, and anchored drawings (`wp:anchor`), as
+//! floats and wrap floats are written: a picture, or a text box of
+//! paragraphs, positioned relative to the margin, the paragraph or the
+//! line, with the text wrapped above and below it or beside it.
+//!
+//! [`write_anchor`] writes the anchor around any graphic, so that other
+//! writers can anchor their own drawings.
 
 use crate::content::Picture;
+use crate::media::{Media, write_blip};
 use crate::ns;
+use crate::opc::{Error, Package, PartId};
+use crate::provenance::{Emitted, ProvenanceId, ProvenanceLog};
 use crate::xml::XmlWriter;
+
+use super::body::{Block, Inline, Paragraph, write_paragraph_props, write_run};
+use super::fields::write_field;
+
+/// The namespace of Word 2010's shapes (`wps:`), which text boxes are.
+pub(crate) const WORD_SHAPE: &str =
+    "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+/// The namespace of markup compatibility (`mc:`).
+pub(crate) const COMPATIBILITY: &str =
+    "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+/// A drawing anchored at a paragraph: placed where its position says,
+/// with the text wrapped around it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Anchored {
+    /// What it shows.
+    pub content: Floated,
+    /// Its width in EMU.
+    pub width: i64,
+    /// Its height in EMU. A text box grows to fit its text.
+    pub height: i64,
+    /// Where it stands across the page.
+    pub horizontal: Position,
+    /// Where it stands down the page.
+    pub vertical: Position,
+    /// How the text wraps around it.
+    pub wrap: Wrap,
+    /// The distance it keeps from the text on each side.
+    pub distance: Distance,
+    /// The drawing's name (`docPr`'s `name`), such as its element's.
+    pub name: String,
+    /// Its description (`docPr`'s `descr`); a picture's is its own.
+    pub alt: String,
+    /// Where it comes from (SPEC §6.4).
+    pub provenance: ProvenanceId,
+}
+
+/// What an anchored drawing shows.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Floated {
+    /// A picture, at the drawing's size.
+    Picture(Picture),
+    /// A text box of blocks, without a border, fill or inner margins,
+    /// which grows to fit them. Its paragraphs hold no anchored drawings.
+    TextBox(Vec<Block>),
+}
+
+/// A position along one axis of the page.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum Position {
+    /// An offset in EMU from the start (left, top) of what it is relative
+    /// to.
+    Offset(Relative, i64),
+    /// Aligned within what it is relative to.
+    Align(Relative, PosAlign),
+}
+
+/// What a position is relative to (`relativeFrom`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum Relative {
+    /// The page's margins: the area the body's text is set in.
+    Margin,
+    /// The page's edges.
+    Page,
+    /// The paragraph that anchors it (down the page only).
+    Paragraph,
+    /// The line that anchors it (down the page only).
+    Line,
+}
+
+impl Relative {
+    fn as_str(self) -> &'static str {
+        match self {
+            Relative::Margin => "margin",
+            Relative::Page => "page",
+            Relative::Paragraph => "paragraph",
+            Relative::Line => "line",
+        }
+    }
+}
+
+/// An alignment within what a position is relative to (`wp:align`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum PosAlign {
+    /// The left side (across the page).
+    Left,
+    /// The right side (across the page).
+    Right,
+    /// The centre.
+    Center,
+    /// The inside: the left of a right-hand page and the right of a
+    /// left-hand one, where margins mirror (across the page).
+    Inside,
+    /// The outside (across the page).
+    Outside,
+    /// The top (down the page).
+    Top,
+    /// The bottom (down the page).
+    Bottom,
+}
+
+impl PosAlign {
+    fn as_str(self) -> &'static str {
+        match self {
+            PosAlign::Left => "left",
+            PosAlign::Right => "right",
+            PosAlign::Center => "center",
+            PosAlign::Inside => "inside",
+            PosAlign::Outside => "outside",
+            PosAlign::Top => "top",
+            PosAlign::Bottom => "bottom",
+        }
+    }
+}
+
+/// How text wraps around an anchored drawing.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum Wrap {
+    /// Above and below it, none beside it (`wp:wrapTopAndBottom`).
+    TopAndBottom,
+    /// Beside its box (`wp:wrapSquare`), on the sides given.
+    Square(WrapText),
+}
+
+/// The sides text takes beside a drawing wrapped square (`wrapText`).
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum WrapText {
+    /// Both sides.
+    Both,
+    /// The left side only.
+    Left,
+    /// The right side only.
+    Right,
+    /// The wider side.
+    Largest,
+}
+
+impl WrapText {
+    fn as_str(self) -> &'static str {
+        match self {
+            WrapText::Both => "bothSides",
+            WrapText::Left => "left",
+            WrapText::Right => "right",
+            WrapText::Largest => "largest",
+        }
+    }
+}
+
+/// The distances an anchored drawing keeps from the text, in EMU.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Distance {
+    /// Above it.
+    pub top: i64,
+    /// Below it.
+    pub bottom: i64,
+    /// On its left.
+    pub left: i64,
+    /// On its right.
+    pub right: i64,
+}
+
+/// The frame of an anchored drawing: everything [`write_anchor`] writes
+/// but the graphic.
+#[derive(Debug, Clone, Copy)]
+pub struct Frame<'a> {
+    /// Its width in EMU.
+    pub width: i64,
+    /// Its height in EMU.
+    pub height: i64,
+    /// Where it stands across the page.
+    pub horizontal: Position,
+    /// Where it stands down the page.
+    pub vertical: Position,
+    /// How the text wraps around it.
+    pub wrap: Wrap,
+    /// The distance it keeps from the text.
+    pub distance: Distance,
+    /// Its name.
+    pub name: &'a str,
+    /// Its description.
+    pub alt: &'a str,
+}
+
+impl Anchored {
+    /// Its frame.
+    pub fn frame(&self) -> Frame<'_> {
+        Frame {
+            width: self.width,
+            height: self.height,
+            horizontal: self.horizontal,
+            vertical: self.vertical,
+            wrap: self.wrap,
+            distance: self.distance,
+            name: &self.name,
+            alt: &self.alt,
+        }
+    }
+}
+
+/// Writes `wp:anchor` with the frame, its `docPr` numbered `id` (from 1,
+/// in document order, shared with inline pictures) and its graphic
+/// (`a:graphic`) written by `graphic`. The caller writes the `w:drawing`
+/// around it.
+pub fn write_anchor(
+    w: &mut XmlWriter,
+    frame: &Frame<'_>,
+    id: u32,
+    graphic: impl FnOnce(&mut XmlWriter),
+) {
+    let dist = |d: i64| d.max(0).to_string();
+    let (top, bottom, left, right) = (
+        dist(frame.distance.top),
+        dist(frame.distance.bottom),
+        dist(frame.distance.left),
+        dist(frame.distance.right),
+    );
+    // Later drawings stand above earlier ones, as Word numbers them.
+    let height = (251_658_240u32.saturating_add(id)).to_string();
+    w.start(
+        "wp:anchor",
+        &[
+            ("distT", &top),
+            ("distB", &bottom),
+            ("distL", &left),
+            ("distR", &right),
+            ("simplePos", "0"),
+            ("relativeHeight", &height),
+            ("behindDoc", "0"),
+            ("locked", "0"),
+            ("layoutInCell", "1"),
+            ("allowOverlap", "0"),
+        ],
+    );
+    w.empty("wp:simplePos", &[("x", "0"), ("y", "0")]);
+    write_position(w, "wp:positionH", frame.horizontal);
+    write_position(w, "wp:positionV", frame.vertical);
+    let cx = frame.width.max(0).to_string();
+    let cy = frame.height.max(0).to_string();
+    w.empty("wp:extent", &[("cx", &cx), ("cy", &cy)]);
+    w.empty(
+        "wp:effectExtent",
+        &[("l", "0"), ("t", "0"), ("r", "0"), ("b", "0")],
+    );
+    match frame.wrap {
+        Wrap::TopAndBottom => w.empty("wp:wrapTopAndBottom", &[]),
+        Wrap::Square(text) => w.empty("wp:wrapSquare", &[("wrapText", text.as_str())]),
+    }
+    let id = id.to_string();
+    w.empty(
+        "wp:docPr",
+        &[("id", &id), ("name", frame.name), ("descr", frame.alt)],
+    );
+    w.empty("wp:cNvGraphicFramePr", &[]);
+    graphic(w);
+    w.end("wp:anchor");
+}
+
+fn write_position(w: &mut XmlWriter, name: &str, position: Position) {
+    let (relative, value) = match position {
+        Position::Offset(relative, offset) => (relative, Err(offset)),
+        Position::Align(relative, align) => (relative, Ok(align)),
+    };
+    w.start(name, &[("relativeFrom", relative.as_str())]);
+    match value {
+        Ok(align) => w.text_element("wp:align", &[], align.as_str()),
+        Err(offset) => w.text_element("wp:posOffset", &[], &offset.to_string()),
+    }
+    w.end(name);
+}
 
 /// Writes an inline picture: `w:drawing` with `wp:inline`, its `docPr`
 /// numbered `id` (from 1, in document order), its image named by `blip`.
@@ -41,13 +318,30 @@ pub(crate) fn write_inline_picture(
     w.start("wp:cNvGraphicFramePr", &[]);
     w.empty("a:graphicFrameLocks", &[("noChangeAspect", "1")]);
     w.end("wp:cNvGraphicFramePr");
+    write_picture_graphic(w, picture, &id, &name, blip);
+    w.end("wp:inline");
+    w.end("w:drawing");
+    w.end("w:r");
+}
+
+/// Writes a picture's `a:graphic`: `pic:pic` at the picture's size, its
+/// image named by `blip`.
+pub fn write_picture_graphic(
+    w: &mut XmlWriter,
+    picture: &Picture,
+    id: &str,
+    name: &str,
+    blip: impl FnOnce(&mut XmlWriter),
+) {
+    let cx = picture.width.max(0).to_string();
+    let cy = picture.height.max(0).to_string();
     w.start("a:graphic", &[]);
     w.start("a:graphicData", &[("uri", ns::PICTURE)]);
     w.start("pic:pic", &[]);
     w.start("pic:nvPicPr", &[]);
     w.empty(
         "pic:cNvPr",
-        &[("id", &id), ("name", &name), ("descr", &picture.alt)],
+        &[("id", id), ("name", name), ("descr", &picture.alt)],
     );
     w.empty("pic:cNvPicPr", &[]);
     w.end("pic:nvPicPr");
@@ -69,7 +363,215 @@ pub(crate) fn write_inline_picture(
     w.end("pic:pic");
     w.end("a:graphicData");
     w.end("a:graphic");
-    w.end("wp:inline");
-    w.end("w:drawing");
-    w.end("w:r");
+}
+
+/// Writes a text box's `a:graphic`: a Word shape (`wps:wsp`) `width` by
+/// `height` EMU, without a fill, outline or inner margins, that grows to
+/// fit its content, written by `content` inside `w:txbxContent`.
+pub fn write_text_box_graphic(
+    w: &mut XmlWriter,
+    width: i64,
+    height: i64,
+    content: impl FnOnce(&mut XmlWriter),
+) {
+    let cx = width.max(0).to_string();
+    let cy = height.max(0).to_string();
+    w.start("a:graphic", &[]);
+    w.start("a:graphicData", &[("uri", WORD_SHAPE)]);
+    w.start("wps:wsp", &[]);
+    w.empty("wps:cNvSpPr", &[("txBox", "1")]);
+    w.start("wps:spPr", &[]);
+    w.start("a:xfrm", &[]);
+    w.empty("a:off", &[("x", "0"), ("y", "0")]);
+    w.empty("a:ext", &[("cx", &cx), ("cy", &cy)]);
+    w.end("a:xfrm");
+    w.start("a:prstGeom", &[("prst", "rect")]);
+    w.empty("a:avLst", &[]);
+    w.end("a:prstGeom");
+    w.empty("a:noFill", &[]);
+    w.start("a:ln", &[]);
+    w.empty("a:noFill", &[]);
+    w.end("a:ln");
+    w.end("wps:spPr");
+    w.start("wps:txbx", &[]);
+    w.start("w:txbxContent", &[]);
+    content(w);
+    w.end("w:txbxContent");
+    w.end("wps:txbx");
+    w.start(
+        "wps:bodyPr",
+        &[
+            ("rot", "0"),
+            ("vert", "horz"),
+            ("wrap", "square"),
+            ("lIns", "0"),
+            ("tIns", "0"),
+            ("rIns", "0"),
+            ("bIns", "0"),
+            ("anchor", "t"),
+            ("anchorCtr", "0"),
+        ],
+    );
+    w.empty("a:spAutoFit", &[]);
+    w.end("wps:bodyPr");
+    w.end("wps:wsp");
+    w.end("a:graphicData");
+    w.end("a:graphic");
+}
+
+/// What writing a drawing adds to the package: its images, the
+/// provenance log, and the numbers of drawings.
+pub(crate) struct Parts<'a> {
+    pub pkg: &'a mut Package,
+    /// The part the drawing is in.
+    pub part: PartId,
+    /// The part's name, for the provenance log.
+    pub part_name: &'a str,
+    pub media: &'a mut Media,
+    pub log: &'a mut ProvenanceLog,
+    /// The paragraph of the part the drawing is anchored in.
+    pub paragraph: u32,
+    /// The last drawing's number.
+    pub drawing_id: &'a mut u32,
+}
+
+impl Parts<'_> {
+    fn next_id(&mut self) -> u32 {
+        *self.drawing_id += 1;
+        *self.drawing_id
+    }
+
+    /// Writes an inline picture and logs it.
+    fn inline_picture(&mut self, w: &mut XmlWriter, picture: &Picture) -> Result<(), Error> {
+        let id = self.next_id();
+        let ids = self
+            .media
+            .add(self.pkg, &picture.image)?
+            .relate(self.pkg, self.part);
+        write_inline_picture(w, picture, id, |w| write_blip(w, &ids));
+        self.picture_logged(picture);
+        Ok(())
+    }
+
+    fn picture_logged(&mut self, picture: &Picture) {
+        self.log.record(
+            self.part_name,
+            self.paragraph,
+            Emitted::Picture {
+                alt: picture.alt.clone(),
+            },
+            picture.provenance,
+        );
+    }
+}
+
+/// Writes an anchored drawing as a run: a picture as `w:drawing`, a text
+/// box inside `mc:AlternateContent` as Word writes its shapes, for readers
+/// that know them. The provenance of what it holds is logged under the
+/// paragraph that anchors it.
+pub(crate) fn write_anchored(
+    w: &mut XmlWriter,
+    anchored: &Anchored,
+    parts: &mut Parts<'_>,
+) -> Result<(), Error> {
+    let id = parts.next_id();
+    let frame = anchored.frame();
+    match &anchored.content {
+        Floated::Picture(picture) => {
+            let ids = parts
+                .media
+                .add(parts.pkg, &picture.image)?
+                .relate(parts.pkg, parts.part);
+            w.start("w:r", &[]);
+            w.start("w:drawing", &[]);
+            let name = id.to_string();
+            write_anchor(w, &frame, id, |w| {
+                write_picture_graphic(w, picture, &name, frame.name, |w| write_blip(w, &ids))
+            });
+            w.end("w:drawing");
+            w.end("w:r");
+            parts.picture_logged(picture);
+        }
+        Floated::TextBox(blocks) => {
+            let mut written = Ok(());
+            w.start("w:r", &[]);
+            w.start("mc:AlternateContent", &[]);
+            w.start("mc:Choice", &[("Requires", "wps")]);
+            w.start("w:drawing", &[]);
+            write_anchor(w, &frame, id, |w| {
+                write_text_box_graphic(w, anchored.width, anchored.height, |w| {
+                    for block in blocks {
+                        if written.is_ok() {
+                            written = write_boxed_block(w, block, parts);
+                        }
+                    }
+                    // A text box ends with a paragraph, as every story does:
+                    // after a table, one as low as Word sets one.
+                    if written.is_ok() && !matches!(blocks.last(), Some(Block::Paragraph(_))) {
+                        let mut last = Paragraph::default();
+                        last.format.page_break_before = Some(false);
+                        last.format.keep_next = Some(false);
+                        last.format.keep_lines = Some(false);
+                        last.format.line_exact = Some(20);
+                        last.format.space_before = Some(0);
+                        last.format.space_after = Some(0);
+                        written = write_boxed_paragraph(w, &last, parts);
+                    }
+                })
+            });
+            written?;
+            w.end("w:drawing");
+            w.end("mc:Choice");
+            w.end("mc:AlternateContent");
+            w.end("w:r");
+        }
+    }
+    Ok(())
+}
+
+/// Writes a block of a text box: a paragraph, or a table and the blocks
+/// of its cells.
+fn write_boxed_block(w: &mut XmlWriter, block: &Block, parts: &mut Parts<'_>) -> Result<(), Error> {
+    match block {
+        Block::Paragraph(paragraph) => write_boxed_paragraph(w, paragraph, parts),
+        Block::Table(table) => table.write(w, &mut |w, block| write_boxed_block(w, block, parts)),
+    }
+}
+
+/// Writes a paragraph of a text box: its runs, fields and inline
+/// pictures. An anchored drawing in it is left out, since Word anchors
+/// none in a text box.
+fn write_boxed_paragraph(
+    w: &mut XmlWriter,
+    paragraph: &Paragraph,
+    parts: &mut Parts<'_>,
+) -> Result<(), Error> {
+    w.start("w:p", &[]);
+    write_paragraph_props(w, paragraph);
+    for inline in &paragraph.content {
+        match inline {
+            Inline::Run(run) => {
+                write_run(w, &run.text, &run.format);
+                parts.log.record(
+                    parts.part_name,
+                    parts.paragraph,
+                    Emitted::Run(run.text.clone()),
+                    run.provenance,
+                );
+            }
+            Inline::Field(field) => {
+                write_field(w, &field.instruction, &field.result, &field.format);
+                parts.log.record(
+                    parts.part_name,
+                    parts.paragraph,
+                    Emitted::Run(field.result.clone()),
+                    field.provenance,
+                );
+            }
+            Inline::Picture(picture) => parts.inline_picture(w, picture)?,
+            Inline::Anchored(_) => {}
+        }
+    }
+    w.end("w:p");
+    Ok(())
 }
