@@ -14,7 +14,7 @@
 //! - [`fields`]: complex fields with cached results (#107, #108);
 //! - [`sections`]: the section's page (page masters as sections, #980);
 //! - [`tables`]: tables (#981);
-//! - [`drawing`]: pictures in the line (anchored floats, #982);
+//! - [`drawing`]: pictures in the line, and anchored drawings for floats;
 //! - [`notes`]: footnotes and margin notes (#110);
 //! - [`templates`]: the export of render templates (#983).
 
@@ -192,6 +192,8 @@ impl Docx {
                 ("xmlns:wp", ns::WORD_DRAWING),
                 ("xmlns:a", ns::DRAWINGML),
                 ("xmlns:pic", ns::PICTURE),
+                ("xmlns:wps", drawing::WORD_SHAPE),
+                ("xmlns:mc", drawing::COMPATIBILITY),
             ],
         );
         w.start("w:body", &[]);
@@ -240,6 +242,19 @@ impl Docx {
                             picture.provenance,
                         );
                     }
+                    Inline::Anchored(anchored) => drawing::write_anchored(
+                        &mut w,
+                        anchored,
+                        &mut drawing::Parts {
+                            pkg,
+                            part: document,
+                            part_name: DOCUMENT,
+                            media: &mut media,
+                            log,
+                            paragraph: index,
+                            drawing_id: &mut drawing_id,
+                        },
+                    )?,
                 }
             }
             w.end("w:p");

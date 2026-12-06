@@ -24,12 +24,13 @@
 //! - **Dynamic content**: the tree holds its final state, static
 //!   fallbacks and input captions already (SPEC §10).
 //! - **One section** ([`sections`]) from the document's page master.
+//! - **Floats** ([`drawing`]): text boxes anchored where layout places
+//!   them, and `wrap` floats beside the text.
 //!
 //! What later parts of M5 map is written in a simple form that opens in
 //! Word, with a warning: lists' markers as text ([`numbering`], #107),
 //! references as their text ([`fields`], #108), grids' cells as
-//! paragraphs ([`tables`], #981), floats at their anchors (#982),
-//! footnotes after the paragraph of their anchor ([`notes`], #110), and
+//! paragraphs ([`tables`], #981), footnotes after the paragraph of their anchor ([`notes`], #110), and
 //! render templates as the text of their pieces ([`templates`], #983).
 
 mod body;

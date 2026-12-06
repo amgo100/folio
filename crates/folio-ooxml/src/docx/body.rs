@@ -5,6 +5,7 @@ use crate::content::segments;
 use crate::provenance::ProvenanceId;
 use crate::xml::XmlWriter;
 
+use super::drawing::Anchored;
 use super::fields::Field;
 use super::styles::{BuiltinStyle, ParagraphFormat, RunFormat};
 use crate::content::Picture;
@@ -61,6 +62,8 @@ pub enum Inline {
     Run(Run),
     /// A picture in the line.
     Picture(Picture),
+    /// A drawing anchored at the paragraph: a float (SPEC §11.2).
+    Anchored(Box<Anchored>),
     /// A field, with its result as Folio computed it.
     Field(Field),
 }

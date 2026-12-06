@@ -1,0 +1,407 @@
+//! Floats in DOCX (SPEC §11.2, §7.5, §7.7): a float that layout places
+//! out of the flow is a text box of its paragraphs anchored at a paragraph
+//! of the page it lands on, where layout sets it from the margins; a page
+//! of floats starts a page; a `wrap` float stands against its side with
+//! the text beside it; a float kept here stays in the flow. And pictures
+//! of laid-out boxes: whole when layout cuts them at a page break, and
+//! never longer than Word's largest page.
+
+use std::io::{Cursor, Read};
+
+use ecow::EcoVec;
+use folio::{Name, Registry, Target, World};
+use folio_component::{
+    Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
+    ElementSchema, Fallback, MappingDecl,
+};
+
+const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
+                    margin-inner: 12mm; margin-outer: 12mm; }\n";
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                        [variants.notes]\ntargets = [\"pdf\", \"docx\"]\n";
+
+/// A box `height` points tall.
+fn svg(height: u32) -> Vec<u8> {
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="180" height="{height}"><rect width="180" height="{height}"/></svg>"#
+    )
+    .into_bytes()
+}
+
+fn world(styles: &str, text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("doc {{ font: \"Source Serif 4\"; font-size: 9pt; }}\n{PAGE}{styles}"),
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    for height in [60, 260] {
+        world
+            .set_file(&format!("box-{height}.svg"), svg(height))
+            .unwrap();
+    }
+    world
+}
+
+/// The document part of the build's file, and its diagnostics.
+fn compile(world: &World) -> (String, Vec<String>) {
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut file = archive.by_name("word/document.xml").unwrap();
+    let mut xml = String::new();
+    file.read_to_string(&mut xml).unwrap();
+    (xml, messages)
+}
+
+/// The body's own paragraphs, as written: a text box's paragraphs are
+/// inside the paragraph that anchors it.
+fn paragraphs(xml: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0;
+    for (at, _) in xml.match_indices('<') {
+        let rest = &xml[at..];
+        if rest.starts_with("<w:p>") || rest.starts_with("<w:p ") {
+            if depth == 0 {
+                start = at;
+            }
+            depth += 1;
+        } else if rest.starts_with("</w:p>") {
+            depth -= 1;
+            if depth == 0 {
+                out.push(&xml[start..at + "</w:p>".len()]);
+            }
+        }
+    }
+    out
+}
+
+/// The text of the runs of some markup.
+fn runs(markup: &str) -> String {
+    let mut out = String::new();
+    for (at, _) in markup.match_indices("<w:t") {
+        let rest = &markup[at..];
+        let open = rest.find('>').unwrap() + 1;
+        if rest[..open].starts_with("<w:tab") || rest[..open].starts_with("<w:txbx") {
+            continue;
+        }
+        let close = rest.find("</w:t>").unwrap();
+        out.push_str(&rest[open..close]);
+    }
+    out
+}
+
+/// The paragraph whose own text starts with `start`, without what a text
+/// box anchored in it holds.
+fn paragraph_starting<'a>(xml: &'a str, start: &str) -> &'a str {
+    paragraphs(xml)
+        .into_iter()
+        .find(|p| own_text(p).starts_with(start))
+        .unwrap_or_else(|| panic!("no paragraph starts with {start:?}: {xml}"))
+}
+
+fn own_text(paragraph: &str) -> String {
+    let mut own = paragraph.to_owned();
+    while let (Some(a), Some(b)) = (own.find("<wp:anchor"), own.find("</wp:anchor>")) {
+        own.replace_range(a..b + "</wp:anchor>".len(), "");
+    }
+    runs(&own)
+}
+
+/// The position of an anchored drawing in some markup along an axis
+/// (`H` or `V`): what it is relative to, and its offset or alignment.
+fn position(markup: &str, axis: char) -> (String, String) {
+    let tag = format!("<wp:position{axis} relativeFrom=\"");
+    let at = markup.find(&tag).expect(markup) + tag.len();
+    let rest = &markup[at..];
+    let from = rest[..rest.find('"').unwrap()].to_owned();
+    let value = rest[rest.find("><wp:").unwrap() + 5..].to_owned();
+    let open = value.find('>').unwrap();
+    let close = value.find('<').unwrap();
+    (
+        from,
+        format!("{}={}", &value[..open], &value[open + 1..close]),
+    )
+}
+
+const FILLER: &str = "The text goes on, long enough to fill the lines of its page and to \
+                      leave too little room below it for a tall figure, which then moves to \
+                      the top of the next page while the text after it fills this one.";
+
+#[test]
+fn a_float_moved_to_the_next_page_is_anchored_there() {
+    let text = format!(
+        "{FILLER}\n\n{FILLER}\n\n{FILLER}\n\n\
+         #figure[#image(\"box-260.svg\", alt: \"A tall box\")][A tall figure]\n\n\
+         After the figure. {FILLER}\n\n{FILLER}\n\nOn the next page. {FILLER}\n"
+    );
+    let world = world("", &text);
+    let (xml, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("floats")),
+        "{messages:?}"
+    );
+    // Not in the flow: a text box of the image and the caption.
+    assert_eq!(xml.matches("<wp:anchor ").count(), 1, "{xml}");
+    let anchor = &xml[xml.find("<wp:anchor ").unwrap()..xml.find("</wp:anchor>").unwrap()];
+    assert!(anchor.contains("<w:txbxContent>"), "{anchor}");
+    assert!(anchor.contains(r#"descr="A tall box""#), "{anchor}");
+    assert!(runs(anchor).contains("A tall figure"), "{anchor}");
+    assert!(anchor.contains("<wp:wrapTopAndBottom/>"));
+    // At the top of the margins of the page layout places it on.
+    assert_eq!(
+        position(anchor, 'V'),
+        ("margin".into(), "posOffset=0".into())
+    );
+    assert_eq!(
+        position(anchor, 'H'),
+        ("margin".into(), "posOffset=0".into())
+    );
+    // Anchored at a paragraph that starts on that page, not at the one
+    // after the figure, which starts on the page before.
+    let anchoring = paragraphs(&xml)
+        .into_iter()
+        .find(|p| p.contains("<wp:anchor"))
+        .unwrap();
+    assert!(
+        !own_text(anchoring).starts_with("After the figure"),
+        "{xml}"
+    );
+    // The caption is written once, in the text box.
+    assert_eq!(runs(&xml).matches("A tall figure").count(), 1);
+}
+
+#[test]
+fn floats_at_the_top_and_foot_stand_where_layout_sets_them() {
+    let text = "Before the figures.\n\n\
+                #figure(class: \"top\")[#image(\"box-60.svg\", alt: \"At the top\")][Top]\n\n\
+                #figure(class: \"bottom\")[#image(\"box-60.svg\", alt: \"At the foot\")][Foot]\n\n\
+                After the figures.\n";
+    let world = world(
+        "figure.top { placement: top; }\nfigure.bottom { placement: bottom; }\n",
+        text,
+    );
+    let (xml, _) = compile(&world);
+    let anchors: Vec<&str> = xml
+        .match_indices("<wp:anchor ")
+        .map(|(at, _)| &xml[at..at + xml[at..].find("</wp:anchor>").unwrap()])
+        .filter(|a| a.contains("<w:txbxContent>"))
+        .collect();
+    assert_eq!(anchors.len(), 2, "{xml}");
+    assert_eq!(
+        position(anchors[0], 'V'),
+        ("margin".into(), "posOffset=0".into())
+    );
+    // The foot figure stands low on the page: its offset and its height
+    // reach the foot of the margins (124 mm tall), less its space.
+    let (from, offset) = position(anchors[1], 'V');
+    assert_eq!(from, "margin");
+    let offset: i64 = offset.trim_start_matches("posOffset=").parse().unwrap();
+    let extent = &anchors[1][anchors[1].find("<wp:extent ").unwrap()..];
+    let cy: i64 = extent[extent.find("cy=\"").unwrap() + 4..]
+        .split('"')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let body = 124 * 36_000;
+    assert!(offset > body / 2, "{offset}");
+    assert!(
+        offset + cy <= body && offset + cy > body - 30 * 12_700,
+        "{offset} {cy}"
+    );
+    // Both are anchored at the paragraph after them, on their page.
+    let after = paragraph_starting(&xml, "After the figures.");
+    assert_eq!(after.matches("<wp:anchor ").count(), 2);
+}
+
+#[test]
+fn a_page_of_floats_starts_a_page() {
+    let text = "Before the figure.\n\n\
+                #figure(class: \"page\")[#image(\"box-60.svg\", alt: \"Alone\")][On a page of its own]\n\n\
+                After the figure.\n";
+    let world = world("figure.page { placement: page; }\n", text);
+    let (xml, _) = compile(&world);
+    let anchoring = paragraphs(&xml)
+        .into_iter()
+        .find(|p| p.contains("<wp:anchor"))
+        .expect(&xml);
+    // A paragraph of its own, which starts a page, holds it at the top.
+    assert!(anchoring.contains("<w:pageBreakBefore/>"), "{anchoring}");
+    assert_eq!(own_text(anchoring), "");
+    assert_eq!(
+        position(anchoring, 'V'),
+        ("margin".into(), "posOffset=0".into())
+    );
+}
+
+#[test]
+fn a_float_kept_here_stays_in_the_flow() {
+    let text = "Before the figure.\n\n\
+                #figure(class: \"here\")[#image(\"box-60.svg\", alt: \"Here\")][Kept here]\n\n\
+                After the figure.\n";
+    let (xml, messages) = compile(&world("figure.here { placement: here; }\n", text));
+    assert!(!xml.contains("<wp:anchor"), "{xml}");
+    assert!(xml.contains("<wp:inline"));
+    assert!(
+        !messages.iter().any(|m| m.contains("floats")),
+        "{messages:?}"
+    );
+    // So does one that fits where it stands.
+    let (xml, _) = compile(&world("", text));
+    assert!(!xml.contains("<wp:anchor"), "{xml}");
+}
+
+#[test]
+fn a_wrap_float_stands_against_its_side_beside_the_text() {
+    let text = format!(
+        "#figure(class: \"left\")[#image(\"box-60.svg\", alt: \"On the left\", width: 30mm)][Left] \
+         Wrapped beside it. {FILLER}\n\n\
+         #figure[#image(\"box-60.svg\", alt: \"Outside\", width: 30mm)][Outer] \
+         Wrapped again. {FILLER}\n"
+    );
+    let world = world(
+        "figure { placement: wrap; }\nfigure.left { side: left; wrap-gap: 12pt; }\n",
+        &text,
+    );
+    let (xml, messages) = compile(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("floats")),
+        "{messages:?}"
+    );
+    let left = paragraph_starting(&xml, "Wrapped beside it.");
+    assert_eq!(position(left, 'H'), ("margin".into(), "align=left".into()));
+    assert_eq!(
+        position(left, 'V'),
+        ("paragraph".into(), "posOffset=0".into())
+    );
+    assert!(
+        left.contains(r#"<wp:wrapSquare wrapText="right"/>"#),
+        "{left}"
+    );
+    // 12 pt from the text beside and below it.
+    assert!(
+        left.contains(r#"distB="152400" distL="152400" distR="152400""#),
+        "{left}"
+    );
+    assert!(runs(left).contains("Left"));
+    // The outer side by default, which Word mirrors on facing pages.
+    let outer = paragraph_starting(&xml, "Wrapped again.");
+    assert_eq!(
+        position(outer, 'H'),
+        ("margin".into(), "align=outside".into())
+    );
+    assert!(
+        outer.contains(r#"<wp:wrapSquare wrapText="largest"/>"#),
+        "{outer}"
+    );
+}
+
+#[test]
+fn a_tall_image_keeps_its_proportions_within_word_s_largest_page() {
+    let mut world = world(
+        "",
+        "#image(\"tall.svg\", width: 50mm, alt: \"A tall strip.\")\n",
+    );
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="4000"><rect width="100" height="4000"/></svg>"#;
+    world.set_file("tall.svg", svg.to_vec()).unwrap();
+    let (xml, _) = compile(&world);
+    let extent = &xml[xml.find("<wp:extent ").expect(&xml)..];
+    let number = |name: &str| -> i64 {
+        let at = extent.find(&format!("{name}=\"")).unwrap() + name.len() + 2;
+        extent[at..].split('"').next().unwrap().parse().unwrap()
+    };
+    let (cx, cy) = (number("cx"), number("cy"));
+    // 50 mm wide would be 2,000 mm tall: the height is held at 22 inches
+    // and the width narrowed with it.
+    assert_eq!(cy, 22 * 914_400);
+    assert!((cx * 40 - cy).abs() <= 40, "{cx} × {cy}");
+}
+
+/// A component whose `chart` has no mapping of its own, so that Word gets
+/// a picture of its box.
+struct Charts;
+
+impl Component for Charts {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new("charts").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf, Target::Docx],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut chart = ElementSchema::new(Name::new("chart").unwrap(), ElementKind::Block);
+        chart.body = Body::Content(ContentKind::Blocks);
+        let mut declarations = Declarations::new();
+        declarations.elements = EcoVec::from([chart]);
+        declarations.mappings = EcoVec::from([
+            MappingDecl::new(Name::new("chart").unwrap(), []).with_fallback(Fallback::Picture)
+        ]);
+        declarations
+    }
+}
+
+#[test]
+fn a_box_cut_at_a_page_break_is_pictured_whole() {
+    let mut registry = Registry::new();
+    registry.register(Charts).unwrap();
+    let manifest = format!("{MANIFEST}\n[components]\ncharts = {{ version = \"0.0.0\" }}\n");
+    let body: String = (0..40)
+        .map(|i| format!("Line {i} of the chart.\n\n"))
+        .collect();
+    let mut world = World::builder()
+        .components(registry)
+        .build(&manifest, None)
+        .unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("doc {{ font: \"Source Serif 4\"; font-size: 9pt; }}\n{PAGE}"),
+        )
+        .unwrap();
+    world
+        .set_source("main.fol", &format!("#charts.chart[\n{body}]\n"))
+        .unwrap();
+    let (xml, _) = compile(&world);
+    let extent = &xml[xml.find("<wp:extent ").expect(&xml)..];
+    let cy: i64 = extent[extent.find("cy=\"").unwrap() + 4..]
+        .split('"')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    // Taller than the 124 mm of one page's body: its slices together.
+    assert!(cy > 124 * 36_000, "{cy}");
+    assert_eq!(xml.matches("<wp:inline").count(), 1, "{xml}");
+}
+
+#[test]
+fn the_same_document_gives_the_same_bytes() {
+    let text = format!(
+        "{FILLER}\n\n{FILLER}\n\n{FILLER}\n\n\
+         #figure[#image(\"box-260.svg\", alt: \"A tall box\")][A tall figure]\n\n{FILLER}\n"
+    );
+    let variant = Name::new("notes").unwrap();
+    let a = folio::compile(&world("", &text), Target::Docx, Some(&variant))
+        .unwrap()
+        .output
+        .unwrap();
+    let b = folio::compile(&world("", &text), Target::Docx, Some(&variant))
+        .unwrap()
+        .output
+        .unwrap();
+    assert_eq!(a, b);
+}

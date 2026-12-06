@@ -1,7 +1,8 @@
 //! Pictures (SPEC §9.4, §11.2): images in the line, and the boxes of
 //! Folio's layout drawn as pictures (drawings, display formulas, and an
 //! element whose mapping falls back to a picture), each an SVG drawing
-//! with a PNG fallback. Anchored floats and wrap floats are #982's.
+//! with a PNG fallback; and floats (SPEC §7.5, §7.7): where layout placed
+//! each, so that it is anchored there as a text box of its paragraphs.
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -31,6 +32,8 @@ pub(super) struct Render<'a> {
     /// The boxes exported as pictures, in order, for the leak check
     /// (SPEC §6.4).
     pub(super) exported: Vec<Fragment>,
+    /// The floats of the body.
+    pub(super) floats: Floats,
 }
 
 impl<'a> Render<'a> {
@@ -44,6 +47,7 @@ impl<'a> Render<'a> {
             svg: OnceCell::new(),
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
+            floats: Floats::default(),
         }
     }
 
@@ -75,10 +79,12 @@ impl<'a> Render<'a> {
     ) -> Option<Picture> {
         let image = self.svg_of(fragment, Some(alt))?;
         self.exported.push(fragment.clone());
+        // The drawing scales to the picture's size.
+        let size = capped(fragment.size);
         Some(Picture {
             image,
-            width: emu(fragment.size.width.to_pt()),
-            height: emu(fragment.size.height.to_pt()),
+            width: emu(size.width.to_pt()),
+            height: emu(size.height.to_pt()),
             alt: alt.to_owned(),
             provenance,
         })
@@ -125,13 +131,27 @@ impl<'a> Render<'a> {
     }
 }
 
+/// The largest side Word gives a picture: 22 inches, its largest page.
+const MAX_SIDE: f64 = 1_584.0;
+
+/// A size narrowed to at most [`MAX_SIDE`] on each side, its proportions
+/// kept.
+fn capped(size: Size) -> Size {
+    let (width, height) = (size.width.to_pt(), size.height.to_pt());
+    let scale = [width, height]
+        .into_iter()
+        .filter(|side| *side > MAX_SIDE)
+        .map(|side| MAX_SIDE / side)
+        .fold(1.0, f64::min);
+    Size::new(size.width * scale, size.height * scale)
+}
+
 /// The size of an image in lines `line` wide, as layout sizes it: its
 /// `width` as a length, or a share of the line, and its natural width
-/// narrowed to the line for `auto`; its height in proportion. Both sides
-/// are at most 22 inches, Word's largest page.
+/// narrowed to the line for `auto`; its height in proportion. A side
+/// longer than Word's largest page narrows both in proportion.
 fn image_size(image: &TextImage, line: folio_component::Abs) -> Size {
     use folio_component::{Abs, Value};
-    let max = Abs::pt(1_584.0);
     let natural = image.loaded.size;
     let line = line.max(Abs::zero());
     let width = match &image.width {
@@ -141,14 +161,13 @@ fn image_size(image: &TextImage, line: folio_component::Abs) -> Size {
         Value::Int(number) => line * *number as f64,
         _ => natural.width.min(line),
     }
-    .max(Abs::zero())
-    .min(max);
+    .max(Abs::zero());
     let height = if natural.width > Abs::zero() {
         natural.height * (width.to_pt() / natural.width.to_pt())
     } else {
         natural.height
     };
-    Size::new(width, height.max(Abs::zero()).min(max))
+    capped(Size::new(width, height.max(Abs::zero())))
 }
 
 /// The fonts of a [`Render`], as `folio-render` reads them.
@@ -183,36 +202,35 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
 /// The box of each wanted location in a build's pages, as a fragment of
 /// its own size: the innermost fragment of the first page that shows it,
 /// such as a display formula's own box rather than its block's, or an
-/// image's box.
+/// image's box. A box that layout cuts at page breaks is its slices on
+/// the pages that follow one another, one below the other. What layout
+/// repeats as an artifact, such as a table's header rows, is not a slice.
 pub(super) fn boxes(
     pages: &folio_core::layout::Pages,
     wanted: &HashSet<Location>,
 ) -> HashMap<Location, Fragment> {
-    type Found = HashMap<Location, (usize, usize, Fragment)>;
-    fn walk(
-        fragment: &Fragment,
-        depth: usize,
-        page: usize,
-        wanted: &HashSet<Location>,
-        out: &mut Found,
-    ) {
+    /// The innermost box of each location on one page, with its depth.
+    type Found = HashMap<Location, (usize, Fragment)>;
+    fn walk(fragment: &Fragment, depth: usize, wanted: &HashSet<Location>, out: &mut Found) {
+        if fragment.artifact {
+            return;
+        }
         let found = |out: &mut Found, location: Location, make: &dyn Fn() -> Fragment| {
             if !wanted.contains(&location) {
                 return;
             }
             match out.get(&location) {
-                // A later page's box, or one no deeper on the same page,
-                // does not replace it.
-                Some((p, d, _)) if *p < page || *d >= depth => {}
+                // One no deeper does not replace it.
+                Some((d, _)) if *d >= depth => {}
                 _ => {
-                    out.insert(location, (page, depth, make()));
+                    out.insert(location, (depth, make()));
                 }
             }
         };
         found(out, fragment.location(), &|| fragment.clone());
         for (_, item) in &fragment.items {
             match item {
-                FragmentItem::Group(group) => walk(group, depth + 1, page, wanted, out),
+                FragmentItem::Group(group) => walk(group, depth + 1, wanted, out),
                 FragmentItem::Image(image) => found(out, image.location, &|| {
                     let mut boxed = Fragment::new(image.size);
                     boxed.items.push((Point::zero(), item.clone()));
@@ -222,11 +240,53 @@ pub(super) fn boxes(
             }
         }
     }
-    let mut out = Found::new();
+    // The slices of each location so far, and the page of the last.
+    let mut slices: HashMap<Location, (usize, Vec<Fragment>)> = HashMap::new();
     for (page, laid) in pages.pages.iter().enumerate() {
-        walk(&laid.fragment, 0, page, wanted, &mut out);
+        let mut found = Found::new();
+        walk(&laid.fragment, 0, wanted, &mut found);
+        for (location, (_, fragment)) in found {
+            match slices.get_mut(&location) {
+                None => {
+                    slices.insert(location, (page, vec![fragment]));
+                }
+                // The box goes on from the page before.
+                Some((last, cut)) if *last + 1 == page => {
+                    *last = page;
+                    cut.push(fragment);
+                }
+                Some(_) => {}
+            }
+        }
     }
-    out.into_iter().map(|(l, (_, _, f))| (l, f)).collect()
+    slices
+        .into_iter()
+        .map(|(location, (_, cut))| (location, stacked(cut)))
+        .collect()
+}
+
+/// The slices of a box, one below the other, as one box as wide as the
+/// widest.
+fn stacked(mut slices: Vec<Fragment>) -> Fragment {
+    if slices.len() == 1 {
+        return slices.pop().unwrap_or_else(|| Fragment::new(Size::zero()));
+    }
+    let width = slices
+        .iter()
+        .map(|s| s.size.width)
+        .fold(folio_component::Abs::zero(), folio_component::Abs::max);
+    let mut y = folio_component::Abs::zero();
+    let mut items = Vec::with_capacity(slices.len());
+    for slice in slices {
+        let height = slice.size.height;
+        items.push((Point::new(folio_component::Abs::zero(), y), slice));
+        y += height;
+    }
+    let mut whole = Fragment::new(Size::new(width, y));
+    for (at, slice) in items {
+        whole.items.push((at, FragmentItem::Group(slice)));
+    }
+    whole
 }
 
 /// A fragment cut to the width its items span, from the start of the
@@ -270,4 +330,185 @@ pub(super) fn crop_width(fragment: &Fragment) -> Fragment {
 /// A size that is not empty, for a picture Word can show.
 pub(super) fn shown(size: Size) -> bool {
     size.width.to_pt() > 0.0 && size.height.to_pt() > 0.0
+}
+
+/// The floats of the body (SPEC §7.5, §7.7, §11.2), as the walk meets
+/// them: each the range of drafts its blocks made, which become the
+/// paragraphs of a text box anchored at a paragraph of the page where
+/// Folio's layout places it.
+#[derive(Debug, Default)]
+pub(super) struct Floats {
+    /// The floats met, in order; none inside another.
+    pub(super) list: Vec<Float>,
+    /// How many floats are being walked: a float inside one is part of
+    /// its content.
+    pub(super) open: usize,
+    /// The paragraph of the text stage the walk is about to write.
+    pub(super) next: Option<usize>,
+    /// The paragraph of the text stage each draft of the body's own
+    /// paragraphs was made from, by draft.
+    pub(super) paragraphs: HashMap<usize, usize>,
+}
+
+/// A float the walk met.
+#[derive(Debug, Clone)]
+pub(super) struct Float {
+    pub(super) location: Location,
+    pub(super) provenance: ProvenanceId,
+    /// Its element's name, the drawing's name.
+    pub(super) name: String,
+    /// The drafts its blocks made.
+    pub(super) drafts: std::ops::Range<usize>,
+    pub(super) kind: FloatKind,
+    /// The space before and after its block, which the text keeps from it.
+    pub(super) space: (folio_component::Abs, folio_component::Abs),
+}
+
+/// How a float stands on its page.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(super) enum FloatKind {
+    /// Out of the flow: at the top or foot of the body, or on a page of
+    /// floats (SPEC §7.5).
+    Placed,
+    /// Beside the text, against a side of the body (SPEC §7.7).
+    Wrap {
+        side: Side,
+        /// Whether text takes both sides (`wrap-sides: both`).
+        both: bool,
+        /// The gap between it and the text (`wrap-gap`).
+        gap: folio_component::Abs,
+        /// Whether it stands level with its anchor's line rather than
+        /// with the top of its paragraph (`wrap-align: anchor-line`).
+        line: bool,
+    },
+}
+
+/// The side of the body a `wrap` float stands against.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(super) enum Side {
+    Left,
+    Right,
+    Inner,
+    Outer,
+}
+
+impl FloatKind {
+    /// How a float of `style` stands, or `None` where it stays in the
+    /// flow: placed `here` or in the margin, or kept in the flow as a
+    /// margin note.
+    pub(super) fn of(
+        props: &folio_core::style::Properties,
+        style: &folio_core::style::ComputedStyle,
+    ) -> Option<Self> {
+        use folio_component::{Abs, Value};
+        let value = |name: &str| style.value(props, props.builtin(name));
+        let keyword = |name: &str| match value(name) {
+            Some(Value::Keyword(k)) => Some(k.as_str().to_owned()),
+            _ => None,
+        };
+        match value("placement") {
+            None | Some(Value::Auto) => return Some(FloatKind::Placed),
+            Some(Value::Keyword(k)) if matches!(k.as_str(), "top" | "bottom" | "page") => {
+                return Some(FloatKind::Placed);
+            }
+            Some(Value::Keyword(k)) if k.as_str() == "wrap" => {}
+            _ => return None,
+        }
+        let side = match keyword("side").as_deref() {
+            Some("left") => Side::Left,
+            Some("right") => Side::Right,
+            Some("inner") => Side::Inner,
+            _ => Side::Outer,
+        };
+        let gap = match value("wrap-gap") {
+            Some(Value::Length(gap)) => (*gap).max(Abs::zero()),
+            _ => Abs::pt(6.0),
+        };
+        Some(FloatKind::Wrap {
+            side,
+            both: keyword("wrap-sides").as_deref() == Some("both"),
+            gap,
+            line: keyword("wrap-align").as_deref() == Some("anchor-line"),
+        })
+    }
+}
+
+/// Where layout placed a float.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Place {
+    /// The page, from 0.
+    pub(super) page: usize,
+    /// Its box's top-left corner from the top-left corner of the page's
+    /// body.
+    pub(super) at: Point,
+    /// Its box's size.
+    pub(super) size: Size,
+    /// Whether it stands out of the flow, among the body's own content
+    /// rather than inside the blocks of the flow.
+    pub(super) out: bool,
+}
+
+/// The first place layout gives each wanted instance's box in a build's
+/// pages.
+pub(super) fn places(
+    pages: &folio_core::layout::Pages,
+    wanted: &HashSet<Location>,
+) -> HashMap<Location, Place> {
+    fn walk(
+        fragment: &Fragment,
+        origin: Point,
+        depth: usize,
+        page: usize,
+        body: Point,
+        wanted: &HashSet<Location>,
+        out: &mut HashMap<Location, Place>,
+    ) {
+        for (at, item) in &fragment.items {
+            let FragmentItem::Group(group) = item else {
+                continue;
+            };
+            let here = Point::new(origin.x + at.x, origin.y + at.y);
+            let location = group.location();
+            if wanted.contains(&location) && !out.contains_key(&location) {
+                out.insert(
+                    location,
+                    Place {
+                        page,
+                        at: Point::new(here.x - body.x, here.y - body.y),
+                        size: group.size,
+                        // The body's box is the page's first group, and
+                        // what floats out of the flow stands in it.
+                        out: depth == 1,
+                    },
+                );
+            }
+            walk(group, here, depth + 1, page, body, wanted, out);
+        }
+    }
+    let mut out = HashMap::new();
+    for (index, page) in pages.pages.iter().enumerate() {
+        let body = page.master.body.origin;
+        walk(
+            &page.fragment,
+            Point::zero(),
+            0,
+            index,
+            body,
+            wanted,
+            &mut out,
+        );
+    }
+    out
+}
+
+/// The page on which each paragraph of the text stage starts, by its
+/// index.
+pub(super) fn starts(pages: &folio_core::layout::Pages) -> HashMap<usize, usize> {
+    let mut out = HashMap::new();
+    for (index, page) in pages.pages.iter().enumerate() {
+        for line in page.lines.iter().filter(|l| l.line == 0) {
+            out.entry(line.paragraph).or_insert(index);
+        }
+    }
+    out
 }
