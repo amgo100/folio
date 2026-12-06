@@ -381,7 +381,7 @@ fn normal_does_not_start_a_page_where_most_plain_paragraphs_do() {
     assert!(!breaks(&document, &styles, "Intro."));
 }
 
-/// The paragraph that holds `text`, or the first that holds `xml`.
+/// The first paragraph that holds `xml`, with its style id.
 fn paragraph_with<'a>(document: &'a str, xml: &str) -> (&'a str, &'a str) {
     paragraphs(document)
         .into_iter()
@@ -546,4 +546,23 @@ fn consecutive_blocks_of_one_master_share_a_page() {
         assert!(!breaks(&document, &styles, text), "{text}: {document}");
     }
     assert_eq!(document.matches("<w:sectPr>").count(), 3, "{document}");
+}
+
+#[test]
+fn a_nested_table_s_spaces_stay_in_its_cell() {
+    let world = world(
+        "grid.inner { space-before: 12pt; space-after: 9pt; }\n\
+         paragraph { space-before: 0pt; space-after: 3pt; }\n",
+        "#grid(column-tracks: (auto, auto))[\n  #cell[\n    Above.\n\n    \
+         #grid(class: \"inner\", column-tracks: (auto,))[| x |]\n  ]\n  \
+         #cell[Next cell.]\n]\n",
+    );
+    let (document, styles, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The inner table's space before goes on the paragraph above it in
+    // its cell; its space after reaches past the cell's edge to nothing.
+    let (above, _) = paragraph_with(&document, "Above.");
+    assert_eq!(spaces(&styles, above).1, 240, "{styles}");
+    let (next, _) = paragraph_with(&document, "Next cell.");
+    assert_eq!(spaces(&styles, next).0, 0, "{styles}");
 }

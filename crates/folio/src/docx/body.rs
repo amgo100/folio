@@ -261,7 +261,7 @@ impl<'a> Cx<'a> {
             };
             let rule = !matches!(value("rule-stroke"), Some(Value::None));
             for _ in 0..lines {
-                let flow = self.flow(None);
+                let flow = self.body_flow();
                 let style = self.styles.exact_paragraph(&self.defaults, flow);
                 self.drafts.push(Draft {
                     style,
@@ -281,7 +281,7 @@ impl<'a> Cx<'a> {
             );
             return;
         }
-        let flow = self.flow(None);
+        let flow = self.body_flow();
         let style = self.styles.exact_paragraph(&self.defaults, flow);
         self.drafts.push(Draft {
             style,
@@ -393,11 +393,29 @@ impl<'a> Cx<'a> {
         styles::flow(self.props, &self.enclosing, source, self.cell)
     }
 
+    /// The blocks around what is written now in the body, or none in a
+    /// footnote, whose paragraphs are outside the body's flow.
+    fn body_flow(&self) -> Option<styles::Flow> {
+        (!self.note_style).then(|| self.flow(None))
+    }
+
+    /// Starts a Word table cell, whose blocks are those `enclosing` gets
+    /// from now on, and returns the cell it is in, for [`Self::leave_cell`].
+    pub(super) fn enter_cell(&mut self) -> (usize, usize) {
+        self.cells += 1;
+        std::mem::replace(&mut self.cell, (self.enclosing.len(), self.cells))
+    }
+
+    /// Ends a Word table cell, back in the cell `around`.
+    pub(super) fn leave_cell(&mut self, around: (usize, usize)) {
+        self.cell = around;
+    }
+
     /// Notes where a table starts, and returns the id of its mark's
     /// draft: the table takes the page break and spaces of the blocks
     /// around it by its place in them.
     pub(super) fn table_mark(&mut self) -> String {
-        let flow = self.flow(None);
+        let flow = self.body_flow();
         self.styles.table_mark(&self.defaults, flow)
     }
 
@@ -909,6 +927,9 @@ pub(super) fn finish(
         .map(|p| drawing::boxes(p, &wanted))
         .unwrap_or_default();
     let mut blocks = Vec::with_capacity(drafts.len());
+    // The page break of a space of no height, which is not written: the
+    // next paragraph or table starts the page instead.
+    let mut carried = false;
     for draft in drafts {
         let mut body = Vec::new();
         let mark = match draft.items.as_slice() {
@@ -1029,13 +1050,18 @@ pub(super) fn finish(
                 }
             }
         }
-        if !(empty_space && only_space) && mark.is_none() {
+        if empty_space && only_space {
+            carried |= made.starts_page(&draft_style);
+        } else if mark.is_none() {
+            if std::mem::take(&mut carried) {
+                paragraph.format.page_break_before = Some(true);
+            }
             body.push(Block::Paragraph(paragraph));
         }
         // A table that starts a page: an empty paragraph as low as Word
         // sets one breaks the page before it, as Word may not break before
         // a paragraph in a table (#997).
-        if mark.is_some() && made.starts_page(&draft_style) {
+        if mark.is_some() && (made.starts_page(&draft_style) | std::mem::take(&mut carried)) {
             body.push(Block::Paragraph(low(true)));
         }
         blocks.push((mark, body));

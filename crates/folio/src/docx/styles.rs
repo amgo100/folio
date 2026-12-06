@@ -570,6 +570,9 @@ pub(super) struct Flow {
     /// paragraph by its place in them: the first inside the innermost
     /// table cell, which those outside do not reach.
     from: usize,
+    /// The Word table cell it is in, by the order cells are written (0
+    /// outside tables).
+    cell: usize,
     /// The one of `blocks` that gives the paragraph its style, whose
     /// spaces and keeps every paragraph in it takes; none for `Normal`.
     source: Option<usize>,
@@ -580,14 +583,14 @@ pub(super) struct Flow {
 
 /// The blocks around a paragraph of the body, `enclosing` outermost
 /// first, of which the one at `source` gives its style (none for
-/// `Normal`) and those from `cell` on are inside the innermost Word table
-/// cell around it (all of them outside tables): a grid's cell, or the cell
-/// of a template of a header and a body (SPEC §5.3).
+/// `Normal`), in the Word table cell `cell` (0 outside tables) whose blocks
+/// are those of `enclosing` from `from` on: a grid's cell, or the cell of a
+/// template of a header and a body (SPEC §5.3).
 pub(super) fn flow(
     props: &Properties,
     enclosing: &[&TextBlock],
     source: Option<usize>,
-    cell: usize,
+    (from, cell): (usize, usize),
 ) -> Flow {
     let mut master = None;
     let blocks = enclosing
@@ -621,7 +624,8 @@ pub(super) fn flow(
         .collect();
     Flow {
         blocks,
-        from: cell.min(enclosing.len()),
+        from: from.min(enclosing.len()),
+        cell,
         source,
         master,
     }
@@ -680,10 +684,17 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
         // block, inside the innermost cell.
         let spaced = flow.source.filter(|s| *s >= flow.from).unwrap_or(flow.from);
         let spacing: Vec<&Around> = flow.blocks.iter().skip(spaced).collect();
+        // A table's from the blocks in its cell alone: a break before one
+        // in a cell would be one paragraph inside the cell.
+        let breaking = match used.table {
+            true => flow.from,
+            false => 0,
+        };
         let page_break = !section
             && flow
                 .blocks
                 .iter()
+                .skip(breaking)
                 .any(|b| first(b) && b.starts == Starts::Page);
         let before = spacing
             .iter()
@@ -732,14 +743,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
     }
     // A table's spaces on the paragraphs beside it, in the same cell or
     // the body: not on another table's, nor across a cell's edge.
-    let cell = |i: usize| {
-        paragraphs[i].flow.as_ref().map(|f| {
-            f.from
-                .checked_sub(1)
-                .and_then(|c| f.blocks.get(c))
-                .map(|b| &b.key)
-        })
-    };
+    let cell = |i: usize| paragraphs[i].flow.as_ref().map(|f| f.cell);
     for (mark, before, after) in tables {
         let around = cell(mark);
         let end = paragraphs[mark]
@@ -832,9 +836,9 @@ impl Styles {
     /// `Normal`'s formatting without its keeps and with only the spaces and
     /// page break its place in the blocks gives, so that it is as tall as
     /// its lines.
-    pub(super) fn exact_paragraph(&mut self, defaults: &Defaults, flow: Flow) -> String {
+    pub(super) fn exact_paragraph(&mut self, defaults: &Defaults, flow: Option<Flow>) -> String {
         let source = StyleSource::Builtin(BuiltinStyle::Normal);
-        let id = self.note(source, Signature::defaults(defaults), 0, None, Some(flow));
+        let id = self.note(source, Signature::defaults(defaults), 0, None, flow);
         if let Some(last) = self.paragraphs.last_mut() {
             last.exact = true;
         }
@@ -844,9 +848,9 @@ impl Styles {
     /// Notes where a table stands among the blocks `flow` gives, and
     /// returns the provisional id its mark's draft takes: the table takes
     /// the page break and spaces of the blocks it starts and ends.
-    pub(super) fn table_mark(&mut self, defaults: &Defaults, flow: Flow) -> String {
+    pub(super) fn table_mark(&mut self, defaults: &Defaults, flow: Option<Flow>) -> String {
         let source = StyleSource::Builtin(BuiltinStyle::Normal);
-        let id = self.note(source, Signature::defaults(defaults), 0, None, Some(flow));
+        let id = self.note(source, Signature::defaults(defaults), 0, None, flow);
         if let Some(last) = self.paragraphs.last_mut() {
             last.table = true;
         }
@@ -1380,8 +1384,8 @@ impl Made {
         (style.clone(), Some(signature.run.clone()), direct, reasons)
     }
 
-    /// Whether the table whose mark's draft has the style id `id`
-    /// ([`Styles::table_mark`]) starts a page.
+    /// Whether the paragraph or table mark ([`Styles::table_mark`]) whose
+    /// draft has the style id `id` starts a page.
     pub(super) fn starts_page(&self, id: &str) -> bool {
         id.strip_prefix(PROVISIONAL)
             .and_then(|n| n.parse::<usize>().ok())

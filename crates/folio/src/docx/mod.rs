@@ -182,7 +182,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .width,
         direct: Vec::new(),
         depth: 0,
-        cell: 0,
+        cell: (0, 0),
+        cells: 0,
         note_style: false,
         tables: tables::Tables::default(),
         templates: templates::State::default(),
@@ -519,9 +520,11 @@ struct Cx<'a> {
     /// How deep in lists the blocks being written are.
     depth: u8,
     /// The first of `enclosing` inside the Word table cell being written,
-    /// which the blocks outside give no spaces or keeps (0 outside
-    /// tables).
-    cell: usize,
+    /// which the blocks outside give no spaces or keeps, and that cell's
+    /// number (both 0 outside tables).
+    cell: (usize, usize),
+    /// The Word table cells written so far.
+    cells: usize,
     /// Whether the blocks being written are a footnote's.
     note_style: bool,
     /// The tables written so far.

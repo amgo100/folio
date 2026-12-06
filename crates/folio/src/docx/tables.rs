@@ -320,9 +320,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
     );
     let mut rows_out = Vec::with_capacity(rows);
     let mut header_rule_direct = false;
-    let (width, depth, around) = (cx.width, cx.depth, cx.cell);
-    // The blocks outside a cell give its paragraphs no spaces or keeps.
-    cx.cell = cx.enclosing.len();
+    let (width, depth) = (cx.width, cx.depth);
     for (r, owners) in owner.iter().enumerate() {
         let mut row = RowDraft {
             header: r < header_rows,
@@ -408,6 +406,9 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             cx.width = (cell_length - super::styles::points(margins.left + margins.right))
                 .max(Abs::pt(1.0));
             cx.depth = 0;
+            // The blocks outside a cell give its paragraphs no spaces or
+            // keeps.
+            let around = cx.enter_cell();
             match child {
                 TextFlow::Block(cell) => {
                     let id = cx.id(cell.span, cell.location);
@@ -421,6 +422,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                     cx.paragraph(paragraph);
                 }
             }
+            cx.leave_cell(around);
             (cx.width, cx.depth) = (width, depth);
             row.cells.push(CellDraft {
                 span: span as u32,
@@ -436,7 +438,6 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         }
         rows_out.push(row);
     }
-    cx.cell = around;
     // The rule below the last of several header rows is the grid's,
     // formatted directly on that row's cells.
     if header_rule_direct {
@@ -702,12 +703,15 @@ fn blocks(
             i += 1;
             continue;
         };
-        // The paragraph that starts a page before the table, if any.
-        let first = placed.table.unwrap_or(out.len());
-        out.extend(made[i].take().unwrap_or_default());
-        if matches!(out.last(), Some(Block::Table(_))) {
+        // The paragraph that starts a page before the table, if any,
+        // which also parts it from a table before it; else an empty one
+        // that does.
+        let breaks = made[i].take().unwrap_or_default();
+        if breaks.is_empty() && matches!(out.last(), Some(Block::Table(_))) {
             out.push(Block::Paragraph(Paragraph::default()));
         }
+        let first = placed.table.unwrap_or(out.len());
+        out.extend(breaks);
         let outer = placed.table;
         let at = outer.unwrap_or(out.len());
         placed.table = Some(at);
@@ -830,19 +834,20 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         block.style.value(props, props.builtin("breakable")),
         Some(Value::Bool(false))
     );
-    let (outer, depth, around) = (cx.width, cx.depth, cx.cell);
-    // Nor do the element's and those around it its cell's.
-    cx.cell = cx.enclosing.len();
+    let (outer, depth) = (cx.width, cx.depth);
     let mut rows = Vec::with_capacity(2);
     for (first, format) in [(true, head_format), (false, CellFormat::default())] {
         let margins = format.margins.unwrap_or(look.margins);
         let start = cx.drafts.len();
         cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
         cx.depth = 0;
+        // Nor do the element's and those around it its cells'.
+        let around = cx.enter_cell();
         match first {
             true => cx.block(header),
             false => super::templates::body(cx, block),
         }
+        cx.leave_cell(around);
         (cx.width, cx.depth) = (outer, depth);
         // A body that hiding left empty is no row.
         if !first && start == cx.drafts.len() {
@@ -861,7 +866,6 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
             }],
         });
     }
-    cx.cell = around;
     cx.tables.drafts[index] = Some(TableDraft {
         name,
         look,
