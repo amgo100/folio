@@ -517,6 +517,33 @@
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
       <w:r>
+        <w:t xml:space="preserve">In order</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Floats of one class keep their order: a table in a figure (</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 7</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">) has a class of its own, </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Source Code Pro" w:cs="Source Code Pro" w:eastAsia="Source Code Pro" w:hAnsi="Source Code Pro"/>
+          <w:sz w:val="16"/>
+          <w:szCs w:val="16"/>
+        </w:rPr>
+        <w:t xml:space="preserve">tables</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, so it may pass the figures that wait.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
@@ -615,33 +642,6 @@
           </mc:Choice>
         </mc:AlternateContent>
       </w:r>
-      <w:r>
-        <w:t xml:space="preserve">In order</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:r>
-        <w:t xml:space="preserve">Floats of one class keep their order: a table in a figure (</w:t>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">Figure 7</w:t>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">) has a class of its own, </w:t>
-      </w:r>
-      <w:r>
-        <w:rPr>
-          <w:rFonts w:ascii="Source Code Pro" w:cs="Source Code Pro" w:eastAsia="Source Code Pro" w:hAnsi="Source Code Pro"/>
-          <w:sz w:val="16"/>
-          <w:szCs w:val="16"/>
-        </w:rPr>
-        <w:t xml:space="preserve">tables</w:t>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">, so it may pass the figures that wait.</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
       <w:r>
         <w:t xml:space="preserve">Quantity</w:t>
       </w:r>
