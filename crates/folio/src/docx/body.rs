@@ -930,7 +930,11 @@ pub(super) fn finish(
     // The page break of a space of no height, which is not written: the
     // next paragraph or table starts the page instead.
     let mut carried = false;
-    for draft in drafts {
+    for (index, draft) in drafts.into_iter().enumerate() {
+        // Not into the furniture after the body.
+        if floats.body == Some(index) {
+            carried = false;
+        }
         let mut body = Vec::new();
         let mark = match draft.items.as_slice() {
             [Item::Table(k)] => Some(*k),

@@ -667,6 +667,8 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
     let mut master: Option<&Option<EcoString>> = None;
     // Each table's spaces before and after, by its mark.
     let mut tables: Vec<(usize, u32, u32)> = Vec::new();
+    // Whether each paragraph, or table, starts a page or a section.
+    let mut starts = vec![false; paragraphs.len()];
     for (i, used) in paragraphs.iter().enumerate() {
         let Some(flow) = &used.flow else {
             continue;
@@ -696,6 +698,7 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
                 .iter()
                 .skip(breaking)
                 .any(|b| first(b) && b.starts == Starts::Page);
+        starts[i] = section || page_break;
         let before = spacing
             .iter()
             .filter(|b| first(b))
@@ -751,18 +754,28 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
             .as_ref()
             .and_then(|f| f.blocks.last())
             .map_or(mark, |b| ends[&b.key].1);
+        // The nearest paragraph of the flow, past footnotes' text, which
+        // has none.
         let beside = |at: usize| {
             let used = &paragraphs[at];
-            !used.table && used.flow.is_some() && cell(at) == around
+            (!used.table && cell(at) == around).then_some(at)
         };
+        let flowing = |at: &usize| paragraphs[*at].flow.is_some();
+        // Folio drops a space where a page starts: none goes on the
+        // paragraph before a table that starts one, or after a table onto
+        // a paragraph that does.
         if before > 0
-            && let Some(at) = mark.checked_sub(1).filter(|&at| beside(at))
+            && !starts[mark]
+            && let Some(at) = (0..mark).rev().find(flowing).and_then(beside)
         {
             let space = &mut signatures[at].paragraph.space_after;
             *space = Some(space.unwrap_or(0).max(before));
         }
         if after > 0
-            && let Some(at) = Some(end + 1).filter(|&at| at < paragraphs.len() && beside(at))
+            && let Some(at) = (end + 1..paragraphs.len())
+                .find(flowing)
+                .and_then(beside)
+                .filter(|&at| !starts[at])
         {
             let space = &mut signatures[at].paragraph.space_before;
             *space = Some(space.unwrap_or(0).max(after));
@@ -967,8 +980,24 @@ impl Styles {
                 .or_else(|| most_common(voters(false, true)))
                 .or_else(|| most_common(voters(true, false)))
                 .or_else(|| most_common(voters(true, true)))
-                .unwrap_or(&signatures[uses[0]])
-                .clone();
+                .cloned()
+                // Else the first used, without the spaces and page break
+                // of a ruled line's place.
+                .unwrap_or_else(|| {
+                    let at = uses
+                        .iter()
+                        .copied()
+                        .find(|&i| !self.paragraphs[i].exact)
+                        .unwrap_or(uses[0]);
+                    let mut main = signatures[at].clone();
+                    if self.paragraphs[at].exact {
+                        let paragraph = &mut main.paragraph;
+                        paragraph.space_before = Some(0);
+                        paragraph.space_after = Some(0);
+                        paragraph.page_break_before = Some(false);
+                    }
+                    main
+                });
             // `Normal` is never framed: what is written in it as such
             // (pictures, rules, the paragraph after a table) would take
             // the frame, so framed paragraphs are its variants.

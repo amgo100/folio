@@ -2353,7 +2353,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Normal5"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The pendulum was hung from a clamp held firmly in a stand, which was weighed down so that it did not move as the bob swung. A fiducial marker was placed at the lowest point of the swing, where the bob moves fastest, so that the moment it passed was easy to judge.</w:t>
@@ -2361,7 +2361,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Normal5"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Each length was measured with a metre rule from the point of suspension to the centre of the bob. The bob was pulled aside through a small angle, less than ten degrees, so that the motion was close to simple harmonic, and released without a push.</w:t>
@@ -2369,7 +2369,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Normal5"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Timing began on the third pass of the marker, once the swing had settled. Ten full oscillations were counted, and the stopwatch was stopped as the bob passed the marker in the same direction as at the start.</w:t>
@@ -2377,7 +2377,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Normal5"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The timing was repeated three times for each length and the mean taken. Any timing that differed from the others by more than a tenth of a second was repeated.</w:t>
@@ -2390,7 +2390,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Normal5"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The results show that the period increases with the length, and that the square of the period is proportional to the length, within the uncertainty of the measurements.</w:t>
@@ -2398,7 +2398,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Normal5"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The gradient of the graph of </w:t>
@@ -2426,7 +2426,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Normal5"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A light gate and a data logger would remove the reaction time from the measurement altogether, and would allow a single period to be measured accurately.</w:t>
@@ -2434,7 +2434,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Normal5"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The experiment could be extended by measuring the period at larger amplitudes, where the approximation of simple harmonic motion no longer holds and the period grows slightly with the amplitude.</w:t>
@@ -2472,7 +2472,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal5"/>
+              <w:pStyle w:val="Normal6"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Item</w:t>
@@ -2485,7 +2485,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal5"/>
+              <w:pStyle w:val="Normal6"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Use</w:t>
@@ -2503,7 +2503,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal5"/>
+              <w:pStyle w:val="Normal6"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Stopwatch</w:t>
@@ -2516,7 +2516,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal5"/>
+              <w:pStyle w:val="Normal6"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Timing ten oscillations, to a hundredth of a second.</w:t>
@@ -2534,7 +2534,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal5"/>
+              <w:pStyle w:val="Normal6"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Metre rule</w:t>
@@ -2547,7 +2547,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal5"/>
+              <w:pStyle w:val="Normal6"/>
               <w:ind w:left="360"/>
             </w:pPr>
             <w:r>
@@ -2556,7 +2556,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
+              <w:pStyle w:val="Normal7"/>
               <w:ind w:left="360"/>
             </w:pPr>
             <w:r>
@@ -2584,7 +2584,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
+              <w:pStyle w:val="Normal8"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Clamp and stand</w:t>
@@ -2606,7 +2606,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal8"/>
+              <w:pStyle w:val="Normal9"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Holding the pendulum. The stand was weighed down:</w:t>
@@ -2632,7 +2632,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal8"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">Mass</w:t>
@@ -2645,7 +2645,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Normal7"/>
+                    <w:pStyle w:val="Normal8"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">2 kg</w:t>
@@ -2775,6 +2775,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:after="80"/>
       <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
@@ -2803,7 +2804,6 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0"/>
       <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
@@ -2813,7 +2813,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="100" w:before="40"/>
+      <w:spacing w:after="0"/>
       <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
@@ -2823,12 +2823,22 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0"/>
-      <w:jc w:val="left"/>
+      <w:spacing w:after="100" w:before="40"/>
+      <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal8" w:type="paragraph">
     <w:name w:val="Normal 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0"/>
+      <w:jc w:val="left"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>

@@ -706,7 +706,11 @@ fn blocks(
         // The paragraph that starts a page before the table, if any,
         // which also parts it from a table before it; else an empty one
         // that does.
-        let breaks = made[i].take().unwrap_or_default();
+        // Only in the body: Word ignores a page break in a cell.
+        let breaks = made[i]
+            .take()
+            .filter(|_| placed.table.is_none())
+            .unwrap_or_default();
         if breaks.is_empty() && matches!(out.last(), Some(Block::Table(_))) {
             out.push(Block::Paragraph(Paragraph::default()));
         }

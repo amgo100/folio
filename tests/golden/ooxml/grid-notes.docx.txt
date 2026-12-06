@@ -351,7 +351,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal4"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Its lines stand on a grid of half the page’s step, closer than whole grid lines would put them; the line after it is on the page’s grid again.</w:t>
