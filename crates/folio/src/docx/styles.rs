@@ -546,9 +546,9 @@ struct Around {
 #[derive(Debug, Clone)]
 pub(super) struct Flow {
     blocks: Vec<Around>,
-    /// The first of `blocks` whose spaces, keeps and page break may reach
-    /// the paragraph by its place in them: the innermost table cell, which
-    /// what is outside does not reach.
+    /// The first of `blocks` whose spaces and keeps may reach the
+    /// paragraph by its place in them: the innermost table cell, which
+    /// those outside do not reach.
     from: usize,
     /// The one of `blocks` that gives the paragraph its style, whose
     /// spaces and keeps every paragraph in it takes; none for `Normal`.
@@ -672,9 +672,11 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
                     false => b.keep_together,
                 }),
         );
+        // Of any block, a grid's included, whose first paragraph it is.
         paragraph.page_break_before = Some(
             !section
-                && flow.blocks[flow.from.min(flow.blocks.len())..]
+                && flow
+                    .blocks
                     .iter()
                     .any(|b| first(b) && b.starts == Starts::Page),
         );

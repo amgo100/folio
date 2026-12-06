@@ -330,3 +330,14 @@ fn a_content_override_s_page_break_is_direct() {
     assert!(two.contains("<w:pageBreakBefore/>"), "{two}");
     assert!(!styles.contains("pageBreakBefore"), "{styles}");
 }
+
+#[test]
+fn a_grid_s_page_break_goes_before_its_first_cell() {
+    let world = world(
+        "grid { break-before: page; }\n",
+        "Before.\n\n#grid(column-tracks: (auto, auto))[\n| a | b |\n| c | d |\n]\n",
+    );
+    let (document, styles, _) = compile(&world);
+    assert!(breaks(&document, &styles, ">a<"), "{document}");
+    assert!(!breaks(&document, &styles, ">b<"), "{document}");
+}
