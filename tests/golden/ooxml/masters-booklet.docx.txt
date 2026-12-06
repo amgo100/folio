@@ -44,11 +44,17 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second. A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second. A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second.</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second. A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second.</w:t>
       </w:r>
@@ -63,6 +69,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:headerReference r:id="rId4" w:type="default"/>
           <w:headerReference r:id="rId5" w:type="first"/>
@@ -695,6 +702,7 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:headerReference r:id="rId4" w:type="default"/>
           <w:headerReference r:id="rId6" w:type="even"/>
@@ -718,6 +726,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second. A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second. A wave transfers energy from one place to another without transferring matter. In a transverse wave the oscillations are perpendicular to the direction of travel, while in a longitudinal wave they are parallel to it. The wavelength is the distance between two adjacent points in phase, and the frequency is the number of complete oscillations each second.</w:t>
       </w:r>
@@ -772,6 +783,10 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="60" w:before="100"/>
+      <w:jc w:val="left"/>
+    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -786,7 +801,8 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="320"/>
+      <w:spacing w:after="320" w:before="0"/>
+      <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
       <w:b/>
@@ -803,6 +819,7 @@
     <w:pPr>
       <w:keepNext/>
       <w:spacing w:after="100" w:before="160"/>
+      <w:jc w:val="both"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
@@ -812,6 +829,15 @@
       <w:szCs w:val="26"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:jc w:val="both"/>
+    </w:pPr>
+  </w:style>
   <w:style w:styleId="Heading2" w:type="paragraph">
     <w:name w:val="heading 2"/>
     <w:basedOn w:val="Normal"/>
@@ -820,6 +846,7 @@
     <w:pPr>
       <w:keepNext/>
       <w:spacing w:after="100" w:before="160"/>
+      <w:jc w:val="both"/>
       <w:outlineLvl w:val="1"/>
     </w:pPr>
     <w:rPr>
@@ -835,6 +862,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
       <w:jc w:val="right"/>
     </w:pPr>
     <w:rPr>
@@ -857,6 +885,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>

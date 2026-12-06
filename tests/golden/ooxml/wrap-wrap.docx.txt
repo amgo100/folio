@@ -84,6 +84,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -129,11 +132,10 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
-                              <w:rPr>
-                                <w:sz w:val="16"/>
-                                <w:szCs w:val="16"/>
-                              </w:rPr>
                               <w:t xml:space="preserve">Figure 1: A wave on the outer side.</w:t>
                             </w:r>
                           </w:p>
@@ -173,7 +175,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Heading1"/>
+        <w:pStyle w:val="Heading12"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A heading clears</w:t>
@@ -217,6 +219,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -262,11 +267,10 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
-                              <w:rPr>
-                                <w:sz w:val="16"/>
-                                <w:szCs w:val="16"/>
-                              </w:rPr>
                               <w:t xml:space="preserve">Figure 2: On the left, with a wider gap.</w:t>
                             </w:r>
                           </w:p>
@@ -302,7 +306,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Heading1"/>
+        <w:pStyle w:val="Heading12"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A heading beside</w:t>
@@ -346,6 +350,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -391,11 +398,10 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
-                              <w:rPr>
-                                <w:sz w:val="16"/>
-                                <w:szCs w:val="16"/>
-                              </w:rPr>
                               <w:t xml:space="preserve">Figure 3: On the inner side.</w:t>
                             </w:r>
                           </w:p>
@@ -442,7 +448,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Heading1"/>
+        <w:pStyle w:val="Heading12"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Moved on</w:t>
@@ -499,6 +505,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -544,11 +553,10 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
-                              <w:rPr>
-                                <w:sz w:val="16"/>
-                                <w:szCs w:val="16"/>
-                              </w:rPr>
                               <w:t xml:space="preserve">Figure 4: A figure that fits beside no text of its page stands at the top of the next.</w:t>
                             </w:r>
                           </w:p>
@@ -619,6 +627,9 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="80" w:before="100"/>
+    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -633,7 +644,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="320"/>
+      <w:spacing w:after="320" w:before="0"/>
     </w:pPr>
     <w:rPr>
       <w:b/>
@@ -649,7 +660,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="80" w:before="160"/>
+      <w:spacing w:before="160"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
@@ -659,12 +670,49 @@
       <w:szCs w:val="26"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Heading12" w:type="paragraph">
+    <w:name w:val="Heading 1 2"/>
+    <w:basedOn w:val="Heading1"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pageBreakBefore/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="200"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepLines/>
+      <w:spacing w:after="200" w:before="0"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="16"/>
+      <w:szCs w:val="16"/>
+    </w:rPr>
+  </w:style>
   <w:style w:styleId="Footer" w:type="paragraph">
     <w:name w:val="Footer"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>

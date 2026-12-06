@@ -63,6 +63,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:drawing>
           <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -108,6 +111,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A figure that fits where it stands</w:t>
       </w:r>
@@ -174,6 +180,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -219,6 +228,9 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">A figure that does not fit where it stands</w:t>
                             </w:r>
@@ -349,6 +361,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -394,6 +409,9 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">A figure at the top of a page</w:t>
                             </w:r>
@@ -448,6 +466,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -493,6 +514,9 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">A figure at the foot of a page</w:t>
                             </w:r>
@@ -564,6 +588,9 @@
             <w:tcW w:type="dxa" w:w="2296"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal4"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Quantity</w:t>
             </w:r>
@@ -574,6 +601,9 @@
             <w:tcW w:type="dxa" w:w="2296"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal4"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Unit</w:t>
             </w:r>
@@ -589,6 +619,9 @@
             <w:tcW w:type="dxa" w:w="2296"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal4"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">length</w:t>
             </w:r>
@@ -599,6 +632,9 @@
             <w:tcW w:type="dxa" w:w="2296"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal4"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">metre</w:t>
             </w:r>
@@ -614,6 +650,9 @@
             <w:tcW w:type="dxa" w:w="2296"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal4"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">mass</w:t>
             </w:r>
@@ -624,6 +663,9 @@
             <w:tcW w:type="dxa" w:w="2296"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal4"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">kilogram</w:t>
             </w:r>
@@ -632,6 +674,9 @@
       </w:tr>
     </w:tbl>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
       <w:r>
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
@@ -669,6 +714,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -714,6 +762,9 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">The first of two figures in order</w:t>
                             </w:r>
@@ -781,6 +832,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -826,6 +880,9 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">The second of two figures in order</w:t>
                             </w:r>
@@ -932,6 +989,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -977,6 +1037,9 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">A figure on a page of floats</w:t>
                             </w:r>
@@ -1036,6 +1099,9 @@
                       <wps:txbx>
                         <w:txbxContent>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -1081,6 +1147,9 @@
                             </w:r>
                           </w:p>
                           <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
                             <w:r>
                               <w:t xml:space="preserve">A figure too tall for the top of a page</w:t>
                             </w:r>
@@ -1108,6 +1177,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:drawing>
           <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -1153,6 +1225,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A figure kept here</w:t>
       </w:r>
@@ -1209,6 +1284,9 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="60" w:before="90"/>
+    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -1223,7 +1301,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="288"/>
+      <w:spacing w:after="288" w:before="0"/>
     </w:pPr>
     <w:rPr>
       <w:b/>
@@ -1249,11 +1327,46 @@
       <w:szCs w:val="22"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="180"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepLines/>
+      <w:spacing w:after="180" w:before="0"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
   <w:style w:styleId="FootnoteText" w:type="paragraph">
     <w:name w:val="footnote text"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
+    </w:pPr>
     <w:rPr>
       <w:sz w:val="14"/>
       <w:szCs w:val="14"/>
@@ -1265,6 +1378,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>
