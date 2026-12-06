@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use folio_ooxml::ZipOptions;
 use folio_ooxml::docx::{
-    BuiltinStyle, DocxTemplate, Docx, HeaderFooter, Inline, PageSetup, Paragraph, ParagraphStyle,
+    BuiltinStyle, Docx, DocxTemplate, HeaderFooter, Inline, PageSetup, Paragraph, ParagraphStyle,
     Run, Section, read_dotx,
 };
 use folio_ooxml::provenance::ProvenanceId;
@@ -84,7 +84,10 @@ pub fn seeds() -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
     if let Ok(dotx) = std::fs::read(root.join("tests/corpus/wordtemplate/assets/school.dotx")) {
         out.push(("school-dotx.bin".to_owned(), [&[1u8][..], &dotx].concat()));
-        out.push(("school-as-potx.bin".to_owned(), [&[0u8][..], &dotx].concat()));
+        out.push((
+            "school-as-potx.bin".to_owned(),
+            [&[0u8][..], &dotx].concat(),
+        ));
     }
     if let Ok(written) = folio_ooxml::deck::Deck::default().write(&ZipOptions::default()) {
         let deck = written.bytes;
