@@ -419,6 +419,7 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
                 let piece = |part: &str| match &items[i + k] {
                     Item::Styled {
                         run,
+                        math,
                         character,
                         mask,
                         otherwise,
@@ -428,6 +429,7 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
                             text: part.to_owned(),
                             ..run.clone()
                         },
+                        math: math.clone(),
                         character: *character,
                         mask: *mask,
                         otherwise: *otherwise,
@@ -796,15 +798,17 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
                         .find(|m| m.span == math.span && m.location == block.location)
                         .filter(|m| folio_ooxml::omml::fits(&m.formula));
                     title.push(match formula {
-                        Some(m) => Item::Inline(Inline::Math(folio_ooxml::omml::Math {
-                            formula: m.formula.clone(),
-                            number: m.settings.number,
-                            vector: m.settings.vector,
-                            line: None,
-                            display: false,
-                            paragraph: false,
-                            provenance,
-                        })),
+                        Some(m) => Item::Inline(Inline::Math(
+                            folio_ooxml::docx::body::MathRun::new(folio_ooxml::omml::Math {
+                                formula: m.formula.clone(),
+                                number: m.settings.number,
+                                vector: m.settings.vector,
+                                line: None,
+                                display: false,
+                                paragraph: false,
+                                provenance,
+                            }),
+                        )),
                         None => run(reading),
                     });
                 }
