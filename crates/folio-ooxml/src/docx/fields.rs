@@ -7,7 +7,7 @@
 //! [`Field`] and [`write_field`]; [`seq`] and [`chapter_number`] give the
 //! instructions of numbers. Cross-references and contents (#108) are
 //! written as [`Mark`]s around result runs of their own, beside the
-//! bookmarks they name: [`reference`], [`page_reference`], [`link`] and
+//! bookmarks they name: [`reference()`], [`page_reference`], [`link`] and
 //! [`contents`] give their instructions.
 
 use crate::provenance::ProvenanceId;
