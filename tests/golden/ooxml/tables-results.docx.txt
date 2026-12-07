@@ -45,33 +45,74 @@
       <w:r>
         <w:t xml:space="preserve">The period </w:t>
       </w:r>
-      <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">T</w:t>
-      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">T</m:t>
+        </m:r>
+      </m:oMath>
       <w:r>
         <w:t xml:space="preserve"> of a simple pendulum of length </w:t>
       </w:r>
-      <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">l</w:t>
-      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">l</m:t>
+        </m:r>
+      </m:oMath>
       <w:r>
         <w:t xml:space="preserve"> is </w:t>
       </w:r>
-      <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">T = 2 π sqrt(l/g)</w:t>
-      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">T</m:t>
+        </m:r>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">=2</m:t>
+        </m:r>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">π</m:t>
+        </m:r>
+        <m:rad>
+          <m:radPr>
+            <m:degHide m:val="1"/>
+          </m:radPr>
+          <m:deg/>
+          <m:e>
+            <m:f>
+              <m:num>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">l</m:t>
+                </m:r>
+              </m:num>
+              <m:den>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">g</m:t>
+                </m:r>
+              </m:den>
+            </m:f>
+          </m:e>
+        </m:rad>
+      </m:oMath>
       <w:r>
         <w:t xml:space="preserve"> for small swings. Each student timed ten oscillations for each length, and the table gives the period found.</w:t>
       </w:r>
@@ -86,33 +127,78 @@
       <w:r>
         <w:t xml:space="preserve"> A graph of </w:t>
       </w:r>
-      <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">T^2</w:t>
-      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:sSup>
+          <m:e>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">T</m:t>
+            </m:r>
+          </m:e>
+          <m:sup>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">2</m:t>
+            </m:r>
+          </m:sup>
+        </m:sSup>
+      </m:oMath>
       <w:r>
         <w:t xml:space="preserve"> against </w:t>
       </w:r>
-      <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">l</w:t>
-      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">l</m:t>
+        </m:r>
+      </m:oMath>
       <w:r>
         <w:t xml:space="preserve"> is a straight line through the origin, whose gradient is </w:t>
       </w:r>
-      <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">4 (π^2)/g</w:t>
-      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">4</m:t>
+        </m:r>
+        <m:f>
+          <m:num>
+            <m:sSup>
+              <m:e>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">π</m:t>
+                </m:r>
+              </m:e>
+              <m:sup>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">2</m:t>
+                </m:r>
+              </m:sup>
+            </m:sSup>
+          </m:num>
+          <m:den>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">g</m:t>
+            </m:r>
+          </m:den>
+        </m:f>
+      </m:oMath>
       <w:r>
         <w:t xml:space="preserve">.</w:t>
       </w:r>
@@ -172,13 +258,14 @@
             <w:r>
               <w:t xml:space="preserve">Length </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">l</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">l</m:t>
+              </m:r>
+            </m:oMath>
           </w:p>
         </w:tc>
         <w:tc>
@@ -199,13 +286,14 @@
             <w:r>
               <w:t xml:space="preserve">Period </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">T</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">T</m:t>
+              </m:r>
+            </m:oMath>
           </w:p>
         </w:tc>
         <w:tc>
@@ -213,13 +301,26 @@
             <w:tcW w:type="dxa" w:w="1445"/>
           </w:tcPr>
           <w:p>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">T^2</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:sSup>
+                <m:e>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">T</m:t>
+                  </m:r>
+                </m:e>
+                <m:sup>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">2</m:t>
+                  </m:r>
+                </m:sup>
+              </m:sSup>
+            </m:oMath>
           </w:p>
         </w:tc>
       </w:tr>
@@ -2066,23 +2167,37 @@
             <w:r>
               <w:t xml:space="preserve">Mean gradient of </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">T^2</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:sSup>
+                <m:e>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">T</m:t>
+                  </m:r>
+                </m:e>
+                <m:sup>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">2</m:t>
+                  </m:r>
+                </m:sup>
+              </m:sSup>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve"> against </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">l</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">l</m:t>
+              </m:r>
+            </m:oMath>
           </w:p>
         </w:tc>
         <w:tc>
@@ -2403,23 +2518,37 @@
             <w:r>
               <w:t xml:space="preserve">The gradient of the graph of </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">T^2</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:sSup>
+                <m:e>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">T</m:t>
+                  </m:r>
+                </m:e>
+                <m:sup>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">2</m:t>
+                  </m:r>
+                </m:sup>
+              </m:sSup>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve"> against </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">l</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">l</m:t>
+              </m:r>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve"> gives a value of the acceleration of free fall close to the accepted value. The small difference comes mostly from the uncertainty in starting and stopping the stopwatch.</w:t>
             </w:r>

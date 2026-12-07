@@ -17,13 +17,15 @@
 //! - **Tables** ([`tables`]): grids as Word tables in named table
 //!   styles, their columns as wide as Folio's layout makes them and their
 //!   header rows repeated.
-//! - **Pictures** ([`drawing`]): images in the line; drawings, display
-//!   formulas and pictures of fallbacks as Folio lays them out, SVG with a
-//!   PNG fallback (SPEC §9.4).
-//! - **Formulas**, until OMML (#109): as §11.3 has them in PPTX, a
-//!   display formula a picture with its reading as its description, an
-//!   inline formula its reading, with a warning once a build, and a
-//!   formula that is one quantity alone its text (D-969-1).
+//! - **Pictures** ([`drawing`]): images in the line; drawings and
+//!   pictures of fallbacks as Folio lays them out, SVG with a PNG fallback
+//!   (SPEC §9.4).
+//! - **Formulas** (SPEC §8.3): Office Math that Word's equation editor
+//!   edits ([`folio_ooxml::omml`]), an inline formula in the line and a
+//!   display a paragraph of its block's style, a numbered one centred by a
+//!   position tab with its number flush right; a formula that is one
+//!   quantity alone is its text (D-969-1), and one too large for OMML a
+//!   picture of its box or its reading, with a warning.
 //! - **Dynamic content**: the tree holds its final state, static
 //!   fallbacks and input captions already (SPEC §10).
 //! - **Sections** ([`sections`]): each page master a section, with its

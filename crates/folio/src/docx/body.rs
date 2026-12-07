@@ -489,7 +489,7 @@ impl<'a> Cx<'a> {
 
     /// The runs of a paragraph, each with its complete formatting, which
     /// the styles made later turn into direct formatting; images are
-    /// pictures, inline formulas their reading.
+    /// pictures, inline formulas Office Math.
     fn runs(&mut self, context: &RunContext<'_>, format: &mut ParagraphFormat) -> Vec<Item> {
         let paragraph = context.paragraph;
         let text = paragraph.paragraph.text.as_str();

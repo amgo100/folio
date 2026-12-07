@@ -2932,7 +2932,7 @@ impl<'a> Cx<'a> {
     }
 
     /// The runs of a paragraph, formatted as they differ from `base`;
-    /// images go to `free` and inline formulas are their reading. A list
+    /// images go to `free` and inline formulas to [`Cx::inline_math`]. A list
     /// item's marker, which PowerPoint sets itself, is left out.
     fn runs(
         &mut self,
