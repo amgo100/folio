@@ -27,6 +27,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Title"/>
+        <w:spacing w:line="560" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The baseline grid</w:t>
@@ -35,6 +36,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Heading1"/>
+        <w:spacing w:after="164" w:line="356" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Lines on the grid</w:t>
@@ -43,6 +45,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
+        <w:spacing w:line="280" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Every line of body text stands on the page’s baseline grid, whatever its leading: the lines of a paragraph are one grid line apart, and a paragraph after a heading, a display or a table starts on the grid again. wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge</w:t>
@@ -51,6 +54,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="FootnoteText"/>
+        <w:spacing w:after="61" w:line="219" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A margin note starts level with its anchor line, on the grid.</w:t>
@@ -59,6 +63,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
+        <w:spacing w:before="341" w:line="280" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A display snaps as a block: the space after it grows, so that the next line lands on the grid.</w:t>
@@ -67,6 +72,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal3"/>
+        <w:spacing w:after="180" w:line="840" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
@@ -182,6 +188,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
+        <w:spacing w:line="280" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum</w:t>
@@ -190,6 +197,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Heading1"/>
+        <w:spacing w:after="304" w:line="356" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Tables and figures</w:t>
@@ -198,6 +206,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal4"/>
+        <w:spacing w:line="280" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A table snaps as a block too.</w:t>
@@ -359,6 +368,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
+        <w:spacing w:before="280" w:line="280" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle</w:t>
@@ -367,6 +377,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
+        <w:spacing w:after="193" w:line="247" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A figure’s caption, set in its own size.</w:t>
@@ -375,6 +386,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
+        <w:spacing w:line="280" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity</w:t>
@@ -383,6 +395,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Heading1"/>
+        <w:spacing w:after="280" w:before="204" w:line="356" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A heading set above its excess</w:t>
@@ -391,6 +404,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
+        <w:spacing w:line="280" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">With </w:t>
@@ -410,6 +424,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Heading12"/>
+        <w:spacing w:after="100" w:line="420" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A heading of several lines set on half the grid of the page</w:t>
@@ -418,6 +433,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal4"/>
+        <w:spacing w:line="280" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Its lines stand on a grid of half the page’s step, closer than whole grid lines would put them; the line after it is on the page’s grid again.</w:t>
@@ -437,6 +453,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="FootnoteText"/>
+        <w:spacing w:after="106" w:line="298" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -453,6 +470,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="FootnoteText"/>
+        <w:spacing w:after="18" w:line="271" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A margin note of several lines starts level with its anchor, and its later lines stand on the grid of notes, 11pt apart.</w:t>
@@ -614,6 +632,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
+        <w:spacing w:before="280" w:line="280" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A table with </w:t>
@@ -644,6 +663,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="FootnoteText"/>
+        <w:spacing w:after="32" w:line="248" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -662,6 +682,7 @@
       <w:footerReference r:id="rId5" w:type="default"/>
       <w:pgSz w:h="11906" w:w="8391"/>
       <w:pgMar w:bottom="1020" w:footer="414" w:gutter="0" w:header="390" w:left="850" w:right="2268" w:top="1020"/>
+      <w:docGrid w:linePitch="280"/>
     </w:sectPr>
   </w:body>
 </w:document>

@@ -130,6 +130,12 @@ pub struct Section {
     pub headers: HeaderFooter,
     /// Its footers.
     pub footers: HeaderFooter,
+    /// The pitch of its baseline grid (SPEC §7.3), in twentieths of a
+    /// point: written as its document grid's (`w:docGrid w:linePitch`),
+    /// without Word's snapping to it, which would round the lines of
+    /// auto spacing (a table's cells, say) up to the grid where Folio
+    /// does not. Exact line spacing and padding carry the grid.
+    pub grid: Option<u32>,
 }
 
 impl Section {
@@ -318,6 +324,9 @@ pub(crate) fn write_section(
     );
     if section.title_page {
         w.empty("w:titlePg", &[]);
+    }
+    if let Some(pitch) = section.grid {
+        w.empty("w:docGrid", &[("w:linePitch", &pitch.max(1).to_string())]);
     }
     w.end("w:sectPr");
 }

@@ -7,8 +7,10 @@ styles = ["styles/paper.fsty"]
 
 # SPEC §6.1, §13.1: a question paper and its mark scheme from one source,
 # written with the exam component, numbered alike and with the same total.
+# The paper is a Word document too, its answer space as tall as Folio
+# lays it out (SPEC §6.3, §11.2).
 [variants.exam]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 
 [variants.markscheme]
 targets = ["pdf"]
