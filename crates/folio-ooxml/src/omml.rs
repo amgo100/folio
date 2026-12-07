@@ -168,6 +168,12 @@ pub fn write(
     Some(writer.text)
 }
 
+/// The text of a formula's runs as [`write`] writes them, in order, as a
+/// reader of the file sees it; `None` where it does not [`fit`](fits).
+pub fn text(math: &Math) -> Option<String> {
+    write(&mut XmlWriter::new(), math, &|_, _| {})
+}
+
 /// The `m:sty` of a run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sty {
