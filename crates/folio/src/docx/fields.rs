@@ -816,10 +816,13 @@ fn finish_contents(cx: &mut Cx<'_>) {
                     }
                 }
                 Item::Inline(Inline::Mark(Mark::FieldEnd { .. })) => {
-                    if open.pop() == Some(true) {
+                    let left_out = open.pop() == Some(true);
+                    if left_out {
                         draft.items.remove(i);
                         continue;
                     }
+                    i += 1;
+                    continue;
                 }
                 _ => {}
             }
