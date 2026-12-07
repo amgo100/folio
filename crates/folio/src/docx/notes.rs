@@ -327,11 +327,14 @@ impl Column {
                 width: column.width,
                 gap: column.gap,
             },
+            // Within the margin, however narrow: 5mm from the body and
+            // the edge, or a quarter of the margin from each.
             None => {
-                let gap = Abs::mm(5.0);
+                let far = master.far.max(Abs::zero());
+                let gap = Abs::mm(5.0).min(far / 4.0);
                 Self {
                     outer: true,
-                    width: (master.far - gap - gap).max(Abs::mm(10.0)),
+                    width: (far - gap - gap).max(Abs::zero()),
                     gap,
                 }
             }
@@ -636,6 +639,18 @@ pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
         docx.body.extend(one);
     }
     let (order, moved) = (marks.order, marks.moved);
+    // A note no mark reached: written nowhere, so warned of.
+    let unmarked = notes
+        .iter()
+        .enumerate()
+        .find(|(old, blocks)| blocks.is_some() && !order.iter().any(|&(o, _)| o == *old));
+    if let Some(note) = unmarked.and_then(|(old, _)| pending.get(old)) {
+        cx.warn_once(
+            "note-unmarked",
+            note.span,
+            "Word gets no footnote for this note, as the text of its mark is not written",
+        );
+    }
     if let Some(note) = moved.first().and_then(|&old| pending.get(old)) {
         warn_after(cx, note.span);
     }
@@ -775,13 +790,18 @@ fn numbering(cx: &mut Cx<'_>, pending: &[Note], order: &[(usize, usize)]) -> Not
         .and_then(|(note, _, _)| pattern_of(note))
         .and_then(note_format);
     numbering.format = first.unwrap_or_default();
-    for (note, _, _) in &auto {
+    for (note, value, _) in &auto {
         let Some(pattern) = pattern_of(note) else {
             continue;
         };
         let format = note_format(pattern);
+        // Word's sequence may part from Folio's past the first numbers
+        // (`chicago` doubles after `§`, where Folio goes on to `¶`).
+        let differs = format
+            .is_none_or(|f| word_text(f, *value) != pattern.format_trimmed(&[*value]).as_str());
         if format.is_none()
             || format != first
+            || differs
             || pattern.format(&[1]) != pattern.format_trimmed(&[1])
         {
             cx.omitted.push(folio_ooxml::docx::Omitted {
@@ -827,6 +847,54 @@ fn numbering(cx: &mut Cx<'_>, pending: &[Note], order: &[(usize, usize)]) -> Not
         });
     }
     numbering
+}
+
+/// The text Word shows for number `n` in a format.
+fn word_text(format: NoteFormat, n: u64) -> String {
+    fn roman(mut n: u64) -> String {
+        const TABLE: [(u64, &str); 13] = [
+            (1000, "m"),
+            (900, "cm"),
+            (500, "d"),
+            (400, "cd"),
+            (100, "c"),
+            (90, "xc"),
+            (50, "l"),
+            (40, "xl"),
+            (10, "x"),
+            (9, "ix"),
+            (5, "v"),
+            (4, "iv"),
+            (1, "i"),
+        ];
+        let mut out = String::new();
+        for (value, letters) in TABLE {
+            while n >= value {
+                out.push_str(letters);
+                n -= value;
+            }
+        }
+        out
+    }
+    // Letters and symbols repeat: a … z, aa … zz; *, †, ‡, §, **, ….
+    let repeated = |set: &[&str], n: u64| {
+        let len = set.len() as u64;
+        let index = ((n.max(1) - 1) % len) as usize;
+        let times = ((n.max(1) - 1) / len + 1).min(64) as usize;
+        set[index].repeat(times)
+    };
+    const LETTERS: [&str; 26] = [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r",
+        "s", "t", "u", "v", "w", "x", "y", "z",
+    ];
+    match format {
+        NoteFormat::Decimal => n.to_string(),
+        NoteFormat::LowerLetter => repeated(&LETTERS, n),
+        NoteFormat::UpperLetter => repeated(&LETTERS, n).to_uppercase(),
+        NoteFormat::LowerRoman => roman(n),
+        NoteFormat::UpperRoman => roman(n).to_uppercase(),
+        NoteFormat::Symbols => repeated(&["*", "†", "‡", "§"], n),
+    }
 }
 
 /// The format Word writes a pattern's numbers in, where it has one.

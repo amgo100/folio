@@ -403,3 +403,30 @@ fn notes_and_floats_in_a_margin_note_stay_in_it() {
         assert!(boxed.contains(text), "{text}: {boxed}");
     }
 }
+
+/// Word's symbols double after `§`, where Folio goes on to `¶`: the
+/// footnotes Word numbers otherwise are in the export report.
+#[test]
+fn a_sequence_word_writes_otherwise_is_reported() {
+    let notes: String = (1..=5)
+        .map(|i| format!("N{i}.#footnote[Note {i}.] "))
+        .collect();
+    let world = world("footnote { numbering: \"*\"; }\n", &notes);
+    let (parts, _) = compile(&world);
+    assert!(part(&parts, "word/settings.xml").contains(r#"<w:numFmt w:val="chicago"/>"#));
+    let key = folio::BuildKey {
+        variant: Some(Name::new("notes").unwrap()),
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    assert!(
+        reports[0].items.iter().any(|item| matches!(
+            &item.item,
+            folio::ReportItem::Unsupported { property, element, count, .. }
+                if property == "numbering" && element == "footnote" && *count == 1
+        )),
+        "{:#?}",
+        reports[0].items
+    );
+}
