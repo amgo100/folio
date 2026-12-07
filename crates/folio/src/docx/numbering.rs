@@ -60,13 +60,19 @@ pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
             else {
                 return false;
             };
-            match block.children.first() {
-                Some(folio_core::text::TextFlow::Paragraph(index)) => cx.collected.paragraphs
-                    [*index]
-                    .paragraph
-                    .text
-                    .starts_with(marker.text.as_str()),
-                _ => false,
+            // Its first paragraph, in a block of its own or not.
+            let mut children = &block.children;
+            loop {
+                match children.first() {
+                    Some(folio_core::text::TextFlow::Paragraph(index)) => {
+                        break cx.collected.paragraphs[*index]
+                            .paragraph
+                            .text
+                            .starts_with(marker.text.as_str());
+                    }
+                    Some(folio_core::text::TextFlow::Block(inner)) => children = &inner.children,
+                    None => break false,
+                }
             }
         }
     }
