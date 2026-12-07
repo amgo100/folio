@@ -353,18 +353,24 @@ fn described(start: &BytesStart<'_>, part: &mut Part) -> Option<()> {
         let attribute = attribute.ok()?;
         let key = attribute.key.local_name();
         let key: &str = key.as_ref();
-        let read = match (element, key) {
-            (_, "descr" | "title" | "tooltip") => true,
-            ("fldSimple", "instr") | ("hyperlink", "anchor" | "docLocation") => true,
-            ("bookmarkStart" | "property", "name") => true,
-            (
-                "docVar" | "alias" | "tag" | "helpText" | "statusText" | "default" | "listEntry"
-                | "name",
-                "val",
-            ) => true,
-            ("docVar", "name") => true,
-            _ => false,
-        };
+        let read = matches!(
+            (element, key),
+            (_, "descr" | "title" | "tooltip")
+                | ("fldSimple", "instr")
+                | ("hyperlink", "anchor" | "docLocation")
+                | ("bookmarkStart" | "property" | "docVar", "name")
+                | (
+                    "docVar"
+                        | "alias"
+                        | "tag"
+                        | "helpText"
+                        | "statusText"
+                        | "default"
+                        | "listEntry"
+                        | "name",
+                    "val",
+                )
+        );
         if !read {
             continue;
         }
