@@ -192,6 +192,7 @@
             <w:pPr>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="1" w:sz="3" w:val="single"/>
+                <w:between w:color="000000" w:space="1" w:sz="3" w:val="single"/>
               </w:pBdr>
               <w:spacing w:after="100" w:before="100" w:line="20" w:lineRule="exact"/>
             </w:pPr>
@@ -322,7 +323,14 @@
         </w:tc>
       </w:tr>
     </w:tbl>
-    <w:p/>
+    <w:p>
+      <w:pPr>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
     <w:tbl>
       <w:tblPr>
         <w:tblStyle w:val="ExampleTable"/>
@@ -432,6 +440,7 @@
             <w:pPr>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="1" w:sz="3" w:val="single"/>
+                <w:between w:color="000000" w:space="1" w:sz="3" w:val="single"/>
               </w:pBdr>
               <w:spacing w:after="100" w:before="100" w:line="20" w:lineRule="exact"/>
             </w:pPr>
@@ -689,7 +698,14 @@
         </w:tc>
       </w:tr>
     </w:tbl>
-    <w:p/>
+    <w:p>
+      <w:pPr>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
     <w:tbl>
       <w:tblPr>
         <w:tblStyle w:val="formula"/>

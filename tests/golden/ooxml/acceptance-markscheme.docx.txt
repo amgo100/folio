@@ -390,7 +390,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -696,7 +703,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -837,7 +851,14 @@
                     </w:tc>
                   </w:tr>
                 </w:tbl>
-                <w:p/>
+                <w:p>
+                  <w:pPr>
+                    <w:keepNext w:val="0"/>
+                    <w:keepLines w:val="0"/>
+                    <w:pageBreakBefore w:val="0"/>
+                    <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
                 <w:tbl>
                   <w:tblPr>
                     <w:tblStyle w:val="part"/>
@@ -1252,7 +1273,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -1449,7 +1477,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -1567,7 +1602,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -1922,7 +1964,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -2103,7 +2152,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -2347,7 +2403,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -2859,7 +2922,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -3109,7 +3179,14 @@
                     </w:tc>
                   </w:tr>
                 </w:tbl>
-                <w:p/>
+                <w:p>
+                  <w:pPr>
+                    <w:keepNext w:val="0"/>
+                    <w:keepLines w:val="0"/>
+                    <w:pageBreakBefore w:val="0"/>
+                    <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
                 <w:tbl>
                   <w:tblPr>
                     <w:tblStyle w:val="part"/>
@@ -3226,7 +3303,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -3740,7 +3824,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -3838,7 +3929,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -4002,7 +4100,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -4277,7 +4382,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -4488,7 +4600,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -4564,7 +4683,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -5238,7 +5364,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -5314,7 +5447,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -5415,7 +5555,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
