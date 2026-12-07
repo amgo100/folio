@@ -3895,9 +3895,9 @@ struct Render<'a> {
 
 #[cfg(test)]
 thread_local! {
-    /// How many boxes [`Render::svg_of`] has exported on this thread, for
-    /// the tests.
-    static EXPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many boxes [`export_box`] has exported on this thread, for the
+    /// tests.
+    pub(crate) static EXPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl<'a> Render<'a> {
@@ -3923,42 +3923,30 @@ impl<'a> Render<'a> {
     }
 
     /// A box as an SVG drawing with a PNG fallback, and its description,
-    /// exported the first time it is asked for: the export is a pure
-    /// function of the box, the fonts and the options (SPEC §9.4).
+    /// through the world's export cache ([`export_box`]).
     fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
-        let options = folio_render::ExportOptions::default();
-        let key = folio_core::layout::ExportKey {
-            fragment: fragment.clone(),
-            alt: alt.map(Into::into),
-            options: (options.dpi.to_bits(), options.require_alt),
-            fonts: self.fonts.clone(),
-        };
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
         let this = &*self;
-        let exported = self.db.layout_cache().export(
-            key,
-            || svg_read(folio_render::Fonts::svg_fonts(&RenderFonts(this))),
-            || {
-                #[cfg(test)]
-                EXPORTS.with(|n| n.set(n.get() + 1));
-                let exported = folio_render::export(
-                    fragment,
-                    alt,
-                    &RenderFonts(this),
-                    &mut outlines,
-                    &options,
-                );
-                exported
-                    .ok()
-                    .map(|exported| std::sync::Arc::new((exported.svg, exported.png)))
-            },
+        let image = export_box(
+            this.db,
+            fragment,
+            alt,
+            &RenderFonts(this),
+            &|id| this.face(id),
+            &mut outlines,
         );
         self.outlines = outlines;
-        exported.map(|exported| Image::Svg {
-            svg: exported.0.clone(),
-            fallback: exported.1.clone(),
-        })
+        image
+    }
+
+    /// The face of a font id, read the first time it is asked for.
+    fn face(&self, id: folio_component::FontId) -> Option<folio_fonts::Font> {
+        let index = usize::try_from(id.0).ok()?;
+        self.faces
+            .get(index)?
+            .get_or_init(|| self.fonts.faces().get(index)?.font())
+            .clone()
     }
 
     /// An image PowerPoint does not read as it is (WebP, GIF, SVG, PDF, or
@@ -3979,12 +3967,51 @@ impl<'a> Render<'a> {
     }
 }
 
-/// The fonts of text in SVG images, by identity, as the export cache
-/// compares them ([`folio_core::layout::Cache::export`]).
-fn svg_read(
-    fonts: Option<std::sync::Arc<folio_render::fontdb::Database>>,
-) -> folio_core::layout::SvgFontsRead {
-    fonts.map(|fonts| fonts as std::sync::Arc<dyn std::any::Any + Send + Sync>)
+/// A box exported as a picture for an Office file (SPEC §9.4): an SVG
+/// drawing with a PNG fallback, through the world's export cache, by the
+/// box, its description, the export's options, the faces its glyph runs
+/// name (`face`) and, for a box with an SVG or PDF image, the fonts of
+/// text in SVG images. Both Office writers export through it.
+pub(crate) fn export_box(
+    db: &dyn Db,
+    fragment: &Fragment,
+    alt: Option<&str>,
+    fonts: &dyn folio_render::Fonts,
+    face: &dyn Fn(folio_component::FontId) -> Option<folio_fonts::Font>,
+    outlines: &mut folio_render::Outlines,
+) -> Option<Image> {
+    use std::sync::Arc;
+    let options = folio_render::ExportOptions::default();
+    // Every option is part of the key.
+    let folio_render::ExportOptions { dpi, require_alt } = options;
+    let key = folio_core::layout::ExportKey {
+        fragment: fragment.clone(),
+        alt: alt.map(Into::into),
+        options: (dpi.to_bits(), require_alt),
+        faces: folio_core::layout::ExportKey::faces_named(fragment)
+            .into_iter()
+            .map(|id| (id, face(id)))
+            .collect(),
+    };
+    let exported = db.layout_cache().export(
+        key,
+        || {
+            fonts
+                .svg_fonts()
+                .map(|fonts| fonts as Arc<dyn std::any::Any + Send + Sync>)
+        },
+        || {
+            #[cfg(test)]
+            EXPORTS.with(|n| n.set(n.get() + 1));
+            folio_render::export(fragment, alt, fonts, outlines, &options)
+                .ok()
+                .map(|exported| Arc::new((exported.svg, exported.png)))
+        },
+    );
+    exported.map(|exported| Image::Svg {
+        svg: exported.0.clone(),
+        fallback: exported.1.clone(),
+    })
 }
 
 /// The fonts of a [`Render`], as `folio-render` reads them.

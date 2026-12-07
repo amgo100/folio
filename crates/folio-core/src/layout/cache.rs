@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use ecow::{EcoString, EcoVec};
-use folio_component::{Abs, Fragment};
+use folio_component::{Abs, FontId, Fragment, FragmentItem};
 use folio_fonts::Font;
 use folio_math::Formula;
 use folio_math::layout::{DisplayMath, InlineMath, MathFont, MathOptions, SetText};
@@ -26,7 +26,6 @@ use super::paragraph::{
     SegmentMetrics, hyphen_glyphs, layout_paragraph, measure_paragraph,
 };
 use crate::diag::Diagnostic;
-use crate::fonts::Fonts;
 use crate::hash::Fx;
 use crate::text::TextDrawing;
 
@@ -35,9 +34,10 @@ use crate::text::TextDrawing;
 const MAX_AGE: u64 = 32;
 
 /// How many Office documents ([`Cache::exporting`]) an export is kept
-/// without being asked for: enough for the builds of a revision of a
-/// project with many variants and versions, each a document.
-const MAX_EXPORT_AGE: u64 = 256;
+/// without being asked for: the builds of several revisions of a project
+/// with a few variants and versions, each a document, while the pictures
+/// an edit replaced are not kept for long.
+const MAX_EXPORT_AGE: u64 = 64;
 
 /// Paragraphs broken into lines, memoised.
 ///
@@ -108,8 +108,8 @@ pub struct Cache {
 
 /// A box to export as a picture for an Office file (SPEC §9.4), with what
 /// the export reads besides the fonts of text in SVG images: its
-/// description, the export's options and the project's fonts, whose glyph
-/// outlines it draws ([`Cache::export`]).
+/// description, the export's options and the faces its glyph runs name,
+/// whose outlines it draws ([`Cache::export`]).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct ExportKey {
     /// The box.
@@ -118,8 +118,30 @@ pub struct ExportKey {
     pub alt: Option<EcoString>,
     /// The export's options, as the writer encodes them.
     pub options: (u32, bool),
-    /// The fonts the box's glyph runs name by index.
-    pub fonts: Fonts,
+    /// The faces the box's glyph runs name ([`ExportKey::faces_named`]),
+    /// each by its id and the face the writer draws for it, or `None` for
+    /// none.
+    pub faces: Vec<(FontId, Option<Font>)>,
+}
+
+impl ExportKey {
+    /// The fonts a box's glyph runs name, each once, in order.
+    pub fn faces_named(fragment: &Fragment) -> Vec<FontId> {
+        fn walk(fragment: &Fragment, out: &mut Vec<FontId>) {
+            for (_, item) in &fragment.items {
+                match item {
+                    FragmentItem::Group(group) => walk(group, out),
+                    FragmentItem::Text(run) => out.push(run.font),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(fragment, &mut out);
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
 }
 
 /// A box exported ([`Cache::export`]): its SVG drawing and PNG fallback,
@@ -159,7 +181,7 @@ struct DrawingKey {
 /// Whether exporting a box may read the fonts of text in SVG images: it
 /// has an SVG or PDF image, or an item of a kind this does not know.
 fn reads_svg_fonts(fragment: &Fragment) -> bool {
-    use folio_component::{FragmentItem, ImageFormat};
+    use folio_component::ImageFormat;
     fragment.items.iter().any(|(_, item)| match item {
         FragmentItem::Group(group) => reads_svg_fonts(group),
         FragmentItem::Image(image) => {
@@ -752,7 +774,7 @@ impl Cache {
     }
 
     /// Starts the exports of a document for an Office file: exports not
-    /// asked for in the last [`MAX_EXPORT_AGE`] documents are forgotten,
+    /// asked for in the last 64 documents are forgotten,
     /// every eighth document.
     pub fn exporting(&self) {
         let now = self.export_clock.fetch_add(1, Ordering::Relaxed) + 1;
@@ -1139,7 +1161,7 @@ mod tests {
             fragment: Fragment::new(folio_component::Size::new(Abs::pt(width), Abs::pt(10.0))),
             alt: None,
             options: (0, false),
-            fonts: Fonts::default(),
+            faces: Vec::new(),
         }
     }
 
@@ -1180,7 +1202,7 @@ mod tests {
     /// an SVG image keeps an export per font database.
     #[test]
     fn exports_depend_on_svg_fonts_only_through_svg_images() {
-        use folio_component::{FragmentItem, Image, ImageBox, ImageFormat, Location, Point};
+        use folio_component::{Image, ImageBox, ImageFormat, Location, Point};
         let cache = Cache::new();
         let fonts = |n: u8| -> SvgFontsRead { Some(Arc::new(n)) };
         let (a, b) = (fonts(1), fonts(2));
