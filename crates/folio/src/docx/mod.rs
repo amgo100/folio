@@ -31,10 +31,14 @@
 //! - **Floats** ([`drawing`]): text boxes anchored where layout places
 //!   them, and `wrap` floats beside the text.
 //!
+//! - **Numbering** ([`numbering`]): headings, list items and the numbers
+//!   render templates place as items of Word lists, with a list instance
+//!   at each gap a numbering group leaves; figure numbers as `SEQ`
+//!   fields ([`fields`]).
+//!
 //! What later parts of M5 map is written in a simple form that opens in
-//! Word, with a warning: lists' markers as text ([`numbering`], #107),
-//! references as their text ([`fields`], #108), footnotes after the
-//! paragraph of their anchor ([`notes`], #110).
+//! Word, with a warning: references as their text ([`fields`], #108),
+//! footnotes after the paragraph of their anchor ([`notes`], #110).
 //! - **Render templates** ([`templates`]): an element shown with one by
 //!   its template's Office class (SPEC §5.3): its text in its style, a
 //!   one-cell table for a header and a body, tables for grids, and a

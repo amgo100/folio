@@ -1,23 +1,29 @@
 //! The DOCX writer (SPEC §11.2): a document of paragraphs of runs, inline
 //! pictures and fields, in paragraph styles, with its defaults, theme,
-//! page and core properties.
+//! lists, page and core properties.
 //!
 //! Word lays the document out itself: the writer says what the text is
 //! and how it is styled, not where it stands. Each part of §11.2 has a
-//! module of its own, which the later parts of M5 fill in:
+//! module of its own:
 //!
-//! - [`body`]: paragraphs, runs and the body's blocks;
+//! - [`body`]: paragraphs, runs and the body's blocks; OMML math is to
+//!   come there (#109);
 //! - [`styles`]: `styles.xml`, `docDefaults` and the formatting of runs,
 //!   paragraphs and styles (the style mapping of #106 groups paragraphs
 //!   into styles);
-//! - [`numbering`]: `numbering.xml` (#107);
-//! - [`fields`]: complex fields with cached results (#107, #108);
+//! - [`numbering`]: `numbering.xml`: multi-level lists, their instances
+//!   with start overrides, and the references paragraphs and styles make
+//!   to them (#107);
+//! - [`fields`]: complex fields with cached results, and the instructions
+//!   of `SEQ` and `STYLEREF` numbers (#107); references and contents are
+//!   to come (#108);
 //! - [`sections`]: sections, each a page master's page, and their header
 //!   and footer parts (SPEC §7.1);
 //! - [`tables`]: tables (#981);
 //! - [`drawing`]: pictures in the line, and anchored drawings for floats;
-//! - [`notes`]: footnotes and margin notes (#110);
-//! - [`templates`]: the export of render templates (#983);
+//! - [`notes`]: footnotes and margin notes, to come (#110);
+//! - [`templates`]: nothing of its own: the export of render templates
+//!   (#983) is written with [`tables`] and paragraph frames;
 //! - [`dotx`]: Word templates (`docx-template`, #111): a document written
 //!   on a school's `.dotx`, and the mapping report.
 

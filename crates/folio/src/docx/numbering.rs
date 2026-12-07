@@ -466,15 +466,16 @@ fn root(state: &mut State, counter: &str) -> usize {
     let mut list = List::new();
     list.counters[0] = Some(counter.to_owned());
     state.lists.push(list);
-    state.roots.insert(counter.to_owned(), state.lists.len() - 1);
+    state
+        .roots
+        .insert(counter.to_owned(), state.lists.len() - 1);
     state.lists.len() - 1
 }
 
 /// The numbering pattern of an element's block: its own `numbering`, or
 /// for an `enum` item without one, its enum's.
 fn pattern_of(cx: &Cx<'_>, block: &TextBlock) -> Option<String> {
-    let numbering = |b: &TextBlock| match b.style.value(cx.props, cx.props.builtin("numbering"))
-    {
+    let numbering = |b: &TextBlock| match b.style.value(cx.props, cx.props.builtin("numbering")) {
         Some(Value::Str(text)) => Some(text.to_string()),
         _ => None,
     };
@@ -556,13 +557,10 @@ pub(super) fn seq_field(
         return None;
     };
     let block = own_block(cx, target.location);
-    let pattern = Pattern::parse(&match block {
-        Some(block) => match block.style.value(cx.props, cx.props.builtin("numbering")) {
-            Some(Value::Str(text)) => text.to_string(),
-            _ => return None,
-        },
-        None => return None,
-    });
+    let pattern = match block?.style.value(cx.props, cx.props.builtin("numbering")) {
+        Some(Value::Str(text)) => Pattern::parse(text),
+        _ => return None,
+    };
     let [(ref prefix, format)] = pattern.pieces[..] else {
         return None;
     };
@@ -756,12 +754,7 @@ pub(super) fn finish(
         if let Some(reference) = paragraph.format.numbering {
             let index = reference.instance as usize;
             let item = &state.pending[index];
-            let id = place(
-                &mut counts[item.list],
-                &mut instances,
-                item,
-                boxed,
-            );
+            let id = place(&mut counts[item.list], &mut instances, item, boxed);
             paragraph.format.numbering = Some(NumRef {
                 instance: id,
                 level: item.level,
@@ -802,9 +795,16 @@ pub(super) fn finish(
         .enumerate()
         .map(|(id, list)| AbstractList {
             id: id as u32,
-            name: list.counters[0].as_deref().map(list_name).unwrap_or_default(),
+            name: list.counters[0]
+                .as_deref()
+                .map(list_name)
+                .unwrap_or_default(),
             levels: {
-                let defined = list.levels.iter().rposition(Option::is_some).map_or(0, |i| i + 1);
+                let defined = list
+                    .levels
+                    .iter()
+                    .rposition(Option::is_some)
+                    .map_or(0, |i| i + 1);
                 list.levels[..defined]
                     .iter()
                     .enumerate()
@@ -861,9 +861,9 @@ pub(super) fn finish(
                 .iter()
                 .map(|s| style_uses.get(*s).copied().unwrap_or(0))
                 .sum();
-            let defined = styles
-                .iter()
-                .any(|s| s.id == style && s.kind == folio_ooxml::docx::styles::StyleKind::Paragraph);
+            let defined = styles.iter().any(|s| {
+                s.id == style && s.kind == folio_ooxml::docx::styles::StyleKind::Paragraph
+            });
             if !defined || all != uses.len() {
                 continue;
             }
@@ -984,10 +984,7 @@ fn place(count: &mut Count, instances: &mut Vec<Instance>, item: &Item, boxed: b
         _ => start(count, level),
     };
     let first = count.instance.is_none();
-    let parts = count.boxed
-        || level < count.from
-        || (!item.bullet && predicted != value)
-        || first;
+    let parts = count.boxed || level < count.from || (!item.bullet && predicted != value) || first;
     if parts {
         // The first instance needs no overrides where Word's count starts
         // as Folio's does.

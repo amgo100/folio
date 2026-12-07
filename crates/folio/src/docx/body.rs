@@ -470,9 +470,7 @@ impl<'a> Cx<'a> {
         };
         let provenance = self.id(paragraph.span, paragraph.location);
         // Only what is written is reported.
-        if written
-            && let Some(block) = self.enclosing.last().copied()
-        {
+        if written && let Some(block) = self.enclosing.last().copied() {
             if format.indent_start.is_some() {
                 self.report_direct(
                     "padding-start",

@@ -345,7 +345,10 @@ impl ParagraphFormat {
             (self.space_before.is_some(), "space-before"),
             (self.space_after.is_some(), "space-after"),
             (self.line_exact.is_some(), "leading"),
-            (self.indent_start.is_some() || self.hanging.is_some(), "padding-start"),
+            (
+                self.indent_start.is_some() || self.hanging.is_some(),
+                "padding-start",
+            ),
             (self.align.is_some(), "align"),
             (self.border_bottom.is_some(), "border-bottom"),
             (self.borders.is_some(), "border"),

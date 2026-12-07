@@ -83,7 +83,10 @@ pub struct AbstractList {
 
 impl AbstractList {
     fn write(&self, w: &mut XmlWriter) {
-        w.start("w:abstractNum", &[("w:abstractNumId", &self.id.to_string())]);
+        w.start(
+            "w:abstractNum",
+            &[("w:abstractNumId", &self.id.to_string())],
+        );
         w.empty("w:multiLevelType", &[("w:val", "multilevel")]);
         if !self.name.is_empty() {
             w.empty("w:name", &[("w:val", &self.name)]);
@@ -202,7 +205,11 @@ impl NumFormat {
         match self {
             Self::Decimal => Some(value.to_string()),
             Self::LowerLetter | Self::UpperLetter if (1..=26).contains(&value) => {
-                let base = if self == Self::LowerLetter { b'a' } else { b'A' };
+                let base = if self == Self::LowerLetter {
+                    b'a'
+                } else {
+                    b'A'
+                };
                 Some(char::from(base + (value - 1) as u8).to_string())
             }
             Self::LowerRoman | Self::UpperRoman if (1..4000).contains(&value) => {

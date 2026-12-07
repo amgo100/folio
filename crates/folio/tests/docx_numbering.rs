@@ -78,7 +78,10 @@ fn numbered(document: &str) -> Vec<(u8, u32)> {
 }
 
 /// Each instance's list and start overrides.
-fn instances(numbering: &str) -> Vec<(u32, u32, Vec<(u8, u32)>)> {
+/// An instance's id, list and start overrides.
+type InstanceOf = (u32, u32, Vec<(u8, u32)>);
+
+fn instances(numbering: &str) -> Vec<InstanceOf> {
     numbering
         .split("<w:num ")
         .skip(1)
@@ -86,7 +89,9 @@ fn instances(numbering: &str) -> Vec<(u32, u32, Vec<(u8, u32)>)> {
             let rest = &rest[..rest.find("</w:num>").unwrap()];
             let attr = |text: &str, key: &str| -> u32 {
                 let at = text.find(key).unwrap() + key.len();
-                text[at..at + text[at..].find('"').unwrap()].parse().unwrap()
+                text[at..at + text[at..].find('"').unwrap()]
+                    .parse()
+                    .unwrap()
             };
             let starts = rest
                 .split("<w:lvlOverride ")
@@ -124,9 +129,20 @@ fn a_gapped_exam_starts_instances_where_word_would_part_from_folio() {
     let exam = compile(&world, "exam");
     // Questions at level 0 and parts at level 1 of one list, numbered by
     // Word from the label in their number's cell.
-    assert!(exam.numbering.contains(r#"<w:lvlText w:val="%1"/>"#), "{}", exam.numbering);
-    assert!(exam.numbering.contains(r#"<w:lvlText w:val="(%2)"/>"#), "{}", exam.numbering);
-    assert!(exam.numbering.contains(r#"<w:numFmt w:val="lowerLetter"/>"#));
+    assert!(
+        exam.numbering.contains(r#"<w:lvlText w:val="%1"/>"#),
+        "{}",
+        exam.numbering
+    );
+    assert!(
+        exam.numbering.contains(r#"<w:lvlText w:val="(%2)"/>"#),
+        "{}",
+        exam.numbering
+    );
+    assert!(
+        exam.numbering
+            .contains(r#"<w:numFmt w:val="lowerLetter"/>"#)
+    );
     // 1 (a) (b) 2 (a) | 4 (a) | (c) | 5 (a) | 7 (a), as list Z of the
     // fixture.
     assert_eq!(

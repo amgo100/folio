@@ -22,7 +22,8 @@
 //! - **Theme**: the template's, with the colour slots and fonts the
 //!   document maps itself (`@export theme`) put in.
 //! - **Numbering**: the template's `numbering.xml`, which its styles and
-//!   headers may name.
+//!   headers may name, with the document's own lists after its lists and
+//!   instances under ids it does not use.
 //! - **Page setup**: the template's page size where the document's
 //!   stylesheets do not declare one, and its margins and header and footer
 //!   distances where they declare none.
@@ -39,12 +40,12 @@ use std::sync::Arc;
 
 use quick_xml::events::{BytesStart, Event};
 
+use super::numbering::Numbering;
 use super::sections::{PageSetup, Section};
 use super::styles::{
     Align, BuiltinStyle, FontRef, ParagraphFormat, ParagraphStyle, RunFormat, StyleKind,
 };
 use super::tables::TableStyle;
-use super::numbering::Numbering;
 use super::{Block, Docx, Inline, Paragraph};
 use crate::ns;
 use crate::opc::{Error, Package, PartId, RelId};
@@ -1473,9 +1474,10 @@ fn scan_numbering(bytes: &[u8]) -> Option<NumberingScan> {
                     if local(start) != "numbering" || empty {
                         return None;
                     }
-                    scan.prefixed = start.attributes().flatten().any(|a| {
-                        a.key.as_ref() == "xmlns:w" && a.value.as_ref() == ns::WORDML
-                    });
+                    scan.prefixed = start
+                        .attributes()
+                        .flatten()
+                        .any(|a| a.key.as_ref() == "xmlns:w" && a.value.as_ref() == ns::WORDML);
                 } else if depth == 1 {
                     let number = |key| attr(start, key).and_then(|v| v.parse::<u32>().ok());
                     match local(start) {
@@ -1933,7 +1935,9 @@ mod tests {
         assert_eq!(out.matches("<?xml").count(), 1, "{out}");
         let lists = out.find(r#"w:abstractNumId="4""#).unwrap();
         let first_num = out.find("<w:num ").unwrap();
-        let ours = out.find(r#"<w:num w:numId="8"><w:abstractNumId w:val="4"/>"#).unwrap();
+        let ours = out
+            .find(r#"<w:num w:numId="8"><w:abstractNumId w:val="4"/>"#)
+            .unwrap();
         assert!(lists < first_num && first_num < ours, "{out}");
         assert!(out.ends_with("</w:num></w:numbering>"), "{out}");
     }
