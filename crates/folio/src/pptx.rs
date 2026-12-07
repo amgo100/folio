@@ -3891,6 +3891,21 @@ struct Render<'a> {
     outlines: folio_render::Outlines,
     /// The boxes exported as pictures ([`Made::exported`]).
     exported: Vec<Fragment>,
+    /// The pictures exported so far, by box and description: the slides
+    /// of a slide's steps show the same boxes, each exported once
+    /// (SPEC §9.4).
+    memo: HashMap<Fragment, Exports>,
+}
+
+/// A box exported with each description it was asked for, or `None`
+/// where it cannot be.
+type Exports = Vec<(Option<String>, Option<Image>)>;
+
+#[cfg(test)]
+thread_local! {
+    /// How many boxes [`Render::svg_of`] has exported on this thread, for
+    /// the tests.
+    static EXPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl<'a> Render<'a> {
@@ -3904,27 +3919,47 @@ impl<'a> Render<'a> {
             svg: OnceCell::new(),
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
+            memo: HashMap::new(),
         }
     }
 
     /// Exports a box, with its description.
     fn export(&mut self, fragment: &Fragment, alt: &str) -> Option<Image> {
+        let image = self.svg_of(fragment, Some(alt))?;
+        self.exported.push(fragment.clone());
+        Some(image)
+    }
+
+    /// A box as an SVG drawing with a PNG fallback, and its description,
+    /// exported the first time it is asked for: the export is a pure
+    /// function of the box, the fonts and the options (SPEC §9.4).
+    fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
+        if let Some(images) = self.memo.get(fragment)
+            && let Some((_, image)) = images.iter().find(|(a, _)| a.as_deref() == alt)
+        {
+            return image.clone();
+        }
+        #[cfg(test)]
+        EXPORTS.with(|n| n.set(n.get() + 1));
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
         let exported = folio_render::export(
             fragment,
-            Some(alt),
+            alt,
             &RenderFonts(&*self),
             &mut outlines,
             &folio_render::ExportOptions::default(),
         );
         self.outlines = outlines;
-        let exported = exported.ok()?;
-        self.exported.push(fragment.clone());
-        Some(Image::Svg {
+        let image = exported.ok().map(|exported| Image::Svg {
             svg: exported.svg,
             fallback: exported.png,
-        })
+        });
+        self.memo
+            .entry(fragment.clone())
+            .or_default()
+            .push((alt.map(str::to_owned), image.clone()));
+        image
     }
 
     /// An image PowerPoint does not read as it is (WebP, GIF, SVG, PDF, or
@@ -3941,20 +3976,7 @@ impl<'a> Render<'a> {
             Point::zero(),
             FragmentItem::Image(ImageBox::new(size, image.clone(), Location::DETACHED)),
         ));
-        let mut outlines = std::mem::take(&mut self.outlines);
-        let exported = folio_render::export(
-            &fragment,
-            None,
-            &RenderFonts(&*self),
-            &mut outlines,
-            &folio_render::ExportOptions::default(),
-        );
-        self.outlines = outlines;
-        let exported = exported.ok()?;
-        Some(Image::Svg {
-            svg: exported.svg,
-            fallback: exported.png,
-        })
+        self.svg_of(&fragment, None)
     }
 }
 
@@ -4136,5 +4158,38 @@ mod samples {
         for s in &mut slide.shapes {
             shape(s, offset);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Target, World};
+
+    #[test]
+    fn the_slides_of_a_slides_steps_export_each_picture_once() {
+        let mut world = World::new(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+             compiler = \"0.0.0\"\nlang = \"en\"\n\n\
+             [variants.deck]\ntargets = [\"pptx\"]\n",
+        )
+        .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "#slide[\n= Motion\n\n$ v = u + a t $\n\n\
+                 First. #pause Second. #pause Third.\n]\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let variant = folio_component::Name::new("deck").unwrap();
+        let build = Build::new(db, world.project(), Target::Pptx, Some(variant));
+        EXPORTS.with(|n| n.set(0));
+        let made = crate::pipeline::pptx_made(db, build).as_ref().unwrap();
+        // The formula is on each of the slide's three step slides, and
+        // exported for the first.
+        assert_eq!(made.deck.slides.len(), 3);
+        assert_eq!(made.exported.len(), 3);
+        assert_eq!(EXPORTS.with(|n| n.get()), 1);
     }
 }
