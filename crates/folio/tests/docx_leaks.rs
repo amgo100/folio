@@ -170,9 +170,62 @@ fn the_corpus_documents_do_not_leak() {
             ));
         }
     }
-    for build in ["acceptance:exam", "acceptance:markscheme"] {
+    for build in [
+        "acceptance:exam",
+        "acceptance:markscheme",
+        "answers:worksheet",
+    ] {
         assert!(checked.iter().any(|c| c == build), "{checked:?}");
     }
+}
+
+/// A world whose exam keeps the space of its answers (`answer-space`)
+/// and of its hints (`hidden`), SPEC §6.3.
+fn spaced(main: &str) -> World {
+    let mut world = world(main);
+    world
+        .set_source(
+            "paper.fsty",
+            "figure { placement: here; }\n\
+             figure.answer { display: answer-space; }\n\
+             figure.hint { display: hidden; }\n\
+             @variant markscheme { figure.answer, figure.hint { display: block; } }\n",
+        )
+        .unwrap();
+    world
+}
+
+#[test]
+fn answer_space_with_formulas_and_quantities_does_not_leak() {
+    // The text stage collects the content of a space to measure it (#1012):
+    // its paragraphs, inline formulas and quantities, its displays and its
+    // footnotes, none of which the Word document holds.
+    let world = spaced(
+        "#doc(title: [Forces])\n\n\
+         Show that a stone thrown upwards at #qty(12, \"m s^-1\") rises about #qty(7.3, \"m\").\n\n\
+         #figure(class: \"answer\")[At the top $v = 0$, so $v^2 = u^2 - 2 g s$ gives\n\
+         $ s = u^2 / (2 g) = 7.3 \"m\" $\n\
+         The stone rises #qty(7.3, \"m\") before it falls back to the ground.]\n\n\
+         #figure(class: \"hint\")[Hint: start from $v^2 = u^2 + 2 a s$, with $a = -g$.]\n\n\
+         #figure(class: \"answer\")[It falls as long as it rises#footnote[The motion is \
+         symmetric, with the same acceleration on the way up and down.].]\n",
+    );
+    assert_eq!(leaks(&world, "exam"), []);
+    assert_eq!(leaks(&world, "markscheme"), []);
+}
+
+#[test]
+fn an_answer_space_answer_written_elsewhere_is_caught() {
+    // The subject repeats the answer whose space the exam keeps: the space
+    // is no leak, the answer's words in the core properties are.
+    let world = spaced(&format!(
+        "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n\
+         A ball is dropped from rest.\n\n#figure(class: \"answer\")[{ANSWER} with $v = g t$.]\n"
+    ));
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    assert!(found[0].message.contains("nineteen point six"), "{found:?}");
+    assert_eq!(leaks(&world, "markscheme"), []);
 }
 
 #[test]

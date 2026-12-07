@@ -1,0 +1,797 @@
+== [Content_Types].xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default ContentType="image/jpeg" Extension="jpeg"/>
+  <Default ContentType="image/png" Extension="png"/>
+  <Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/>
+  <Default ContentType="image/svg+xml" Extension="svg"/>
+  <Default ContentType="application/xml" Extension="xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" PartName="/word/document.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-package.core-properties+xml" PartName="/docProps/core.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+</Types>
+== _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="word/document.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+  <Relationship Id="rId2" Target="docProps/core.xml" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>
+</Relationships>
+== word/document.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Title"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Kinematics worksheet</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Motion in a straight line</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A car starts from rest and reaches a speed of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">18 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">6.0 s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> with a uniform acceleration.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Sketch a graph of the car’s velocity against time for these </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">6.0 s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Use the box below.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+        <w:pBdr>
+          <w:top w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:left w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:bottom w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:right w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="1701" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the acceleration </w:t>
+      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">a</m:t>
+        </m:r>
+      </m:oMath>
+      <w:r>
+        <w:t xml:space="preserve"> of the car, using </w:t>
+      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">v</m:t>
+        </m:r>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">=</m:t>
+        </m:r>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">u</m:t>
+        </m:r>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">+</m:t>
+        </m:r>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">at</m:t>
+        </m:r>
+      </m:oMath>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the distance the car travels in this time, and explain how the graph you sketched shows this distance.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A ball is dropped from rest from a height of </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">20 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Take the acceleration of free fall as </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">9.81 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> and ignore air resistance.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Calculate the time the ball takes to reach the ground.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Explain why an object falling freely near the surface of the Earth is said to move with uniform acceleration.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Answer space</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The answers below are in the source, and the worksheet shows answer space in their place (SPEC §6.3).</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A cyclist travels </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">150 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> in </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">30 s</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">. Calculate the cyclist’s average speed.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="454" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Sketch the cyclist’s distance against time.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+        <w:keepLines/>
+        <w:pBdr>
+          <w:top w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:left w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:bottom w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:right w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="1417" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Show that a stone thrown upwards at </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">12 m s</w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">−1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> rises about </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">7.3 m</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+        <w:keepLines/>
+        <w:pBdr>
+          <w:top w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:left w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:bottom w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:right w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="2635" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+        <w:spacing w:line="445" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Explain why the stone takes as long to fall as to rise.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+        <w:keepLines/>
+        <w:pBdr>
+          <w:top w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:left w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:bottom w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+          <w:right w:color="808080" w:space="4" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="1589" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:sectPr>
+      <w:pgSz w:h="11906" w:w="8391"/>
+      <w:pgMar w:bottom="850" w:footer="293" w:gutter="0" w:header="293" w:left="850" w:right="850" w:top="850"/>
+    </w:sectPr>
+  </w:body>
+</w:document>
+== word/_rels/document.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
+  <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
+  <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+</Relationships>
+== docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Kinematics worksheet</dc:title>
+  <dc:subject>Year 12 physics</dc:subject>
+</cp:coreProperties>
+== word/styles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
+        <w:sz w:val="22"/>
+        <w:szCs w:val="22"/>
+        <w:lang w:val="en-GB"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr>
+        <w:jc w:val="both"/>
+      </w:pPr>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="60" w:before="110"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
+    <w:name w:val="Default Paragraph Font"/>
+    <w:uiPriority w:val="1"/>
+    <w:semiHidden/>
+    <w:unhideWhenUsed/>
+  </w:style>
+  <w:style w:styleId="Title" w:type="paragraph">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="352" w:before="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="35"/>
+      <w:szCs w:val="35"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading1" w:type="paragraph">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="120" w:before="336"/>
+      <w:outlineLvl w:val="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="28"/>
+      <w:szCs w:val="28"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="160" w:before="220"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="40"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal5" w:type="paragraph">
+    <w:name w:val="Normal 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="160" w:before="0"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="160" w:before="40"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal7" w:type="paragraph">
+    <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="220" w:before="220"/>
+    </w:pPr>
+  </w:style>
+</w:styles>
+== word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:defaultTabStop w:val="720"/>
+  <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:compat>
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
+  </w:compat>
+</w:settings>
+== word/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Folio">
+  <a:themeElements>
+    <a:clrScheme name="Folio">
+      <a:dk1>
+        <a:srgbClr val="000000"/>
+      </a:dk1>
+      <a:lt1>
+        <a:srgbClr val="FFFFFF"/>
+      </a:lt1>
+      <a:dk2>
+        <a:srgbClr val="44546A"/>
+      </a:dk2>
+      <a:lt2>
+        <a:srgbClr val="E7E6E6"/>
+      </a:lt2>
+      <a:accent1>
+        <a:srgbClr val="4472C4"/>
+      </a:accent1>
+      <a:accent2>
+        <a:srgbClr val="ED7D31"/>
+      </a:accent2>
+      <a:accent3>
+        <a:srgbClr val="A5A5A5"/>
+      </a:accent3>
+      <a:accent4>
+        <a:srgbClr val="FFC000"/>
+      </a:accent4>
+      <a:accent5>
+        <a:srgbClr val="5B9BD5"/>
+      </a:accent5>
+      <a:accent6>
+        <a:srgbClr val="70AD47"/>
+      </a:accent6>
+      <a:hlink>
+        <a:srgbClr val="0563C1"/>
+      </a:hlink>
+      <a:folHlink>
+        <a:srgbClr val="954F72"/>
+      </a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Folio">
+      <a:majorFont>
+        <a:latin typeface="Source Serif 4"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:majorFont>
+      <a:minorFont>
+        <a:latin typeface="Source Serif 4"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Folio">
+      <a:fillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="12700">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="19050">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>
