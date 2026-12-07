@@ -179,20 +179,24 @@ def libreoffice(soffice, pdfinfo, path, work):
 RESTYLE = {"CharColor": 0x123456, "CharUnderline": 1}  # SINGLE
 
 
-def restyle_connect(work):
-    """Starts LibreOffice listening on a pipe of its own, in a profile of
-    its own. Returns (process, desktop)."""
+def restyle_bridge():
+    """Exits unless LibreOffice's Python bridge can be imported."""
     try:
-        import uno
+        import uno  # noqa: F401
     except ImportError:
         sys.exit("--restyle needs LibreOffice's Python bridge (the `uno` "
                  "module, Debian's python3-uno): run the script with the "
                  "Python that has it")
+
+
+def restyle_connect(soffice, work):
+    """Starts LibreOffice (`soffice`, a command as a list) listening on a
+    pipe of its own, in a profile of its own. Returns (process, desktop)."""
+    import uno
     pipe = f"folio_restyle_{os.getpid()}"
     profile = "file://" + os.path.join(work, "restyle-profile")
     proc = subprocess.Popen(
-        shlex.split(os.environ.get("FOLIO_SOFFICE", "soffice"))
-        + [f"-env:UserInstallation={profile}", "--headless", "--norestore",
+        soffice + [f"-env:UserInstallation={profile}", "--headless", "--norestore",
            "--invisible", f"--accept=pipe,name={pipe};urp;"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     local = uno.getComponentContext()
@@ -235,14 +239,19 @@ def restyle_texts(doc):
     for i in range(notes.getCount()):
         yield f"footnote {i + 1}", notes.getByIndex(i)
     page = doc.getDrawPage()
+    boxes = set()
     for i in range(page.getCount()):
         shape = page.getByIndex(i)
         info = shape.getPropertySetInfo()
         if info.hasPropertyByName("TextBox") and shape.TextBox:
-            yield f"text box {i + 1}", shape.TextBoxContent.getText()
+            frame = shape.TextBoxContent
+            boxes.add(frame.getName())
+            yield f"text box {i + 1}", frame.getText()
+    # Frames of their own (`w:framePr`); a text box's frame is read above.
     frames = doc.getTextFrames()
     for name in sorted(frames.getElementNames()):
-        yield f"frame {name}", frames.getByName(name).getText()
+        if name not in boxes:
+            yield f"frame {name}", frames.getByName(name).getText()
     pages = doc.getStyleFamilies().getByName("PageStyles")
     for name in sorted(pages.getElementNames()):
         style = pages.getByName(name)
@@ -272,7 +281,7 @@ def restyle_paragraphs(text, where):
 
 def restyle_read(doc):
     """Each paragraph: where it is, its style, its text, and each text
-    portion's values, character style and directly set properties."""
+    portion's values, character styles and directly set properties."""
     from com.sun.star.beans.PropertyState import DIRECT_VALUE
     out = []
     for name, text in restyle_texts(doc):
@@ -285,13 +294,13 @@ def restyle_read(doc):
                     continue
                 portions.append((
                     tuple(portion.getPropertyValue(p) for p in RESTYLE),
-                    portion.CharStyleName,
+                    tuple(portion.CharStyleNames or ()),
                     tuple(portion.getPropertyState(p) == DIRECT_VALUE
                           for p in RESTYLE)))
             if not portions:
                 # An empty paragraph: its mark's formatting.
                 portions.append((
-                    tuple(para.getPropertyValue(p) for p in RESTYLE), "",
+                    tuple(para.getPropertyValue(p) for p in RESTYLE), (),
                     tuple(para.getPropertyState(p) == DIRECT_VALUE
                           for p in RESTYLE)))
             out.append((where, para.ParaStyleName, para.getString()[:40],
@@ -303,6 +312,8 @@ def restyle_check(desktop, path):
     """The restyle check of one DOCX. Returns (main styles, failures)."""
     from com.sun.star.beans.PropertyState import DIRECT_VALUE
     doc = restyle_load(desktop, path)
+    if doc is None:
+        return [], ["LibreOffice did not load it"], 0
     try:
         families = doc.getStyleFamilies()
         paras = families.getByName("ParagraphStyles")
@@ -320,10 +331,23 @@ def restyle_check(desktop, path):
             chains[name] = chain
 
         def sets(family, name, i):
-            if not name:
-                return False
-            style = family.getByName(name)
-            return style.getPropertyState(list(RESTYLE)[i]) == DIRECT_VALUE
+            return family.getByName(name).getPropertyState(
+                list(RESTYLE)[i]) == DIRECT_VALUE
+
+        def char_sets(names, i):
+            """Whether character styles `names`, or their parents, set
+            property `i`."""
+            seen = set()
+            todo = list(names)
+            while todo:
+                name = todo.pop()
+                if not name or name in seen or not chars.hasByName(name):
+                    continue
+                seen.add(name)
+                if sets(chars, name, i):
+                    return True
+                todo.append(chars.getByName(name).ParentStyle)
+            return False
 
         def display(name):
             return paras.getByName(name).DisplayName
@@ -341,8 +365,15 @@ def restyle_check(desktop, path):
                 main.append(chain[0])
         main = sorted(set(main), key=display)
         failures = []
-        direct_kept = 0
-        names = {display(n) for n in paras.getElementNames()}
+        direct_set = sum(sum(flags) for _, _, _, portions in before
+                     for _, _, flags in portions)
+        # A numbered name beside a style in use of the plain name is a
+        # variant, and must be based on it (Word's Normal is LibreOffice's
+        # Default Paragraph Style).
+        names = {display(n) for n in chains}
+        names |= {display(c[0]) for c in chains.values() if c}
+        if names & {"Default Paragraph Style", "Standard"}:
+            names.add("Normal")
         for name in main:
             words = display(name).rsplit(" ", 1)
             if (len(words) == 2 and words[1].isdigit() and words[0] in names
@@ -356,6 +387,7 @@ def restyle_check(desktop, path):
             after = restyle_read(doc)
             # Each style starts from the file as written.
             doc.close(True)
+            doc = None
             doc = restyle_load(desktop, path)
             families = doc.getStyleFamilies()
             paras = families.getByName("ParagraphStyles")
@@ -374,12 +406,10 @@ def restyle_check(desktop, path):
                                                                  new_ps):
                     for i, value in enumerate(RESTYLE.values()):
                         kept = (not family or direct[i]
-                                or sets(chars, cstyle, i)
+                                or char_sets(cstyle, i)
                                 or any(sets(paras, s, i) for s in between
                                        if s != name))
                         want = values[i] if kept else value
-                        if family and direct[i]:
-                            direct_kept += 1
                         if new[i] != want:
                             failures.append(
                                 f"{display(name)}: {where}, "
@@ -387,16 +417,16 @@ def restyle_check(desktop, path):
                                 f"{list(RESTYLE)[i]} {new[i]:#x}, "
                                 f"expected {want:#x}")
         return ([display(n) for n in main], failures,
-                direct_kept)
+                direct_set)
     finally:
-        doc.close(True)
+        if doc is not None:
+            doc.close(True)
 
 
 def restyle_all(args, paths, out, tmp):
     """Runs the restyle check on each DOCX of `paths`; returns how many
     fail."""
-    os.environ.setdefault("FOLIO_SOFFICE", args.soffice)
-    proc, desktop = restyle_connect(tmp)
+    proc, desktop = restyle_connect(shlex.split(args.soffice), tmp)
     failed = 0
     try:
         for path in paths:
@@ -404,9 +434,12 @@ def restyle_all(args, paths, out, tmp):
                 continue
             name = os.path.relpath(path, out if path.startswith(out)
                                    else ROOT)
-            main, failures, direct = restyle_check(desktop, path)
+            try:
+                main, failures, direct = restyle_check(desktop, path)
+            except Exception as e:  # a UNO error: this file fails
+                main, failures, direct = [], [f"the check stopped: {e!r}"], 0
             failed += bool(failures)
-            kept = (f"; {direct} values kept by direct formatting"
+            kept = (f"; {direct} values set by direct formatting"
                     if direct else "")
             print(f"{'FAIL' if failures else 'ok  '} {name}: restyle "
                   f"{', '.join(main)}{kept}")
@@ -441,6 +474,8 @@ def main():
                         "LibreOffice (needs its Python bridge, `uno`)")
     args = parser.parse_args()
     soffice = shlex.split(args.soffice)
+    if args.restyle:
+        restyle_bridge()
     if not shutil.which(soffice[0]):
         sys.exit(f"LibreOffice not found: {args.soffice}")
     dotnet = shlex.split(args.dotnet)

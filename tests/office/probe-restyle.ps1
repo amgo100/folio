@@ -84,6 +84,7 @@ function Open-RestyleDoc($word, $path) {
 function Test-Restyle($word, $path) {
   $info = [ordered]@{ styles = [ordered]@{}; failures = @() }
   $doc = Open-RestyleDoc $word $path
+  try {
   $before = Get-RestyleParagraphs $doc
   # Each style in use and the chain of styles it is based on.
   $chains = @{}
@@ -108,18 +109,22 @@ function Test-Restyle($word, $path) {
   # A numbered name beside a style of the plain name is a variant, and a
   # variant must be based on its main style.
   foreach ($name in $main) {
-    if ($name -match '^(.*) (\d+)$' -and $Matches[1] -ne "Heading" -and $chains.ContainsKey($Matches[1])) {
-      $info.failures += "$name`: a variant not based on $($Matches[1])"
+    if ($name -match '^(.*) (\d+)$' -and $Matches[1] -ne "Heading") {
+      $plain = $Matches[1]
+      $exists = $true
+      try { [void]$doc.Styles.Item($plain) } catch { $exists = $false }
+      if ($exists) { $info.failures += "$name`: a variant not based on $plain" }
     }
   }
-  $doc.Close(0)
+  } finally { $doc.Close(0) }
   foreach ($style in ($main | Sort-Object)) {
     $doc = Open-RestyleDoc $word $path
-    $st = $doc.Styles.Item($style)
-    $st.Font.Underline = 1  # wdUnderlineSingle
-    $st.Font.Color = $script:RestyleColour
-    $after = Get-RestyleParagraphs $doc
-    $doc.Close(0)
+    try {
+      $st = $doc.Styles.Item($style)
+      $st.Font.Underline = 1  # wdUnderlineSingle
+      $st.Font.Color = $script:RestyleColour
+      $after = Get-RestyleParagraphs $doc
+    } finally { $doc.Close(0) }
     $rec = [ordered]@{ own = 0; based_on_it = 0; coloured = 0; partly_coloured = 0; notes = @(); failures = @() }
     if ($after.Count -ne $before.Count) {
       $rec.failures += "the document has $($after.Count) paragraphs after the change, $($before.Count) before"
