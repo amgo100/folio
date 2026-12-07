@@ -9,6 +9,7 @@ mod out;
 
 mod build;
 mod check;
+mod export;
 mod fmt;
 mod fonts;
 mod lsp;
@@ -174,6 +175,13 @@ pub(crate) struct BuildArgs {
     /// Require alt text: an image or drawing without `alt` is an error
     #[arg(long)]
     pub(crate) strict_a11y: bool,
+
+    /// Also list the export report of each DOCX and PPTX build: properties
+    /// Office cannot take, direct formatting, the fonts recipients need
+    /// and where each style landed, on standard output, or with
+    /// `--diagnostics json` as the document's `export`
+    #[arg(long, value_name = "WHAT", value_parser = ["export"])]
+    pub(crate) report: Option<String>,
 }
 
 impl BuildArgs {
@@ -212,12 +220,18 @@ pub(crate) struct CheckArgs {
     #[arg(long)]
     pub(crate) ci: bool,
 
-    /// Also list the local overrides of the checked builds: the id rules of
-    /// the overrides sheet, scoped rules, layout hints, `override` fields
-    /// and `styled` spans, on standard output one per line, or with
-    /// `--diagnostics json` as the document's `overrides`
-    #[arg(long, value_name = "WHAT", value_parser = ["overrides"])]
-    pub(crate) report: Option<String>,
+    /// Also list, on standard output or with `--diagnostics json` in the
+    /// document: `overrides`, the local overrides of the checked builds
+    /// (the id rules of the overrides sheet, scoped rules, layout hints,
+    /// `override` fields and `styled` spans); `export`, the export report
+    /// of each DOCX and PPTX build. May be repeated
+    #[arg(
+        long,
+        value_name = "WHAT",
+        value_parser = ["overrides", "export"],
+        action = clap::ArgAction::Append,
+    )]
+    pub(crate) report: Vec<String>,
 
     /// Require alt text: an image or drawing without `alt` is an error
     #[arg(long)]
@@ -320,16 +334,23 @@ pub(crate) fn run() -> ExitCode {
         return ExitCode::from(USAGE);
     }
     match cli.command {
-        Command::Build(args) => {
-            build::build(&args.project, args.strict_mode(), args.ci, args.strict_a11y)
-        }
+        Command::Build(args) => build::build(
+            &args.project,
+            args.strict_mode(),
+            args.ci,
+            args.strict_a11y,
+            args.report.is_some(),
+        ),
         Command::Check(args) => check::check(
             &args.project,
             args.layout,
             args.leaks,
             args.ci,
             args.strict_a11y,
-            args.report.is_some(),
+            check::Reports {
+                overrides: args.report.iter().any(|r| r == "overrides"),
+                export: args.report.iter().any(|r| r == "export"),
+            },
         ),
         Command::Watch(args) => watch::watch(&args),
         Command::Fmt(args) => fmt::fmt(&args),
@@ -380,6 +401,9 @@ mod tests {
         assert_eq!(args.project.targets, [Target::Pdf]);
         assert_eq!(args.project.today.unwrap().to_string(), "2026-11-24");
         assert!(!args.strict_a11y);
+        assert!(args.report.is_none());
+        assert!(parse(&["--report", "export"]).unwrap().report.is_some());
+        assert!(parse(&["--report", "overrides"]).is_err());
 
         assert!(parse(&["--target", "html"]).is_err());
         assert!(parse(&["--today", "2026-02-30"]).is_err());
@@ -426,7 +450,17 @@ mod tests {
         assert!(parse(&["--layout"]).unwrap().layout);
         assert!(parse(&["--leaks"]).unwrap().leaks);
         assert!(parse(&["--ci"]).unwrap().ci);
-        assert!(parse(&["--report", "overrides"]).unwrap().report.is_some());
+        assert_eq!(
+            parse(&["--report", "overrides"]).unwrap().report,
+            ["overrides"]
+        );
+        assert_eq!(
+            parse(&["--report", "export", "--report=overrides"])
+                .unwrap()
+                .report,
+            ["export", "overrides"]
+        );
+        assert!(parse(&[]).unwrap().report.is_empty());
         assert!(parse(&["--report", "fonts"]).is_err());
         assert!(parse(&["--strict"]).is_err());
         assert!(parse(&["--strict-a11y"]).unwrap().strict_a11y);

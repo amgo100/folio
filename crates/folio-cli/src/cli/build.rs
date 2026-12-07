@@ -53,12 +53,15 @@ pub(crate) enum Strict {
 /// (`--strict`, `--strict=report`; SPEC §5.5). A forced strict mode
 /// checks for leaks as the project's own does. With `ci` it is a CI build
 /// ([`BuildMode::Ci`], `--ci`). With `strict_a11y` every image and
-/// drawing needs alt text (`--strict-a11y`, SPEC §9.4, §11.1).
+/// drawing needs alt text (`--strict-a11y`, SPEC §9.4, §11.1). With
+/// `export` it lists the export report of each DOCX and PPTX build after
+/// the builds (`--report export`, SPEC §11.2).
 pub(crate) fn build(
     args: &ProjectArgs,
     strict: Option<Strict>,
     ci: bool,
     strict_a11y: bool,
+    export: bool,
 ) -> ExitCode {
     let mut report = Report::new(args);
     let checks = Checks {
@@ -73,7 +76,7 @@ pub(crate) fn build(
         LayoutDiagnostics::Serious,
         checks,
         &mut report,
-        None,
+        export.then_some(&super::export::report_export as Then<'_>),
     );
     report.finish();
     status
@@ -81,8 +84,11 @@ pub(crate) fn build(
 
 /// What a command does after its builds, with the world and the builds it
 /// chose, such as listing their local overrides (`folio check --report
-/// overrides`). It returns whether it failed.
-pub(super) type Then<'a> = &'a dyn Fn(&World, &[BuildKey], &mut Report) -> bool;
+/// overrides`) or their export reports (`--report export`): the builds it
+/// chose, then those of them that ran without errors and wrote their file
+/// (`folio build`) or would have (`folio check`). It returns whether it
+/// failed.
+pub(super) type Then<'a> = &'a dyn Fn(&World, &[BuildKey], &[BuildKey], &mut Report) -> bool;
 
 /// Runs `folio build` or `folio check`, showing the layout diagnostics
 /// that `layout` shows, with what `checks` asks for besides the builds'
@@ -325,6 +331,8 @@ fn run(
         .cloned()
         .collect();
     let mut failed = diagnostics.iter().any(Diagnostic::is_error);
+    // The builds without errors whose file was written, or would be.
+    let mut clean = Vec::new();
     for (key, path, compiled) in written {
         let build = |path: Option<&str>, status| Build::new(&key, path, status);
         let compiled = match compiled {
@@ -337,7 +345,12 @@ fn run(
             Some(Done::Checked { errors, writes, .. }) => {
                 let path = path.as_deref().filter(|_| writes);
                 let status = match check_write(&root, path, errors, &read) {
-                    Ok(()) => Status::Checked,
+                    Ok(()) => {
+                        if !errors && writes {
+                            clean.push(key.clone());
+                        }
+                        Status::Checked
+                    }
                     Err(message) => {
                         report.diagnostics_of(&world, &[error(message)], &[vec![key.clone()]]);
                         failed = true;
@@ -350,7 +363,10 @@ fn run(
             Some(Done::Compiled(compiled)) => compiled,
         };
         match write(&root, path.as_deref(), &compiled, &read) {
-            Ok(Written::File(path)) => report.build(build(Some(&path), Status::Written)),
+            Ok(Written::File(path)) => {
+                report.build(build(Some(&path), Status::Written));
+                clean.push(key.clone());
+            }
             Ok(Written::Nothing) => report.build(build(path.as_deref(), Status::None)),
             Ok(Written::Skipped(path)) => report.build(build(Some(&path), Status::Skipped)),
             Err(message) => {
@@ -364,7 +380,7 @@ fn run(
         && !chosen.is_empty()
         && !diagnostics_before
     {
-        failed |= then(&world, &chosen, report);
+        failed |= then(&world, &chosen, &clean, report);
     }
     if failed {
         ExitCode::from(FAILURE)
@@ -856,6 +872,10 @@ struct Document {
     /// --report overrides` (D-69-1).
     #[serde(skip_serializing_if = "Option::is_none")]
     overrides: Option<Vec<OverrideEntry>>,
+    /// The export reports of the DOCX and PPTX builds; only from `folio
+    /// build --report export` and `folio check --report export`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    export: Option<Vec<super::export::ExportEntry>>,
 }
 
 /// A diagnostic in the JSON document, with the builds that report it.
@@ -871,7 +891,7 @@ struct Entry {
 
 /// A build as a diagnostic names it: its variant, version and target.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize)]
-struct BuildName {
+pub(super) struct BuildName {
     /// The variant, or `None` for a project without variants.
     variant: Option<String>,
     /// The version, or `None` for a project without versions.
@@ -1030,6 +1050,20 @@ impl Report {
         match &mut self.json {
             Some(document) => {
                 document.overrides.get_or_insert_default().extend(entries);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Reports the export reports of `--report export` in the JSON
+    /// document, and answers whether there is one: without it, the caller
+    /// lists them as text. Each call starts the field, so it is there,
+    /// empty, when no build has a report.
+    pub(super) fn export(&mut self, entries: Vec<super::export::ExportEntry>) -> bool {
+        match &mut self.json {
+            Some(document) => {
+                document.export.get_or_insert_default().extend(entries);
                 true
             }
             None => false,
