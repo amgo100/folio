@@ -135,6 +135,9 @@ fn numbered_displays_set_their_number_flush_right() {
     );
     let (document, _, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
+    // The bookmarks of the lines' labels, around their numbers (#108),
+    // are another test's.
+    let document = without_bookmarks(&document);
     let paragraphs = paragraphs(&document);
     // The whole display numbered: centred by one tab, its number after
     // another, at the end of the line.
@@ -239,4 +242,17 @@ fn lines_numbered_on_their_own_leave_the_others_centred() {
         "{}",
         paragraphs[2]
     );
+}
+
+/// The document without its bookmarks' starts and ends.
+fn without_bookmarks(document: &str) -> String {
+    let mut out = String::new();
+    let mut rest = document;
+    while let Some(at) = rest.find("<w:bookmark") {
+        out.push_str(&rest[..at]);
+        let end = rest[at..].find("/>").expect("a bookmark mark is empty");
+        rest = &rest[at + end + 2..];
+    }
+    out.push_str(rest);
+    out
 }
