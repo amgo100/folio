@@ -387,3 +387,212 @@ fn docx_embeds_the_fonts_of_headers_and_footers() {
     }
     assert!(reported(&world, Target::Docx).contains(&("STIX Two Text".to_owned(), true)));
 }
+
+/// Every face a DOCX or PPTX file embeds, read back.
+fn embedded_faces(bytes: &[u8], target: Target) -> Vec<Font> {
+    let archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let names: Vec<String> = archive
+        .file_names()
+        .map(|n| n.unwrap().into_owned())
+        .collect();
+    if target == Target::Pptx {
+        return names
+            .iter()
+            .filter(|n| n.ends_with(".fntdata"))
+            .map(|n| {
+                let eot = entry(bytes, n).unwrap();
+                let data = u32::from_le_bytes(eot[4..8].try_into().unwrap()) as usize;
+                face(eot[eot.len() - data..].to_vec())
+            })
+            .collect();
+    }
+    let table = text(bytes, "word/fontTable.xml");
+    let rels = text(bytes, "word/_rels/fontTable.xml.rels");
+    let attr = |s: &str, name: &str| -> String {
+        let at = &s[s.find(&format!("{name}=\"")).unwrap() + name.len() + 2..];
+        at[..at.find('"').unwrap()].to_owned()
+    };
+    table
+        .split("<w:embed")
+        .skip(1)
+        .map(|embed| {
+            let id = attr(embed, "r:id");
+            let key = attr(embed, "w:fontKey");
+            let target = attr(
+                &rels[rels.find(&format!("Id=\"{id}\"")).unwrap()..],
+                "Target",
+            );
+            face(deobfuscate(
+                entry(bytes, &format!("word/{target}")).unwrap(),
+                &key,
+            ))
+        })
+        .collect()
+}
+
+/// The messages of a build about its fonts (the slides of the papers
+/// below are one slide each, with a warning).
+fn font_messages(messages: Vec<String>) -> Vec<String> {
+    messages
+        .into_iter()
+        .filter(|m| !m.contains("starts a slide"))
+        .collect()
+}
+
+/// A paper whose text is set in STIX Two Text, with answers that `css`
+/// shows or keeps as answer space: one with a letter nothing else uses
+/// (`Z`, `Ω`), one set in a family nothing else uses (Source Code Pro).
+fn answers_world(css: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.handout]\ntargets = [\"docx\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n\n\
+                    [output]\nembed-fonts = true\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "doc {{ font: \"STIX Two Text\"; }}\n\
+                 figure.code {{ font: \"Source Code Pro\"; }}\n{css}"
+            ),
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "= Forces\n\nA ball is dropped from rest.\n\n\
+             #figure(class: \"answer\")[Zero Ω.]\n\n\
+             #figure(class: \"answer code\")[Ten.]\n",
+        )
+        .unwrap();
+    world
+}
+
+/// #1034: the faces of a Word or PowerPoint file and the families its
+/// report lists cover only the text the file holds, not the content that
+/// `hidden` or `answer-space` keeps the space of.
+#[test]
+fn hidden_and_answer_space_content_reaches_no_font() {
+    for target in [Target::Docx, Target::Pptx] {
+        for (css, shown) in [
+            ("", true),
+            ("figure.answer { display: answer-space; }\n", false),
+            ("figure.answer { display: hidden; }\n", false),
+        ] {
+            let world = answers_world(css);
+            let (bytes, messages) = compile(&world, target);
+            let messages = font_messages(messages);
+            assert!(messages.is_empty(), "{target:?} {css}: {messages:?}");
+            let faces = embedded_faces(&bytes, target);
+            let stix: Vec<&Font> = faces
+                .iter()
+                .filter(|f| f.info().family == "STIX Two Text")
+                .collect();
+            assert!(!stix.is_empty(), "{target:?} {css}");
+            // The question's letters, always.
+            assert!(stix.iter().any(|f| f.has_char('b')), "{target:?} {css}");
+            for c in ['Z', 'Ω'] {
+                assert_eq!(
+                    stix.iter().any(|f| f.has_char(c)),
+                    shown,
+                    "{target:?} {css}: {c}"
+                );
+            }
+            assert_eq!(
+                faces.iter().any(|f| f.info().family == "Source Code Pro"),
+                shown,
+                "{target:?} {css}"
+            );
+            let fonts = reported(&world, target);
+            assert_eq!(
+                fonts.iter().any(|(family, _)| family == "Source Code Pro"),
+                shown,
+                "{target:?} {css}: {fonts:?}"
+            );
+        }
+    }
+}
+
+/// #1034: a face whose licence forbids embedding, set only in content
+/// that the build keeps as answer space, is not refused, since the file
+/// holds none of its text.
+#[test]
+fn restricted_fonts_of_answer_space_are_not_refused() {
+    let mut world = restricted_world(true);
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"STIX Two Text\"; }\n\
+             figure.answer { font: \"XTIX Two Text\"; display: answer-space; }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "= Forces\n\nA force.\n\n#figure(class: \"answer\")[Ten newtons.]\n",
+        )
+        .unwrap();
+    for target in [Target::Docx, Target::Pptx] {
+        let (_, messages) = compile(&world, target);
+        let messages = font_messages(messages);
+        assert!(messages.is_empty(), "{target:?}: {messages:?}");
+        assert!(
+            !reported(&world, target)
+                .iter()
+                .any(|(family, _)| family == "XTIX Two Text"),
+            "{target:?}"
+        );
+    }
+    // Shown, it is refused.
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"STIX Two Text\"; }\n\
+             figure.answer { font: \"XTIX Two Text\"; }\n",
+        )
+        .unwrap();
+    for target in [Target::Docx, Target::Pptx] {
+        let (_, messages) = compile(&world, target);
+        assert!(
+            messages.iter().any(|m| m.starts_with("embed-fonts")),
+            "{target:?}: {messages:?}"
+        );
+    }
+}
+
+/// #1034: a deck's subsets hold the letters of the slides it writes for
+/// the samples of its live regions (SPEC §10.6), which their builds set.
+#[test]
+fn pptx_embeds_the_letters_of_live_samples() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n\n\
+                    [output]\nembed-fonts = true\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("main.fsty", "doc { font: \"STIX Two Text\"; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#slide[\n  #toggle(\"t\")\n\n  \
+             #live(samples: ((t: true),), (t) => [#if t [Zap] else [Off].])\n]\n",
+        )
+        .unwrap();
+    let (pptx, messages) = compile(&world, Target::Pptx);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slides = text(&pptx, "ppt/slides/slide2.xml");
+    assert!(slides.contains("Zap"), "{slides}");
+    let faces = embedded_faces(&pptx, Target::Pptx);
+    assert!(
+        faces
+            .iter()
+            .any(|f| f.info().family == "STIX Two Text" && f.has_char('Z')),
+        "{:?}",
+        faces
+            .iter()
+            .map(|f| &f.info().postscript_name)
+            .collect::<Vec<_>>()
+    );
+}

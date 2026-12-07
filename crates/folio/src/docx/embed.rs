@@ -14,19 +14,24 @@
 //! in the face its family has for its weight and style. Every subset has
 //! the digits, since Office computes the numbers of fields itself.
 //!
+//! Only text the file holds counts (#1034): not the content that a space
+//! of `hidden` or `answer-space` only measures ([`Measured`]), and in a
+//! deck, also the text of the slides of its live regions' samples, which
+//! builds of their own set ([`deck_fonts`]).
+//!
 //! A face whose licence forbids embedding is an error at the first text
 //! set in it (`embed-fonts`), naming the family and what to do; one that
 //! cannot be read for embedding is a warning, and the file names it
 //! without embedding it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use ecow::eco_format;
 use folio_component::Value;
 use folio_core::db::{Build, Db};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::style::{ComputedStyle, Properties};
-use folio_core::text::{CollectedParagraph, collect_text};
+use folio_core::text::{Collected, CollectedParagraph, TextBlock, TextFlow, collect_text};
 use folio_fonts::{EmbedError, OfficeStyle, office_face};
 use folio_ooxml::fonts::{EmbeddedFace, FaceSlot, OfficeFont};
 use folio_syntax::Span;
@@ -34,6 +39,59 @@ use folio_text::SegmentKind;
 
 /// The diagnostic code of a face that cannot be embedded.
 pub(crate) const CODE: &str = "embed-fonts";
+
+/// What the text stage collects that no writer writes: the content a
+/// space of `hidden` or `answer-space` measures (`TextSpace::measure`),
+/// whose height layout needs but whose text no output holds (#1012,
+/// #1034). The leak check and the fonts of Office files both leave it
+/// out.
+#[derive(Debug, Default)]
+pub(crate) struct Measured {
+    /// The paragraphs of the measured blocks, as indices into
+    /// [`Collected::paragraphs`], with those of the footnotes anchored in
+    /// them and the marks of their parts continued on a next page.
+    pub paragraphs: HashSet<usize>,
+    /// The footnotes anchored in measured paragraphs, as indices into
+    /// [`Collected::notes`].
+    pub notes: HashSet<usize>,
+}
+
+impl Measured {
+    /// What `collected` holds only for measuring.
+    pub(crate) fn of(collected: &Collected) -> Self {
+        let mut out = Self::default();
+        for space in &collected.spaces {
+            if let Some(block) = &space.measure {
+                out.block(block, collected);
+            }
+        }
+        out
+    }
+
+    fn block(&mut self, block: &TextBlock, collected: &Collected) {
+        for child in &block.children {
+            match child {
+                TextFlow::Block(child) => self.block(child, collected),
+                TextFlow::Paragraph(index) => {
+                    self.paragraphs.insert(*index);
+                    let anchors = collected.paragraphs.get(*index).map(|p| &p.notes);
+                    for anchor in anchors.into_iter().flatten() {
+                        if self.notes.insert(anchor.note)
+                            && let Some(note) = collected.notes.get(anchor.note)
+                        {
+                            self.block(note, collected);
+                            // And the mark of its part continued on the
+                            // next page, which carries its instance.
+                            if let Some(Some(mark)) = collected.continued.get(anchor.note) {
+                                self.paragraphs.insert(*mark);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// The first family of the `font` chain of a computed style.
 fn first_family(props: &Properties, style: &ComputedStyle) -> Option<String> {
@@ -117,24 +175,125 @@ pub(crate) fn furniture(docx: &folio_ooxml::docx::Docx) -> Vec<Extra> {
     out
 }
 
-/// The families a DOCX or PPTX build's text names, in the order the text
-/// first names them, each with the faces embedded for it where the
-/// manifest asks for embedding. `extra` is text the file holds beside the
-/// body's paragraphs, such as headers and footers, set in the face its
-/// family has for it.
+/// The families a Word document's text names, in the order the text
+/// first names them, leaving out what the build only measures
+/// ([`Measured`]), each with the faces embedded for it where the manifest
+/// asks for embedding. `extra` is text the file holds beside the body's
+/// paragraphs, such as headers and footers, set in the face its family
+/// has for it.
 pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Vec<OfficeFont> {
-    let project = build.project(db);
-    let embed = project.manifest(db).output.embed_fonts.v;
-    let (Some(styled), Some(text)) = (
-        folio_core::pipeline::step_styled(db, build),
-        collect_text(db, build),
-    ) else {
+    let mut gathered = Gathered::new(db, build);
+    gathered.build(db, build, None);
+    for extra in extra {
+        gathered.extra(extra);
+    }
+    gathered.finish(db, build)
+}
+
+/// The families of a PowerPoint deck's text, as [`office_fonts`] gives
+/// them: those of the build's text but what it only measures, and of the
+/// slides of the samples of its live regions (SPEC §10.6), which the deck
+/// writes after their slides from builds of their own. A sample's deck
+/// is made only for its slides, and has no fonts.
+pub(crate) fn deck_fonts(
+    db: &dyn Db,
+    build: Build<'_>,
+    slides: &folio_core::pipeline::slides::Slides,
+) -> Vec<OfficeFont> {
+    if build.sample(db).is_some() {
         return Vec::new();
-    };
-    let props = &*styled.properties;
-    let fonts = folio_core::fonts::fonts(db, project);
-    let mut families: Vec<Family> = Vec::new();
-    for paragraph in &text.paragraphs {
+    }
+    let mut gathered = Gathered::new(db, build);
+    gathered.build(db, build, None);
+    let mut samples: Vec<(u32, HashSet<folio_component::Location>)> = Vec::new();
+    for slide in &slides.slides {
+        for page in folio_core::live::sample_pages(db, build, slide) {
+            let index = match samples.iter().position(|(s, _)| *s == page.sample) {
+                Some(i) => i,
+                None => {
+                    samples.push((page.sample, HashSet::new()));
+                    samples.len() - 1
+                }
+            };
+            let blocks = &mut samples[index].1;
+            blocks.insert(slide.start);
+            blocks.extend(slide.blocks.iter().copied());
+        }
+    }
+    for (sample, blocks) in &samples {
+        gathered.build(db, build.with_sample(db, *sample), Some(blocks));
+    }
+    gathered.finish(db, build)
+}
+
+/// The faces of the families of a build's text, gathered.
+struct Gathered<'a> {
+    fonts: &'a folio_core::fonts::Fonts,
+    families: Vec<Family>,
+    /// Where text beside the body's paragraphs is first met: the
+    /// document's root.
+    root: Span,
+}
+
+impl<'a> Gathered<'a> {
+    fn new(db: &'a dyn Db, build: Build<'_>) -> Self {
+        Self {
+            fonts: folio_core::fonts::fonts(db, build.project(db)),
+            families: Vec::new(),
+            root: folio_core::pipeline::step_styled(db, build)
+                .map_or(Span::detached(), |s| s.root.span),
+        }
+    }
+
+    /// The index of a family in [`Self::families`], added where new.
+    fn family(&mut self, name: &str) -> usize {
+        match self
+            .families
+            .iter()
+            .position(|f| f.name.eq_ignore_ascii_case(name))
+        {
+            Some(i) => i,
+            None => {
+                self.families.push(Family {
+                    name: name.to_owned(),
+                    ..Family::default()
+                });
+                self.families.len() - 1
+            }
+        }
+    }
+
+    /// The text of a build but what it only measures; with `blocks`, only
+    /// that of those blocks.
+    fn build(
+        &mut self,
+        db: &dyn Db,
+        build: Build<'_>,
+        blocks: Option<&HashSet<folio_component::Location>>,
+    ) {
+        let (Some(styled), Some(text)) = (
+            folio_core::pipeline::step_styled(db, build),
+            collect_text(db, build),
+        ) else {
+            return;
+        };
+        let props = &*styled.properties;
+        let measured = Measured::of(text);
+        let within = blocks.map(|blocks| {
+            let mut out = HashSet::new();
+            within(&text.root, blocks, false, &mut out);
+            out
+        });
+        let written = text.paragraphs.iter().enumerate().filter(|(index, _)| {
+            !measured.paragraphs.contains(index)
+                && within.as_ref().is_none_or(|w| w.contains(index))
+        });
+        for (_, paragraph) in written {
+            self.paragraph(props, paragraph);
+        }
+    }
+
+    fn paragraph(&mut self, props: &Properties, paragraph: &CollectedParagraph) {
         let string = paragraph.paragraph.text.as_str();
         for (segment, info) in paragraph.paragraph.segments.iter().zip(&paragraph.segments) {
             if !matches!(segment.kind, SegmentKind::Text { .. }) {
@@ -143,24 +302,12 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Ve
             let Some(name) = first_family(props, &info.style) else {
                 continue;
             };
-            let index = match families
-                .iter()
-                .position(|f| f.name.eq_ignore_ascii_case(&name))
-            {
-                Some(i) => i,
-                None => {
-                    families.push(Family {
-                        name,
-                        ..Family::default()
-                    });
-                    families.len() - 1
-                }
-            };
+            let index = self.family(&name);
             let Some(face) = info.face else { continue };
-            let Some(font) = fonts.faces().get(face).and_then(|f| f.font()) else {
+            let Some(font) = self.fonts.faces().get(face).and_then(|f| f.font()) else {
                 continue;
             };
-            let family = &mut families[index];
+            let family = &mut self.families[index];
             let own = font
                 .info()
                 .families
@@ -180,20 +327,8 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Ve
         }
     }
 
-    for extra in extra {
-        let index = match families
-            .iter()
-            .position(|f| f.name.eq_ignore_ascii_case(&extra.family))
-        {
-            Some(i) => i,
-            None => {
-                families.push(Family {
-                    name: extra.family.clone(),
-                    ..Family::default()
-                });
-                families.len() - 1
-            }
-        };
+    fn extra(&mut self, extra: &Extra) {
+        let index = self.family(&extra.family);
         let variant = folio_fonts::FontVariant {
             weight: if extra.bold { 700 } else { 400 },
             style: if extra.italic {
@@ -203,32 +338,57 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Ve
             },
             ..folio_fonts::FontVariant::NORMAL
         };
-        let Some(face) = fonts.select(&extra.family, variant) else {
-            continue;
+        let Some(face) = self.fonts.select(&extra.family, variant) else {
+            return;
         };
-        let family = &mut families[index];
+        let family = &mut self.families[index];
         match family.faces.iter_mut().find(|(f, ..)| *f == face) {
             Some((_, set, _)) => set.extend(extra.text.chars()),
             None => family
                 .faces
-                .push((face, extra.text.chars().collect(), styled.root.span)),
+                .push((face, extra.text.chars().collect(), self.root)),
         }
     }
 
-    families
-        .into_iter()
-        .map(|family| {
-            let faces = if embed {
-                embedded(db, fonts, &family)
-            } else {
-                Vec::new()
-            };
-            OfficeFont {
-                family: family.name,
-                faces,
+    /// The families, with their faces embedded where the manifest asks.
+    fn finish(self, db: &dyn Db, build: Build<'_>) -> Vec<OfficeFont> {
+        let embed = build.project(db).manifest(db).output.embed_fonts.v;
+        let fonts = self.fonts;
+        self.families
+            .into_iter()
+            .map(|family| {
+                let faces = if embed {
+                    embedded(db, fonts, &family)
+                } else {
+                    Vec::new()
+                };
+                OfficeFont {
+                    family: family.name,
+                    faces,
+                }
+            })
+            .collect()
+    }
+}
+
+/// The paragraphs of `block` that are in one of `blocks`, or all of them
+/// where `inside`.
+fn within(
+    block: &TextBlock,
+    blocks: &HashSet<folio_component::Location>,
+    inside: bool,
+    out: &mut HashSet<usize>,
+) {
+    let inside = inside || blocks.contains(&block.location);
+    for child in &block.children {
+        match child {
+            TextFlow::Block(child) => within(child, blocks, inside, out),
+            TextFlow::Paragraph(index) if inside => {
+                out.insert(*index);
             }
-        })
-        .collect()
+            TextFlow::Paragraph(_) => {}
+        }
+    }
 }
 
 /// The faces of a family to embed, one per slot: those whose licences
