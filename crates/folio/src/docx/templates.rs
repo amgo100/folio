@@ -701,7 +701,9 @@ fn collect_value(value: &folio_core::eval::Value, out: &mut HashMap<Location, Ec
 /// without output of its own ([`Component::export`] gave none) are
 /// written: their declared fallback (SPEC §3.5), as
 /// [`folio_component::resolve_mapping`] works it out for an instance that
-/// holds content, by the class of the template it is shown with. The
+/// holds content (an empty one writes nothing as its text), by the class
+/// of the template it is shown with, as `folio_core::mapping` classes
+/// templates. The
 /// component sets such an instance through its styles; no fallback is
 /// reported, as it is the component's own mapping.
 ///

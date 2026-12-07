@@ -70,20 +70,6 @@ const QUESTION_SLIDE: &str = "
           slot();
 ";
 
-/// The name of the template that sets a question in Word (SPEC §13.1):
-/// its body, its number the marker of its first paragraph, which Word
-/// numbers as an item of a list, and after it the trailer with its total.
-pub const NUMBERED: &str = "numbered";
-
-/// A question as Word's numbered paragraphs: no grid beside its number,
-/// which is its first paragraph's marker, and its total after its body,
-/// as in [`QUESTION_DEFAULT`].
-const QUESTION_NUMBERED: &str = "
-    body: slot()
-          box(strong(\"(\" word(total-for) \" \" term() \" \" counter() \": \" field(total) \" \"
-              if field(total) == 1 { word(mark) } else { word(marks) } \")\")) if field(total);
-";
-
 /// The component's templates.
 pub fn templates() -> EcoVec<TemplateDecl> {
     EcoVec::from([
@@ -95,6 +81,5 @@ pub fn templates() -> EcoVec<TemplateDecl> {
         TemplateDecl::named(name(MARK), name(BADGE), "body: badge(field(code));"),
         TemplateDecl::named(name(QUESTION), name(SLIDE), QUESTION_SLIDE),
         TemplateDecl::named(name(MARK), name(CODE), "body: strong(field(code));"),
-        TemplateDecl::named(name(QUESTION), name(NUMBERED), QUESTION_NUMBERED),
     ])
 }

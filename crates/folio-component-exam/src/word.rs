@@ -5,12 +5,12 @@
 //! (`Component::export` returns `None`), so the core writes each instance
 //! as its styles and templates set it (SPEC §3.5):
 //!
-//! - a question and a part are numbered paragraphs: the question with the
-//!   template `numbered`, a part without a template, so that their numbers
-//!   are their first paragraphs' markers, which the Word writer makes items
-//!   of one multi-level list (*1*, *(a)*, *(i)*), with a question's total
-//!   after it and a part's marks at the right margin as its trailer
-//!   (D-609-1);
+//! - questions and parts are items of one multi-level list (*1*, *(a)*,
+//!   *(i)*): a question's number, in a numbered paragraph style, stands
+//!   beside its body as its default template sets it, with its total
+//!   after it; a part is shown without a template, so its number is its
+//!   first paragraph's marker, which the Word writer makes the list's
+//!   label, its marks at the right margin as its trailer (D-609-1);
 //! - an answer is its answer space, ruled lines or a box (SPEC §6.3), and
 //!   in the mark scheme its framed box;
 //! - a mark code is a run of its badge's text, and a note for the marker

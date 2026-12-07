@@ -77,6 +77,46 @@ fn numbered(document: &str) -> Vec<(u8, u32)> {
         .collect()
 }
 
+/// The list level and list of each numbered paragraph, by its own
+/// numbering or its paragraph style's.
+fn listed(parts: &Parts) -> Vec<(u8, u32)> {
+    let value = |xml: &str, key: &str| -> Option<String> {
+        let at = xml.find(key)? + key.len();
+        Some(xml[at..at + xml[at..].find('"')?].to_owned())
+    };
+    let numbering = |xml: &str| -> Option<(u8, u32)> {
+        let at = xml.find("<w:numPr>")?;
+        let rest = &xml[at..at + xml[at..].find("</w:numPr>")?];
+        Some((
+            value(rest, r#"<w:ilvl w:val=""#).map_or(0, |v| v.parse().unwrap()),
+            value(rest, r#"<w:numId w:val=""#)?.parse().unwrap(),
+        ))
+    };
+    // A paragraph's own numbering, or that of its paragraph style, which
+    // a numbered paragraph style (the exam's `Part`) carries.
+    let of_style = |mut id: String| -> Option<(u8, u32)> {
+        for _ in 0..8 {
+            let key = format!(r#"w:styleId="{id}""#);
+            let at = parts.styles.find(&key)?;
+            let style = &parts.styles[at..at + parts.styles[at..].find("</w:style>")?];
+            if let Some(found) = numbering(style) {
+                return Some(found);
+            }
+            id = value(style, r#"<w:basedOn w:val=""#)?;
+        }
+        None
+    };
+    parts
+        .document
+        .split("<w:p>")
+        .skip(1)
+        .filter_map(|p| {
+            let ppr = &p[..p.find("</w:pPr>").unwrap_or(0)];
+            numbering(ppr).or_else(|| of_style(value(ppr, r#"<w:pStyle w:val=""#)?))
+        })
+        .collect()
+}
+
 /// Each instance's list and start overrides.
 /// An instance's id, list and start overrides.
 type InstanceOf = (u32, u32, Vec<(u8, u32)>);
@@ -146,7 +186,7 @@ fn a_gapped_exam_starts_instances_where_word_would_part_from_folio() {
     // 1 (a) (b) 2 (a) | 4 (a) | (c) | 5 (a) | 7 (a), as list Z of the
     // fixture.
     assert_eq!(
-        numbered(&exam.document),
+        listed(&exam),
         [
             (0, 1),
             (1, 1),
@@ -181,7 +221,7 @@ fn a_gapped_exam_starts_instances_where_word_would_part_from_folio() {
     // The mark scheme has no gap: one instance.
     let scheme = compile(&world, "markscheme");
     assert_eq!(instances(&scheme.numbering).len(), 1);
-    assert_eq!(numbered(&scheme.document).len(), 17);
+    assert_eq!(listed(&scheme).len(), 17);
 }
 
 #[test]

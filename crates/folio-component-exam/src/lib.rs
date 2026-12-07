@@ -19,9 +19,9 @@
 //! - **Target mappings** ([`slides`]): on PPTX a question, a part, an
 //!   answer and a note for the marker are their own text, set as
 //!   paragraphs of the slide, without the grids of their templates (SPEC
-//!   §13.1); in Word ([`word`]) a question and a part are numbered
-//!   paragraphs of a multi-level list, set by the default stylesheet's
-//!   `@target docx` rules.
+//!   §13.1); in Word ([`word`]) questions and parts are items of one
+//!   multi-level list, set by the default stylesheet's `@target docx`
+//!   rules.
 //! - **Page furniture** ([`furniture`]): `turn-over()` and
 //!   `continuation-note()`, which a page's header or footer calls.
 //! - **A default stylesheet** (`src/exam.fsty`): questions and parts
@@ -107,8 +107,8 @@ impl Component for Exam {
             LintReads::Fields(EcoVec::from([name(elements::MARKS), name(elements::LINES)]));
         // PowerPoint: questions, parts, answers and notes for the marker
         // are their own text (SPEC §13.1). Word: questions and parts are
-        // numbered paragraphs, through the default stylesheet's `@target
-        // docx` rules ([`word`]).
+        // items of one numbered list, through the default stylesheet's
+        // `@target docx` rules ([`word`]).
         declarations.mappings = declarations
             .elements
             .iter()

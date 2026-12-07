@@ -41,9 +41,9 @@ const MAX_LEVEL: usize = 8;
 const PROVISIONAL: char = '\u{1}';
 
 /// Whether a block is a list item's own block, which nests what it holds
-/// a level deeper: a list's item, or a component's element whose marker
-/// starts it (an exam's question in Word), which [`start`] makes an item
-/// of a list.
+/// a level deeper: a list's item, or the element of a component that maps
+/// it to DOCX itself (an exam's part in Word) whose marker starts its
+/// first paragraph, which [`start`] makes an item of a list.
 pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
     match &block.element.namespace {
         None => matches!(
@@ -51,10 +51,23 @@ pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
             "list-item" | "enum-item" | "terms-item"
         ),
         Some(_) => {
-            block.part.is_none()
-                && folio_core::pipeline::resolution(cx.db, cx.build)
-                    .and_then(|r| r.marker(block.location))
-                    .is_some_and(|m| m.part.is_none())
+            if block.part.is_some() || !cx.fallbacks.contains_key(&block.location) {
+                return false;
+            }
+            let Some(marker) = folio_core::pipeline::resolution(cx.db, cx.build)
+                .and_then(|r| r.marker(block.location))
+                .filter(|m| m.part.is_none())
+            else {
+                return false;
+            };
+            match block.children.first() {
+                Some(folio_core::text::TextFlow::Paragraph(index)) => cx.collected.paragraphs
+                    [*index]
+                    .paragraph
+                    .text
+                    .starts_with(marker.text.as_str()),
+                _ => false,
+            }
         }
     }
 }
