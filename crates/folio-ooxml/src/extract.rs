@@ -11,8 +11,8 @@
 //! reads, and the other text a reader can come upon outside the runs: the
 //! instructions of fields (`w:instrText`, `w:fldSimple`'s `instr`), the
 //! names of bookmarks, the tooltips of links, the values of document
-//! variables, content controls and form fields, the names of custom
-//! document properties, and the addresses of external links.
+//! variables, content controls and form fields, and the names of custom
+//! document properties.
 //!
 //! Text a Word run hides (`w:vanish`) and text a tracked deletion holds
 //! (`w:delText`) are a run's text like any other: hidden from view, they
@@ -39,15 +39,16 @@ pub struct Extracted {
     /// How many text parts could not be read, and so are not in the text.
     pub unread: usize,
     /// The names of the bookmarks of a Word document (`w:bookmarkStart`),
-    /// in the package's order, which the leak check also checks against
-    /// the labels a variant does not show (D-606-1). They are among
-    /// [`Extracted::strings`] too.
-    pub bookmarks: Vec<String>,
+    /// each with the part it is in, in the package's order, which the leak
+    /// check also checks against the labels a variant does not show
+    /// (D-606-1). They are among [`Extracted::strings`] too.
+    pub bookmarks: Vec<(String, String)>,
     /// The bookmarks the links and fields of a Word document name: a
     /// link's `w:anchor`, and the bookmark of a `REF`, `PAGEREF`, `NOTEREF`
-    /// or `HYPERLINK \l` field, in the package's order, which the leak
-    /// check checks as it checks [`Extracted::bookmarks`].
-    pub links: Vec<String>,
+    /// or `HYPERLINK \l` field, each with the part it is in, in the
+    /// package's order, which the leak check checks as it checks
+    /// [`Extracted::bookmarks`].
+    pub links: Vec<(String, String)>,
 }
 
 /// Extracts the text of an Office package, or `None` when it is not a zip
@@ -67,8 +68,7 @@ pub fn extract_text(package: &[u8]) -> Option<Extracted> {
             continue;
         };
         let page = is_page(&name);
-        let rels = name.ends_with(".rels");
-        if !(name.ends_with(".xml") || name.ends_with(".svg") || rels) {
+        if !(name.ends_with(".xml") || name.ends_with(".svg")) {
             continue;
         }
         let mut data = Vec::new();
@@ -87,8 +87,12 @@ pub fn extract_text(package: &[u8]) -> Option<Extracted> {
             extracted.unread += 1;
             continue;
         };
-        extracted.bookmarks.extend(bookmarks);
-        extracted.links.extend(links);
+        extracted
+            .bookmarks
+            .extend(bookmarks.into_iter().map(|b| (name.clone(), b)));
+        extracted
+            .links
+            .extend(links.into_iter().map(|l| (name.clone(), l)));
         if page {
             extracted.pages.push(body);
             extracted.page_parts.push(name);
@@ -342,12 +346,9 @@ fn local<'a>(start: &'a BytesStart<'_>) -> &'a str {
 /// bookmark it goes to (`w:hyperlink`'s `anchor` or `docLocation`, also to
 /// the part's links), a bookmark's name (also to its bookmarks), the value of a
 /// document variable, a content control's alias or tag, or a form field's
-/// text, the name of a custom document property, and the address of an
-/// external link (a relationship's `Target` with `TargetMode="External"`).
+/// text, and the name of a custom document property.
 fn described(start: &BytesStart<'_>, part: &mut Part) -> Option<()> {
     let element = local(start);
-    let mut external = false;
-    let mut target = None;
     for attribute in start.attributes() {
         let attribute = attribute.ok()?;
         let key = attribute.key.local_name();
@@ -362,19 +363,6 @@ fn described(start: &BytesStart<'_>, part: &mut Part) -> Option<()> {
                 "val",
             ) => true,
             ("docVar", "name") => true,
-            ("Relationship", "TargetMode") => {
-                external = &*attribute.value == "External";
-                false
-            }
-            ("Relationship", "Target") => {
-                target = Some(
-                    attribute
-                        .normalized_value(XmlVersion::Implicit1_0)
-                        .ok()?
-                        .into_owned(),
-                );
-                false
-            }
             _ => false,
         };
         if !read {
@@ -397,9 +385,6 @@ fn described(start: &BytesStart<'_>, part: &mut Part) -> Option<()> {
             _ => {}
         }
         part.attributes.push(value);
-    }
-    if let Some(target) = target.filter(|t| external && !t.trim().is_empty()) {
-        part.attributes.push(target);
     }
     Some(())
 }

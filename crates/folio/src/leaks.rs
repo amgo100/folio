@@ -532,8 +532,8 @@ fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity>
 /// bytes and the writer's provenance log, `None` where it could not be
 /// written) for what `hidden` holds; `allow` as for [`search`], and
 /// `labels` the labels of the instances the variant does not show or
-/// replaces, by name, with where each is, read only where the file has
-/// bookmarks. How many of the file's text parts could not be read, or
+/// replaces, by [`bookmark_name`], with where each is ([`hidden_labels`]),
+/// read only where the file has bookmarks or links to them. How many of the file's text parts could not be read, or
 /// `None` where its text was not searched at all.
 fn check_docx(
     hidden: &Hidden,
@@ -541,7 +541,7 @@ fn check_docx(
     pieces: &[crate::pptx::Piece],
     written: Option<(&[u8], &folio_ooxml::provenance::ProvenanceLog)>,
     allow: &[String],
-    labels: &dyn Fn() -> HashMap<EcoString, Span>,
+    labels: &dyn Fn() -> HashMap<String, Span>,
     found: &mut Found<'_>,
 ) -> Option<usize> {
     let instance = |location: Location| -> Option<Span> {
@@ -647,19 +647,25 @@ fn check_docx(
     // A bookmark named for a label the variant does not show, or of
     // content it replaces, which the name may tell, and a link or field
     // that names one (D-606-1): by name, as Word may write it
-    // ([`bookmark_name`]).
+    // ([`bookmark_name`]). A Word template's own bookmarks are the
+    // school's, not the document's.
+    let template = |part: &str| {
+        part.starts_with("word/templateHeader") || part.starts_with("word/templateFooter")
+    };
     if !extracted.bookmarks.is_empty() || !extracted.links.is_empty() {
-        let labels: HashMap<String, Span> = labels()
-            .into_iter()
-            .map(|(name, at)| (bookmark_name(&name), at))
-            .collect();
-        for name in &extracted.bookmarks {
-            if let Some(&at) = labels.get(&bookmark_name(name)) {
+        let labels = labels();
+        let named = |part: &str, name: &str| {
+            (!template(part))
+                .then(|| labels.get(&bookmark_name(name)).copied())
+                .flatten()
+        };
+        for (part, name) in &extracted.bookmarks {
+            if let Some(at) = named(part, name) {
                 found.provenance(at, "the name of a bookmark");
             }
         }
-        for name in &extracted.links {
-            if let Some(&at) = labels.get(&bookmark_name(name)) {
+        for (part, name) in &extracted.links {
+            if let Some(at) = named(part, name) {
                 found.provenance(at, "the destination of a link or field");
             }
         }
@@ -674,46 +680,51 @@ fn check_docx(
 /// character is an underscore.
 fn bookmark_name(name: &str) -> String {
     name.chars()
+        .take(40)
         .map(|c| match c.is_alphanumeric() {
             true => c,
             false => '_',
         })
         .flat_map(char::to_lowercase)
-        .take(40)
         .collect()
 }
 
 /// The labels of the instances a build's variant does not show or
 /// replaces, and of everything inside them, an equation's lines included,
-/// by name, each with the span of its element: from the variant's own
-/// document tree and the other variants' selected trees, as
-/// [`Hidden::of`] reads them, less those its own selected tree shows: a
-/// label is unique in a variant, not across them.
-fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<EcoString, Span> {
-    fn walk(element: &Element, hidden: &Hidden, inside: bool, out: &mut HashMap<EcoString, Span>) {
+/// by [`bookmark_name`], each with the span of its element, the first in
+/// the order of the trees: from the variant's own document tree and the
+/// other variants' selected trees, as [`Hidden::of`] reads them, less the
+/// names of those its own selected tree shows: a label is unique in a
+/// variant, not across them.
+fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<String, Span> {
+    /// The names of an element's own label and of its formula's lines.
+    fn names(element: &Element) -> Vec<&EcoString> {
+        let mut names: Vec<&EcoString> = element.label.iter().collect();
+        if let Some(Value::Math(formula)) = element.field("tree") {
+            names.extend(
+                formula
+                    .lines()
+                    .iter()
+                    .filter_map(|line| line.label.as_ref().map(|l| &l.name)),
+            );
+        }
+        names
+    }
+    /// Calls `f` on each element of a tree with whether it is inside an
+    /// instance the variant does not show or replaces, in document order.
+    fn walk(element: &Element, hidden: &Hidden, inside: bool, f: &mut dyn FnMut(&Element, bool)) {
         let inside = inside
             || hidden.locations.contains(&element.location)
             || hidden.replaced.contains(&element.location);
-        if inside {
-            if let Some(label) = &element.label {
-                out.entry(label.clone()).or_insert(element.span);
-            }
-            if let Some(Value::Math(formula)) = element.field("tree") {
-                for line in formula.lines() {
-                    if let Some(label) = &line.label {
-                        out.entry(label.name.clone()).or_insert(element.span);
-                    }
-                }
-            }
-        }
+        f(element, inside);
         for content in contents(element) {
             for node in content.nodes() {
                 match node {
-                    Node::Element(child) => walk(child, hidden, inside, out),
+                    Node::Element(child) => walk(child, hidden, inside, f),
                     Node::Slot(slot) => {
                         for node in slot.body.nodes() {
                             if let Node::Element(child) = node {
-                                walk(child, hidden, inside, out);
+                                walk(child, hidden, inside, f);
                             }
                         }
                     }
@@ -722,12 +733,19 @@ fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<EcoS
             }
         }
     }
-    let mut out = HashMap::new();
+    let mut out: HashMap<String, Span> = HashMap::new();
+    let mut hide = |element: &Element, inside: bool| {
+        if inside {
+            for name in names(element) {
+                out.entry(bookmark_name(name)).or_insert(element.span);
+            }
+        }
+    };
     let build = build.base(db);
     let project = build.project(db);
     let version = build.version(db).clone();
     if let Some(doc) = document(db, project, build.variant(db).clone(), version.clone()).as_ref() {
-        walk(&doc.root, hidden, false, &mut out);
+        walk(&doc.root, hidden, false, &mut hide);
     }
     for other in &project.manifest(db).variants {
         let name = &other.name.v;
@@ -743,38 +761,19 @@ fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<EcoS
             .unwrap_or(build.target(db));
         let theirs = Build::versioned(db, project, target, Some(name.clone()), version.clone());
         if let Some(root) = selected_root(db, theirs) {
-            walk(root, hidden, false, &mut out);
+            walk(root, hidden, false, &mut hide);
         }
     }
     // The labels the variant shows, of instances it neither leaves out
     // nor replaces.
-    fn shown(element: &Element, hidden: &Hidden, out: &mut HashMap<EcoString, Span>) {
-        if hidden.locations.contains(&element.location)
-            || hidden.replaced.contains(&element.location)
-        {
-            return;
-        }
-        if let Some(label) = &element.label {
-            out.remove(label);
-        }
-        for content in contents(element) {
-            for node in content.nodes() {
-                match node {
-                    Node::Element(child) => shown(child, hidden, out),
-                    Node::Slot(slot) => {
-                        for node in slot.body.nodes() {
-                            if let Node::Element(child) = node {
-                                shown(child, hidden, out);
-                            }
-                        }
-                    }
-                    _ => {}
+    if let Some(root) = selected_root(db, build) {
+        walk(root, hidden, false, &mut |element, inside| {
+            if !inside {
+                for name in names(element) {
+                    out.remove(&bookmark_name(name));
                 }
             }
-        }
-    }
-    if let Some(root) = selected_root(db, build) {
-        shown(root, hidden, &mut out);
+        });
     }
     out
 }
@@ -2746,7 +2745,7 @@ mod tests {
             &[crate::pptx::Piece],
             Vec<u8>,
             &folio_ooxml::provenance::ProvenanceLog,
-            &HashMap<EcoString, Span>,
+            &HashMap<String, Span>,
         ),
     ) {
         let mut world = world();
@@ -2799,7 +2798,7 @@ mod tests {
         pieces: &[crate::pptx::Piece],
         bytes: &[u8],
         log: &folio_ooxml::provenance::ProvenanceLog,
-        labels: &HashMap<EcoString, Span>,
+        labels: &HashMap<String, Span>,
     ) -> Vec<(EcoString, Option<EcoString>)> {
         let mut found = Found::of(Some("exam"), "Word document");
         let labels = || labels.clone();
@@ -2882,7 +2881,7 @@ mod tests {
         let hidden = Hidden::of(db, build).unwrap();
         let labels = hidden_labels(db, build, &hidden);
         assert!(!labels.contains_key("q1"), "{labels:?}");
-        assert!(labels.contains_key("ans-1"), "{labels:?}");
+        assert!(labels.contains_key(&bookmark_name("ans-1")), "{labels:?}");
         // As Word may write it.
         assert_eq!(bookmark_name("ans-1"), bookmark_name("Ans_1"));
         assert_ne!(bookmark_name("ans-1"), bookmark_name("ans1"));

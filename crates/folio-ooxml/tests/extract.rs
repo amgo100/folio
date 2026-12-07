@@ -165,7 +165,6 @@ fn a_word_documents_text_is_read_wherever_it_is() {
         "A school\n",
         "Property name",
         "Property value\n",
-        "https://example.org/answer",
     ] {
         assert!(
             extracted.strings.iter().any(|s| s == text),
@@ -173,10 +172,11 @@ fn a_word_documents_text_is_read_wherever_it_is() {
             extracted.strings
         );
     }
-    // An internal relationship's target is no text.
-    assert!(!extracted.strings.iter().any(|s| s == "styles.xml"));
-    assert_eq!(extracted.bookmarks, ["the_answer_label"]);
-    assert_eq!(extracted.links, ["the_answer_label"]);
+    // A relationship's target is no text a reader meets in the document.
+    assert!(!extracted.strings.iter().any(|s| s.contains("example.org")));
+    let named = |name: &str| ("word/document.xml".to_owned(), name.to_owned());
+    assert_eq!(extracted.bookmarks, [named("the_answer_label")]);
+    assert_eq!(extracted.links, [named("the_answer_label")]);
 }
 
 /// A field's instruction split across runs is one string, and the
@@ -194,7 +194,8 @@ fn links_and_fields_name_their_bookmarks() {
     let bytes = package(&[("word/document.xml", document)]);
     let extracted = extract_text(&bytes).unwrap();
     assert_eq!(extracted.pages, ["2seehere4\n"]);
-    assert_eq!(extracted.links, ["answer", "target", "third"]);
+    let links: Vec<&str> = extracted.links.iter().map(|(_, l)| l.as_str()).collect();
+    assert_eq!(links, ["answer", "target", "third"]);
     assert!(
         extracted
             .strings
@@ -225,7 +226,8 @@ fn nested_fields_and_other_links_name_their_bookmarks() {
         ("word/templateFooter1.xml", footer),
     ]);
     let extracted = extract_text(&bytes).unwrap();
-    assert_eq!(extracted.links, ["inner", "located", "joined"]);
+    let links: Vec<&str> = extracted.links.iter().map(|(_, l)| l.as_str()).collect();
+    assert_eq!(links, ["inner", "located", "joined"]);
     assert!(
         extracted
             .strings
