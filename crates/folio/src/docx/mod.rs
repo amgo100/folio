@@ -162,6 +162,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
 
     let page = sections::page_setup(styled);
+    let mappings = folio_core::mapping::target_mappings(db, build).as_ref();
+    let exports = folio_core::mapping::component_exports(db, build).as_ref();
     let mut cx = Cx {
         db,
         build,
@@ -176,8 +178,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         defaults,
         refs,
         render: drawing::Render::new(db, build),
-        mappings: folio_core::mapping::target_mappings(db, build).as_ref(),
-        exports: folio_core::mapping::component_exports(db, build).as_ref(),
+        mappings,
+        exports,
+        fallbacks: templates::fallbacks(db, build, mappings, exports),
         headings,
         spaces: collected
             .spaces
@@ -526,6 +529,9 @@ struct Cx<'a> {
     /// The output components give for the instances they map to DOCX
     /// themselves.
     exports: Option<&'a folio_core::mapping::ComponentExports>,
+    /// How the instances a component maps to DOCX itself without output
+    /// of its own are written: their fallback ([`templates::fallbacks`]).
+    fallbacks: HashMap<Location, folio_component::Mapping>,
     headings: HashMap<Location, u8>,
     /// The spaces of `hidden` and `answer-space`, by instance and part.
     spaces: HashMap<(Location, Option<folio_component::Name>), &'a folio_core::text::TextSpace>,
@@ -572,6 +578,16 @@ struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    /// How the instance at `location` of a component's element is written
+    /// (SPEC §3.5): its target mapping, or for one its component maps
+    /// itself without output of its own, the fallback it declares.
+    fn mapping(&self, location: &Location) -> Option<folio_component::Mapping> {
+        self.fallbacks
+            .get(location)
+            .copied()
+            .or_else(|| self.mappings.and_then(|m| m.get(location)))
+    }
+
     /// The provenance id of a source node and instance.
     fn id(&mut self, span: Span, location: Location) -> ProvenanceId {
         // The same source as the last run's is the same id.
