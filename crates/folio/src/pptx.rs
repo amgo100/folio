@@ -682,7 +682,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             },
             footer,
             template: template.map(|(_, read)| read),
-            fonts: crate::docx::embed::office_fonts(db, build, &[]),
+            fonts: crate::docx::embed::deck_fonts(db, build, &slides),
         },
         provenance: cx.provenance,
         groups,
