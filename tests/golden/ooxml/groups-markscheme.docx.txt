@@ -174,15 +174,6 @@
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> TOC \c &quot;Figure&quot; \h \z \p &quot;, &quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
         <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_parts&quot; </w:instrText>
       </w:r>
       <w:r>
@@ -290,9 +281,6 @@
       </w:r>
       <w:r>
         <w:t xml:space="preserve">2</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="end"/>
