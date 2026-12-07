@@ -668,80 +668,200 @@
           <a:chExt cx="0" cy="0"/>
         </a:xfrm>
       </p:grpSpPr>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="2" name="Content"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="1"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr/>
-        <p:txBody>
-          <a:bodyPr>
-            <a:normAutofit/>
-          </a:bodyPr>
-          <a:lstStyle/>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr b="1" lang="en-GB" sz="1540"/>
-              <a:t>Range of a projectile</a:t>
-            </a:r>
-            <a:endParaRPr b="1" lang="en-GB" sz="1540"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Launch angle: </a:t>
-            </a:r>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>45°</a:t>
-            </a:r>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Launch speed: </a:t>
-            </a:r>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>12 m s</a:t>
-            </a:r>
-            <a:r>
-              <a:rPr baseline="30000" lang="en-GB"/>
-              <a:t>−1</a:t>
-            </a:r>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Range: </a:t>
-            </a:r>
-            <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>R = 14.7 m</a:t>
-            </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="2" name="Content"/>
+              <p:cNvSpPr>
+                <a:spLocks noGrp="1"/>
+              </p:cNvSpPr>
+              <p:nvPr>
+                <p:ph idx="1"/>
+              </p:nvPr>
+            </p:nvSpPr>
+            <p:spPr/>
+            <p:txBody>
+              <a:bodyPr>
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB" sz="1540"/>
+                  <a:t>Range of a projectile</a:t>
+                </a:r>
+                <a:endParaRPr b="1" lang="en-GB" sz="1540"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch angle: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>45°</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch speed: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>12 m s</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr baseline="30000" lang="en-GB"/>
+                  <a:t>−1</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Range: </a:t>
+                </a:r>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">R</m:t>
+                    </m:r>
+                    <m:r>
+                      <a:rPr i="0" lang="en-GB" sz="1100">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">=14.7 </m:t>
+                    </m:r>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="p"/>
+                      </m:rPr>
+                      <a:rPr i="0" lang="en-GB" sz="1100">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">m</m:t>
+                    </m:r>
+                  </m:oMath>
+                </a14:m>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="2" name="Content"/>
+              <p:cNvSpPr>
+                <a:spLocks noGrp="1"/>
+              </p:cNvSpPr>
+              <p:nvPr>
+                <p:ph idx="1"/>
+              </p:nvPr>
+            </p:nvSpPr>
+            <p:spPr/>
+            <p:txBody>
+              <a:bodyPr>
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB" sz="1540"/>
+                  <a:t>Range of a projectile</a:t>
+                </a:r>
+                <a:endParaRPr b="1" lang="en-GB" sz="1540"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch angle: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>45°</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch speed: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>12 m s</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr baseline="30000" lang="en-GB"/>
+                  <a:t>−1</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Range: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr i="1" lang="en-GB" sz="1100">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                  </a:rPr>
+                  <a:t>R = 14.7 m</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Fallback>
+      </mc:AlternateContent>
       <p:pic>
         <p:nvPicPr>
           <p:cNvPr descr="The path of a ball launched at 45 degrees and 12 metres per second." id="3" name="Picture 2"/>
@@ -807,80 +927,200 @@
           <a:chExt cx="0" cy="0"/>
         </a:xfrm>
       </p:grpSpPr>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="2" name="Content"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="1"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr/>
-        <p:txBody>
-          <a:bodyPr>
-            <a:normAutofit/>
-          </a:bodyPr>
-          <a:lstStyle/>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr b="1" lang="en-GB" sz="1540"/>
-              <a:t>Range of a projectile</a:t>
-            </a:r>
-            <a:endParaRPr b="1" lang="en-GB" sz="1540"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Launch angle: </a:t>
-            </a:r>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>30°</a:t>
-            </a:r>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Launch speed: </a:t>
-            </a:r>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>12 m s</a:t>
-            </a:r>
-            <a:r>
-              <a:rPr baseline="30000" lang="en-GB"/>
-              <a:t>−1</a:t>
-            </a:r>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Range: </a:t>
-            </a:r>
-            <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>R = 12.7 m</a:t>
-            </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="2" name="Content"/>
+              <p:cNvSpPr>
+                <a:spLocks noGrp="1"/>
+              </p:cNvSpPr>
+              <p:nvPr>
+                <p:ph idx="1"/>
+              </p:nvPr>
+            </p:nvSpPr>
+            <p:spPr/>
+            <p:txBody>
+              <a:bodyPr>
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB" sz="1540"/>
+                  <a:t>Range of a projectile</a:t>
+                </a:r>
+                <a:endParaRPr b="1" lang="en-GB" sz="1540"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch angle: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>30°</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch speed: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>12 m s</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr baseline="30000" lang="en-GB"/>
+                  <a:t>−1</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Range: </a:t>
+                </a:r>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">R</m:t>
+                    </m:r>
+                    <m:r>
+                      <a:rPr i="0" lang="en-GB" sz="1100">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">=12.7 </m:t>
+                    </m:r>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="p"/>
+                      </m:rPr>
+                      <a:rPr i="0" lang="en-GB" sz="1100">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">m</m:t>
+                    </m:r>
+                  </m:oMath>
+                </a14:m>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="2" name="Content"/>
+              <p:cNvSpPr>
+                <a:spLocks noGrp="1"/>
+              </p:cNvSpPr>
+              <p:nvPr>
+                <p:ph idx="1"/>
+              </p:nvPr>
+            </p:nvSpPr>
+            <p:spPr/>
+            <p:txBody>
+              <a:bodyPr>
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB" sz="1540"/>
+                  <a:t>Range of a projectile</a:t>
+                </a:r>
+                <a:endParaRPr b="1" lang="en-GB" sz="1540"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch angle: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>30°</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch speed: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>12 m s</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr baseline="30000" lang="en-GB"/>
+                  <a:t>−1</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Range: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr i="1" lang="en-GB" sz="1100">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                  </a:rPr>
+                  <a:t>R = 12.7 m</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Fallback>
+      </mc:AlternateContent>
       <p:pic>
         <p:nvPicPr>
           <p:cNvPr descr="The path of a ball launched at 30 degrees and 12 metres per second." id="3" name="Picture 2"/>
@@ -946,80 +1186,200 @@
           <a:chExt cx="0" cy="0"/>
         </a:xfrm>
       </p:grpSpPr>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="2" name="Content"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="1"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr/>
-        <p:txBody>
-          <a:bodyPr>
-            <a:normAutofit/>
-          </a:bodyPr>
-          <a:lstStyle/>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr b="1" lang="en-GB" sz="1540"/>
-              <a:t>Range of a projectile</a:t>
-            </a:r>
-            <a:endParaRPr b="1" lang="en-GB" sz="1540"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Launch angle: </a:t>
-            </a:r>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>60°</a:t>
-            </a:r>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Launch speed: </a:t>
-            </a:r>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>12 m s</a:t>
-            </a:r>
-            <a:r>
-              <a:rPr baseline="30000" lang="en-GB"/>
-              <a:t>−1</a:t>
-            </a:r>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Range: </a:t>
-            </a:r>
-            <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>R = 12.7 m</a:t>
-            </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="2" name="Content"/>
+              <p:cNvSpPr>
+                <a:spLocks noGrp="1"/>
+              </p:cNvSpPr>
+              <p:nvPr>
+                <p:ph idx="1"/>
+              </p:nvPr>
+            </p:nvSpPr>
+            <p:spPr/>
+            <p:txBody>
+              <a:bodyPr>
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB" sz="1540"/>
+                  <a:t>Range of a projectile</a:t>
+                </a:r>
+                <a:endParaRPr b="1" lang="en-GB" sz="1540"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch angle: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>60°</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch speed: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>12 m s</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr baseline="30000" lang="en-GB"/>
+                  <a:t>−1</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Range: </a:t>
+                </a:r>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <a:rPr i="1" lang="en-GB" sz="1100">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">R</m:t>
+                    </m:r>
+                    <m:r>
+                      <a:rPr i="0" lang="en-GB" sz="1100">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">=12.7 </m:t>
+                    </m:r>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="p"/>
+                      </m:rPr>
+                      <a:rPr i="0" lang="en-GB" sz="1100">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">m</m:t>
+                    </m:r>
+                  </m:oMath>
+                </a14:m>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="2" name="Content"/>
+              <p:cNvSpPr>
+                <a:spLocks noGrp="1"/>
+              </p:cNvSpPr>
+              <p:nvPr>
+                <p:ph idx="1"/>
+              </p:nvPr>
+            </p:nvSpPr>
+            <p:spPr/>
+            <p:txBody>
+              <a:bodyPr>
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB" sz="1540"/>
+                  <a:t>Range of a projectile</a:t>
+                </a:r>
+                <a:endParaRPr b="1" lang="en-GB" sz="1540"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch angle: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>60°</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Launch speed: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>12 m s</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr baseline="30000" lang="en-GB"/>
+                  <a:t>−1</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Range: </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr i="1" lang="en-GB" sz="1100">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                  </a:rPr>
+                  <a:t>R = 12.7 m</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Fallback>
+      </mc:AlternateContent>
       <p:pic>
         <p:nvPicPr>
           <p:cNvPr descr="The path of a ball launched at 60 degrees and 12 metres per second." id="3" name="Picture 2"/>

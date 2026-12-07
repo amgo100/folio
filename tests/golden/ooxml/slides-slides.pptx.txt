@@ -999,42 +999,138 @@
           </a:p>
         </p:txBody>
       </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="3" name="Content"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="1"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr/>
-        <p:txBody>
-          <a:bodyPr>
-            <a:normAutofit/>
-          </a:bodyPr>
-          <a:lstStyle/>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Acceleration is the rate of change of velocity, </a:t>
-            </a:r>
-            <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>a = (Δ v)/(Δ t)</a:t>
-            </a:r>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>.</a:t>
-            </a:r>
-            <a:endParaRPr lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="3" name="Content"/>
+              <p:cNvSpPr>
+                <a:spLocks noGrp="1"/>
+              </p:cNvSpPr>
+              <p:nvPr>
+                <p:ph idx="1"/>
+              </p:nvPr>
+            </p:nvSpPr>
+            <p:spPr/>
+            <p:txBody>
+              <a:bodyPr>
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Acceleration is the rate of change of velocity, </a:t>
+                </a:r>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <a:rPr i="1" lang="en-GB" sz="2000">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">a</m:t>
+                    </m:r>
+                    <m:r>
+                      <a:rPr i="0" lang="en-GB" sz="2000">
+                        <a:solidFill>
+                          <a:srgbClr val="000000"/>
+                        </a:solidFill>
+                        <a:latin typeface="Cambria Math"/>
+                        <a:ea typeface="Cambria Math"/>
+                        <a:cs typeface="Cambria Math"/>
+                      </a:rPr>
+                      <m:t xml:space="preserve">=</m:t>
+                    </m:r>
+                    <m:f>
+                      <m:num>
+                        <m:r>
+                          <a:rPr i="1" lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="Cambria Math"/>
+                            <a:ea typeface="Cambria Math"/>
+                            <a:cs typeface="Cambria Math"/>
+                          </a:rPr>
+                          <m:t xml:space="preserve">Δv</m:t>
+                        </m:r>
+                      </m:num>
+                      <m:den>
+                        <m:r>
+                          <a:rPr i="1" lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="Cambria Math"/>
+                            <a:ea typeface="Cambria Math"/>
+                            <a:cs typeface="Cambria Math"/>
+                          </a:rPr>
+                          <m:t xml:space="preserve">Δt</m:t>
+                        </m:r>
+                      </m:den>
+                    </m:f>
+                  </m:oMath>
+                </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>.</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="3" name="Content"/>
+              <p:cNvSpPr>
+                <a:spLocks noGrp="1"/>
+              </p:cNvSpPr>
+              <p:nvPr>
+                <p:ph idx="1"/>
+              </p:nvPr>
+            </p:nvSpPr>
+            <p:spPr/>
+            <p:txBody>
+              <a:bodyPr>
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>Acceleration is the rate of change of velocity, </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr i="1" lang="en-GB" sz="2000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                  </a:rPr>
+                  <a:t>a = (Δ v)/(Δ t)</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>.</a:t>
+                </a:r>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Fallback>
+      </mc:AlternateContent>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>

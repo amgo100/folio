@@ -170,10 +170,12 @@ pub(super) fn leave<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, entered: Entered)
         // Its first paragraph of text, as the core takes a mark's text
         // from (SPEC §7.8): not a space or a picture before it.
         let text = (entered.from..to).find(|&d| {
-            cx.drafts[d]
-                .items
-                .iter()
-                .any(|item| matches!(item, Item::Styled { .. } | Item::Inline(Inline::Run(_))))
+            cx.drafts[d].items.iter().any(|item| {
+                matches!(
+                    item,
+                    Item::Styled { .. } | Item::Inline(Inline::Run(_) | Inline::Math(_))
+                )
+            })
         });
         if let Some(draft) = text {
             cx.sections.marks.push((block, draft));
