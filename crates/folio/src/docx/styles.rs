@@ -214,16 +214,18 @@ pub(super) fn block_style(
 }
 
 /// The built-in style an export name names: `Normal`, `Title`,
-/// `Heading 1` … `Heading 9` and `Footnote Text`, by their English names
-/// in any case.
+/// `Heading 1` … `Heading 9`, `Footnote Text`, `TOC 1` … `TOC 9` and
+/// `Table of Figures`, by their English names in any case.
 fn builtin_named(name: &str) -> Option<BuiltinStyle> {
     let builtins = [
         BuiltinStyle::Normal,
         BuiltinStyle::Title,
         BuiltinStyle::FootnoteText,
+        BuiltinStyle::TableOfFigures,
     ]
     .into_iter()
-    .chain((1..=9).map(BuiltinStyle::Heading));
+    .chain((1..=9).map(BuiltinStyle::Heading))
+    .chain((1..=9).map(BuiltinStyle::Toc));
     builtins.into_iter().find(|builtin| {
         name.eq_ignore_ascii_case(&builtin.name())
             || name.eq_ignore_ascii_case(&builtin.display_name())
