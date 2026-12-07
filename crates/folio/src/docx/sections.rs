@@ -14,11 +14,11 @@
 //!   paragraphs of the marks of `x` have a Word style of their own, which
 //!   Word's search of the page for the style's first or last paragraph,
 //!   else the last before the page, matches; each field's cached result
-//!   the first mark's text, its formulas as their readings. The first section's first
-//!   page has its own (`titlePg`) where `page:first` gives it other ones,
-//!   and even pages theirs (`evenAndOddHeaders`) where the document is
-//!   two-sided or `page:left` gives them other ones; a two-sided document
-//!   mirrors its margins (`mirrorMargins`).
+//!   is the first mark's text, its formulas as their readings. The first
+//!   section's first page has its own (`titlePg`) where `page:first`
+//!   gives it other ones, and even pages theirs (`evenAndOddHeaders`)
+//!   where the document is two-sided or `page:left` gives them other
+//!   ones; a two-sided document mirrors its margins (`mirrorMargins`).
 //!
 //! What Word cannot express is left out and listed in the export report:
 //! a first or left-hand page's own size and margins (a section's pages
