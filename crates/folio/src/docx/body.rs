@@ -124,7 +124,7 @@ impl<'a> Cx<'a> {
             super::templates::export_blocks(self, blocks, block);
             return;
         }
-        match self.mappings.and_then(|m| m.get(&block.location)) {
+        match self.mapping(&block.location) {
             Some(Mapping::Picture) if own => {
                 super::templates::picture(self, block);
                 return;
@@ -172,7 +172,7 @@ impl<'a> Cx<'a> {
         if own && exported.is_none() && float.is_none() && super::fields::contents(self, block) {
             return;
         }
-        let item = own && exported.is_none() && super::numbering::is_item(block);
+        let item = own && exported.is_none() && super::numbering::is_item(self, block);
         if item {
             self.depth = self.depth.saturating_add(1);
         }
@@ -760,10 +760,11 @@ impl<'a> Cx<'a> {
                         // The trailer is set flush with the end of the
                         // line, after a tab to a stop there.
                         if paragraph.trailer == Some(from) {
-                            // In a table's cell, the cell's width.
+                            // In a table's cell, the cell's width. Word
+                            // measures tab stops from the margin, whatever
+                            // the paragraph's indent.
                             let text = self.page.text_width().min(twips(self.width));
-                            let indent = format.indent_start.unwrap_or(0).max(0) as u32;
-                            format.end_tab = Some(text.saturating_sub(indent).max(1));
+                            format.end_tab = Some(text.max(1));
                             piece = format!("\t{}", piece.trim_start());
                         }
                         if piece.is_empty() {
