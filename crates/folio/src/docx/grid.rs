@@ -88,9 +88,13 @@ impl Grid<'_> {
             .and_then(|(_, step)| *step)
     }
 
-    /// Whether a section starts at the draft at `index`, on a new page.
-    fn starts_section(&self, index: usize) -> bool {
-        self.starts.contains(&index)
+    /// Whether a section starts on a new page after the draft `last` and
+    /// at or before the draft at `index`: at it, or at a draft between them
+    /// that wrote no paragraph (a space of no height, a table).
+    fn starts_section(&self, last: Option<usize>, index: usize) -> bool {
+        self.starts
+            .iter()
+            .any(|&s| s <= index && last.is_none_or(|l| s > l))
     }
 }
 
@@ -219,6 +223,8 @@ pub(super) struct Padder {
     bottom: u32,
     /// The last paragraph's space after.
     after: u32,
+    /// The draft of the last paragraph padded.
+    last: Option<usize>,
 }
 
 impl Padder {
@@ -234,8 +240,12 @@ impl Padder {
         own: Option<&ParagraphFormat>,
         extra: u32,
     ) -> bool {
+        let last = self.last.replace(index);
         let Some(step) = grid.step(index) else {
-            *self = Self::default();
+            *self = Self {
+                last: Some(index),
+                ..Self::default()
+            };
             return false;
         };
         let value = |field: fn(&ParagraphFormat) -> Option<u32>| {
@@ -245,9 +255,12 @@ impl Padder {
         };
         let starts = paragraph.format.page_break_before == Some(true)
             || own.is_some_and(|o| o.page_break_before == Some(true))
-            || grid.starts_section(index);
+            || grid.starts_section(last, index);
         if starts {
-            *self = Self::default();
+            *self = Self {
+                last: Some(index),
+                ..Self::default()
+            };
         }
         let before = value(|f| f.space_before);
         let after = value(|f| f.space_after);
@@ -273,7 +286,11 @@ impl Padder {
                 }
                 // Not known: taken to end on the grid.
                 None => {
-                    *self = Self { bottom: 0, after };
+                    *self = Self {
+                        bottom: 0,
+                        after,
+                        last: Some(index),
+                    };
                     return false;
                 }
             },
@@ -332,7 +349,8 @@ impl Padder {
     /// Notes a table, after which the next paragraph is taken to start on
     /// the grid.
     pub(super) fn table(&mut self) {
-        *self = Self::default();
+        self.bottom = 0;
+        self.after = 0;
     }
 }
 

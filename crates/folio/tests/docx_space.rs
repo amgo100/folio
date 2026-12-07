@@ -259,3 +259,21 @@ fn without_a_grid_nothing_is_padded() {
     assert!(!document.contains("<w:docGrid"), "{document}");
     assert!(!document.contains(r#"w:lineRule="exact""#), "{document}");
 }
+
+#[test]
+fn answer_breakable_lets_an_answer_s_ruled_lines_break() {
+    // As layout lets them (SPEC §6.3): an answer space's lines break with
+    // `answer-breakable` as with `rule-breakable`.
+    let world = world(
+        "figure.space { display: answer-space; rule-lines: 3; answer-breakable: true; }",
+        "Find the speed.\n\n#figure(class: \"space\")[It is 4 m/s.]\n",
+    );
+    let (document, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let lines = exact_empty(&paragraphs(&document));
+    assert_eq!(lines.len(), 3, "{document}");
+    assert!(
+        lines.iter().all(|l| !l.contains("<w:keepNext/>")),
+        "{document}"
+    );
+}

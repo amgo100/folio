@@ -253,7 +253,7 @@ impl<'a> Cx<'a> {
     /// `hidden` block draws nothing.
     fn space(&mut self, block: &TextBlock, kind: SpaceKind) {
         let provenance = self.id(block.span, block.location);
-        if kind == SpaceKind::Answer && self.ruled_lines(block) {
+        if kind == SpaceKind::Answer && self.ruled_lines(block, true) {
             return;
         }
         let props = self.props;
@@ -302,7 +302,9 @@ impl<'a> Cx<'a> {
     /// paragraph for each, `rule-spacing` high exactly, with its rule
     /// below, kept on one page unless `rule-breakable` lets a page break
     /// fall between them. Returns whether the block has any.
-    fn ruled_lines(&mut self, block: &TextBlock) -> bool {
+    /// An answer space's lines (`answer`) may also break with
+    /// `answer-breakable`, as layout lets them.
+    fn ruled_lines(&mut self, block: &TextBlock, answer: bool) -> bool {
         let Some(rules) = block_box(self.props, block).rules else {
             return false;
         };
@@ -316,7 +318,13 @@ impl<'a> Cx<'a> {
                 at: Some(at),
             });
         }
-        let breakable = rules.breakable;
+        let props = self.props;
+        let breakable = rules.breakable
+            || (answer
+                && matches!(
+                    block.style.value(props, props.builtin("answer-breakable")),
+                    Some(Value::Bool(true))
+                ));
         let line = twips(rules.spacing).clamp(20, MAX_LINE);
         let provenance = self.id(block.span, block.location);
         for i in 0..lines {
@@ -379,7 +387,7 @@ impl<'a> Cx<'a> {
     /// `start`: its ruled lines; or, where it wrote nothing, an empty box
     /// of its `min-height`, framed as its box is.
     fn sized(&mut self, block: &TextBlock, start: usize) {
-        if self.ruled_lines(block) || self.drafts.len() > start {
+        if self.ruled_lines(block, false) || self.drafts.len() > start {
             return;
         }
         let props = self.props;
@@ -1303,8 +1311,13 @@ pub(super) fn finish(
                         line.format.line_exact = Some(MAX_LINE);
                         // Kept with the rest where the space is kept.
                         line.format.keep_next = line.format.keep_lines;
+                        // The space's own space after on its last line.
+                        line.format.space_after = Some(0);
                         body.push(Block::Paragraph(line));
                         left -= MAX_LINE;
+                        // Its space before and page break on its first.
+                        paragraph.format.space_before = Some(0);
+                        paragraph.format.page_break_before = Some(false);
                     }
                     paragraph.format.line_exact = Some(left.max(20));
                 }
