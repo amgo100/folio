@@ -22,7 +22,8 @@
 //! - **Theme**: the template's, with the colour slots and fonts the
 //!   document maps itself (`@export theme`) put in.
 //! - **Numbering**: the template's `numbering.xml`, which its styles and
-//!   headers may name.
+//!   headers may name, with the document's own lists after its lists and
+//!   instances under ids it does not use.
 //! - **Page setup**: the template's page size where the document's
 //!   stylesheets do not declare one, and its margins and header and footer
 //!   distances where they declare none.
@@ -39,6 +40,7 @@ use std::sync::Arc;
 
 use quick_xml::events::{BytesStart, Event};
 
+use super::numbering::Numbering;
 use super::sections::{PageSetup, Section};
 use super::styles::{
     Align, BuiltinStyle, FontRef, ParagraphFormat, ParagraphStyle, RunFormat, StyleKind,
@@ -331,8 +333,12 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
     }
     if let Some(name) = related("numbering") {
         let part = archive.part(&name)?;
-        // Read to check it nests within the limits; copied as it is.
+        // Read to check it nests within the limits, and that the
+        // document's lists can be put in after its own.
         walk(&part.bytes, &part.name, limits, |_, _, _| {})?;
+        if scan_numbering(&part.bytes).is_none() {
+            return Err(TemplateError::Malformed(part.name.clone()).into());
+        }
         dotx.numbering = Some(part);
     }
 
@@ -722,7 +728,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             }
         }
         report_own(docx, &used, &mut report);
-        let placed = Placed {
+        let mut placed = Placed {
             styles: docx.styles.clone(),
             table_styles: docx.table_styles.clone(),
             default_font: true,
@@ -730,6 +736,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             ..Placed::default()
         };
         page_setup(&mut out, template);
+        shift_numbering(&mut out, &mut placed, template);
         return (out, placed, report);
     };
     let mut placed = Placed::default();
@@ -888,6 +895,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
     out.styles = Vec::new();
     out.table_styles = Vec::new();
     page_setup(&mut out, template);
+    shift_numbering(&mut out, &mut placed, template);
     (out, placed, report)
 }
 
@@ -1396,27 +1404,202 @@ const HEADER_REL: &str =
 const FOOTER_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
 /// The relationship from a document to its numbering part.
-const NUMBERING_REL: &str =
+pub(crate) const NUMBERING_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
 /// The content type of a header part.
 const HEADER: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml";
 /// The content type of a footer part.
 const FOOTER: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
 /// The content type of a numbering part.
-const NUMBERING: &str =
+pub(crate) const NUMBERING: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
 
-/// Adds the template's numbering part, related to the document.
+/// Adds the numbering part: the template's `numbering.xml`, which its
+/// styles and headers may name, with the document's own lists after its
+/// lists and instances, under the ids [`shift_numbering`] gave them. A
+/// template whose numbering cannot be read lends none.
 pub(crate) fn add_numbering(
     pkg: &mut Package,
     document: PartId,
     template: &DocxTemplate,
+    own: &Numbering,
 ) -> Result<(), Error> {
-    if let Some(part) = &template.dotx.numbering {
-        let id = pkg.add_part("/word/numbering.xml", NUMBERING, part.bytes.clone())?;
-        pkg.relate(document, NUMBERING_REL, id);
-    }
+    let part = template.dotx.numbering.as_ref();
+    let bytes = match part {
+        Some(part) => match scan_numbering(&part.bytes) {
+            Some(scan) => splice_numbering(&part.bytes, &scan, own),
+            // Read as a template is ([`read_dotx`]), a part always scans;
+            // one that does not is the template's as it is.
+            None => part.bytes.clone(),
+        },
+        None if own.is_empty() => return Ok(()),
+        None => own.to_xml(),
+    };
+    let id = pkg.add_part("/word/numbering.xml", NUMBERING, bytes)?;
+    pkg.relate(document, NUMBERING_REL, id);
     Ok(())
+}
+
+/// Where a template's lists and instances end, and the greatest ids they
+/// use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct NumberingScan {
+    /// The greatest `w:abstractNumId`, if any.
+    max_list: Option<u32>,
+    /// The greatest `w:numId`, if any.
+    max_instance: Option<u32>,
+    /// The byte offset after which the lists end: before the first
+    /// instance, or before the root's end.
+    lists_end: usize,
+    /// The byte offset the document's instances go in at: before the
+    /// root's end tag, or before `w:numIdMacAtCleanup`, which ends the
+    /// part's content.
+    end: usize,
+    /// Whether the root binds the prefix `w` to WordprocessingML, as the
+    /// document's own lists are written.
+    prefixed: bool,
+}
+
+/// Reads where a template's `numbering.xml` ends its lists and instances,
+/// or `None` where it cannot be read.
+fn scan_numbering(bytes: &[u8]) -> Option<NumberingScan> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let mut reader = quick_xml::Reader::from_str(text);
+    reader.config_mut().check_end_names = true;
+    let mut depth = 0usize;
+    let mut scan = NumberingScan {
+        max_list: None,
+        max_instance: None,
+        lists_end: 0,
+        end: 0,
+        prefixed: false,
+    };
+    let mut first_instance: Option<usize> = None;
+    let mut cleanup: Option<usize> = None;
+    // Ids beyond this are not a template's: they would overflow once the
+    // document's are put after them.
+    const MAX_ID: u32 = 1 << 30;
+    loop {
+        let before = usize::try_from(reader.buffer_position()).ok()?;
+        let event = reader.read_event().ok()?;
+        match &event {
+            Event::Start(start) | Event::Empty(start) => {
+                let empty = matches!(event, Event::Empty(_));
+                if depth == 0 {
+                    if local(start) != "numbering" || empty {
+                        return None;
+                    }
+                    scan.prefixed = start
+                        .attributes()
+                        .flatten()
+                        .any(|a| a.key.as_ref() == "xmlns:w" && a.value.as_ref() == ns::WORDML);
+                } else if depth == 1 {
+                    let number = |key| attr(start, key).and_then(|v| v.parse::<u32>().ok());
+                    match local(start) {
+                        "abstractNum" => {
+                            if let Some(id) = number("abstractNumId") {
+                                if id > MAX_ID {
+                                    return None;
+                                }
+                                scan.max_list = Some(scan.max_list.map_or(id, |m| m.max(id)));
+                            }
+                        }
+                        "num" => {
+                            first_instance.get_or_insert(before);
+                            if let Some(id) = number("numId") {
+                                if id > MAX_ID {
+                                    return None;
+                                }
+                                scan.max_instance =
+                                    Some(scan.max_instance.map_or(id, |m| m.max(id)));
+                            }
+                        }
+                        "numIdMacAtCleanup" => {
+                            cleanup.get_or_insert(before);
+                        }
+                        _ => {}
+                    }
+                }
+                if !empty {
+                    depth += 1;
+                }
+            }
+            Event::End(_) => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    scan.end = cleanup.unwrap_or(before);
+                    scan.lists_end = first_instance.unwrap_or(scan.end);
+                    return Some(scan);
+                }
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    }
+}
+
+/// The template's numbering with the document's lists and instances put
+/// in after its own.
+fn splice_numbering(bytes: &[u8], scan: &NumberingScan, own: &Numbering) -> Vec<u8> {
+    if own.is_empty() {
+        return bytes.to_vec();
+    }
+    let write = |f: &dyn Fn(&mut XmlWriter)| {
+        let mut w = XmlWriter::new();
+        f(&mut w);
+        let mut out = w.finish();
+        // A fragment, without the declaration that starts a part.
+        if let Some(end) = out.windows(3).position(|w| w == b"?>\n") {
+            out.drain(..end + 3);
+        }
+        // Bind the prefix on each element where the root does not.
+        if !scan.prefixed {
+            let text = String::from_utf8(out).unwrap_or_default();
+            let bound = format!("xmlns:w=\"{}\" ", ns::WORDML);
+            out = text
+                .replace("<w:abstractNum ", &format!("<w:abstractNum {bound}"))
+                .replace("<w:num ", &format!("<w:num {bound}"))
+                .into_bytes();
+        }
+        out
+    };
+    let lists = write(&|w| own.write_lists(w));
+    let instances = write(&|w| own.write_instances(w));
+    let mut out = Vec::with_capacity(bytes.len() + lists.len() + instances.len());
+    out.extend_from_slice(&bytes[..scan.lists_end]);
+    out.extend_from_slice(&lists);
+    out.extend_from_slice(&bytes[scan.lists_end..scan.end]);
+    out.extend_from_slice(&instances);
+    out.extend_from_slice(&bytes[scan.end..]);
+    out
+}
+
+/// Gives the document's lists and instances ids after the template's,
+/// and moves the references its paragraphs and styles make with them.
+fn shift_numbering(out: &mut Docx, placed: &mut Placed, template: &DocxTemplate) {
+    let Some(scan) = template
+        .dotx
+        .numbering
+        .as_ref()
+        .and_then(|p| scan_numbering(&p.bytes))
+    else {
+        return;
+    };
+    let lists = scan.max_list.map_or(0, |m| m.saturating_add(1));
+    let instances = scan.max_instance.unwrap_or(0);
+    if lists == 0 && instances == 0 {
+        return;
+    }
+    out.numbering.shift(lists, instances);
+    let shift = |format: &mut ParagraphFormat| {
+        if let Some(numbering) = &mut format.numbering {
+            numbering.instance += instances;
+        }
+    };
+    super::numbering::paragraphs_mut(&mut out.body, &mut |p, _| shift(&mut p.format));
+    for style in out.styles.iter_mut().chain(placed.styles.iter_mut()) {
+        shift(&mut style.paragraph);
+    }
 }
 
 /// What a section takes of the template's headers and footers: the
@@ -1743,5 +1926,55 @@ mod tests {
     fn colours_read() {
         assert_eq!(rgb("1F5FA8"), Some(Rgb(0x1f, 0x5f, 0xa8)));
         assert_eq!(rgb("auto"), None);
+    }
+
+    #[test]
+    fn folios_lists_follow_the_templates_under_fresh_ids() {
+        use crate::docx::{AbstractList, Instance, Level, NumFormat, Suffix};
+        let template = br#"<?xml version="1.0"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="3"><w:lvl w:ilvl="0"/></w:abstractNum><w:num w:numId="7"><w:abstractNumId w:val="3"/></w:num></w:numbering>"#;
+        let scan = scan_numbering(template).unwrap();
+        assert_eq!((scan.max_list, scan.max_instance), (Some(3), Some(7)));
+        let mut own = Numbering {
+            lists: vec![AbstractList {
+                id: 0,
+                name: String::new(),
+                levels: vec![Level {
+                    format: NumFormat::Decimal,
+                    text: "%1".into(),
+                    start: 1,
+                    style: None,
+                    suffix: Suffix::Tab,
+                    indent: None,
+                    run: RunFormat::default(),
+                }],
+            }],
+            instances: vec![Instance {
+                id: 1,
+                list: 0,
+                starts: vec![],
+            }],
+        };
+        own.shift(4, 7);
+        let out = String::from_utf8(splice_numbering(template, &scan, &own)).unwrap();
+        assert_eq!(out.matches("<?xml").count(), 1, "{out}");
+        let lists = out.find(r#"w:abstractNumId="4""#).unwrap();
+        let first_num = out.find("<w:num ").unwrap();
+        let ours = out
+            .find(r#"<w:num w:numId="8"><w:abstractNumId w:val="4"/>"#)
+            .unwrap();
+        assert!(lists < first_num && first_num < ours, "{out}");
+        assert!(out.ends_with("</w:num></w:numbering>"), "{out}");
+        // `w:numIdMacAtCleanup` stays last.
+        let cleanup = br#"<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:numIdMacAtCleanup w:val="1"/></w:numbering>"#;
+        let scan = scan_numbering(cleanup).unwrap();
+        let out = String::from_utf8(splice_numbering(cleanup, &scan, &own)).unwrap();
+        assert!(
+            out.ends_with(r#"<w:numIdMacAtCleanup w:val="1"/></w:numbering>"#),
+            "{out}"
+        );
+        assert!(out.find(r#"w:numId="8""#).unwrap() < out.find("numIdMacAtCleanup").unwrap());
+        // Ids no template has are refused.
+        let huge = br#"<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:num w:numId="4294967295"/></w:numbering>"#;
+        assert!(scan_numbering(huge).is_none());
     }
 }

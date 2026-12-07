@@ -3,8 +3,10 @@
 //! Folio computed cached in it, so the document shows Folio's numbers
 //! until Word updates its fields.
 //!
-//! The numbering of figures and equations (#107) and cross-references and
-//! contents (#108) are written with [`Field`] and [`write_field`].
+//! The numbering of figures, tables and equations (#107) and
+//! cross-references and contents (#108) are written with [`Field`] and
+//! [`write_field`]; [`seq`] and [`chapter_number`] give the instructions
+//! of numbers.
 
 use crate::provenance::ProvenanceId;
 use crate::xml::XmlWriter;
@@ -54,9 +56,58 @@ pub fn write_field(w: &mut XmlWriter, instruction: &str, result: &str, format: &
     char_run(w, "end");
 }
 
+/// The instruction of a `SEQ` field (SPEC §11.2): the sequence
+/// `identifier` (`Figure`, `Table`, `Equation`), its number in `format`,
+/// restarted at each paragraph of the outline level `chapter` (from 1)
+/// where the number follows a chapter's (`\s 1`), and reset to `reset`
+/// where a numbering group leaves a gap before it (`\r 4`).
+pub fn seq(
+    identifier: &str,
+    format: super::numbering::NumFormat,
+    chapter: Option<u8>,
+    reset: Option<u64>,
+) -> String {
+    let mut out = format!("SEQ {identifier}");
+    if let Some(switch) = format.field_switch() {
+        out.push_str(&format!(" \\* {switch}"));
+    }
+    if let Some(reset) = reset {
+        out.push_str(&format!(" \\r {reset}"));
+    }
+    if let Some(level) = chapter {
+        out.push_str(&format!(" \\s {}", level.clamp(1, 9)));
+    }
+    out
+}
+
+/// The instruction of a `STYLEREF` field that shows the number of the
+/// nearest paragraph before it in the heading of outline level `level`
+/// (from 1): a chapter number (`STYLEREF 1 \s`).
+pub fn chapter_number(level: u8) -> String {
+    format!("STYLEREF {} \\s", level.clamp(1, 9))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::docx::NumFormat;
+
+    #[test]
+    fn sequences_as_the_fixture_writes_them() {
+        assert_eq!(
+            seq("Figure", NumFormat::Decimal, Some(1), Some(4)),
+            "SEQ Figure \\* ARABIC \\r 4 \\s 1"
+        );
+        assert_eq!(
+            seq("Table", NumFormat::Decimal, None, None),
+            "SEQ Table \\* ARABIC"
+        );
+        assert_eq!(
+            seq("Figure", NumFormat::LowerRoman, None, None),
+            "SEQ Figure \\* roman"
+        );
+        assert_eq!(chapter_number(1), "STYLEREF 1 \\s");
+    }
 
     #[test]
     fn a_field_caches_its_result() {

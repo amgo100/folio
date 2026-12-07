@@ -1,23 +1,29 @@
 //! The DOCX writer (SPEC §11.2): a document of paragraphs of runs, inline
 //! pictures and fields, in paragraph styles, with its defaults, theme,
-//! page and core properties.
+//! lists, page and core properties.
 //!
 //! Word lays the document out itself: the writer says what the text is
 //! and how it is styled, not where it stands. Each part of §11.2 has a
-//! module of its own, which the later parts of M5 fill in:
+//! module of its own:
 //!
-//! - [`body`]: paragraphs, runs and the body's blocks;
+//! - [`body`]: paragraphs, runs and the body's blocks; OMML math is to
+//!   come there (#109);
 //! - [`styles`]: `styles.xml`, `docDefaults` and the formatting of runs,
 //!   paragraphs and styles (the style mapping of #106 groups paragraphs
 //!   into styles);
-//! - [`numbering`]: `numbering.xml` (#107);
-//! - [`fields`]: complex fields with cached results (#107, #108);
+//! - [`numbering`]: `numbering.xml`: multi-level lists, their instances
+//!   with start overrides, and the references paragraphs and styles make
+//!   to them (#107);
+//! - [`fields`]: complex fields with cached results, and the instructions
+//!   of `SEQ` and `STYLEREF` numbers (#107); references and contents are
+//!   to come (#108);
 //! - [`sections`]: sections, each a page master's page, and their header
 //!   and footer parts (SPEC §7.1);
 //! - [`tables`]: tables (#981);
 //! - [`drawing`]: pictures in the line, and anchored drawings for floats;
-//! - [`notes`]: footnotes and margin notes (#110);
-//! - [`templates`]: the export of render templates (#983);
+//! - [`notes`]: footnotes and margin notes, to come (#110);
+//! - [`templates`]: nothing of its own: the export of render templates
+//!   (#983) is written with [`tables`] and paragraph frames;
 //! - [`dotx`]: Word templates (`docx-template`, #111): a document written
 //!   on a school's `.dotx`, and the mapping report.
 
@@ -35,6 +41,9 @@ pub mod templates;
 pub use body::{Block, Inline, Paragraph, Run};
 pub use dotx::{DocxTemplate, Dotx, DotxError, read_dotx};
 pub use fields::Field;
+pub use numbering::{
+    AbstractList, Instance, Level, NumFormat, NumRef, Numbering, Suffix, paragraphs_mut,
+};
 pub use sections::{HeaderFooter, PageSetup, Section, SectionStart};
 pub use styles::{
     Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, ParagraphBorders,
@@ -81,6 +90,8 @@ pub struct Docx {
     pub table_styles: Vec<TableStyle>,
     /// The body.
     pub body: Vec<Block>,
+    /// Its lists, which its paragraphs and styles name (SPEC §11.2).
+    pub numbering: Numbering,
     /// The core properties' title and subject.
     pub metadata: Metadata,
     /// What the caller had to format directly, for the export report
@@ -131,6 +142,7 @@ impl Default for Docx {
             styles: Vec::new(),
             table_styles: Vec::new(),
             body: Vec::new(),
+            numbering: Numbering::default(),
             metadata: Metadata::default(),
             direct: Vec::new(),
             omitted: Vec::new(),
@@ -222,8 +234,19 @@ impl Docx {
         };
         let theme = pkg.add_part("/word/theme/theme1.xml", content_type::THEME, theme_xml)?;
         pkg.relate(document, rel_type::THEME, theme);
-        if let Some((template, _)) = template {
-            dotx::add_numbering(&mut pkg, document, template)?;
+        match template {
+            Some((template, _)) => {
+                dotx::add_numbering(&mut pkg, document, template, &self.numbering)?;
+            }
+            None if !self.numbering.is_empty() => {
+                let id = pkg.add_part(
+                    "/word/numbering.xml",
+                    dotx::NUMBERING,
+                    self.numbering.to_xml(),
+                )?;
+                pkg.relate(document, dotx::NUMBERING_REL, id);
+            }
+            None => {}
         }
 
         let mut log = ProvenanceLog::new();

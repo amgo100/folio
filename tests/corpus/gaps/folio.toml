@@ -1,0 +1,19 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/gaps.fsty"]
+
+# SPEC §6.1, §11.2: a paper and its mark scheme numbered alike, where the
+# paper leaves gaps (questions, a part, a heading and figures only the
+# mark scheme shows), written as Word lists and SEQ fields.
+[variants.exam]
+targets = ["docx"]
+
+[variants.markscheme]
+targets = ["docx"]
+
+[numbering-groups.paper]
+variants = ["exam", "markscheme"]
+shared-counters = ["question", "part", "heading", "figure"]
