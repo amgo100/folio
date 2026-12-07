@@ -631,7 +631,7 @@ pub(super) fn seq_field(
 /// The name of a counter's sequence: its element's name, capitalised and
 /// without its component's namespace or other characters a field's
 /// identifier may not have (`figure` is `Figure`).
-fn identifier(counter: &str) -> String {
+pub(super) fn identifier(counter: &str) -> String {
     let name = counter.rsplit('.').next().unwrap_or(counter);
     let mut out: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     if let Some(first) = out.get(0..1) {

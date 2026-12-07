@@ -30,6 +30,9 @@ pub(super) enum Item {
     Styled {
         /// The run, its format the text's complete formatting.
         run: Run,
+        /// The inline formula that stands in the run's place, in its
+        /// format (#1020); the run's text is then empty.
+        math: Option<Box<folio_ooxml::omml::Math>>,
         /// The inline element whose character style it takes, as
         /// [`styles::Styles::character`] noted it.
         character: Option<usize>,
@@ -164,6 +167,11 @@ impl<'a> Cx<'a> {
             true => super::templates::export(self, block),
             false => None,
         };
+        // An outline or figure list as a `TOC` field (#108), where no
+        // template, mapping or float writes it otherwise.
+        if own && exported.is_none() && float.is_none() && super::fields::contents(self, block) {
+            return;
+        }
         let item = own && exported.is_none() && super::numbering::is_item(self, block);
         if item {
             self.depth = self.depth.saturating_add(1);
@@ -491,6 +499,8 @@ impl<'a> Cx<'a> {
             }
             _ => {}
         }
+        // What a `TOC \o` field would collect (#108).
+        super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
         let flow = self.flow(Some(at));
         (Some((source, signature, ancestor, Some(flow))), mask)
@@ -568,9 +578,13 @@ impl<'a> Cx<'a> {
             exported: noted.is_some(),
             start: &start,
         };
-        let items = self.runs(&context, &mut format);
+        let mut items = self.runs(&context, &mut format);
         // A list item's paragraph is written, its label all it shows.
         let written = !items.is_empty() || start.numbered;
+        // References as fields, and the bookmarks they name (#108).
+        if written {
+            super::fields::paragraph(self, paragraph, &start, &mut items);
+        }
         // Only a paragraph that is written counts towards its styles.
         let style = match !written {
             false => self.note_paragraph(noted, mask),
@@ -818,9 +832,17 @@ impl<'a> Cx<'a> {
             return;
         }
         if folio_ooxml::omml::fits(&math.formula) {
-            items.push(Item::Inline(Inline::Math(omml(
-                math, None, false, provenance,
-            ))));
+            // In the format of the text around it, as its runs are.
+            let omml = Box::new(omml(math, None, false, provenance));
+            self.styled(
+                items,
+                String::new(),
+                Some(omml),
+                &run,
+                location,
+                context,
+                provenance,
+            );
             return;
         }
         self.warn_once(
@@ -879,7 +901,7 @@ impl<'a> Cx<'a> {
         let numbered = |line: Option<usize>, text: &ecow::EcoString, this: &mut Self| {
             let mut items = vec![
                 Item::Inline(Inline::PositionTab(PositionTab::Center)),
-                Item::Inline(Inline::Math(omml(math, line, true, provenance))),
+                Item::Inline(Inline::Math(omml(math, line, true, provenance).into())),
                 Item::Inline(Inline::PositionTab(PositionTab::End)),
             ];
             let target = folio_core::resolve::Target {
@@ -897,7 +919,7 @@ impl<'a> Cx<'a> {
                     None => {
                         let mut line = omml(math, Some(i), true, provenance);
                         line.paragraph = true;
-                        vec![Item::Inline(Inline::Math(line))]
+                        vec![Item::Inline(Inline::Math(line.into()))]
                     }
                 });
             }
@@ -906,8 +928,9 @@ impl<'a> Cx<'a> {
         } else {
             let mut whole = omml(math, None, true, provenance);
             whole.paragraph = true;
-            paragraphs.push(vec![Item::Inline(Inline::Math(whole))]);
+            paragraphs.push(vec![Item::Inline(Inline::Math(whole.into()))]);
         }
+        let first = self.drafts.len();
         let count = u32::try_from(paragraphs.len()).unwrap_or(u32::MAX);
         for items in paragraphs {
             // Its height on the baseline grid is its box's in Folio's
@@ -928,6 +951,8 @@ impl<'a> Cx<'a> {
                 items,
             });
         }
+        // The bookmarks of the equation and its lines (#108).
+        super::fields::display(self, math.location, first..self.drafts.len());
     }
 
     /// A display's equation number, after the tab that sets it flush
@@ -972,6 +997,22 @@ impl<'a> Cx<'a> {
         context: &RunContext<'_>,
         provenance: ProvenanceId,
     ) {
+        self.styled(items, text, None, run, location, context, provenance);
+    }
+
+    /// Adds a run of text, or a formula in its place, as
+    /// [`Self::styled_run`] does.
+    #[allow(clippy::too_many_arguments)]
+    fn styled(
+        &mut self,
+        items: &mut Vec<Item>,
+        text: String,
+        math: Option<Box<folio_ooxml::omml::Math>>,
+        run: &RunFormat,
+        location: Location,
+        context: &RunContext<'_>,
+        provenance: ProvenanceId,
+    ) {
         let paragraph = context.paragraph;
         let full = styles::complete_run(run, &self.defaults);
         // The inline elements the text is in, innermost first, up to the
@@ -999,7 +1040,9 @@ impl<'a> Cx<'a> {
             .filter_map(|l| self.masks.get(l))
             .fold(context.mask, |m, f| m | f);
         let exported_at = chain.iter().position(|l| self.inline[l].export.is_some());
-        let character = exported_at.map(|i| {
+        // A formula names no character style: a Word template remaps the
+        // styles of text runs only, so it takes the style's look directly.
+        let character = exported_at.filter(|_| math.is_none()).map(|i| {
             let node = &self.inline[&chain[i]];
             let outer = node
                 .parent
@@ -1028,10 +1071,11 @@ impl<'a> Cx<'a> {
             Some(i) => i > 0,
             None => !chain.is_empty(),
         };
-        let otherwise = match !context.exported || unexported {
-            true => DirectReason::NoExportName,
-            false => DirectReason::NoStyleEquivalent,
-        };
+        let otherwise =
+            match (!context.exported || unexported) && !(math.is_some() && exported_at.is_some()) {
+                true => DirectReason::NoExportName,
+                false => DirectReason::NoStyleEquivalent,
+            };
         let element = chain
             .first()
             .map(|l| self.inline[l].name.clone())
@@ -1039,11 +1083,13 @@ impl<'a> Cx<'a> {
             .unwrap_or_default();
         if let Some(Item::Styled {
             run: last,
+            math: None,
             character: c,
             mask: m,
             otherwise: o,
             element: e,
         }) = items.last_mut()
+            && math.is_none()
             && last.format == full
             && last.provenance == provenance
             && *c == character
@@ -1060,6 +1106,7 @@ impl<'a> Cx<'a> {
                 format: full,
                 provenance,
             },
+            math,
             character,
             mask,
             otherwise,
@@ -1139,7 +1186,7 @@ impl<'a> Cx<'a> {
 /// A paragraph does not start or end with spaces, and one that only
 /// spaces are left of is no paragraph.
 fn trim(items: &mut Vec<Item>) {
-    let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
+    let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, math: None, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
     if items.iter().all(blank) {
         items.clear();
         return;
@@ -1393,20 +1440,44 @@ pub(super) fn finish(
                 Item::Table(_) => {}
                 Item::Styled {
                     run,
+                    math,
                     character,
                     mask,
                     otherwise,
                     element,
                 } => {
-                    let (format, reasons) =
+                    let (mut format, reasons) =
                         made.run(&run.format, para_run.as_ref(), character, mask, otherwise);
-                    for (property, reason) in reasons {
+                    // A formula's font, letter slant and position are the
+                    // math's own (Cambria Math, OMML's styles and scripts):
+                    // it neither writes nor reports the text's.
+                    let math_own = ["font", "font-style", "baseline-shift"];
+                    if math.is_some() {
+                        format.font = None;
+                        format.italic = None;
+                        format.vert = None;
+                    }
+                    for (property, reason) in reasons
+                        .into_iter()
+                        .filter(|(p, _)| math.is_none() || !math_own.contains(p))
+                    {
                         cx.direct.push(folio_ooxml::docx::Direct {
                             property: property.to_owned(),
                             element: element.clone(),
                             reason,
                             at: run.provenance,
                         });
+                    }
+                    if let Some(math) = math {
+                        // A formula in the format of the text it stands
+                        // in (#1020).
+                        paragraph
+                            .content
+                            .push(Inline::Math(folio_ooxml::docx::body::MathRun {
+                                math: *math,
+                                format,
+                            }));
+                        continue;
                     }
                     match paragraph.content.last_mut() {
                         Some(Inline::Run(last))
@@ -1651,11 +1722,14 @@ fn anchor_floats(
         draft_of.entry(paragraph).or_insert(draft);
     }
     let floated = |draft: usize| chosen.iter().any(|(f, _)| f.drafts.contains(&draft));
+    // The entries of a table of contents, which Word writes again (#108).
+    let entries = super::fields::entries(cx);
     // A draft that can anchor a float: one that starts a paragraph of the
     // body, not a table's cell.
     let candidate = |draft: usize| {
         !floated(draft)
             && !blocks_of(draft..draft + 1).is_empty()
+            && !entries.contains(&draft)
             && matches!(body.get(block_of[draft]), Some(Block::Paragraph(_)))
     };
     // The page a draft starts on: its paragraph's, or, for one that no

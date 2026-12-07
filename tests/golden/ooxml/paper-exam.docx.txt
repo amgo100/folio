@@ -83,6 +83,8 @@
                 <w:numId w:val="1"/>
               </w:numPr>
             </w:pPr>
+            <w:bookmarkStart w:id="1048576" w:name="q_ball"/>
+            <w:bookmarkEnd w:id="1048576"/>
           </w:p>
         </w:tc>
         <w:tc>
@@ -111,13 +113,13 @@
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">g</m:t>
               </m:r>
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">=9.81 </m:t>
               </m:r>
@@ -126,13 +128,13 @@
                   <m:sty m:val="p"/>
                 </m:rPr>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">m</m:t>
               </m:r>
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve"> </m:t>
               </m:r>
@@ -143,7 +145,7 @@
                       <m:sty m:val="p"/>
                     </m:rPr>
                     <w:rPr>
-                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                     </w:rPr>
                     <m:t xml:space="preserve">s</m:t>
                   </m:r>
@@ -151,7 +153,7 @@
                 <m:sup>
                   <m:r>
                     <w:rPr>
-                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                     </w:rPr>
                     <m:t xml:space="preserve">−2</m:t>
                   </m:r>
@@ -618,7 +620,22 @@
         <w:t xml:space="preserve">In </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Question 1</w:t>
+        <w:t xml:space="preserve">Question </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> REF q_ball \n \h \* MERGEFORMAT </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">, the ball is a particle.</w:t>
@@ -842,6 +859,7 @@
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:updateFields w:val="true"/>
   <w:compat>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>

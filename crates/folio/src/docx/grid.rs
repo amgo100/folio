@@ -413,6 +413,8 @@ fn pictures(paragraph: &Paragraph) -> Option<u32> {
             Inline::Picture(picture) => {
                 Some(u32::try_from(picture.height.max(0) / EMU_PER_TWIP).unwrap_or(MAX_LINE))
             }
+            // A bookmark around them (#108).
+            Inline::Mark(_) => Some(0),
             _ => None,
         })
         .try_fold(0, |tallest: u32, h| h.map(|h| tallest.max(h)))

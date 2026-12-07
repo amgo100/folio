@@ -187,11 +187,22 @@ undocumented_unsafe_blocks = "warn"
 # test build to about 17 GB. The test profile inherits both. For a debugger
 # session with variables, build with `CARGO_PROFILE_DEV_DEBUG=true`, and add
 # `--config 'profile.dev.package."*".debug=true'` to step into dependencies.
+#
+# Dependencies are optimised (`opt-level = 2`), the workspace's own crates
+# not, so that an edit still rebuilds quickly. The tests compile the corpus
+# many times, and unoptimised dependencies (shaping, PDF writing,
+# compression, hashing, salsa) made them three to four times slower: one
+# differential case went from 185 s to 49 s (#1032). Dependencies are
+# rebuilt only when they change. Output does not depend on the optimisation
+# level (SPEC §2.4), which the determinism test checks against its digests.
+# `--config 'profile.dev.package."*".opt-level=0'` steps through them
+# unoptimised.
 [profile.dev]
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+opt-level = 2
 
 # The parser's exhaustive reparse tests run about ten times faster optimised.
 [profile.test.package.folio-syntax]

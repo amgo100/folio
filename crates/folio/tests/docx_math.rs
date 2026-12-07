@@ -91,11 +91,57 @@ fn inline_formulas_are_equations_and_quantities_text() {
     );
     assert!(
         paragraph.contains(
-            r#"<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr><m:t xml:space="preserve">v</m:t></m:r>"#
+            r#"<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:eastAsia="Cambria Math" w:cs="Cambria Math"/></w:rPr><m:t xml:space="preserve">v</m:t></m:r>"#
         ),
         "{paragraph}"
     );
     assert!(!paragraph.contains("<w:i/>"), "{paragraph}");
+}
+
+#[test]
+fn inline_formulas_take_the_format_of_their_text() {
+    // A formula in coloured, larger, bold text has that colour, size and
+    // weight on its runs, beside the math font, as the text's runs have
+    // (#1020); its letters stay as OMML sets them, not italic by the text.
+    let world = world(
+        "$warn: #c00000;\n",
+        "Plain $x$, then #styled(color: tok.warn, font-size: 14pt, font-weight: 700, \
+         font-style: \"italic\")[so $v = u + a t$ holds].\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraph = paragraphs(&document)[0];
+    let runs: Vec<&str> = paragraph
+        .split("<m:r>")
+        .skip(1)
+        .map(|r| &r[..r.find("</m:r>").unwrap()])
+        .collect();
+    let text = |run: &str| run[run.find("<m:t").unwrap()..].to_owned();
+    let plain = runs
+        .iter()
+        .find(|r| text(r).contains(">x<"))
+        .expect(paragraph);
+    assert!(!plain.contains("<w:color"), "{plain}");
+    assert!(!plain.contains("<w:sz "), "{plain}");
+    let styled = runs
+        .iter()
+        .find(|r| text(r).contains(">v<"))
+        .expect(paragraph);
+    assert!(
+        styled.contains(
+            r#"<w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:eastAsia="Cambria Math" w:cs="Cambria Math"/><w:b/><w:bCs/><w:color w:val="C00000"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>"#
+        ),
+        "{styled}"
+    );
+    assert!(!styled.contains("<w:i/>"), "{styled}");
+    // Every run of the formula has it.
+    let formula = &paragraph[paragraph.rfind("<m:oMath ").unwrap()..];
+    let formula = &formula[..formula.find("</m:oMath>").unwrap()];
+    assert_eq!(
+        formula.matches("<m:r>").count(),
+        formula.matches(r#"<w:color w:val="C00000"/>"#).count(),
+        "{formula}"
+    );
 }
 
 #[test]
@@ -135,6 +181,9 @@ fn numbered_displays_set_their_number_flush_right() {
     );
     let (document, _, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
+    // The bookmarks of the lines' labels, around their numbers (#108),
+    // are another test's.
+    let document = without_bookmarks(&document);
     let paragraphs = paragraphs(&document);
     // The whole display numbered: centred by one tab, its number after
     // another, at the end of the line.
@@ -238,5 +287,45 @@ fn lines_numbered_on_their_own_leave_the_others_centred() {
         paragraphs[2].starts_with("<m:oMathPara "),
         "{}",
         paragraphs[2]
+    );
+}
+
+/// The document without its bookmarks' starts and ends.
+fn without_bookmarks(document: &str) -> String {
+    let mut out = String::new();
+    let mut rest = document;
+    while let Some(at) = rest.find("<w:bookmark") {
+        out.push_str(&rest[..at]);
+        let end = rest[at..].find("/>").expect("a bookmark mark is empty");
+        rest = &rest[at + end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[test]
+fn formulas_in_character_styles_take_their_look_directly() {
+    // A formula in an inline element with an export name takes what the
+    // character style gives its text as direct formatting, without naming
+    // the style, whose id a Word template may change (#1020).
+    let world = world(
+        "strong { export-name: \"Key Term\"; color: #c00000; }\n",
+        "A *force $F = m a$ acts*.\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraph = paragraphs(&document)[0];
+    assert!(
+        paragraph.contains(r#"<w:rStyle w:val="KeyTerm"/>"#),
+        "{paragraph}"
+    );
+    let start = paragraph.find("<m:oMath ").expect(paragraph);
+    let formula = &paragraph[start..paragraph.find("</m:oMath>").unwrap()];
+    assert!(!formula.contains("<w:rStyle"), "{formula}");
+    assert!(formula.contains("<w:b/>"), "{formula}");
+    assert_eq!(
+        formula.matches("<m:r>").count(),
+        formula.matches(r#"<w:color w:val="C00000"/>"#).count(),
+        "{formula}"
     );
 }

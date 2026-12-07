@@ -265,6 +265,7 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut Provenanc
                         field.provenance,
                     );
                 }
+                Inline::Mark(mark) => super::fields::write_mark(&mut w, mark),
                 // Furniture is text and fields: a picture would need the
                 // part's own relationships.
                 Inline::Math(math) => {
