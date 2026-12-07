@@ -426,8 +426,8 @@ pub fn rust_of_component_sheets(sheets: &[SheetRules], props: &Properties) -> St
     out.push_str(
         "// The default stylesheets of the first-party components, compiled:\n\
          // written by the test `component_rules` of `folio-core` (see `base.rs`),\n\
-         // not by hand. `FOLIO_BLESS=1 cargo test -p folio-core --test\n\
-         // component_rules` writes it again.\n\n\
+         // not by hand. `FOLIO_BLESS=1 cargo test -p folio-core --test it\n\
+         // component_rules::` writes it again.\n\n\
          #![allow(clippy::all)]\n\n\
          use super::*;\n\n",
     );

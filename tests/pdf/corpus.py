@@ -48,7 +48,8 @@ MATH_END = "\ufdd1"  # and where it ends
 def build(out):
     env = dict(os.environ, FOLIO_PDF_OUT=out)
     subprocess.run(
-        ["cargo", "test", "-p", "folio", "--test", "pdf", "--locked", "--quiet"],
+        ["cargo", "test", "-p", "folio", "--test", "it", "--locked", "--quiet",
+         "pdf::"],
         cwd=ROOT, env=env, check=True)
 
 

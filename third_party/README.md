@@ -180,10 +180,10 @@ check):
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
 cargo test -p folio-pdf --test it colour:: --no-run --target aarch64-unknown-linux-gnu
 QEMU_LD_PREFIX=/usr/aarch64-linux-gnu qemu-aarch64 \
-    target/aarch64-unknown-linux-gnu/debug/deps/colour-<hash>
+    target/aarch64-unknown-linux-gnu/debug/deps/it-<hash> colour::
 cargo test -p folio-pdf --test it colour:: --no-run
 for cpu in qemu64 Nehalem Haswell; do
-    qemu-x86_64 -cpu $cpu target/debug/deps/colour-<hash>
+    qemu-x86_64 -cpu $cpu target/debug/deps/it-<hash> colour::
 done
 ```
 

@@ -42,7 +42,8 @@ A proptest's `<name>.proptest-regressions` file sits beside its module in
 
 These stay executables of their own, each for the reason its crate's
 `tests/it/main.rs` gives: `folio`'s `determinism` and `cancellation`,
-`folio-core`'s `memory` and `folio-text`'s `shaping_thread`. Crates with
+`folio-cli`'s `toolchain`, `folio-core`'s `memory` and `folio-text`'s
+`shaping_thread`. Crates with
 one test file (`folio-lsp`, `folio-preview`, `folio-release`) keep it as
 it is.
 
@@ -89,8 +90,9 @@ sets) runs them as before:
 | `cargo test -p folio --test determinism` | One child process with the varied threads, time zone, locale, `SOURCE_DATE_EPOCH`, working directory and hash seeds builds every build of each project in parallel on one world, once; its outputs are compared with `digests.txt`. | Two child processes, at the same time: each build in a fresh world, one thread, in reverse order; and every build of a project in parallel on one world after an edit and its revert, with the varied environment. Their outputs and diagnostics are compared byte for byte, then with `digests.txt`. |
 | `cargo test -p folio-testkit --test it differential::` | 4 random sequences of edits, side by side. | 12 sequences. `FOLIO_DIFFERENTIAL_CASES` overrides both. |
 
-Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p <crate>
---test <name>`.
+Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p folio
+--test determinism` or `FOLIO_TEST_FULL=1 cargo test -p folio-testkit
+--test it differential::`.
 
 A schedule is up to the machine that runs it, for example a `cron` entry
 that runs `scripts/fuzz.sh 600` and `scripts/bench.sh --wall` and mails
