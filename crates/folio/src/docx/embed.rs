@@ -10,7 +10,8 @@
 //! of its own weight and style, and where two share one, the face nearer
 //! the slot's weight is embedded with the characters of both.
 //!
-//! Text beside the body's paragraphs, such as headers and footers, is set
+//! Text beside the body's paragraphs, such as headers and footers, and
+//! the runs of a deck that a step restyles or emphasises (#1038), is set
 //! in the face its family has for its weight and style. Every subset has
 //! the digits, since Office computes the numbers of fields itself.
 //!
@@ -81,14 +82,18 @@ fn slot(style: OfficeStyle) -> FaceSlot {
     }
 }
 
-/// Text the file holds beside the body's paragraphs, such as that of
-/// headers and footers: its family, whether it is bold and italic, and
-/// the text.
+/// Text the file holds that the text stage did not set as it is written:
+/// that of headers and footers beside the body's paragraphs, and a deck's
+/// runs that a step restyles or emphasises (#1038). Its family, whether
+/// it is bold and italic, the text, and where it comes from, if known.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Extra {
     pub family: String,
     pub bold: bool,
     pub italic: bool,
     pub text: String,
+    /// Where a face it needs is reported; the document's root if `None`.
+    pub span: Option<Span>,
 }
 
 /// The text of a Word document's headers and footers, by the family its
@@ -116,6 +121,7 @@ pub(crate) fn furniture(docx: &folio_ooxml::docx::Docx) -> Vec<Extra> {
                         bold: format.bold == Some(true),
                         italic: format.italic == Some(true),
                         text: text.clone(),
+                        span: None,
                     });
                 }
             }
@@ -143,12 +149,15 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Ve
 /// them: those of the build's document but what it only measures (a deck
 /// writes no footnotes), and of the
 /// slides of the samples of its live regions (SPEC §10.6), which the deck
-/// writes after their slides from builds of their own. A sample's deck
-/// is made only for its slides, and has no fonts.
+/// writes after their slides from builds of their own, and `stepped`,
+/// the runs its steps set in another family, weight or style, as `:step`
+/// rules and alerts do (#1038). A sample's deck is made only for its
+/// slides, and has no fonts.
 pub(crate) fn deck_fonts(
     db: &dyn Db,
     build: Build<'_>,
     slides: &folio_core::pipeline::slides::Slides,
+    stepped: &[Extra],
 ) -> Vec<OfficeFont> {
     if build.sample(db).is_some() {
         return Vec::new();
@@ -172,6 +181,9 @@ pub(crate) fn deck_fonts(
     }
     for (sample, blocks) in &samples {
         gathered.build(db, build.with_sample(db, *sample), Scope::Blocks(blocks));
+    }
+    for extra in stepped {
+        gathered.extra(extra);
     }
     gathered.finish(db, build)
 }
@@ -307,9 +319,11 @@ impl<'a> Gathered<'a> {
         let family = &mut self.families[index];
         match family.faces.iter_mut().find(|(f, ..)| *f == face) {
             Some((_, set, _)) => set.extend(extra.text.chars()),
-            None => family
-                .faces
-                .push((face, extra.text.chars().collect(), self.root)),
+            None => family.faces.push((
+                face,
+                extra.text.chars().collect(),
+                extra.span.unwrap_or(self.root),
+            )),
         }
     }
 
