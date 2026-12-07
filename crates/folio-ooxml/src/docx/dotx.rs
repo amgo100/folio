@@ -1515,10 +1515,17 @@ fn scan_numbering(bytes: &[u8]) -> Option<NumberingScan> {
 /// The template's numbering with the document's lists and instances put
 /// in after its own.
 fn splice_numbering(bytes: &[u8], scan: &NumberingScan, own: &Numbering) -> Vec<u8> {
+    if own.is_empty() {
+        return bytes.to_vec();
+    }
     let write = |f: &dyn Fn(&mut XmlWriter)| {
         let mut w = XmlWriter::new();
         f(&mut w);
         let mut out = w.finish();
+        // A fragment, without the declaration that starts a part.
+        if let Some(end) = out.windows(3).position(|w| w == b"?>\n") {
+            out.drain(..end + 3);
+        }
         // Bind the prefix on each element where the root does not.
         if !scan.prefixed {
             let text = String::from_utf8(out).unwrap_or_default();
@@ -1893,5 +1900,41 @@ mod tests {
     fn colours_read() {
         assert_eq!(rgb("1F5FA8"), Some(Rgb(0x1f, 0x5f, 0xa8)));
         assert_eq!(rgb("auto"), None);
+    }
+
+    #[test]
+    fn folios_lists_follow_the_templates_under_fresh_ids() {
+        use crate::docx::{AbstractList, Instance, Level, NumFormat, Suffix};
+        let template = br#"<?xml version="1.0"?><w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="3"><w:lvl w:ilvl="0"/></w:abstractNum><w:num w:numId="7"><w:abstractNumId w:val="3"/></w:num></w:numbering>"#;
+        let scan = scan_numbering(template).unwrap();
+        assert_eq!((scan.max_list, scan.max_instance), (Some(3), Some(7)));
+        let mut own = Numbering {
+            lists: vec![AbstractList {
+                id: 0,
+                name: String::new(),
+                levels: vec![Level {
+                    format: NumFormat::Decimal,
+                    text: "%1".into(),
+                    start: 1,
+                    style: None,
+                    suffix: Suffix::Tab,
+                    indent: None,
+                    run: RunFormat::default(),
+                }],
+            }],
+            instances: vec![Instance {
+                id: 1,
+                list: 0,
+                starts: vec![],
+            }],
+        };
+        own.shift(4, 7);
+        let out = String::from_utf8(splice_numbering(template, &scan, &own)).unwrap();
+        assert_eq!(out.matches("<?xml").count(), 1, "{out}");
+        let lists = out.find(r#"w:abstractNumId="4""#).unwrap();
+        let first_num = out.find("<w:num ").unwrap();
+        let ours = out.find(r#"<w:num w:numId="8"><w:abstractNumId w:val="4"/>"#).unwrap();
+        assert!(lists < first_num && first_num < ours, "{out}");
+        assert!(out.ends_with("</w:num></w:numbering>"), "{out}");
     }
 }

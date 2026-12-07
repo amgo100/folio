@@ -11,6 +11,7 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml" PartName="/word/numbering.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -56,28 +57,40 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">• Use a black pen.</w:t>
+        <w:t xml:space="preserve">Use a black pen.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal3"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">• Show your working in every calculation.</w:t>
+        <w:t xml:space="preserve">Show your working in every calculation.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal4"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">• Give numerical answers to an appropriate number of significant figures.</w:t>
+        <w:t xml:space="preserve">Give numerical answers to an appropriate number of significant figures.</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -91,37 +104,53 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="2"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">1. A ball is thrown vertically upwards at 12 m/s from the edge of a cliff 30 m high. Calculate the time it takes to reach the sea below, and its speed just before it does.</w:t>
+        <w:t xml:space="preserve">A ball is thrown vertically upwards at 12 m/s from the edge of a cliff 30 m high. Calculate the time it takes to reach the sea below, and its speed just before it does.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="2"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">2. A trolley of mass 2.0 kg is pushed along a smooth horizontal track by a constant force. Its speed doubles from 1.5 m/s to 3.0 m/s in 4.0 s. Find the force on it and the work done.</w:t>
+        <w:t xml:space="preserve">A trolley of mass 2.0 kg is pushed along a smooth horizontal track by a constant force. Its speed doubles from 1.5 m/s to 3.0 m/s in 4.0 s. Find the force on it and the work done.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="2"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">3. State Newton’s third law of motion, and explain why the forces in a pair never cancel each other.</w:t>
+        <w:t xml:space="preserve">State Newton’s third law of motion, and explain why the forces in a pair never cancel each other.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="2"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">4. A car of mass 1200 kg rounds a bend of radius 50 m at a constant speed of 15 m/s. Calculate the resultant force on the car and state its direction.</w:t>
+        <w:t xml:space="preserve">A car of mass 1200 kg rounds a bend of radius 50 m at a constant speed of 15 m/s. Calculate the resultant force on the car and state its direction.</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -214,6 +243,7 @@
   <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="numbering.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -449,3 +479,33 @@
     </a:fmtScheme>
   </a:themeElements>
 </a:theme>
+== word/numbering.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="0">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Bulleted list"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="bullet"/>
+      <w:lvlText w:val="•"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:abstractNum w:abstractNumId="1">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Numbered list"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="decimal"/>
+      <w:lvlText w:val="%1."/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:num w:numId="1">
+    <w:abstractNumId w:val="0"/>
+  </w:num>
+  <w:num w:numId="2">
+    <w:abstractNumId w:val="1"/>
+  </w:num>
+</w:numbering>

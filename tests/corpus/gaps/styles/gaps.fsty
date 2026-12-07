@@ -1,0 +1,9 @@
+// The mark scheme's own content is left out of the paper (SPEC §6.2);
+// numbers stay those of the mark scheme (§6.1).
+heading { numbering: "1."; }
+figure { numbering: "1"; placement: here; }
+.scheme { display: none; }
+
+@variant markscheme {
+  .scheme { display: auto; }
+}

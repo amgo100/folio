@@ -11,6 +11,7 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml" PartName="/word/numbering.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -70,7 +71,7 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId4"/>
+                    <a:blip r:embed="rId5"/>
                     <a:stretch>
                       <a:fillRect/>
                     </a:stretch>
@@ -96,7 +97,25 @@
         <w:pStyle w:val="Normal3"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">Figure 1: A displacement–distance graph</w:t>
+        <w:t xml:space="preserve">Figure </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">: A displacement–distance graph</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -137,10 +156,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId5">
+                    <a:blip r:embed="rId6">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId6"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -169,7 +188,25 @@
         <w:pStyle w:val="Normal3"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">Figure 2: A series circuit</w:t>
+        <w:t xml:space="preserve">Figure </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">2</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">: A series circuit</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -277,10 +314,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId7">
+                                          <a:blip r:embed="rId8">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId9"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -309,7 +346,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 3: Forces on a ramp</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 3 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">3</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: Forces on a ramp</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>
@@ -382,10 +437,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId9">
+                                          <a:blip r:embed="rId10">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId11"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -414,7 +469,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 4: A label in a colour font</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 4 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">4</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: A label in a colour font</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>
@@ -470,10 +543,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId11">
+                    <a:blip r:embed="rId12">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId12"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId13"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -516,10 +589,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId13">
+                    <a:blip r:embed="rId14">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId14"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId15"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -554,46 +627,66 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal4"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">(a) Find the brightest band of the spectrum.</w:t>
+        <w:t xml:space="preserve">Find the brightest band of the spectrum.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">(b) Read its colour from the swatches:</w:t>
+        <w:t xml:space="preserve">Read its colour from the swatches:</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal4"/>
-        <w:ind w:left="720"/>
+        <w:numPr>
+          <w:ilvl w:val="1"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="720"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">(i) match the band against each swatch in turn;</w:t>
+        <w:t xml:space="preserve">match the band against each swatch in turn;</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
-        <w:ind w:left="720"/>
+        <w:numPr>
+          <w:ilvl w:val="1"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="720"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">(ii) note the swatch that matches it best.</w:t>
+        <w:t xml:space="preserve">note the swatch that matches it best.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">(c) Record the colour in the table.</w:t>
+        <w:t xml:space="preserve">Record the colour in the table.</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -654,10 +747,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId15">
+                                          <a:blip r:embed="rId16">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId16"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId17"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -686,7 +779,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 5: The field between two charges</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 5 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">5</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: The field between two charges</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>
@@ -759,10 +870,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId17">
+                                          <a:blip r:embed="rId18">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId18"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId19"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -791,7 +902,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 6: Colour swatches and blends</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 6 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">6</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: Colour swatches and blends</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>
@@ -899,7 +1028,7 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId19"/>
+                                          <a:blip r:embed="rId20"/>
                                           <a:stretch>
                                             <a:fillRect/>
                                           </a:stretch>
@@ -925,7 +1054,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 7: A photograph</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 7 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">7</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: A photograph</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>
@@ -998,10 +1145,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId20">
+                                          <a:blip r:embed="rId21">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId21"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId22"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -1030,7 +1177,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 8: A photograph turned</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 8 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">8</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: A photograph turned</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>
@@ -1103,10 +1268,10 @@
                                           <pic:cNvPicPr/>
                                         </pic:nvPicPr>
                                         <pic:blipFill>
-                                          <a:blip r:embed="rId22">
+                                          <a:blip r:embed="rId23">
                                             <a:extLst>
                                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId23"/>
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId24"/>
                                               </a:ext>
                                             </a:extLst>
                                           </a:blip>
@@ -1135,7 +1300,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 9: A photograph in a frame</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 9 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">9</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: A photograph in a frame</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>
@@ -1164,26 +1347,27 @@
   <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
-  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId5" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId6" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId7" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId8" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId9" Target="media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId10" Target="media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId11" Target="media/image5.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId12" Target="media/image5.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId13" Target="media/image6.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId14" Target="media/image6.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId15" Target="media/image7.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId16" Target="media/image7.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId17" Target="media/image8.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId18" Target="media/image8.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId19" Target="media/image9.jpeg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId20" Target="media/image10.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId21" Target="media/image10.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId22" Target="media/image11.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId23" Target="media/image11.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId4" Target="numbering.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"/>
+  <Relationship Id="rId5" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId9" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId10" Target="media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId11" Target="media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId12" Target="media/image5.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId13" Target="media/image5.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId14" Target="media/image6.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId15" Target="media/image6.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId16" Target="media/image7.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId17" Target="media/image7.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId18" Target="media/image8.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId19" Target="media/image8.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId20" Target="media/image9.jpeg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId21" Target="media/image10.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId22" Target="media/image10.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId23" Target="media/image11.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId24" Target="media/image11.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1427,6 +1611,29 @@
     </a:fmtScheme>
   </a:themeElements>
 </a:theme>
+== word/numbering.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="0">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Numbered list"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="lowerLetter"/>
+      <w:lvlText w:val="(%1)"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+    <w:lvl w:ilvl="1">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="lowerRoman"/>
+      <w:lvlText w:val="(%2)"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:num w:numId="1">
+    <w:abstractNumId w:val="0"/>
+  </w:num>
+</w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 1217 bytes, sha256 5f39f03fb323917db0e1c18b82c599301234c18268e0c5795e812134f92e3ce0
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)

@@ -838,8 +838,16 @@ pub(super) fn finish(
         let mut taken: Vec<String> = Vec::new();
         for key in keys {
             let uses = &by_level[&key];
-            let style = uses[0];
-            if uses.iter().any(|s| *s != style) || taken.iter().any(|t| t == style) {
+            // The style the others are based on: a main style and its
+            // variants (`Heading 1`, `Heading 1 2`).
+            let Some(style) = uses
+                .iter()
+                .copied()
+                .find(|main| uses.iter().all(|s| based_on(styles, s, main)))
+            else {
+                continue;
+            };
+            if taken.iter().any(|t| t == style) {
                 continue;
             }
             // Every paragraph in the style, or one based on it, is an item
