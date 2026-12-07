@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use folio::{Diagnostic, Severity, Target, World};
 
-const FORM_CYCLE: &[u8] = include_bytes!("../../folio-core/tests/untrusted/form-cycle.pdf");
+const FORM_CYCLE: &[u8] = include_bytes!("../../../folio-core/tests/untrusted/form-cycle.pdf");
 const FORM_CYCLE_ONCE: &[u8] =
-    include_bytes!("../../folio-core/tests/untrusted/form-cycle-once.pdf");
+    include_bytes!("../../../folio-core/tests/untrusted/form-cycle-once.pdf");
 
 /// How long one check or build of a hostile figure may take. The cases
 /// take under a second in a debug build, but for the forms that draw each
@@ -397,7 +397,7 @@ fn a_large_image_drawn_over_and_over() {
 #[test]
 fn a_figure_whose_table_is_repaired_is_embedded() {
     // The fuzz input: a flag byte, then the file.
-    let input = include_bytes!("../../../fuzz/regressions/image/calgray-broken-dictionary");
+    let input = include_bytes!("../../../../fuzz/regressions/image/calgray-broken-dictionary");
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\n";
     let mut world = World::new(manifest).unwrap();

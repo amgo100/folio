@@ -440,7 +440,7 @@ fn formulas_in_titles_read_numbers_in_the_lists_language() {
 /// the image.
 #[test]
 fn images_in_titles_show_their_alt_text() {
-    let png: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/wave.png");
+    let png: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/wave.png");
     let mut world = world(
         false,
         "#list-of(figure)\n\n\
@@ -582,7 +582,7 @@ fn a_body_of_paragraphs_gives_its_first() {
 /// where its block was passed over because it showed nothing.
 #[test]
 fn images_without_alt_warn_only_for_listed_entries() {
-    let png: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/wave.png");
+    let png: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/wave.png");
     let warnings = |text: &str| {
         let mut world = world(false, text);
         world.set_file("wave.png", png.to_vec()).unwrap();

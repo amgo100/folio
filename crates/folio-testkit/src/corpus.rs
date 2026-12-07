@@ -5,9 +5,9 @@
 //! directory (`fonts/`), which its worlds take as the loader does.
 //!
 //! Every build of every project is checked by the layout golden files
-//! (`tests/golden.rs` of this crate), krilla's PDF/UA-1 validator
-//! (`folio`'s `tests/pdf.rs`), the determinism check (`folio`'s
-//! `tests/determinism.rs`) and the command line (`folio-cli`'s `tests/cli.rs`).
+//! (`tests/it/golden.rs` of this crate), krilla's PDF/UA-1 validator
+//! (`folio`'s `tests/it/pdf.rs`), the determinism check (`folio`'s
+//! `tests/determinism.rs`) and the command line (`folio-cli`'s `tests/it/cli.rs`).
 //! A new document that exercises a feature goes here, and its golden files
 //! are written with `scripts/bless.sh`.
 

@@ -77,6 +77,10 @@ pub(crate) struct Made {
     /// counts as shown where it is a shown node's text (SPEC §6.4), as it
     /// does a PDF's glyphs. A piece with no text ends a paragraph.
     pub pieces: Vec<Piece>,
+    /// The text of the runs that a step sets in another family, weight or
+    /// style than the text stage did, by a `:step` rule or an alert's
+    /// emphasis, with what it is set in: the faces it needs (#1038).
+    pub stepped: Vec<crate::docx::embed::Extra>,
 }
 
 /// A piece of a run's text and where it comes from ([`Made::pieces`]).
@@ -145,6 +149,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         owners: None,
         away: Vec::new(),
         pieces: Vec::new(),
+        stepped: Vec::new(),
         opened: HashMap::new(),
         enclosing: Vec::new(),
         title_part: None,
@@ -652,6 +657,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             provenance: &mut cx.provenance,
             exported: &mut cx.render.exported,
             pieces: &mut cx.pieces,
+            stepped: &mut cx.stepped,
         },
     );
     // The overflow check of live regions (SPEC §10.6).
@@ -682,12 +688,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             },
             footer,
             template: template.map(|(_, read)| read),
-            fonts: crate::docx::embed::deck_fonts(db, build, &slides),
+            fonts: crate::docx::embed::deck_fonts(db, build, &slides, &cx.stepped),
         },
         provenance: cx.provenance,
         groups,
         exported: cx.render.exported,
         pieces: cx.pieces,
+        stepped: cx.stepped,
     };
     // Colours of the slots the stylesheets map are the slots themselves,
     // so that a theme change in PowerPoint restyles them (SPEC §11.2).
@@ -1747,6 +1754,8 @@ struct Cx<'a> {
     away: Vec<Location>,
     /// The text of the runs made, piece by piece ([`Made::pieces`]).
     pieces: Vec<Piece>,
+    /// The text of runs a step restyles ([`Made::stepped`]).
+    stepped: Vec<crate::docx::embed::Extra>,
     /// The block each inline picture placed with the free content is in,
     /// and the block around that.
     opened: HashMap<Location, [Option<Location>; 2]>,
@@ -2042,6 +2051,73 @@ impl<'a> Cx<'a> {
             exact: false,
             text: text.into(),
         });
+    }
+
+    /// The family a run in `style` is written in, where Folio knows it:
+    /// the master's title font for a template's part set as the title, the
+    /// template's own where the run names no font of its own on a
+    /// template, else the run's font or the one it takes from `base`.
+    fn written_family(
+        &self,
+        style: &TextStyle,
+        base: &TextStyle,
+        fonts: &ThemeFonts,
+    ) -> Option<String> {
+        match &self.title_font {
+            Some(family) => family.clone(),
+            None if self.on_template && diff(style, base).font.is_none() => None,
+            None => fonts.family(merge(style, base).font.as_ref()),
+        }
+    }
+
+    /// Notes a run of `text` that a step sets in `style` where the text
+    /// stage set it in `plain`, which needs a face the text stage did not
+    /// set it in: another family, or bold or italic where it was not
+    /// ([`Made::stepped`]). Runs of the same family, weight and style
+    /// share one entry.
+    fn stepped(
+        &mut self,
+        style: &TextStyle,
+        plain: &TextStyle,
+        base: &TextStyle,
+        text: &str,
+        at: Span,
+        fonts: &ThemeFonts,
+    ) {
+        let bold = merge(style, base).bold == Some(true);
+        let italic = merge(style, base).italic == Some(true);
+        // A title part's run is written in the master's title font,
+        // whatever font a step gives it.
+        let font = self.title_font.is_none() && style.font != plain.font;
+        if !font
+            && bold == (merge(plain, base).bold == Some(true))
+            && italic == (merge(plain, base).italic == Some(true))
+        {
+            return;
+        }
+        let Some(family) = self.written_family(style, base, fonts) else {
+            return;
+        };
+        match self
+            .stepped
+            .iter_mut()
+            .find(|e| e.family == family && e.bold == bold && e.italic == italic)
+        {
+            Some(extra) => {
+                for c in text.chars() {
+                    if !extra.text.contains(c) {
+                        extra.text.push(c);
+                    }
+                }
+            }
+            None => self.stepped.push(crate::docx::embed::Extra {
+                family,
+                bold,
+                italic,
+                text: text.to_owned(),
+                span: Some(at),
+            }),
+        }
     }
 
     /// What the step being written shows of the element at `location`:
@@ -3043,21 +3119,11 @@ impl<'a> Cx<'a> {
                             // value) is text, as it reads, upright and
                             // without a warning (D-969-1).
                             if let Some(quantity) = lone_quantity(&math.formula) {
-                                let mut style = fonts.refer(&run_style(self.props, &style.style));
+                                let plain = fonts.refer(&run_style(self.props, &style.style));
+                                let mut style = plain.clone();
                                 shown.apply(&mut style);
-                                // The face the run is set in: its own
-                                // font, or the one it takes from `base`,
-                                // which on a template is the template's.
                                 let set = merge(&style, base);
-                                let family = match &self.title_font {
-                                    Some(family) => family.clone(),
-                                    None if self.on_template
-                                        && diff(&style, base).font.is_none() =>
-                                    {
-                                        None
-                                    }
-                                    None => fonts.family(set.font.as_ref()),
-                                };
+                                let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
                                     quantity,
                                     &math.settings.number,
@@ -3065,6 +3131,9 @@ impl<'a> Cx<'a> {
                                     &set,
                                 );
                                 let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
+                                if self.step.is_some() {
+                                    self.stepped(&style, &plain, base, &text, math.span, fonts);
+                                }
                                 self.piece(math.span, math.location, &text);
                                 for (text, raised) in pieces {
                                     let mut style = style.clone();
@@ -3212,8 +3281,18 @@ impl<'a> Cx<'a> {
                             .as_ref()
                             .and_then(|step| step.restyled.get(&location))
                             .unwrap_or(&style.style);
+                        // As the text stage set it, where a step may
+                        // set it otherwise.
+                        let plain = self
+                            .step
+                            .is_some()
+                            .then(|| fonts.refer(&run_style(self.props, &style.style)));
                         let mut style = fonts.refer(&run_style(self.props, computed));
                         shown.apply(&mut style);
+                        if let Some(plain) = plain {
+                            let at = source.map_or(paragraph.span, |s| s.span);
+                            self.stepped(&style, &plain, base, &piece, at, fonts);
+                        }
                         push_run_after(
                             &mut runs,
                             DeckRun {
@@ -3891,6 +3970,21 @@ struct Render<'a> {
     outlines: folio_render::Outlines,
     /// The boxes exported as pictures ([`Made::exported`]).
     exported: Vec<Fragment>,
+    /// The pictures exported so far, by box and description: the slides
+    /// of a slide's steps show the same boxes, each exported once
+    /// (SPEC §9.4).
+    memo: HashMap<Fragment, Exports>,
+}
+
+/// A box exported with each description it was asked for, or `None`
+/// where it cannot be.
+type Exports = Vec<(Option<String>, Option<Image>)>;
+
+#[cfg(test)]
+thread_local! {
+    /// How many boxes [`Render::svg_of`] has exported on this thread, for
+    /// the tests.
+    static EXPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl<'a> Render<'a> {
@@ -3904,27 +3998,47 @@ impl<'a> Render<'a> {
             svg: OnceCell::new(),
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
+            memo: HashMap::new(),
         }
     }
 
     /// Exports a box, with its description.
     fn export(&mut self, fragment: &Fragment, alt: &str) -> Option<Image> {
+        let image = self.svg_of(fragment, Some(alt))?;
+        self.exported.push(fragment.clone());
+        Some(image)
+    }
+
+    /// A box as an SVG drawing with a PNG fallback, and its description,
+    /// exported the first time it is asked for: the export is a pure
+    /// function of the box, the fonts and the options (SPEC §9.4).
+    fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
+        if let Some(images) = self.memo.get(fragment)
+            && let Some((_, image)) = images.iter().find(|(a, _)| a.as_deref() == alt)
+        {
+            return image.clone();
+        }
+        #[cfg(test)]
+        EXPORTS.with(|n| n.set(n.get() + 1));
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
         let exported = folio_render::export(
             fragment,
-            Some(alt),
+            alt,
             &RenderFonts(&*self),
             &mut outlines,
             &folio_render::ExportOptions::default(),
         );
         self.outlines = outlines;
-        let exported = exported.ok()?;
-        self.exported.push(fragment.clone());
-        Some(Image::Svg {
+        let image = exported.ok().map(|exported| Image::Svg {
             svg: exported.svg,
             fallback: exported.png,
-        })
+        });
+        self.memo
+            .entry(fragment.clone())
+            .or_default()
+            .push((alt.map(str::to_owned), image.clone()));
+        image
     }
 
     /// An image PowerPoint does not read as it is (WebP, GIF, SVG, PDF, or
@@ -3941,20 +4055,7 @@ impl<'a> Render<'a> {
             Point::zero(),
             FragmentItem::Image(ImageBox::new(size, image.clone(), Location::DETACHED)),
         ));
-        let mut outlines = std::mem::take(&mut self.outlines);
-        let exported = folio_render::export(
-            &fragment,
-            None,
-            &RenderFonts(&*self),
-            &mut outlines,
-            &folio_render::ExportOptions::default(),
-        );
-        self.outlines = outlines;
-        let exported = exported.ok()?;
-        Some(Image::Svg {
-            svg: exported.svg,
-            fallback: exported.png,
-        })
+        self.svg_of(&fragment, None)
     }
 }
 
@@ -4010,6 +4111,7 @@ mod samples {
         pub provenance: &'a mut Vec<(Span, Location)>,
         pub exported: &'a mut Vec<folio_component::Fragment>,
         pub pieces: &'a mut Vec<super::Piece>,
+        pub stepped: &'a mut Vec<crate::docx::embed::Extra>,
     }
 
     /// `fitted` with the sample slides of each of `slides` after the
@@ -4073,6 +4175,7 @@ mod samples {
                 joined.provenance.extend(made.provenance.iter().copied());
                 joined.exported.extend(made.exported.iter().cloned());
                 joined.pieces.extend(made.pieces.iter().cloned());
+                joined.stepped.extend(made.stepped.iter().cloned());
             }
             regrouped.push((group, start..out.len(), steps));
         }
@@ -4136,5 +4239,38 @@ mod samples {
         for s in &mut slide.shapes {
             shape(s, offset);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Target, World};
+
+    #[test]
+    fn the_slides_of_a_slides_steps_export_each_picture_once() {
+        let mut world = World::new(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+             compiler = \"0.0.0\"\nlang = \"en\"\n\n\
+             [variants.deck]\ntargets = [\"pptx\"]\n",
+        )
+        .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "#slide[\n= Motion\n\n$ v = u + a t $\n\n\
+                 First. #pause Second. #pause Third.\n]\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let variant = folio_component::Name::new("deck").unwrap();
+        let build = Build::new(db, world.project(), Target::Pptx, Some(variant));
+        EXPORTS.with(|n| n.set(0));
+        let made = crate::pipeline::pptx_made(db, build).as_ref().unwrap();
+        // The formula is on each of the slide's three step slides, and
+        // exported for the first.
+        assert_eq!(made.deck.slides.len(), 3);
+        assert_eq!(made.exported.len(), 3);
+        assert_eq!(EXPORTS.with(|n| n.get()), 1);
     }
 }

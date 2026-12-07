@@ -5,10 +5,10 @@
 //! origin, in the blocks that apply to it. The list of components here is
 //! the first-party one (`folio::WorldBuilder::first_party`); the test
 //! `first_party_sheets_are_precompiled` of `folio` checks that they agree.
-//! `FOLIO_BLESS=1 cargo test -p folio-core --test component_rules` writes
+//! `FOLIO_BLESS=1 cargo test -p folio-core --test it component_rules::` writes
 //! `component_rules.rs` again after a sheet changes.
 
-mod support;
+use crate::support;
 
 use std::path::Path;
 
@@ -83,7 +83,7 @@ fn component_rules_are_compiled_from_the_sheets() {
         std::fs::read_to_string(&file).unwrap(),
         code,
         "component_rules.rs is out of date: run \
-         `FOLIO_BLESS=1 cargo test -p folio-core --test component_rules`"
+         `FOLIO_BLESS=1 cargo test -p folio-core --test it component_rules::`"
     );
 
     // A build's cascade takes exactly the rules in blocks that apply to it,
