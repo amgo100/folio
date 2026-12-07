@@ -43,9 +43,11 @@ their own artifacts. After the build it removes the test and binary
 executables in `target/debug/deps` that the build did not report: those of
 earlier builds, whose hashes edits and merges changed, which would
 otherwise pile up at about 130 MB each from gate to gate. Every test runs
-per PR. The corpus-wide tests run each
-corpus project on a thread of its own, and two run lighter per PR than in
-full, where `FOLIO_TEST_FULL=1` (which `--full` sets) runs them as before:
+per PR. `cargo test -p folio --test check`, `--test sources_read`
+and the corpus builds and leak checks of `folio-cli`'s `cli` and `leaks`
+tests take the corpus projects side by side, one per core. Two tests run
+lighter per PR than in full, where `FOLIO_TEST_FULL=1` (which `--full`
+sets) runs them as before:
 
 | Test | Per PR | In full |
 | --- | --- | --- |
