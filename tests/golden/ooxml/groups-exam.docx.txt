@@ -338,50 +338,91 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
-        <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
-        <w:drawing>
-          <wp:inline distB="0" distL="0" distR="0" distT="0">
-            <wp:extent cx="4248000" cy="270567"/>
-            <wp:effectExtent b="0" l="0" r="0" t="0"/>
-            <wp:docPr descr="s = 1/2 g t^2" id="1" name="Picture 1"/>
-            <wp:cNvGraphicFramePr>
-              <a:graphicFrameLocks noChangeAspect="1"/>
-            </wp:cNvGraphicFramePr>
-            <a:graphic>
-              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                <pic:pic>
-                  <pic:nvPicPr>
-                    <pic:cNvPr descr="s = 1/2 g t^2" id="1" name="Picture 1"/>
-                    <pic:cNvPicPr/>
-                  </pic:nvPicPr>
-                  <pic:blipFill>
-                    <a:blip r:embed="rId5">
-                      <a:extLst>
-                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId6"/>
-                        </a:ext>
-                      </a:extLst>
-                    </a:blip>
-                    <a:stretch>
-                      <a:fillRect/>
-                    </a:stretch>
-                  </pic:blipFill>
-                  <pic:spPr>
-                    <a:xfrm>
-                      <a:off x="0" y="0"/>
-                      <a:ext cx="4248000" cy="270567"/>
-                    </a:xfrm>
-                    <a:prstGeom prst="rect">
-                      <a:avLst/>
-                    </a:prstGeom>
-                  </pic:spPr>
-                </pic:pic>
-              </a:graphicData>
-            </a:graphic>
-          </wp:inline>
-        </w:drawing>
+        <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
+      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">s</m:t>
+        </m:r>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">=</m:t>
+        </m:r>
+        <m:f>
+          <m:num>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">1</m:t>
+            </m:r>
+          </m:num>
+          <m:den>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">2</m:t>
+            </m:r>
+          </m:den>
+        </m:f>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">g</m:t>
+        </m:r>
+        <m:sSup>
+          <m:e>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">t</m:t>
+            </m:r>
+          </m:e>
+          <m:sup>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">2</m:t>
+            </m:r>
+          </m:sup>
+        </m:sSup>
+      </m:oMath>
+      <w:r>
+        <w:ptab w:alignment="right" w:leader="none" w:relativeTo="margin"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">(</w:t>
+      </w:r>
+      <w:bookmarkStart w:id="3" w:name="eq_fall"/>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:bookmarkEnd w:id="3"/>
+      <w:r>
+        <w:t xml:space="preserve">)</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -392,18 +433,33 @@
           <w:numId w:val="2"/>
         </w:numPr>
       </w:pPr>
-      <w:bookmarkStart w:id="3" w:name="_Toc2"/>
+      <w:bookmarkStart w:id="4" w:name="_Toc2"/>
       <w:r>
         <w:t xml:space="preserve">Launch at an angle</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="3"/>
+      <w:bookmarkEnd w:id="4"/>
     </w:p>
     <w:p>
       <w:r>
         <w:t xml:space="preserve">A ball is launched at 30° above the horizontal at 12 m/s. Use </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Equation 1</w:t>
+        <w:t xml:space="preserve">Equation </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> REF eq_fall \h \* MERGEFORMAT </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> for its vertical motion, and find its range.</w:t>
@@ -424,7 +480,7 @@
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
       </w:r>
-      <w:bookmarkStart w:id="4" w:name="fig_launch"/>
+      <w:bookmarkStart w:id="5" w:name="fig_launch"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -440,7 +496,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
-      <w:bookmarkEnd w:id="4"/>
+      <w:bookmarkEnd w:id="5"/>
       <w:r>
         <w:t xml:space="preserve">: The launch, with the velocity resolved.</w:t>
       </w:r>
@@ -448,55 +504,126 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal5"/>
-        <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
-        <w:drawing>
-          <wp:inline distB="0" distL="0" distR="0" distT="0">
-            <wp:extent cx="4248000" cy="319667"/>
-            <wp:effectExtent b="0" l="0" r="0" t="0"/>
-            <wp:docPr descr="R = (u^2 sin 2 θ)/g" id="2" name="Picture 2"/>
-            <wp:cNvGraphicFramePr>
-              <a:graphicFrameLocks noChangeAspect="1"/>
-            </wp:cNvGraphicFramePr>
-            <a:graphic>
-              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                <pic:pic>
-                  <pic:nvPicPr>
-                    <pic:cNvPr descr="R = (u^2 sin 2 θ)/g" id="2" name="Picture 2"/>
-                    <pic:cNvPicPr/>
-                  </pic:nvPicPr>
-                  <pic:blipFill>
-                    <a:blip r:embed="rId7">
-                      <a:extLst>
-                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
-                        </a:ext>
-                      </a:extLst>
-                    </a:blip>
-                    <a:stretch>
-                      <a:fillRect/>
-                    </a:stretch>
-                  </pic:blipFill>
-                  <pic:spPr>
-                    <a:xfrm>
-                      <a:off x="0" y="0"/>
-                      <a:ext cx="4248000" cy="319667"/>
-                    </a:xfrm>
-                    <a:prstGeom prst="rect">
-                      <a:avLst/>
-                    </a:prstGeom>
-                  </pic:spPr>
-                </pic:pic>
-              </a:graphicData>
-            </a:graphic>
-          </wp:inline>
-        </w:drawing>
+        <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
+      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">R</m:t>
+        </m:r>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">=</m:t>
+        </m:r>
+        <m:f>
+          <m:num>
+            <m:sSup>
+              <m:e>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">u</m:t>
+                </m:r>
+              </m:e>
+              <m:sup>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">2</m:t>
+                </m:r>
+              </m:sup>
+            </m:sSup>
+            <m:func>
+              <m:fName>
+                <m:r>
+                  <m:rPr>
+                    <m:sty m:val="p"/>
+                  </m:rPr>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">sin</m:t>
+                </m:r>
+              </m:fName>
+              <m:e>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">2</m:t>
+                </m:r>
+              </m:e>
+            </m:func>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">θ</m:t>
+            </m:r>
+          </m:num>
+          <m:den>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">g</m:t>
+            </m:r>
+          </m:den>
+        </m:f>
+      </m:oMath>
+      <w:r>
+        <w:ptab w:alignment="right" w:leader="none" w:relativeTo="margin"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">(</w:t>
+      </w:r>
+      <w:bookmarkStart w:id="6" w:name="eq_range"/>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC \r 3 </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">3</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:bookmarkEnd w:id="6"/>
+      <w:r>
+        <w:t xml:space="preserve">)</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:r>
-        <w:t xml:space="preserve">Equation 3</w:t>
+        <w:t xml:space="preserve">Equation </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> REF eq_range \h \* MERGEFORMAT </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">3</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> and </w:t>
@@ -536,10 +663,6 @@
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
   <Relationship Id="rId4" Target="numbering.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"/>
-  <Relationship Id="rId5" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId6" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId7" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId8" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -819,11 +942,3 @@
     </w:lvlOverride>
   </w:num>
 </w:numbering>
-== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-3613 bytes, sha256 f40653810ded9524763653aafc6eab163eedc55e321e65289bd11e73d551ac43
-== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-4342 bytes, sha256 30fb86521b27098da7dd4274cd5bf2dce2b60f6206871e9f72090e328a2ce3c8
-== word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-5278 bytes, sha256 3d66a460bd656669a40a77d5e3b47ba9724173da62de63748adf538c28103ad4
-== word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-6668 bytes, sha256 216abbbf6a1d267c1dfef39d71cd4de6af017e41f8876809505a1b7e2c99bc13
