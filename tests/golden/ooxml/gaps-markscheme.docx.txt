@@ -1060,19 +1060,19 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">F</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">ma</m:t>
         </m:r>
