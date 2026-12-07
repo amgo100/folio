@@ -325,37 +325,37 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">v</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">u</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">+</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">at</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=4.0+0.80×6.0</m:t>
                     </m:r>
@@ -376,13 +376,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">v</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=8.8 </m:t>
                     </m:r>
@@ -391,13 +391,13 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve"> </m:t>
                     </m:r>
@@ -408,7 +408,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">s</m:t>
                         </m:r>
@@ -416,7 +416,7 @@
                       <m:sup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">−1</m:t>
                         </m:r>
@@ -541,25 +541,25 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">ut</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">+</m:t>
                     </m:r>
@@ -567,7 +567,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">1</m:t>
                         </m:r>
@@ -575,7 +575,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
@@ -583,7 +583,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">a</m:t>
                     </m:r>
@@ -591,7 +591,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">t</m:t>
                         </m:r>
@@ -599,7 +599,7 @@
                       <m:sup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
@@ -607,7 +607,7 @@
                     </m:sSup>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=4.0×6.0+</m:t>
                     </m:r>
@@ -615,7 +615,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">1</m:t>
                         </m:r>
@@ -623,7 +623,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
@@ -631,7 +631,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">×0.80×</m:t>
                     </m:r>
@@ -639,7 +639,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">6.0</m:t>
                         </m:r>
@@ -647,7 +647,7 @@
                       <m:sup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
@@ -670,13 +670,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=38.4 </m:t>
                     </m:r>
@@ -685,7 +685,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
@@ -711,13 +711,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -725,7 +725,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">1</m:t>
                         </m:r>
@@ -733,7 +733,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
@@ -743,19 +743,19 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">u</m:t>
                         </m:r>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">+</m:t>
                         </m:r>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">v</m:t>
                         </m:r>
@@ -763,7 +763,7 @@
                     </m:d>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">t</m:t>
                     </m:r>
@@ -774,7 +774,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">v</m:t>
                     </m:r>
@@ -839,19 +839,19 @@
                         <m:sty m:val="b"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">F</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
@@ -860,7 +860,7 @@
                         <m:sty m:val="b"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">a</m:t>
                     </m:r>
@@ -996,25 +996,25 @@
                         <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">F</m:t>
                           </m:r>
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">=</m:t>
                           </m:r>
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">ma</m:t>
                           </m:r>
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">=85×0.80=68 </m:t>
                           </m:r>
@@ -1023,7 +1023,7 @@
                               <m:sty m:val="p"/>
                             </m:rPr>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">N</m:t>
                           </m:r>
@@ -1189,7 +1189,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">18</m:t>
                     </m:r>
@@ -1200,7 +1200,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">cos</m:t>
                         </m:r>
@@ -1208,7 +1208,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">35</m:t>
                         </m:r>
@@ -1216,7 +1216,7 @@
                     </m:func>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">°=14.7 </m:t>
                     </m:r>
@@ -1225,13 +1225,13 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve"> </m:t>
                     </m:r>
@@ -1242,7 +1242,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">s</m:t>
                         </m:r>
@@ -1250,7 +1250,7 @@
                       <m:sup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">−1</m:t>
                         </m:r>
@@ -1274,7 +1274,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">18</m:t>
                     </m:r>
@@ -1285,7 +1285,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">sin</m:t>
                         </m:r>
@@ -1293,7 +1293,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">35</m:t>
                         </m:r>
@@ -1301,7 +1301,7 @@
                     </m:func>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">°=10.3 </m:t>
                     </m:r>
@@ -1310,13 +1310,13 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve"> </m:t>
                     </m:r>
@@ -1327,7 +1327,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">s</m:t>
                         </m:r>
@@ -1335,7 +1335,7 @@
                       <m:sup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">−1</m:t>
                         </m:r>
@@ -1427,19 +1427,19 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">0=10.3</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">t</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">−</m:t>
                     </m:r>
@@ -1447,7 +1447,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">1</m:t>
                         </m:r>
@@ -1455,7 +1455,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
@@ -1463,7 +1463,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">×9.81</m:t>
                     </m:r>
@@ -1471,7 +1471,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">t</m:t>
                         </m:r>
@@ -1479,7 +1479,7 @@
                       <m:sup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
@@ -1502,13 +1502,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">t</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -1516,7 +1516,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">2×10.3</m:t>
                         </m:r>
@@ -1524,7 +1524,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">9.81</m:t>
                         </m:r>
@@ -1532,7 +1532,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=2.10 </m:t>
                     </m:r>
@@ -1541,7 +1541,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
@@ -1622,13 +1622,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=14.7×2.10</m:t>
                     </m:r>
@@ -1649,7 +1649,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=31 </m:t>
                     </m:r>
@@ -1658,7 +1658,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
@@ -1826,7 +1826,7 @@
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">T</m:t>
               </m:r>
@@ -1843,13 +1843,13 @@
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">θ</m:t>
               </m:r>
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">=25°</m:t>
               </m:r>
@@ -1940,7 +1940,7 @@
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">T</m:t>
               </m:r>
@@ -1951,7 +1951,7 @@
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">W</m:t>
               </m:r>
@@ -1962,7 +1962,7 @@
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">R</m:t>
               </m:r>
@@ -1973,7 +1973,7 @@
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">F</m:t>
               </m:r>
@@ -2099,7 +2099,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">F</m:t>
                     </m:r>
@@ -2120,19 +2120,19 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">F</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">T</m:t>
                     </m:r>
@@ -2143,7 +2143,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">cos</m:t>
                         </m:r>
@@ -2151,7 +2151,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">θ</m:t>
                         </m:r>
@@ -2159,7 +2159,7 @@
                     </m:func>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=40</m:t>
                     </m:r>
@@ -2170,7 +2170,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">cos</m:t>
                         </m:r>
@@ -2178,7 +2178,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">25</m:t>
                         </m:r>
@@ -2186,7 +2186,7 @@
                     </m:func>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">°</m:t>
                     </m:r>
@@ -2207,7 +2207,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=36 </m:t>
                     </m:r>
@@ -2216,7 +2216,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">N</m:t>
                     </m:r>
@@ -2287,7 +2287,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">R</m:t>
                     </m:r>
@@ -2308,19 +2308,19 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">R</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">+</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">T</m:t>
                     </m:r>
@@ -2331,7 +2331,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">sin</m:t>
                         </m:r>
@@ -2339,7 +2339,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">θ</m:t>
                         </m:r>
@@ -2347,13 +2347,13 @@
                     </m:func>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">mg</m:t>
                     </m:r>
@@ -2364,13 +2364,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">R</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=12×9.81−40</m:t>
                     </m:r>
@@ -2381,7 +2381,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">sin</m:t>
                         </m:r>
@@ -2389,7 +2389,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">25</m:t>
                         </m:r>
@@ -2397,7 +2397,7 @@
                     </m:func>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">°</m:t>
                     </m:r>
@@ -2418,13 +2418,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">R</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=101 </m:t>
                     </m:r>
@@ -2433,7 +2433,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">N</m:t>
                     </m:r>
@@ -2459,13 +2459,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">R</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=118 </m:t>
                     </m:r>
@@ -2474,7 +2474,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">N</m:t>
                     </m:r>
@@ -2557,13 +2557,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">Ts</m:t>
                     </m:r>
@@ -2574,7 +2574,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">cos</m:t>
                         </m:r>
@@ -2582,7 +2582,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">θ</m:t>
                         </m:r>
@@ -2590,7 +2590,7 @@
                     </m:func>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=40×25×</m:t>
                     </m:r>
@@ -2601,7 +2601,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">cos</m:t>
                         </m:r>
@@ -2609,7 +2609,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">25</m:t>
                         </m:r>
@@ -2617,7 +2617,7 @@
                     </m:func>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">°</m:t>
                     </m:r>
@@ -2638,7 +2638,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=910 </m:t>
                     </m:r>
@@ -2647,7 +2647,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">J</m:t>
                     </m:r>
@@ -2809,13 +2809,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">A</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=0.20×</m:t>
                     </m:r>
@@ -2823,7 +2823,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">10</m:t>
                         </m:r>
@@ -2831,7 +2831,7 @@
                       <m:sup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">−6</m:t>
                         </m:r>
@@ -2839,7 +2839,7 @@
                     </m:sSup>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve"> </m:t>
                     </m:r>
@@ -2850,7 +2850,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">m</m:t>
                         </m:r>
@@ -2858,7 +2858,7 @@
                       <m:sup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
@@ -2881,13 +2881,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">R</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -2895,7 +2895,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">ρL</m:t>
                         </m:r>
@@ -2903,7 +2903,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">A</m:t>
                         </m:r>
@@ -2911,7 +2911,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -2919,7 +2919,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">4.9×</m:t>
                         </m:r>
@@ -2927,7 +2927,7 @@
                           <m:e>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">10</m:t>
                             </m:r>
@@ -2935,7 +2935,7 @@
                           <m:sup>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">−7</m:t>
                             </m:r>
@@ -2943,7 +2943,7 @@
                         </m:sSup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">×1.50</m:t>
                         </m:r>
@@ -2951,7 +2951,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">0.20×</m:t>
                         </m:r>
@@ -2959,7 +2959,7 @@
                           <m:e>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">10</m:t>
                             </m:r>
@@ -2967,7 +2967,7 @@
                           <m:sup>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">−6</m:t>
                             </m:r>
@@ -2977,7 +2977,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=3.68 </m:t>
                     </m:r>
@@ -2986,7 +2986,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">Ω</m:t>
                     </m:r>
@@ -3049,13 +3049,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">ε</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=1.50 </m:t>
                     </m:r>
@@ -3064,7 +3064,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">V</m:t>
                     </m:r>
@@ -3075,13 +3075,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">r</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=0.80 </m:t>
                     </m:r>
@@ -3090,7 +3090,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">Ω</m:t>
                     </m:r>
@@ -3153,13 +3153,13 @@
                         <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">I</m:t>
                           </m:r>
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">=</m:t>
                           </m:r>
@@ -3167,7 +3167,7 @@
                             <m:num>
                               <m:r>
                                 <w:rPr>
-                                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                                 </w:rPr>
                                 <m:t xml:space="preserve">ε</m:t>
                               </m:r>
@@ -3175,19 +3175,19 @@
                             <m:den>
                               <m:r>
                                 <w:rPr>
-                                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                                 </w:rPr>
                                 <m:t xml:space="preserve">R</m:t>
                               </m:r>
                               <m:r>
                                 <w:rPr>
-                                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                                 </w:rPr>
                                 <m:t xml:space="preserve">+</m:t>
                               </m:r>
                               <m:r>
                                 <w:rPr>
-                                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                                 </w:rPr>
                                 <m:t xml:space="preserve">r</m:t>
                               </m:r>
@@ -3195,7 +3195,7 @@
                           </m:f>
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">=</m:t>
                           </m:r>
@@ -3203,7 +3203,7 @@
                             <m:num>
                               <m:r>
                                 <w:rPr>
-                                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                                 </w:rPr>
                                 <m:t xml:space="preserve">1.50</m:t>
                               </m:r>
@@ -3211,7 +3211,7 @@
                             <m:den>
                               <m:r>
                                 <w:rPr>
-                                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                                 </w:rPr>
                                 <m:t xml:space="preserve">3.68+0.80</m:t>
                               </m:r>
@@ -3234,7 +3234,7 @@
                         <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">=0.34 </m:t>
                           </m:r>
@@ -3243,7 +3243,7 @@
                               <m:sty m:val="p"/>
                             </m:rPr>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">A</m:t>
                           </m:r>
@@ -3324,37 +3324,37 @@
                         <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">V</m:t>
                           </m:r>
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">=</m:t>
                           </m:r>
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">ε</m:t>
                           </m:r>
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">−</m:t>
                           </m:r>
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">Ir</m:t>
                           </m:r>
                           <m:r>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">=1.50−0.335×0.80=1.23 </m:t>
                           </m:r>
@@ -3363,7 +3363,7 @@
                               <m:sty m:val="p"/>
                             </m:rPr>
                             <w:rPr>
-                              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                             </w:rPr>
                             <m:t xml:space="preserve">V</m:t>
                           </m:r>
@@ -3454,25 +3454,25 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">ΔQ</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">IΔt</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=0.335×120=40 </m:t>
                     </m:r>
@@ -3481,7 +3481,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">C</m:t>
                     </m:r>
@@ -3502,13 +3502,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">N</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -3516,7 +3516,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">ΔQ</m:t>
                         </m:r>
@@ -3524,7 +3524,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">e</m:t>
                         </m:r>
@@ -3532,7 +3532,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -3540,7 +3540,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">40</m:t>
                         </m:r>
@@ -3548,7 +3548,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">1.60×</m:t>
                         </m:r>
@@ -3556,7 +3556,7 @@
                           <m:e>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">10</m:t>
                             </m:r>
@@ -3564,7 +3564,7 @@
                           <m:sup>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">−19</m:t>
                             </m:r>
@@ -3574,7 +3574,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=2.5×</m:t>
                     </m:r>
@@ -3582,7 +3582,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">10</m:t>
                         </m:r>
@@ -3590,7 +3590,7 @@
                       <m:sup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">20</m:t>
                         </m:r>
@@ -3804,7 +3804,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">4×0.50 </m:t>
                     </m:r>
@@ -3813,13 +3813,13 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">ms</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=2.0 </m:t>
                     </m:r>
@@ -3828,7 +3828,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">ms</m:t>
                     </m:r>
@@ -3849,13 +3849,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">f</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -3863,7 +3863,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">1</m:t>
                         </m:r>
@@ -3871,7 +3871,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">T</m:t>
                         </m:r>
@@ -3879,7 +3879,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=500 </m:t>
                     </m:r>
@@ -3888,7 +3888,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">Hz</m:t>
                     </m:r>
@@ -3969,7 +3969,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">2.5×2.0 </m:t>
                     </m:r>
@@ -3978,13 +3978,13 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">V</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=5.0 </m:t>
                     </m:r>
@@ -3993,7 +3993,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">V</m:t>
                     </m:r>
@@ -4086,13 +4086,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">λ</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -4100,7 +4100,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">v</m:t>
                         </m:r>
@@ -4108,7 +4108,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">f</m:t>
                         </m:r>
@@ -4116,7 +4116,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -4124,7 +4124,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">340</m:t>
                         </m:r>
@@ -4132,7 +4132,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">500</m:t>
                         </m:r>
@@ -4155,7 +4155,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=0.68 </m:t>
                     </m:r>
@@ -4164,7 +4164,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
@@ -4380,7 +4380,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">λ</m:t>
                     </m:r>
@@ -4413,7 +4413,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
@@ -4446,7 +4446,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">D</m:t>
                     </m:r>
@@ -4517,7 +4517,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">w</m:t>
                     </m:r>
@@ -4544,13 +4544,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">w</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -4558,7 +4558,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">λD</m:t>
                         </m:r>
@@ -4566,7 +4566,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">s</m:t>
                         </m:r>
@@ -4574,7 +4574,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -4582,7 +4582,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">633×</m:t>
                         </m:r>
@@ -4590,7 +4590,7 @@
                           <m:e>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">10</m:t>
                             </m:r>
@@ -4598,7 +4598,7 @@
                           <m:sup>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">−9</m:t>
                             </m:r>
@@ -4606,7 +4606,7 @@
                         </m:sSup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">×2.40</m:t>
                         </m:r>
@@ -4614,7 +4614,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">0.25×</m:t>
                         </m:r>
@@ -4622,7 +4622,7 @@
                           <m:e>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">10</m:t>
                             </m:r>
@@ -4630,7 +4630,7 @@
                           <m:sup>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">−3</m:t>
                             </m:r>
@@ -4655,7 +4655,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=6.1 </m:t>
                     </m:r>
@@ -4664,7 +4664,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">mm</m:t>
                     </m:r>
@@ -4818,7 +4818,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">w</m:t>
                     </m:r>
@@ -4829,7 +4829,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
@@ -4852,7 +4852,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">0.01</m:t>
                         </m:r>
@@ -4860,7 +4860,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">0.25</m:t>
                         </m:r>
@@ -4868,7 +4868,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">×100=4%</m:t>
                     </m:r>
@@ -4889,7 +4889,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">w</m:t>
                     </m:r>
@@ -4900,7 +4900,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">s</m:t>
                     </m:r>
@@ -4911,7 +4911,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">w</m:t>
                     </m:r>
@@ -4922,7 +4922,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">4%</m:t>
                     </m:r>
@@ -5005,13 +5005,13 @@
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">μ</m:t>
               </m:r>
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">=1.2×</m:t>
               </m:r>
@@ -5019,7 +5019,7 @@
                 <m:e>
                   <m:r>
                     <w:rPr>
-                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                     </w:rPr>
                     <m:t xml:space="preserve">10</m:t>
                   </m:r>
@@ -5027,7 +5027,7 @@
                 <m:sup>
                   <m:r>
                     <w:rPr>
-                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                     </w:rPr>
                     <m:t xml:space="preserve">−3</m:t>
                   </m:r>
@@ -5035,7 +5035,7 @@
               </m:sSup>
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve"> </m:t>
               </m:r>
@@ -5044,13 +5044,13 @@
                   <m:sty m:val="p"/>
                 </m:rPr>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">kg</m:t>
               </m:r>
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve"> </m:t>
               </m:r>
@@ -5061,7 +5061,7 @@
                       <m:sty m:val="p"/>
                     </m:rPr>
                     <w:rPr>
-                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                     </w:rPr>
                     <m:t xml:space="preserve">m</m:t>
                   </m:r>
@@ -5069,7 +5069,7 @@
                 <m:sup>
                   <m:r>
                     <w:rPr>
-                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                     </w:rPr>
                     <m:t xml:space="preserve">−1</m:t>
                   </m:r>
@@ -5088,13 +5088,13 @@
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">f</m:t>
               </m:r>
               <m:r>
                 <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                 </w:rPr>
                 <m:t xml:space="preserve">=</m:t>
               </m:r>
@@ -5102,7 +5102,7 @@
                 <m:num>
                   <m:r>
                     <w:rPr>
-                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                     </w:rPr>
                     <m:t xml:space="preserve">v</m:t>
                   </m:r>
@@ -5110,13 +5110,13 @@
                 <m:den>
                   <m:r>
                     <w:rPr>
-                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                     </w:rPr>
                     <m:t xml:space="preserve">2</m:t>
                   </m:r>
                   <m:r>
                     <w:rPr>
-                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                     </w:rPr>
                     <m:t xml:space="preserve">L</m:t>
                   </m:r>
@@ -5138,13 +5138,13 @@
               <m:oMath>
                 <m:r>
                   <w:rPr>
-                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                   </w:rPr>
                   <m:t xml:space="preserve">v</m:t>
                 </m:r>
                 <m:r>
                   <w:rPr>
-                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                   </w:rPr>
                   <m:t xml:space="preserve">=</m:t>
                 </m:r>
@@ -5158,7 +5158,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">T</m:t>
                         </m:r>
@@ -5166,7 +5166,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">μ</m:t>
                         </m:r>
@@ -5231,13 +5231,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">v</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -5251,7 +5251,7 @@
                           <m:num>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">52</m:t>
                             </m:r>
@@ -5259,7 +5259,7 @@
                           <m:den>
                             <m:r>
                               <w:rPr>
-                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                               </w:rPr>
                               <m:t xml:space="preserve">1.2×</m:t>
                             </m:r>
@@ -5267,7 +5267,7 @@
                               <m:e>
                                 <m:r>
                                   <w:rPr>
-                                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                    <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                                   </w:rPr>
                                   <m:t xml:space="preserve">10</m:t>
                                 </m:r>
@@ -5275,7 +5275,7 @@
                               <m:sup>
                                 <m:r>
                                   <w:rPr>
-                                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                                    <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                                   </w:rPr>
                                   <m:t xml:space="preserve">−3</m:t>
                                 </m:r>
@@ -5302,7 +5302,7 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=208 </m:t>
                     </m:r>
@@ -5311,13 +5311,13 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">m</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve"> </m:t>
                     </m:r>
@@ -5328,7 +5328,7 @@
                             <m:sty m:val="p"/>
                           </m:rPr>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">s</m:t>
                         </m:r>
@@ -5336,7 +5336,7 @@
                       <m:sup>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">−1</m:t>
                         </m:r>
@@ -5359,13 +5359,13 @@
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">f</m:t>
                     </m:r>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -5373,7 +5373,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">v</m:t>
                         </m:r>
@@ -5381,13 +5381,13 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">2</m:t>
                         </m:r>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">L</m:t>
                         </m:r>
@@ -5395,7 +5395,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=</m:t>
                     </m:r>
@@ -5403,7 +5403,7 @@
                       <m:num>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">208</m:t>
                         </m:r>
@@ -5411,7 +5411,7 @@
                       <m:den>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">1.30</m:t>
                         </m:r>
@@ -5419,7 +5419,7 @@
                     </m:f>
                     <m:r>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">=160 </m:t>
                     </m:r>
@@ -5428,7 +5428,7 @@
                         <m:sty m:val="p"/>
                       </m:rPr>
                       <w:rPr>
-                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                       </w:rPr>
                       <m:t xml:space="preserve">Hz</m:t>
                     </m:r>
@@ -5601,7 +5601,7 @@
                       <m:e>
                         <m:r>
                           <w:rPr>
-                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                           </w:rPr>
                           <m:t xml:space="preserve">T</m:t>
                         </m:r>
@@ -5758,13 +5758,13 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">g</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=9.81 </m:t>
         </m:r>
@@ -5773,13 +5773,13 @@
             <m:sty m:val="p"/>
           </m:rPr>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">m</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve"> </m:t>
         </m:r>
@@ -5790,7 +5790,7 @@
                 <m:sty m:val="p"/>
               </m:rPr>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">s</m:t>
             </m:r>
@@ -5798,7 +5798,7 @@
           <m:sup>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">−2</m:t>
             </m:r>
@@ -5811,13 +5811,13 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">e</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=1.60×</m:t>
         </m:r>
@@ -5825,7 +5825,7 @@
           <m:e>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">10</m:t>
             </m:r>
@@ -5833,7 +5833,7 @@
           <m:sup>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">−19</m:t>
             </m:r>
@@ -5841,7 +5841,7 @@
         </m:sSup>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve"> </m:t>
         </m:r>
@@ -5850,7 +5850,7 @@
             <m:sty m:val="p"/>
           </m:rPr>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">C</m:t>
         </m:r>
@@ -5902,31 +5902,31 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">v</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">u</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">+</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">at</m:t>
         </m:r>
@@ -5966,25 +5966,25 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">s</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">ut</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">+</m:t>
         </m:r>
@@ -5992,7 +5992,7 @@
           <m:num>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">1</m:t>
             </m:r>
@@ -6000,7 +6000,7 @@
           <m:den>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">2</m:t>
             </m:r>
@@ -6008,7 +6008,7 @@
         </m:f>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">a</m:t>
         </m:r>
@@ -6016,7 +6016,7 @@
           <m:e>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">t</m:t>
             </m:r>
@@ -6024,7 +6024,7 @@
           <m:sup>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">2</m:t>
             </m:r>
@@ -6068,7 +6068,7 @@
           <m:e>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">v</m:t>
             </m:r>
@@ -6076,7 +6076,7 @@
           <m:sup>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">2</m:t>
             </m:r>
@@ -6084,7 +6084,7 @@
         </m:sSup>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
@@ -6092,7 +6092,7 @@
           <m:e>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">u</m:t>
             </m:r>
@@ -6100,7 +6100,7 @@
           <m:sup>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">2</m:t>
             </m:r>
@@ -6108,13 +6108,13 @@
         </m:sSup>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">+2</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">as</m:t>
         </m:r>
@@ -6154,13 +6154,13 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">s</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
@@ -6168,7 +6168,7 @@
           <m:num>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">1</m:t>
             </m:r>
@@ -6176,7 +6176,7 @@
           <m:den>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">2</m:t>
             </m:r>
@@ -6186,19 +6186,19 @@
           <m:e>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">u</m:t>
             </m:r>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">+</m:t>
             </m:r>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">v</m:t>
             </m:r>
@@ -6206,7 +6206,7 @@
         </m:d>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">t</m:t>
         </m:r>
@@ -6258,19 +6258,19 @@
             <m:sty m:val="b"/>
           </m:rPr>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">F</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">m</m:t>
         </m:r>
@@ -6279,7 +6279,7 @@
             <m:sty m:val="b"/>
           </m:rPr>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">a</m:t>
         </m:r>
@@ -6319,19 +6319,19 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">W</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">Fs</m:t>
         </m:r>
@@ -6342,7 +6342,7 @@
                 <m:sty m:val="p"/>
               </m:rPr>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">cos</m:t>
             </m:r>
@@ -6350,7 +6350,7 @@
           <m:e>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">θ</m:t>
             </m:r>
@@ -6401,13 +6401,13 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">R</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
@@ -6415,7 +6415,7 @@
           <m:num>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">ρL</m:t>
             </m:r>
@@ -6423,7 +6423,7 @@
           <m:den>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">A</m:t>
             </m:r>
@@ -6465,19 +6465,19 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">ε</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">I</m:t>
         </m:r>
@@ -6485,19 +6485,19 @@
           <m:e>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">R</m:t>
             </m:r>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">+</m:t>
             </m:r>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">r</m:t>
             </m:r>
@@ -6539,19 +6539,19 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">ΔQ</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">IΔt</m:t>
         </m:r>
@@ -6600,19 +6600,19 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">v</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">fλ</m:t>
         </m:r>
@@ -6652,13 +6652,13 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">w</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
@@ -6666,7 +6666,7 @@
           <m:num>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">λD</m:t>
             </m:r>
@@ -6674,7 +6674,7 @@
           <m:den>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">s</m:t>
             </m:r>
@@ -6716,13 +6716,13 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">f</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
@@ -6730,7 +6730,7 @@
           <m:num>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">1</m:t>
             </m:r>
@@ -6738,13 +6738,13 @@
           <m:den>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">2</m:t>
             </m:r>
             <m:r>
               <w:rPr>
-                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
               </w:rPr>
               <m:t xml:space="preserve">L</m:t>
             </m:r>
@@ -6760,7 +6760,7 @@
               <m:num>
                 <m:r>
                   <w:rPr>
-                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                   </w:rPr>
                   <m:t xml:space="preserve">T</m:t>
                 </m:r>
@@ -6768,7 +6768,7 @@
               <m:den>
                 <m:r>
                   <w:rPr>
-                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
                   </w:rPr>
                   <m:t xml:space="preserve">μ</m:t>
                 </m:r>
