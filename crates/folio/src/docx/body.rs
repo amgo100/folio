@@ -901,13 +901,7 @@ impl<'a> Cx<'a> {
             items.extend(this.equation_number(target, text, provenance));
             items
         };
-        let aligned = math.formula.lines().len() > 1
-            && math.formula.lines().iter().any(|line| {
-                line.row
-                    .nodes()
-                    .iter()
-                    .any(|n| matches!(n, folio_math::Node::AlignPoint(_)))
-            });
+        let aligned = folio_ooxml::omml::aligned(&math.formula);
         let mut paragraphs: Vec<Vec<Item>> = Vec::new();
         if aligned && lines.iter().any(Option::is_some) {
             // Lines that align, numbered on their own: one equation array

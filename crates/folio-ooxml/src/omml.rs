@@ -108,6 +108,19 @@ pub fn fits(formula: &Formula) -> bool {
     size <= MAX_NODES && formula.depth() <= MAX_DEPTH
 }
 
+/// Whether a formula's lines align: it has several and alignment points
+/// in them, which OMML writes as one `m:eqArr`.
+pub fn aligned(formula: &Formula) -> bool {
+    let lines = formula.lines();
+    lines.len() > 1
+        && lines.iter().any(|line| {
+            line.row
+                .nodes()
+                .iter()
+                .any(|n| matches!(n, Node::AlignPoint(_)))
+        })
+}
+
 /// Writes a formula as OMML, each run's host properties by `props`, and
 /// returns the text of its runs, in order, as a reader sees it, for the
 /// provenance log. A formula that does not [`fit`](fits) writes nothing
@@ -125,8 +138,9 @@ pub fn write(
 /// any of its lines in `numbers` (by line), the lines as one `m:eqArr`
 /// that keeps their alignment points, each number in its line's row
 /// after a `#` (`m:maxDist` on), which Word sets flush right at the
-/// margin (#1025). The number is text, not a `SEQ` field: Office Math
-/// holds no complex field.
+/// margin (#1025). The number is normal text (`m:nor`), not a `SEQ`
+/// field: Office Math holds no complex field. `numbers` is read only for
+/// a whole formula (no `line`) in a paragraph of its own.
 pub fn write_numbered(
     w: &mut XmlWriter,
     math: &Math,
@@ -148,13 +162,7 @@ pub fn write_numbered(
     };
     let lines = math.formula.lines();
     let one = |i: usize| lines.get(i).map(|line| &line.row);
-    let aligned = lines.len() > 1
-        && lines.iter().any(|line| {
-            line.row
-                .nodes()
-                .iter()
-                .any(|n| matches!(n, Node::AlignPoint(_)))
-        });
+    let aligned = aligned(&math.formula);
     if math.paragraph {
         writer.w.start("m:oMathPara", &[("xmlns:m", NAMESPACE)]);
         writer.w.start("m:oMathParaPr", &[]);
@@ -289,11 +297,13 @@ impl Writer<'_, '_> {
                 Some(number) => {
                     self.w.start("m:e", &[]);
                     self.row(row.nodes(), align);
-                    // The `#` and the number each a run of its own.
+                    // The `#` and the number each a run of its own, the
+                    // number normal text, so that its spaces and
+                    // punctuation stay as its pattern writes them.
                     self.flush();
                     self.atom("#", Kind::Plain);
                     self.flush();
-                    self.atom(number, Kind::Upright);
+                    self.atom(number, Kind::Text);
                     self.flush();
                     self.w.end("m:e");
                 }

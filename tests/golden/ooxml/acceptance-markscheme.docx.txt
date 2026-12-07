@@ -5843,7 +5843,7 @@
               </m:r>
               <m:r>
                 <m:rPr>
-                  <m:sty m:val="p"/>
+                  <m:nor/>
                 </m:rPr>
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
@@ -5926,7 +5926,7 @@
               </m:r>
               <m:r>
                 <m:rPr>
-                  <m:sty m:val="p"/>
+                  <m:nor/>
                 </m:rPr>
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
@@ -5997,7 +5997,7 @@
               </m:r>
               <m:r>
                 <m:rPr>
-                  <m:sty m:val="p"/>
+                  <m:nor/>
                 </m:rPr>
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
@@ -6072,7 +6072,7 @@
               </m:r>
               <m:r>
                 <m:rPr>
-                  <m:sty m:val="p"/>
+                  <m:nor/>
                 </m:rPr>
                 <w:rPr>
                   <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>

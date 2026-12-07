@@ -329,7 +329,7 @@ fn aligned_lines_numbered_on_their_own_stay_aligned() {
         ..rows.match_indices("&amp;=").nth(2).unwrap().0];
     assert!(
         middle.contains(
-            "<m:t xml:space=\"preserve\">#</m:t></m:r><m:r><m:rPr><m:sty m:val=\"p\"/></m:rPr>\
+            "<m:t xml:space=\"preserve\">#</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr>\
              <w:rPr><w:rFonts w:ascii=\"Cambria Math\" w:hAnsi=\"Cambria Math\" \
              w:eastAsia=\"Cambria Math\" w:cs=\"Cambria Math\"/></w:rPr>\
              <m:t xml:space=\"preserve\">(2)</m:t></m:r></m:e><m:e>"
