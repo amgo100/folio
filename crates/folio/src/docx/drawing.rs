@@ -34,6 +34,20 @@ pub(super) struct Render<'a> {
     pub(super) exported: Vec<Fragment>,
     /// The floats of the body.
     pub(super) floats: Floats,
+    /// The pictures exported so far, by box and description, each
+    /// exported once (SPEC §9.4).
+    memo: HashMap<Fragment, Exports>,
+}
+
+/// A box exported with each description it was asked for, or `None`
+/// where it cannot be.
+type Exports = Vec<(Option<String>, Option<Image>)>;
+
+#[cfg(test)]
+thread_local! {
+    /// How many boxes [`Render::svg_of`] has exported on this thread, for
+    /// the tests.
+    static EXPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl<'a> Render<'a> {
@@ -48,10 +62,21 @@ impl<'a> Render<'a> {
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
             floats: Floats::default(),
+            memo: HashMap::new(),
         }
     }
 
+    /// A box as an SVG drawing with a PNG fallback, and its description,
+    /// exported the first time it is asked for: the export is a pure
+    /// function of the box, the fonts and the options (SPEC §9.4).
     fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
+        if let Some(images) = self.memo.get(fragment)
+            && let Some((_, image)) = images.iter().find(|(a, _)| a.as_deref() == alt)
+        {
+            return image.clone();
+        }
+        #[cfg(test)]
+        EXPORTS.with(|n| n.set(n.get() + 1));
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
         let exported = folio_render::export(
@@ -62,11 +87,15 @@ impl<'a> Render<'a> {
             &folio_render::ExportOptions::default(),
         );
         self.outlines = outlines;
-        let exported = exported.ok()?;
-        Some(Image::Svg {
+        let image = exported.ok().map(|exported| Image::Svg {
             svg: exported.svg,
             fallback: exported.png,
-        })
+        });
+        self.memo
+            .entry(fragment.clone())
+            .or_default()
+            .push((alt.map(str::to_owned), image.clone()));
+        image
     }
 
     /// A box of Folio's layout as a picture of its size, with its
