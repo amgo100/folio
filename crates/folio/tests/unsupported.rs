@@ -123,11 +123,8 @@ fn a_build_that_is_not_laid_out_does_not_warn_about_layout() {
         .iter()
         .map(|d| d.message.to_string())
         .collect();
-    // Only that Word gets the formula as its reading (SPEC §11.2).
-    assert_eq!(
-        messages,
-        ["Word gets inline formulas as their reading until it gets editable equations"]
-    );
+    // Word gets the formula as an equation (SPEC §8.3): nothing to say.
+    assert!(messages.is_empty(), "{messages:?}");
 }
 
 #[test]

@@ -17,6 +17,7 @@
 
 use crate::archive::ZipOptions;
 use crate::media::{Image, Media, write_blip};
+pub use crate::omml::Math;
 use crate::opc::{Error, Package, PartId, RelId, content_type, rel_type};
 use crate::provenance::{Emitted, ProvenanceId, ProvenanceLog};
 use crate::report::ExportReport;
@@ -207,6 +208,12 @@ pub struct Paragraph {
     /// Whether its marker is hidden, its space kept, as its runs are when
     /// a step has not uncovered it (SPEC §10.4).
     pub hidden: bool,
+    /// Its formulas, as Office Math in `a14:m` (SPEC §8.3), each before
+    /// the run at its index, in order.
+    pub math: Vec<InlineMath>,
+    /// Its tab stops, from the start of its shape's text, in EMU, in
+    /// order.
+    pub tabs: Vec<(i64, Align)>,
 }
 
 impl Paragraph {
@@ -218,7 +225,36 @@ impl Paragraph {
             bullet: Bullet::None,
             align: None,
             hidden: false,
+            math: Vec::new(),
+            tabs: Vec::new(),
         }
+    }
+}
+
+/// A formula in a paragraph, as Office Math inside `a14:m` (SPEC §8.3),
+/// which PowerPoint 2010 and later edit. Its shape is written twice in
+/// `mc:AlternateContent`: with the formula for PowerPoint, and with its
+/// fallback text for applications that do not read `a14:m`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct InlineMath {
+    /// The run of the paragraph it stands before; the paragraph's run
+    /// count for after them all.
+    pub at: usize,
+    /// The formula.
+    pub math: Math,
+    /// The formatting of its runs: their size, which PowerPoint does not
+    /// take from the paragraph, and colour. Their font is Cambria Math.
+    pub style: TextStyle,
+    /// The text that stands for it where `a14:m` is not read: its
+    /// reading, in italics.
+    pub fallback: String,
+}
+
+impl TextBody {
+    /// Whether a paragraph holds a formula, so that its shape is written
+    /// with a fallback.
+    pub fn has_math(&self) -> bool {
+        self.paragraphs.iter().any(|p| !p.math.is_empty())
     }
 }
 
@@ -320,6 +356,17 @@ pub struct Table {
 /// A shape of a slide outside its placeholders.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Shape {
+    /// A display formula (SPEC §8.3): a text box of Office Math in
+    /// `a14:m`, and for applications that do not read it, another shape
+    /// in its place, a picture of the formula as Folio sets it.
+    Math {
+        /// Where.
+        frame: Frame,
+        /// Its paragraphs, holding the formula.
+        body: TextBody,
+        /// What stands in its place where `a14:m` is not read.
+        fallback: Box<Shape>,
+    },
     /// A text box.
     Text {
         /// Where.
@@ -718,6 +765,7 @@ fn write_paragraphs(
     language: &str,
     log: &mut Log<'_>,
     own: bool,
+    fallback: bool,
 ) {
     let empty = [Paragraph::new(Vec::new())];
     let paragraphs: &[Paragraph] = if body.paragraphs.is_empty() {
@@ -728,9 +776,16 @@ fn write_paragraphs(
     for paragraph in paragraphs {
         w.start("a:p", &[]);
         write_paragraph_props(w, paragraph, own);
-        for run in &paragraph.runs {
+        let mut maths = paragraph.math.iter().peekable();
+        for (i, run) in paragraph.runs.iter().enumerate() {
+            while let Some(math) = maths.next_if(|m| m.at <= i) {
+                write_math(w, math, language, log, fallback);
+            }
             write_run(w, run, language);
             log.run(run);
+        }
+        for math in maths {
+            write_math(w, math, language, log, fallback);
         }
         // The paragraph's end takes its last run's formatting, but not a
         // raise: text typed after a unit's power is not raised.
@@ -746,6 +801,97 @@ fn write_paragraphs(
         w.end("a:p");
         log.paragraph += 1;
     }
+}
+
+/// The namespace of Office 2010's drawing extensions (`a14:`), which
+/// holds `a14:m`.
+const A14: &str = "http://schemas.microsoft.com/office/drawing/2010/main";
+
+/// The markup-compatibility namespace (`mc:`).
+const COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+
+/// The font PowerPoint sets equations in.
+const MATH_FONT: &str = "Cambria Math";
+
+/// Writes a formula of a paragraph: as Office Math in `a14:m`, or, in a
+/// shape's fallback, as its fallback text.
+fn write_math(
+    w: &mut XmlWriter,
+    math: &InlineMath,
+    language: &str,
+    log: &mut Log<'_>,
+    fallback: bool,
+) {
+    if fallback {
+        let run = DeckRun {
+            text: math.fallback.clone(),
+            style: TextStyle {
+                italic: Some(true),
+                ..math.style.clone()
+            },
+            provenance: math.math.provenance,
+        };
+        write_run(w, &run, language);
+        log.run(&run);
+        return;
+    }
+    w.start("a14:m", &[("xmlns:a14", A14)]);
+    // Each run carries its size: PowerPoint does not size math runs from
+    // their paragraph.
+    let size = math.style.size.unwrap_or(1800);
+    let text = crate::omml::write(w, &math.math, &|w, look| {
+        let style = TextStyle {
+            size: Some(size),
+            italic: Some(look.italic),
+            bold: look.bold.then_some(true),
+            font: Some(FontRef::Family(MATH_FONT.into())),
+            ..math.style.clone()
+        };
+        write_run_props(w, "a:rPr", Some(language), &style);
+    });
+    w.end("a14:m");
+    if let Some(text) = text {
+        log.run(&DeckRun {
+            text,
+            style: TextStyle::default(),
+            provenance: math.math.provenance,
+        });
+    }
+}
+
+/// Writes a shape that holds formulas twice, in `mc:AlternateContent`
+/// (SPEC §8.3): for applications that read `a14:m` (PowerPoint 2010 and
+/// later) with them, and for the others with what stands in their place.
+/// `shape` writes the shape, given whether it writes the fallback.
+fn write_alternate(w: &mut XmlWriter, shape: &mut dyn FnMut(&mut XmlWriter, bool)) {
+    w.start("mc:AlternateContent", &[("xmlns:mc", COMPATIBILITY)]);
+    w.start("mc:Choice", &[("xmlns:a14", A14), ("Requires", "a14")]);
+    shape(w, false);
+    w.end("mc:Choice");
+    w.start("mc:Fallback", &[]);
+    shape(w, true);
+    w.end("mc:Fallback");
+    w.end("mc:AlternateContent");
+}
+
+/// Writes a paragraph's tab stops (`a:tabLst`).
+fn write_tabs(w: &mut XmlWriter, paragraph: &Paragraph) {
+    if paragraph.tabs.is_empty() {
+        return;
+    }
+    w.start("a:tabLst", &[]);
+    for (at, align) in &paragraph.tabs {
+        let align = match align {
+            Align::Start | Align::Justify => "l",
+            Align::Center => "ctr",
+            Align::End => "r",
+        };
+        w.empty(
+            "a:tab",
+            &[("pos", &at.max(&0).to_string()), ("algn", align)],
+        );
+    }
+    w.end("a:tabLst");
 }
 
 fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
@@ -786,11 +932,18 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             hide(w);
             w.empty("a:buFont", &[("typeface", "Arial")]);
             w.empty("a:buChar", &[("char", "\u{2022}")]);
+            write_tabs(w, paragraph);
             w.end("a:pPr");
         }
         Bullet::Inherit if paragraph.hidden => {
             w.start("a:pPr", &attrs);
             hide(w);
+            write_tabs(w, paragraph);
+            w.end("a:pPr");
+        }
+        Bullet::Inherit if !paragraph.tabs.is_empty() => {
+            w.start("a:pPr", &attrs);
+            write_tabs(w, paragraph);
             w.end("a:pPr");
         }
         Bullet::Inherit => {
@@ -810,6 +963,7 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             attrs.push(("indent", "0"));
             w.start("a:pPr", &attrs);
             w.empty("a:buNone", &[]);
+            write_tabs(w, paragraph);
             w.end("a:pPr");
         }
         Bullet::Number(start) => {
@@ -821,6 +975,7 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
                 num.push(("startAt", &start));
             }
             w.empty("a:buAutoNum", &num);
+            write_tabs(w, paragraph);
             w.end("a:pPr");
         }
     }
@@ -1374,7 +1529,7 @@ impl Deck {
         w.start("p:txBody", &[]);
         w.empty("a:bodyPr", &[]);
         w.empty("a:lstStyle", &[]);
-        write_paragraphs(&mut w, notes, &self.language, log, true);
+        write_paragraphs(&mut w, notes, &self.language, log, true, true);
         w.end("p:txBody");
         w.end("p:sp");
         w.end("p:spTree");
@@ -1418,10 +1573,12 @@ impl Deck {
                     .unwrap_or_else(|| vec![("type", "title".into())]);
                 let attrs: Vec<(&str, &str)> =
                     attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-                start_placeholder(&mut w, shape_id, "Title", &attrs);
-                w.empty("p:spPr", &[]);
-                self.write_text_body(&mut w, title, cx, false);
-                w.end("p:sp");
+                self.alternate(&mut w, title.has_math(), &mut |w, fallback| {
+                    start_placeholder(w, shape_id, "Title", &attrs);
+                    w.empty("p:spPr", &[]);
+                    self.write_text_body(w, title, cx, false, fallback);
+                    w.end("p:sp");
+                });
             } else {
                 let frame = self.default_frame(&PlaceholderKind::Title);
                 let shape_id = next_id();
@@ -1432,7 +1589,9 @@ impl Deck {
                             merge(&base_style(&self.master.title, FontRef::Major), &run.style);
                     }
                 }
-                self.write_text_box(&mut w, shape_id, frame, &title, cx);
+                self.alternate(&mut w, title.has_math(), &mut |w, fallback| {
+                    self.write_text_box(w, shape_id, frame, &title, cx, fallback);
+                });
             }
         }
         if let Some(body) = &slide.body {
@@ -1442,17 +1601,19 @@ impl Deck {
                     .unwrap_or_else(|| vec![("idx", BODY_IDX.to_string())]);
                 let attrs: Vec<(&str, &str)> =
                     attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
-                start_placeholder(&mut w, shape_id, "Content", &attrs);
-                match slide.body_frame {
-                    Some(frame) => {
-                        w.start("p:spPr", &[]);
-                        write_xfrm(&mut w, "a:xfrm", frame);
-                        w.end("p:spPr");
+                self.alternate(&mut w, body.has_math(), &mut |w, fallback| {
+                    start_placeholder(w, shape_id, "Content", &attrs);
+                    match slide.body_frame {
+                        Some(frame) => {
+                            w.start("p:spPr", &[]);
+                            write_xfrm(w, "a:xfrm", frame);
+                            w.end("p:spPr");
+                        }
+                        None => w.empty("p:spPr", &[]),
                     }
-                    None => w.empty("p:spPr", &[]),
-                }
-                self.write_text_body(&mut w, body, cx, true);
-                w.end("p:sp");
+                    self.write_text_body(w, body, cx, true, fallback);
+                    w.end("p:sp");
+                });
             } else {
                 let frame = slide
                     .body_frame
@@ -1465,7 +1626,9 @@ impl Deck {
                             merge(&base_style(&self.master.body, FontRef::Minor), &run.style);
                     }
                 }
-                self.write_text_box(&mut w, shape_id, frame, &body, cx);
+                self.alternate(&mut w, body.has_math(), &mut |w, fallback| {
+                    self.write_text_box(w, shape_id, frame, &body, cx, fallback);
+                });
             }
         }
         // Pictures fill the layout's picture placeholders in order, at a
@@ -1492,27 +1655,13 @@ impl Deck {
         }
         for shape in &slide.shapes {
             let shape_id = next_id();
-            match shape {
-                Shape::Text { frame, body } => {
-                    self.write_text_box(&mut w, shape_id, *frame, body, cx)
+            let ids: Vec<u32> = match shape {
+                Shape::Group { panels, lines, .. } => {
+                    (0..panels.len() + lines.len()).map(|_| next_id()).collect()
                 }
-                Shape::Picture { frame, picture } => {
-                    self.write_picture(&mut w, shape_id, *frame, picture, None, cx)?
-                }
-                Shape::Table { frame, table } => {
-                    self.write_table(&mut w, shape_id, *frame, table, cx)
-                }
-                Shape::Group {
-                    frame,
-                    name,
-                    panels,
-                    lines,
-                } => {
-                    let ids: Vec<u32> =
-                        (0..panels.len() + lines.len()).map(|_| next_id()).collect();
-                    self.write_group(&mut w, shape_id, &ids, *frame, name, panels, lines, cx);
-                }
-            }
+                _ => Vec::new(),
+            };
+            self.write_shape(&mut w, shape_id, &ids, shape, cx)?;
         }
         if !self.footer.is_empty() {
             let shape_id = next_id();
@@ -1587,6 +1736,75 @@ impl Deck {
         w.end("p:sp");
     }
 
+    /// Writes a shape with `shape`, twice in `mc:AlternateContent` where
+    /// it holds formulas (`math`), else once.
+    fn alternate(
+        &self,
+        w: &mut XmlWriter,
+        math: bool,
+        shape: &mut dyn FnMut(&mut XmlWriter, bool),
+    ) {
+        match math {
+            true => write_alternate(w, shape),
+            false => shape(w, false),
+        }
+    }
+
+    /// Writes a shape outside the placeholders, with the id `id` and, for
+    /// a group, the ids `ids` of what it holds.
+    fn write_shape(
+        &self,
+        w: &mut XmlWriter,
+        id: u32,
+        ids: &[u32],
+        shape: &Shape,
+        cx: &mut SlideCx<'_>,
+    ) -> Result<(), Error> {
+        match shape {
+            Shape::Text { frame, body } => {
+                self.alternate(w, body.has_math(), &mut |w, fallback| {
+                    self.write_text_box(w, id, *frame, body, cx, fallback)
+                });
+            }
+            Shape::Picture { frame, picture } => {
+                self.write_picture(w, id, *frame, picture, None, cx)?
+            }
+            Shape::Table { frame, table } => self.write_table(w, id, *frame, table, cx),
+            Shape::Group {
+                frame,
+                name,
+                panels,
+                lines,
+            } => {
+                let math = panels.iter().any(|p| p.body.has_math());
+                self.alternate(w, math, &mut |w, fallback| {
+                    self.write_group(w, id, ids, *frame, name, panels, lines, cx, fallback);
+                });
+            }
+            Shape::Math {
+                frame,
+                body,
+                fallback,
+            } => {
+                let mut result = Ok(());
+                write_alternate(w, &mut |w, is_fallback| match is_fallback {
+                    false => self.write_text_box(w, id, *frame, body, cx, false),
+                    true => {
+                        let shape: &Shape = fallback;
+                        if let Shape::Math { .. } = shape {
+                            return;
+                        }
+                        if let Err(error) = self.write_shape(w, id, ids, shape, cx) {
+                            result = Err(error);
+                        }
+                    }
+                });
+                result?;
+            }
+        }
+        Ok(())
+    }
+
     /// A placeholder's text body: its runs carry only their own formatting.
     fn write_text_body(
         &self,
@@ -1594,6 +1812,7 @@ impl Deck {
         body: &TextBody,
         cx: &mut SlideCx<'_>,
         autofit: bool,
+        fallback: bool,
     ) {
         w.start("p:txBody", &[]);
         if autofit {
@@ -1604,7 +1823,7 @@ impl Deck {
             w.empty("a:bodyPr", &[]);
         }
         w.empty("a:lstStyle", &[]);
-        write_paragraphs(w, body, &self.language, &mut cx.log, false);
+        write_paragraphs(w, body, &self.language, &mut cx.log, false, fallback);
         w.end("p:txBody");
     }
 
@@ -1615,6 +1834,7 @@ impl Deck {
         frame: Frame,
         body: &TextBody,
         cx: &mut SlideCx<'_>,
+        fallback: bool,
     ) {
         w.start("p:sp", &[]);
         w.start("p:nvSpPr", &[]);
@@ -1638,7 +1858,7 @@ impl Deck {
         write_autofit(w, body.shrink);
         w.end("a:bodyPr");
         w.empty("a:lstStyle", &[]);
-        write_paragraphs(w, body, &self.language, &mut cx.log, true);
+        write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
         w.end("p:txBody");
         w.end("p:sp");
     }
@@ -1656,6 +1876,7 @@ impl Deck {
         panels: &[Panel],
         lines: &[Line],
         cx: &mut SlideCx<'_>,
+        fallback: bool,
     ) {
         w.start("p:grpSp", &[]);
         w.start("p:nvGrpSpPr", &[]);
@@ -1720,7 +1941,7 @@ impl Deck {
             w.empty("a:noAutofit", &[]);
             w.end("a:bodyPr");
             w.empty("a:lstStyle", &[]);
-            write_paragraphs(w, &panel.body, &self.language, &mut cx.log, true);
+            write_paragraphs(w, &panel.body, &self.language, &mut cx.log, true, fallback);
             w.end("p:txBody");
             w.end("p:sp");
         }
@@ -1907,7 +2128,7 @@ impl Deck {
                 w.start("a:txBody", &[]);
                 w.empty("a:bodyPr", &[]);
                 w.empty("a:lstStyle", &[]);
-                write_paragraphs(w, body, &self.language, &mut cx.log, true);
+                write_paragraphs(w, body, &self.language, &mut cx.log, true, true);
                 w.end("a:txBody");
                 w.empty("a:tcPr", &[]);
                 w.end("a:tc");

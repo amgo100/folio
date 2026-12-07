@@ -58,6 +58,7 @@ pub const TARGETS: &[(&str, Body)] = &[
     ("lockfile", lockfile),
     ("wire", wire),
     ("tex", tex),
+    ("omml", omml),
     ("image", image),
     ("template", template),
 ];
@@ -1425,6 +1426,39 @@ pub fn tex(data: &[u8]) {
     }
 }
 
+/// Writes a LaTeX formula, in the line and as a display, to Word and to
+/// PowerPoint as Office Math (SPEC §8.3), and checks that every part of
+/// both files is well-formed XML. Its seeds are those of [`tex`].
+pub fn omml(data: &[u8]) {
+    let Ok(body) = std::str::from_utf8(data) else {
+        return;
+    };
+    if body.contains('$') || body.contains('\n') {
+        return;
+    }
+    let mut world = fuzz_world(BUILD_MANIFEST, None).expect("the fuzz manifest is valid");
+    world
+        .set_source(
+            "main.fol",
+            &format!("A formula $:tex {body}$ in the line.\n\n$:tex {body} $\n"),
+        )
+        .expect("a valid path");
+    world.set_source("style.fsty", "").expect("a valid path");
+    for target in [Target::Docx, Target::Pptx] {
+        let Ok(compiled) = folio::compile(&world, target, None) else {
+            continue;
+        };
+        let Some(bytes) = compiled.output else {
+            continue;
+        };
+        let extracted = folio_ooxml::extract::extract_text(&bytes).expect("a zip file");
+        assert_eq!(
+            extracted.unread, 0,
+            "a part of the {target:?} file is not well-formed"
+        );
+    }
+}
+
 /// LaTeX formulas for the seed corpus of [`tex`].
 const TEX_SEEDS: &[&str] = &[
     r"\frac{1}{2} m v^2",
@@ -1923,11 +1957,13 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
     }
     out.push(("manifest", "minimal.toml".into(), NESTING_MANIFEST.into()));
     for (i, formula) in TEX_SEEDS.iter().enumerate() {
-        out.push((
-            "tex",
-            format!("formula-{i}.tex"),
-            formula.as_bytes().to_vec(),
-        ));
+        for target in ["tex", "omml"] {
+            out.push((
+                target,
+                format!("formula-{i}.tex"),
+                formula.as_bytes().to_vec(),
+            ));
+        }
     }
     out.push(("lockfile", "empty.lock".into(), b"version = 1\n".to_vec()));
     for project in corpus::projects() {

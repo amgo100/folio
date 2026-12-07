@@ -46,51 +46,32 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
-        <w:jc w:val="center"/>
       </w:pPr>
-      <w:r>
-        <w:drawing>
-          <wp:inline distB="0" distL="0" distR="0" distT="0">
-            <wp:extent cx="446730" cy="87757"/>
-            <wp:effectExtent b="0" l="0" r="0" t="0"/>
-            <wp:docPr descr="F = m a" id="1" name="Picture 1"/>
-            <wp:cNvGraphicFramePr>
-              <a:graphicFrameLocks noChangeAspect="1"/>
-            </wp:cNvGraphicFramePr>
-            <a:graphic>
-              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                <pic:pic>
-                  <pic:nvPicPr>
-                    <pic:cNvPr descr="F = m a" id="1" name="Picture 1"/>
-                    <pic:cNvPicPr/>
-                  </pic:nvPicPr>
-                  <pic:blipFill>
-                    <a:blip r:embed="rId4">
-                      <a:extLst>
-                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
-                        </a:ext>
-                      </a:extLst>
-                    </a:blip>
-                    <a:stretch>
-                      <a:fillRect/>
-                    </a:stretch>
-                  </pic:blipFill>
-                  <pic:spPr>
-                    <a:xfrm>
-                      <a:off x="0" y="0"/>
-                      <a:ext cx="446730" cy="87757"/>
-                    </a:xfrm>
-                    <a:prstGeom prst="rect">
-                      <a:avLst/>
-                    </a:prstGeom>
-                  </pic:spPr>
-                </pic:pic>
-              </a:graphicData>
-            </a:graphic>
-          </wp:inline>
-        </w:drawing>
-      </w:r>
+      <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:oMathParaPr>
+          <m:jc m:val="centerGroup"/>
+        </m:oMathParaPr>
+        <m:oMath>
+          <m:r>
+            <w:rPr>
+              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            </w:rPr>
+            <m:t xml:space="preserve">F</m:t>
+          </m:r>
+          <m:r>
+            <w:rPr>
+              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            </w:rPr>
+            <m:t xml:space="preserve">=</m:t>
+          </m:r>
+          <m:r>
+            <w:rPr>
+              <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+            </w:rPr>
+            <m:t xml:space="preserve">ma</m:t>
+          </m:r>
+        </m:oMath>
+      </m:oMathPara>
     </w:p>
     <w:p>
       <w:pPr>
@@ -274,8 +255,6 @@
   <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
-  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId5" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -556,7 +535,3 @@
     </a:fmtScheme>
   </a:themeElements>
 </a:theme>
-== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-1128 bytes, sha256 a55bcca9fc9c133746c6663af579baa25b19e89258843086c30eeb109f6cbc87
-== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-2902 bytes, sha256 59630509a2236302503b29130c240c04c53a4f62acb504d413da282269d4b9a6

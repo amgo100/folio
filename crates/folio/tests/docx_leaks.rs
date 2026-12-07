@@ -221,3 +221,32 @@ fn a_label_the_variant_shows_is_not_a_hidden_label() {
     assert_eq!(leaks(&world, "exam"), []);
     assert_eq!(leaks(&world, "markscheme"), []);
 }
+
+#[test]
+fn a_formula_in_hidden_content_is_caught() {
+    // The answer's formula holds six words, which the subject repeats.
+    let formula = "$ v = \"the speed is nineteen point six\" $";
+    let world = world(&format!(
+        "#doc(title: [Forces], subject: \"the speed is nineteen point six\")\n\n\
+         A ball is dropped from rest.\n\n#figure(class: \"answer\")[\n{formula}\n]\n"
+    ));
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    assert!(found[0].message.contains("nineteen point six"), "{found:?}");
+    // The mark scheme shows the formula, as Office Math: no leak.
+    assert_eq!(leaks(&world, "markscheme"), []);
+}
+
+#[test]
+fn formulas_the_variant_shows_are_no_leak() {
+    // The mark scheme's answer repeats a formula the question shows, in
+    // the line and as a display.
+    let world = world(
+        "A ball is dropped from rest, so $v = u + a t = 0 + 9.81 times 2.0$ and\n\n\
+         $ s = u t + 1/2 a t^2 = 0 + 1/2 times 9.81 times 2.0^2 $\n\n\
+         #figure(class: \"answer\")[$v = u + a t = 0 + 9.81 times 2.0$, then\n\n\
+         $ s = u t + 1/2 a t^2 = 0 + 1/2 times 9.81 times 2.0^2 $\n]\n",
+    );
+    assert_eq!(leaks(&world, "exam"), []);
+    assert_eq!(leaks(&world, "markscheme"), []);
+}

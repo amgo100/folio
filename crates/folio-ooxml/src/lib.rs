@@ -31,6 +31,7 @@ pub mod docx;
 pub mod extract;
 pub mod fonts;
 pub mod media;
+pub mod omml;
 pub mod opc;
 pub mod pptx;
 pub mod provenance;
