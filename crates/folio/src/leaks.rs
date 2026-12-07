@@ -435,7 +435,9 @@ fn docx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
 }
 
 /// The text the DOCX writer is given, piece by piece: each paragraph of
-/// the text stage cut where its sources change, each piece with its node
+/// the blocks it writes (not those whose space `hidden` or `answer-space`
+/// keeps, whose content the text stage collects only to measure it, #1012)
+/// cut where its sources change, each piece with its node
 /// and the innermost instance it is in, a paragraph ending with an empty
 /// piece; an inline formula, in its place, as the writer writes it, a
 /// quantity alone its text (D-969-1), any other the text of its Office
@@ -445,6 +447,41 @@ fn docx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
 /// Office Math is a picture, checked as a box ([`exported_boxes`]).
 fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piece> {
     use crate::pptx::Piece;
+    // The blocks the writer writes, and the paragraphs they hold: of the
+    // document and its notes, but not the blocks whose space `hidden` or
+    // `answer-space` keeps without their content, nor the content such a
+    // space measures, which is in no block of either.
+    let kept: HashSet<(Location, Option<&folio_component::Name>)> = collected
+        .spaces
+        .iter()
+        .map(|s| (s.location, s.part.as_ref()))
+        .collect();
+    let mut written: HashSet<Location> = HashSet::new();
+    let mut paragraphs: HashSet<usize> = HashSet::new();
+    fn walk<'a>(
+        block: &'a folio_core::text::TextBlock,
+        kept: &HashSet<(Location, Option<&'a folio_component::Name>)>,
+        out: &mut HashSet<Location>,
+        paragraphs: &mut HashSet<usize>,
+    ) {
+        if kept.contains(&(block.location, block.part.as_ref())) {
+            return;
+        }
+        if block.part.is_none() {
+            out.insert(block.location);
+        }
+        for child in &block.children {
+            match child {
+                folio_core::text::TextFlow::Block(child) => walk(child, kept, out, paragraphs),
+                folio_core::text::TextFlow::Paragraph(index) => {
+                    paragraphs.insert(*index);
+                }
+            }
+        }
+    }
+    for root in std::iter::once(&collected.root).chain(&collected.notes) {
+        walk(root, &kept, &mut written, &mut paragraphs);
+    }
     let mut pieces = Vec::new();
     let end = || Piece {
         source: Span::detached(),
@@ -453,7 +490,10 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
         exact: false,
         text: EcoString::new(),
     };
-    for paragraph in &collected.paragraphs {
+    for (index, paragraph) in collected.paragraphs.iter().enumerate() {
+        if !paragraphs.contains(&index) {
+            continue;
+        }
         let text = paragraph.paragraph.text.as_str();
         let mut cuts: Vec<usize> = vec![0, text.len()];
         for source in &paragraph.sources {
@@ -550,35 +590,7 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
         }
         pieces.push(end());
     }
-    // The display formulas, as their paragraphs: of the blocks in the
-    // document and its notes, but not those whose space `hidden` or
-    // `answer-space` keeps without their content.
-    let kept: HashSet<(Location, Option<&folio_component::Name>)> = collected
-        .spaces
-        .iter()
-        .map(|s| (s.location, s.part.as_ref()))
-        .collect();
-    let mut written: HashSet<Location> = HashSet::new();
-    fn walk<'a>(
-        block: &'a folio_core::text::TextBlock,
-        kept: &HashSet<(Location, Option<&'a folio_component::Name>)>,
-        out: &mut HashSet<Location>,
-    ) {
-        if kept.contains(&(block.location, block.part.as_ref())) {
-            return;
-        }
-        if block.part.is_none() {
-            out.insert(block.location);
-        }
-        for child in &block.children {
-            if let folio_core::text::TextFlow::Block(child) = child {
-                walk(child, kept, out);
-            }
-        }
-    }
-    for root in std::iter::once(&collected.root).chain(&collected.notes) {
-        walk(root, &kept, &mut written);
-    }
+    // The display formulas, as their paragraphs: of the blocks written.
     for math in &collected.maths {
         if math.display
             && written.contains(&math.location)
