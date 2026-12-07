@@ -74,7 +74,10 @@ pub(super) struct State {
     pending: Vec<Pending>,
     /// The `TOC` fields whose instructions wait for [`finish`]: what they
     /// collect, and the target, bookmark and level of each entry.
-    contents: Vec<(Contents, Vec<Listed>)>,
+    contents: Vec<(Contents, Vec<Listed>, std::ops::Range<usize>)>,
+    /// The drafts of the entries of the `TOC` fields kept, which Word
+    /// writes again: no float is anchored there.
+    entries: HashSet<usize>,
     /// The outline level (from 1) of each element whose paragraphs Word
     /// gives one, which a `TOC \o` field collects.
     outlined: HashMap<Location, u8>,
@@ -232,13 +235,10 @@ fn find_number(text: &str, number: &str) -> Option<usize> {
     })
 }
 
-/// Whether a paragraph is an entry of a table of contents or figures,
-/// whose `TOC` field Word writes again: no float is anchored there.
-pub(super) fn is_entry(paragraph: &folio_ooxml::docx::Paragraph) -> bool {
-    matches!(
-        BuiltinStyle::from_id(&paragraph.style),
-        Some(BuiltinStyle::Toc(_) | BuiltinStyle::TableOfFigures)
-    )
+/// The drafts of the entries of the `TOC` fields kept, which Word
+/// writes again when it updates them: no float is anchored there.
+pub(super) fn entries(cx: &Cx<'_>) -> HashSet<usize> {
+    cx.fields.entries.clone()
 }
 
 /// The element instance a provenance id names.
@@ -629,29 +629,38 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     };
     let provenance = cx.id(block.span, block.location);
     let last = entries.len() - 1;
+    let first_draft = cx.drafts.len();
+    // The entries' styles are Word's for them, in the outline's look, among
+    // the blocks around it, which give the first and last their page
+    // break, spaces and keeps (SPEC §11.2), as a heading's style is Word's
+    // heading's.
+    let run = super::styles::run_format(cx.props, &block.style, &cx.refs);
+    let look = ParagraphFormat {
+        align: super::styles::paragraph_format(cx.props, &block.style).align,
+        ..ParagraphFormat::default()
+    };
     for (k, entry) in entries.iter().enumerate() {
-        let style = match &what {
+        let builtin = match &what {
             Contents::Headings(_) => BuiltinStyle::Toc(entry.level.clamp(1, 9) as u8),
             Contents::Sequence(_) => BuiltinStyle::TableOfFigures,
         };
+        let signature = super::styles::Signature::new(&run, &look, &cx.defaults);
+        let flow = super::styles::flow(
+            cx.props,
+            &cx.enclosing,
+            cx.enclosing.len().checked_sub(1),
+            cx.cell,
+        );
+        let style = cx.styles.body_paragraph(
+            super::styles::StyleSource::Builtin(builtin),
+            signature,
+            0,
+            None,
+            flow,
+        );
         let mut items = Vec::new();
-        let mut format = ParagraphFormat::default();
         if k == 0 {
             items.push(begin(format!("{CONTENTS}{}", cx.fields.contents.len())));
-            // The block's page break and space before stand on its first
-            // entry, its space after on its last.
-            let own = super::styles::paragraph_format(cx.props, &block.style);
-            format.space_before = own.space_before;
-            if matches!(
-                block.style.value(cx.props, cx.props.builtin("break-before")),
-                Some(folio_component::Value::Keyword(k)) if k.as_str() == "page"
-            ) {
-                format.page_break_before = Some(true);
-            }
-        }
-        if k == last {
-            format.space_after =
-                super::styles::paragraph_format(cx.props, &block.style).space_after;
         }
         let run = |text: &str| Item::Inline(Inline::Run(Run::new(text, provenance)));
         // Its marker, its title with its formulas as Office Math, and the
@@ -711,11 +720,12 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             items.push(end());
         }
         cx.drafts.push(Draft {
-            style: style.id(),
-            format,
+            style,
+            format: ParagraphFormat::default(),
             items,
         });
     }
+    let drafts = first_draft..cx.drafts.len();
     let listed = entries
         .iter()
         .map(|e| Listed {
@@ -724,7 +734,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             level: e.level,
         })
         .collect();
-    cx.fields.contents.push((what, listed));
+    cx.fields.contents.push((what, listed, drafts));
     true
 }
 
@@ -761,10 +771,27 @@ fn collects(state: &State, what: &Contents, entries: &[Listed]) -> bool {
 /// entries as Folio lists them, and otherwise leaves the field out, its
 /// entries staying paragraphs of links.
 fn finish_contents(cx: &mut Cx<'_>) {
-    let state = &cx.fields;
-    if state.contents.is_empty() {
+    if cx.fields.contents.is_empty() {
         return;
     }
+    let kept: Vec<bool> = {
+        let state = &cx.fields;
+        state
+            .contents
+            .iter()
+            .map(|(what, entries, _)| collects(state, what, entries))
+            .collect()
+    };
+    let entries: HashSet<usize> = cx
+        .fields
+        .contents
+        .iter()
+        .zip(&kept)
+        .filter(|(_, kept)| **kept)
+        .flat_map(|((_, _, drafts), _)| drafts.clone())
+        .collect();
+    cx.fields.entries = entries;
+    let state = &cx.fields;
     // Whether each open field's end is left out.
     let mut open: Vec<bool> = Vec::new();
     for draft in &mut cx.drafts {
@@ -775,8 +802,8 @@ fn finish_contents(cx: &mut Cx<'_>) {
                     let index = instruction
                         .strip_prefix(CONTENTS)
                         .and_then(|n| n.parse::<usize>().ok());
-                    match index.and_then(|n| state.contents.get(n)) {
-                        Some((what, entries)) if collects(state, what, entries) => {
+                    match index.and_then(|n| state.contents.get(n).map(|c| (c, kept[n]))) {
+                        Some(((what, _, _), true)) => {
                             *instruction = field::contents(what, ", ");
                             open.push(false);
                         }
@@ -832,9 +859,12 @@ pub(super) fn finish(cx: &mut Cx<'_>) {
                 (Some(Holds::Seq { result }), Kind::Number(number)) if result == number => {
                     (Some(field::reference(&pending.name, false)), false)
                 }
-                // Word's `\n` leaves out a label's final full stop.
+                // Word's `\n` leaves out a label's final full stop, so it
+                // shows Folio's number where the label is that number with
+                // or without one.
                 (Some(Holds::Item { label }), Kind::Number(number))
-                    if label == number && !label.ends_with('.') =>
+                    if label.strip_suffix('.').unwrap_or(label) == number
+                        && !number.ends_with('.') =>
                 {
                     (Some(field::reference(&pending.name, true)), false)
                 }

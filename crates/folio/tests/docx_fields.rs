@@ -221,9 +221,32 @@ fn an_outline_keeps_its_page_break() {
         &format!("Before.\n\n{PAPER}"),
     );
     let parts = compile(&world, "markscheme");
-    let toc = parts.document.find(r#"<w:pStyle w:val="TOC1"/>"#).unwrap();
-    let paragraph = &parts.document[toc..toc + parts.document[toc..].find("</w:pPr>").unwrap()];
-    assert!(paragraph.contains("<w:pageBreakBefore/>"), "{paragraph}");
+    // The first entry's style, a variant of `TOC 1` based on it, starts
+    // the page; the others are in `TOC 1` itself.
+    let toc = parts.document.find(r#"<w:pStyle w:val="TOC1"#).unwrap();
+    let rest = &parts.document[toc + r#"<w:pStyle w:val=""#.len()..];
+    let id = &rest[..rest.find('"').unwrap()];
+    assert_ne!(id, "TOC1", "{}", parts.document);
+    let style = parts.styles.find(&format!(r#"w:styleId="{id}""#)).unwrap();
+    let style = &parts.styles[style..style + parts.styles[style..].find("</w:style>").unwrap()];
+    assert!(style.contains(r#"<w:basedOn w:val="TOC1"/>"#), "{style}");
+    assert!(style.contains("<w:pageBreakBefore/>"), "{style}");
+}
+
+#[test]
+fn a_page_break_around_an_outline_starts_its_entries() {
+    // The break of a block the outline starts is the first entry's too.
+    let world = world_with(
+        ".front { break-before: page; }\n",
+        "Before.\n\n#figure(class: \"front\")[#outline(heading)\n\nAfter.]\n\n= Forces\n",
+    );
+    let parts = compile(&world, "markscheme");
+    let toc = parts.document.find(r#"<w:pStyle w:val="TOC1"#).unwrap();
+    let rest = &parts.document[toc + r#"<w:pStyle w:val=""#.len()..];
+    let id = &rest[..rest.find('"').unwrap()];
+    let style = parts.styles.find(&format!(r#"w:styleId="{id}""#)).unwrap();
+    let style = &parts.styles[style..style + parts.styles[style..].find("</w:style>").unwrap()];
+    assert!(style.contains("<w:pageBreakBefore/>"), "{style}");
 }
 
 #[test]
@@ -270,4 +293,16 @@ fn a_formula_in_an_entry_is_office_math() {
         .unwrap();
     let paragraph = &parts.document[entry..entry + parts.document[entry..].find("</w:p>").unwrap()];
     assert!(paragraph.contains("<m:oMath "), "{paragraph}");
+}
+
+#[test]
+fn a_reference_to_an_item_is_a_field_to_its_number() {
+    // The item's label is `2.`, which Word's `\n` shows as `2`.
+    let world = world("+ First <q:a>\n+ Second <q:b>\n\nSee @q:b.\n");
+    let parts = compile(&world, "markscheme");
+    let fields = instructions(&parts.document);
+    assert!(
+        fields.contains(&r"REF q_b \n \h \* MERGEFORMAT".to_owned()),
+        "{fields:?}"
+    );
 }

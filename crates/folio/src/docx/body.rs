@@ -1648,12 +1648,15 @@ fn anchor_floats(
         draft_of.entry(paragraph).or_insert(draft);
     }
     let floated = |draft: usize| chosen.iter().any(|(f, _)| f.drafts.contains(&draft));
+    // The entries of a table of contents, which Word writes again (#108).
+    let entries = super::fields::entries(cx);
     // A draft that can anchor a float: one that starts a paragraph of the
     // body, not a table's cell.
     let candidate = |draft: usize| {
         !floated(draft)
             && !blocks_of(draft..draft + 1).is_empty()
-            && matches!(body.get(block_of[draft]), Some(Block::Paragraph(p)) if !super::fields::is_entry(p))
+            && !entries.contains(&draft)
+            && matches!(body.get(block_of[draft]), Some(Block::Paragraph(_)))
     };
     // The page a draft starts on: its paragraph's, or, for one that no
     // paragraph made (a display formula, a space, a table), that of the
