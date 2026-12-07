@@ -64,11 +64,18 @@ enum ItemEntry {
     Font { family: String, embedded: bool },
 }
 
-/// Lists the export reports of the DOCX and PPTX builds among `builds`
-/// ([`folio::export_report`]), in the JSON document or on standard
-/// output. It returns whether it failed.
-pub(super) fn report_export(world: &World, builds: &[BuildKey], report: &mut Report) -> bool {
-    let reports = match folio::export_report(world, builds.iter().cloned()) {
+/// Lists the export reports of the DOCX and PPTX builds among `clean`,
+/// the chosen builds that ran without errors and wrote their file or, for
+/// `folio check`, would have ([`folio::export_report`]), in the JSON
+/// document or on standard output. A build with errors writes no file, so
+/// it has no report to list. It returns whether it failed.
+pub(super) fn report_export(
+    world: &World,
+    _chosen: &[BuildKey],
+    clean: &[BuildKey],
+    report: &mut Report,
+) -> bool {
+    let reports = match folio::export_report(world, clean.iter().cloned()) {
         Ok(reports) => reports,
         Err(Failed::Internal(error)) => {
             report.diagnostics(world, &[error]);
@@ -97,15 +104,14 @@ pub(super) fn report_export(world: &World, builds: &[BuildKey], report: &mut Rep
             r.build.version.as_ref().map(|v| v.as_str()),
             r.build.target.as_str(),
         );
-        if r.items.is_empty() {
+        let lines: Vec<String> = r.items.iter().filter_map(|i| line(world, i)).collect();
+        if lines.is_empty() {
             outln!("export report of {name}: nothing to report");
             continue;
         }
         outln!("export report of {name}:");
-        for item in &r.items {
-            if let Some(line) = line(world, item) {
-                outln!("  {line}");
-            }
+        for line in lines {
+            outln!("  {line}");
         }
     }
     false
@@ -161,7 +167,7 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
             styles: kind_name(*kind)?,
             origin: origin_name(*origin)?,
             id: id.clone(),
-            based_on: based_on.clone(),
+            based_on: own_base(based_on, id).map(str::to_owned),
             differences: differences.clone(),
         },
         ReportItem::Font {
@@ -227,7 +233,7 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
                 "folio" => line.push_str(&format!("Folio's `{id}`")),
                 _ => line.push_str(&format!("the template's `{id}`")),
             }
-            if let Some(based_on) = based_on.as_ref().filter(|b| *b != id) {
+            if let Some(based_on) = own_base(based_on, id) {
                 line.push_str(&format!(", based on `{based_on}`"));
             }
             if !differences.is_empty() {
@@ -249,6 +255,13 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
         },
         _ => return None,
     })
+}
+
+/// The style a style is based on, if it is another: a style is never
+/// listed as based on itself, which the writer reports for `Normal`
+/// (#1011).
+fn own_base<'a>(based_on: &'a Option<String>, id: &str) -> Option<&'a str> {
+    based_on.as_deref().filter(|b| *b != id)
 }
 
 /// A reason for direct formatting, as the JSON document names it.

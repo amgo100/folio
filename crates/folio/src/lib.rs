@@ -1766,10 +1766,12 @@ pub struct ExportItem {
 
 /// The export reports of those of `builds` whose target is DOCX or PPTX
 /// (SPEC §2.5, §11.2), for `folio build --report export`, `folio check
-/// --report export` and the editors: one per build that wrote its file,
-/// in the order given. A build of another target, and one whose document
-/// could not be styled or written, has none; [`check`] and [`compile`]
-/// report why.
+/// --report export` and the editors: one per build whose file the Office
+/// writer wrote, in the order given, whether or not the build has errors
+/// that stop [`compile`] from giving it as output (the command line lists
+/// only builds without errors). A build of another target, and one whose
+/// document could not be styled or written, has none; [`check`] and
+/// [`compile`] report why.
 ///
 /// The report comes from the same write as the build's output, so after
 /// [`compile`] or [`check`] of a build it costs nothing to read. Fails as

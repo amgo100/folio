@@ -349,6 +349,16 @@ fn report_export_lists_the_export_reports() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(output.stdout.is_empty());
 
+    // A build with errors writes no file, so it has no report: in strict
+    // mode, the content override is an error.
+    let output = folio(dir.path(), &["build", "--strict", "--report", "export"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        output.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+
     // Narrowed to PDF, there is no report to list.
     let output = folio(
         dir.path(),

@@ -328,11 +328,12 @@ impl Feature {
             "fonts" => vec![Self::FontsLock],
             "check" => {
                 let reports = values_of(rest, "--report");
-                // `--report` without a value is taken as the first kind.
-                let overrides = asks_for(rest, "--report")
-                    && (reports.is_empty() || reports.iter().any(|r| r != "export"));
+                // A value this version does not know is left to the pinned
+                // one, which may know it, as `overrides` was before
+                // `export`; `--report` without one is a usage error that
+                // the pinned version reports.
                 [
-                    (overrides, Self::ReportOverrides),
+                    (reports.iter().any(|r| r != "export"), Self::ReportOverrides),
                     (
                         reports.iter().any(|r| r == "export"),
                         Self::CheckReportExport,
@@ -770,6 +771,7 @@ mod tests {
         );
         assert_eq!(of(&["check", "--", "--report"]), Vec::<Feature>::new());
         assert_eq!(of(&["build", "--report"]), Vec::<Feature>::new());
+        assert_eq!(of(&["check", "--report"]), Vec::<Feature>::new());
         assert_eq!(of(&["build", "--ci"]), vec![Feature::BuildCi]);
         assert_eq!(of(&["check", "--layout", "--ci"]), vec![Feature::CheckCi]);
         assert_eq!(of(&["build", "--root", "--ci"]), Vec::<Feature>::new());

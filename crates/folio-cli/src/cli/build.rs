@@ -84,9 +84,11 @@ pub(crate) fn build(
 
 /// What a command does after its builds, with the world and the builds it
 /// chose, such as listing their local overrides (`folio check --report
-/// overrides`) or their export reports (`--report export`). It returns
-/// whether it failed.
-pub(super) type Then<'a> = &'a dyn Fn(&World, &[BuildKey], &mut Report) -> bool;
+/// overrides`) or their export reports (`--report export`): the builds it
+/// chose, then those of them that ran without errors and wrote their file
+/// (`folio build`) or would have (`folio check`). It returns whether it
+/// failed.
+pub(super) type Then<'a> = &'a dyn Fn(&World, &[BuildKey], &[BuildKey], &mut Report) -> bool;
 
 /// Runs `folio build` or `folio check`, showing the layout diagnostics
 /// that `layout` shows, with what `checks` asks for besides the builds'
@@ -329,6 +331,8 @@ fn run(
         .cloned()
         .collect();
     let mut failed = diagnostics.iter().any(Diagnostic::is_error);
+    // The builds without errors whose file was written, or would be.
+    let mut clean = Vec::new();
     for (key, path, compiled) in written {
         let build = |path: Option<&str>, status| Build::new(&key, path, status);
         let compiled = match compiled {
@@ -341,7 +345,12 @@ fn run(
             Some(Done::Checked { errors, writes, .. }) => {
                 let path = path.as_deref().filter(|_| writes);
                 let status = match check_write(&root, path, errors, &read) {
-                    Ok(()) => Status::Checked,
+                    Ok(()) => {
+                        if !errors && writes {
+                            clean.push(key.clone());
+                        }
+                        Status::Checked
+                    }
                     Err(message) => {
                         report.diagnostics_of(&world, &[error(message)], &[vec![key.clone()]]);
                         failed = true;
@@ -354,7 +363,10 @@ fn run(
             Some(Done::Compiled(compiled)) => compiled,
         };
         match write(&root, path.as_deref(), &compiled, &read) {
-            Ok(Written::File(path)) => report.build(build(Some(&path), Status::Written)),
+            Ok(Written::File(path)) => {
+                report.build(build(Some(&path), Status::Written));
+                clean.push(key.clone());
+            }
             Ok(Written::Nothing) => report.build(build(path.as_deref(), Status::None)),
             Ok(Written::Skipped(path)) => report.build(build(Some(&path), Status::Skipped)),
             Err(message) => {
@@ -368,7 +380,7 @@ fn run(
         && !chosen.is_empty()
         && !diagnostics_before
     {
-        failed |= then(&world, &chosen, report);
+        failed |= then(&world, &chosen, &clean, report);
     }
     if failed {
         ExitCode::from(FAILURE)

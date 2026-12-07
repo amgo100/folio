@@ -120,14 +120,16 @@ A Word or PowerPoint file cannot say everything a stylesheet says. `--report exp
 ```text
 $ folio check --report export
 export report of notes (docx):
+  style `Normal` (paragraph): Folio's `Normal`; sets space-before, space-after
   style `heading 1` (paragraph): Folio's `Heading1`, based on `Normal`; sets font-size, font-weight, keep-with-next, space-before, space-after
+  style `Normal 2` (paragraph): Folio's `Normal2`, based on `Normal`; sets space-before, space-after, align
   main.fol:5:43: direct formatting (content override): break-before on paragraph
   font Source Serif 4: not embedded, recipients need it
 export report of notes (pptx):
   font Source Serif 4: not embedded, recipients need it
 ```
 
-A property listed with a place in a file points at the first content it was met on. `folio check` writes the files in memory to make the report, so it lists the same as `folio build`.
+A property listed with a place in a file points at the first content it was met on. `folio check` writes the files in memory to make the report, so it lists the same as `folio build`. A build with errors writes no file, so it has no report.
 
 ## `folio watch`
 

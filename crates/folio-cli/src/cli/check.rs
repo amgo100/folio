@@ -59,16 +59,17 @@ pub(crate) fn check(
     } else {
         LayoutDiagnostics::Serious
     };
-    let then = move |world: &World, builds: &[BuildKey], report: &mut Report| {
-        let mut failed = false;
-        if reports.overrides {
-            failed |= report_overrides(world, builds, report);
-        }
-        if reports.export {
-            failed |= super::export::report_export(world, builds, report);
-        }
-        failed
-    };
+    let then =
+        move |world: &World, builds: &[BuildKey], clean: &[BuildKey], report: &mut Report| {
+            let mut failed = false;
+            if reports.overrides {
+                failed |= report_overrides(world, builds, report);
+            }
+            if reports.export {
+                failed |= super::export::report_export(world, builds, clean, report);
+            }
+            failed
+        };
     let then: super::build::Then<'_> = &then;
     run_command_then(
         args,
