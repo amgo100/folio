@@ -32,6 +32,36 @@ fn sources(files: &[FileRead]) -> BTreeSet<String> {
         .collect()
 }
 
+/// Runs `check` on each of `projects` on threads of their own, one per
+/// core, and fails with the first project's failure, in order, if any
+/// fails. The projects are independent, so this checks what checking them
+/// one after the other checks.
+fn each_project(projects: &[PathBuf], check: impl Fn(&Path) + Sync) {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|scope| {
+        for _ in 0..threads.min(projects.len()) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(dir) = projects.get(i) else { break };
+                    if let Err(panic) =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(dir)))
+                    {
+                        failed.lock().unwrap().push((i, panic));
+                    }
+                }
+            });
+        }
+    });
+    let mut failed = failed.into_inner().unwrap();
+    failed.sort_by_key(|(i, _)| *i);
+    if let Some((_, panic)) = failed.into_iter().next() {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 #[test]
 fn every_corpus_build_reads_the_sources_its_check_reads() {
     let mut projects: Vec<PathBuf> = fs::read_dir(corpus())
@@ -41,7 +71,7 @@ fn every_corpus_build_reads_the_sources_its_check_reads() {
         .collect();
     projects.sort();
     assert!(!projects.is_empty());
-    for dir in projects {
+    each_project(&projects, |dir| {
         let world = project(&dir);
         let overrides = world
             .manifest()
@@ -72,7 +102,7 @@ fn every_corpus_build_reads_the_sources_its_check_reads() {
                 );
             }
         }
-    }
+    });
 }
 
 #[test]
