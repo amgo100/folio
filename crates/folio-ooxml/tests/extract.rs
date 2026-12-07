@@ -204,3 +204,40 @@ fn links_and_fields_name_their_bookmarks() {
         extracted.strings
     );
 }
+
+/// A field inside another's instruction names its bookmark, and so do the
+/// other forms a link may take.
+#[test]
+fn nested_fields_and_other_links_name_their_bookmarks() {
+    let document = r#"<w:document xmlns:w="w"><w:body><w:p>
+        <w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> IF </w:instrText></w:r>
+        <w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF inner \h </w:instrText></w:r>
+        <w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>x</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>
+        <w:r><w:instrText xml:space="preserve"> = "x" "y" "z" </w:instrText></w:r>
+        <w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>y</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>
+        <w:hyperlink w:docLocation="located"><w:r><w:t>see</w:t></w:r></w:hyperlink>
+        <w:fldSimple w:instr="HYPERLINK \l&quot;joined&quot;"><w:r><w:t>here</w:t></w:r></w:fldSimple>
+        </w:p></w:body></w:document>"#;
+    let footer =
+        r#"<w:ftr xmlns:w="w"><w:p><w:r><w:t>The school's footer</w:t></w:r></w:p></w:ftr>"#;
+    let bytes = package(&[
+        ("word/document.xml", document),
+        ("word/templateFooter1.xml", footer),
+    ]);
+    let extracted = extract_text(&bytes).unwrap();
+    assert_eq!(extracted.links, ["inner", "located", "joined"]);
+    assert!(
+        extracted
+            .strings
+            .iter()
+            .any(|s| s == " IF  = \"x\" \"y\" \"z\" "),
+        "{:?}",
+        extracted.strings
+    );
+    // A Word template's footer is a page, with the part it is read from.
+    assert_eq!(extracted.pages[1], "The school's footer\n");
+    assert_eq!(
+        extracted.page_parts,
+        ["word/document.xml", "word/templateFooter1.xml"]
+    );
+}

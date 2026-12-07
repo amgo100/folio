@@ -33,6 +33,9 @@ pub struct Extracted {
     /// alternate descriptions and titles of its shapes, in the package's
     /// order.
     pub strings: Vec<String>,
+    /// The part each of [`Extracted::pages`] is read from
+    /// (`word/footer1.xml`), in the same order.
+    pub page_parts: Vec<String>,
     /// How many text parts could not be read, and so are not in the text.
     pub unread: usize,
     /// The names of the bookmarks of a Word document (`w:bookmarkStart`),
@@ -88,6 +91,7 @@ pub fn extract_text(package: &[u8]) -> Option<Extracted> {
         extracted.links.extend(links);
         if page {
             extracted.pages.push(body);
+            extracted.page_parts.push(name);
         } else if !body.trim().is_empty() {
             extracted.strings.push(body);
         }
@@ -109,8 +113,14 @@ fn is_page(name: &str) -> bool {
             name,
             "word/document.xml" | "word/footnotes.xml" | "word/endnotes.xml" | "word/comments.xml"
         )
-        || (name.starts_with("word/header") || name.starts_with("word/footer"))
-            && name.ends_with(".xml")
+        || [
+            "word/header",
+            "word/footer",
+            "word/templateHeader",
+            "word/templateFooter",
+        ]
+        .iter()
+        .any(|folder| in_folder(folder))
 }
 
 /// The text of a part.
@@ -150,9 +160,13 @@ fn field_target(instruction: &str) -> Option<String> {
     match words.next()?.to_ascii_uppercase().as_str() {
         "REF" | "PAGEREF" | "NOTEREF" => words.next().map(unquote),
         "HYPERLINK" => {
-            let mut words = words.skip_while(|w| !w.eq_ignore_ascii_case("\\l"));
-            words.next()?;
-            words.next().map(unquote)
+            let switch = |w: &&str| w.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("\\l"));
+            let mut words = words.skip_while(|w| !switch(w));
+            // The switch's argument, after it or joined to it (`\l"name"`).
+            match &words.next()?[2..] {
+                "" => words.next().map(unquote),
+                joined => Some(unquote(joined)),
+            }
         }
         _ => None,
     }
@@ -174,9 +188,13 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
     // which is a string of its own: it stands between the words of the
     // text around it.
     let mut in_instruction = false;
-    // The instruction of the field being read, which its runs may split,
-    // until its result starts (`w:fldChar` of type `separate` or `end`).
-    let mut instruction: Option<String> = None;
+    // The instructions of the fields being read, innermost last, each
+    // from its `w:fldChar` of type `begin` until its result starts (type
+    // `separate`) or it ends (`end`): a field's runs may split its
+    // instruction, and a field may stand inside another's.
+    // A field whose result has started stays until it ends, its
+    // instruction taken (`None`).
+    let mut fields: Vec<Option<String>> = Vec::new();
     // Whether text outside a run was read since the last line ended.
     let mut loose = false;
     loop {
@@ -187,25 +205,25 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
                 in_run = matches!(name, "t" | "delText");
                 if !svg && matches!(name, "instrText" | "delInstrText") {
                     in_instruction = true;
-                    instruction.get_or_insert_with(String::new);
+                    // An instruction outside a field's markers is a field
+                    // of its own.
+                    if !matches!(fields.last(), Some(Some(_))) {
+                        fields.push(Some(String::new()));
+                    }
                 }
                 // A line break with its run properties, as PowerPoint
                 // writes one, parts words as an empty one does.
                 if matches!(name, "br" | "tab") {
                     part.body.push(' ');
                 }
-                if field_char_ends(&start) {
-                    part.instruction(instruction.take().unwrap_or_default());
-                }
+                field_char(&start, &mut fields, &mut part);
                 described(&start, &mut part)?;
             }
             Event::Empty(start) => {
                 if matches!(local(&start), "br" | "tab") {
                     part.body.push(' ');
                 }
-                if field_char_ends(&start) {
-                    part.instruction(instruction.take().unwrap_or_default());
-                }
+                field_char(&start, &mut fields, &mut part);
                 described(&start, &mut part)?;
             }
             Event::End(end) => {
@@ -232,7 +250,9 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
             Event::Text(t) => {
                 let t = t.xml10_content();
                 if in_instruction {
-                    instruction.get_or_insert_with(String::new).push_str(&t);
+                    if let Some(Some(field)) = fields.last_mut() {
+                        field.push_str(&t);
+                    }
                     continue;
                 }
                 // Spaces between elements are no text; between references
@@ -245,9 +265,10 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
             }
             Event::CData(t) => {
                 let t = t.into_inner();
-                match in_instruction {
-                    true => instruction.get_or_insert_with(String::new).push_str(&t),
-                    false => part.body.push_str(&t),
+                match (in_instruction, fields.last_mut()) {
+                    (true, Some(Some(field))) => field.push_str(&t),
+                    (true, _) => {}
+                    (false, _) => part.body.push_str(&t),
                 }
             }
             Event::GeneralRef(r) => {
@@ -259,9 +280,9 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
                     },
                 };
                 if in_instruction {
-                    instruction
-                        .get_or_insert_with(String::new)
-                        .push_str(&resolved);
+                    if let Some(Some(field)) = fields.last_mut() {
+                        field.push_str(&resolved);
+                    }
                     continue;
                 }
                 part.body.push_str(&resolved);
@@ -272,20 +293,41 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
             _ => {}
         }
     }
-    // A field whose result never started.
-    if let Some(text) = instruction {
+    // Fields whose results never started.
+    for text in fields.into_iter().flatten() {
         part.instruction(text);
     }
     Some(part)
 }
 
-/// Whether an element is a `w:fldChar` that ends a field's instruction: its
-/// result starts (`separate`), or the field ends without one (`end`).
-fn field_char_ends(start: &BytesStart<'_>) -> bool {
-    local(start) == "fldChar"
-        && start.attributes().flatten().any(|a| {
-            a.key.local_name().as_ref() == "fldCharType" && matches!(&*a.value, "separate" | "end")
-        })
+/// Follows a `w:fldChar`: one of type `begin` starts a field's
+/// instruction, one of type `separate` takes the innermost field's, as its
+/// result starts, and one of type `end` ends it, taking its instruction
+/// where its result never started. An instruction taken is added to the
+/// part.
+fn field_char(start: &BytesStart<'_>, fields: &mut Vec<Option<String>>, part: &mut Part) {
+    if local(start) != "fldChar" {
+        return;
+    }
+    let kind = start
+        .attributes()
+        .flatten()
+        .find(|a| a.key.local_name().as_ref() == "fldCharType")
+        .map(|a| a.value.into_owned());
+    match kind.as_deref() {
+        Some("begin") => fields.push(Some(String::new())),
+        Some("separate") => {
+            if let Some(text) = fields.last_mut().and_then(Option::take) {
+                part.instruction(text);
+            }
+        }
+        Some("end") => {
+            if let Some(text) = fields.pop().flatten() {
+                part.instruction(text);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// An element's local name, without its prefix.
@@ -297,8 +339,8 @@ fn local<'a>(start: &'a BytesStart<'_>) -> &'a str {
 /// Adds the text an element carries in its attributes that a reader can
 /// come upon: an alternate description or title (`descr`, `title`), a
 /// field's instruction (`w:fldSimple`'s `instr`), a link's tooltip and the
-/// bookmark it goes to (`w:hyperlink`'s `anchor`, also to the part's
-/// links), a bookmark's name (also to its bookmarks), the value of a
+/// bookmark it goes to (`w:hyperlink`'s `anchor` or `docLocation`, also to
+/// the part's links), a bookmark's name (also to its bookmarks), the value of a
 /// document variable, a content control's alias or tag, or a form field's
 /// text, the name of a custom document property, and the address of an
 /// external link (a relationship's `Target` with `TargetMode="External"`).
@@ -312,7 +354,7 @@ fn described(start: &BytesStart<'_>, part: &mut Part) -> Option<()> {
         let key: &str = key.as_ref();
         let read = match (element, key) {
             (_, "descr" | "title" | "tooltip") => true,
-            ("fldSimple", "instr") | ("hyperlink", "anchor") => true,
+            ("fldSimple", "instr") | ("hyperlink", "anchor" | "docLocation") => true,
             ("bookmarkStart" | "property", "name") => true,
             (
                 "docVar" | "alias" | "tag" | "helpText" | "statusText" | "default" | "listEntry"
@@ -351,7 +393,7 @@ fn described(start: &BytesStart<'_>, part: &mut Part) -> Option<()> {
                 continue;
             }
             ("bookmarkStart", _) => part.bookmarks.push(value.clone()),
-            ("hyperlink", "anchor") => part.links.push(value.clone()),
+            ("hyperlink", "anchor" | "docLocation") => part.links.push(value.clone()),
             _ => {}
         }
         part.attributes.push(value);

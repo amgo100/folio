@@ -591,13 +591,20 @@ fn check_docx(
                 && hidden.shown_sources.contains(&source)
         })
     };
-    // And the text of headers and footers: the words a stylesheet's
-    // `content` gives, page numbers and running marks, which name the
-    // document's root, and so no node of what the variant shows, as a
-    // PDF's furniture glyphs do not; a run that names hidden content is a
-    // leak by provenance, above, and not counted.
-    let furniture =
-        |part: &str| part.starts_with("/word/header") || part.starts_with("/word/footer");
+    if let Some((_, log)) = written {
+        for entry in log.entries() {
+            if let folio_ooxml::provenance::Emitted::Picture { alt } = &entry.emitted
+                && shown_id(entry.provenance)
+            {
+                found.drawn.push_str(alt);
+                found.drawn.push(GAP);
+            }
+        }
+    }
+    // And the words a stylesheet's `content` gives the headers and
+    // footers, which are no content: the variant shows them, as it does
+    // the words of a template (SPEC §6.4). Their fields' results, page
+    // numbers and running marks, are not counted.
     let unhidden = |id: folio_ooxml::provenance::ProvenanceId| {
         named(id).is_some_and(|(at, location)| {
             instance(*location).is_none()
@@ -605,46 +612,54 @@ fn check_docx(
                 && !hidden.common.contains(&source_ref(*at))
         })
     };
-    if let Some((_, log)) = written {
-        let mut last: Option<(&str, u32)> = None;
-        for entry in log.entries() {
-            match &entry.emitted {
-                folio_ooxml::provenance::Emitted::Picture { alt } if shown_id(entry.provenance) => {
-                    found.drawn.push_str(alt);
-                    found.drawn.push(GAP);
-                }
-                folio_ooxml::provenance::Emitted::Run(text)
-                    if furniture(&entry.part) && unhidden(entry.provenance) =>
-                {
-                    // Runs of one paragraph joined, paragraphs apart.
-                    if last != Some((entry.part.as_str(), entry.paragraph)) {
-                        found.drawn.push(GAP);
+    for section in &made.docx.sections {
+        for furniture in [&section.headers, &section.footers] {
+            let paragraphs = furniture
+                .default
+                .iter()
+                .chain(&furniture.first)
+                .chain(&furniture.even);
+            for paragraph in paragraphs {
+                for inline in &paragraph.content {
+                    match inline {
+                        folio_ooxml::docx::Inline::Run(run) if unhidden(run.provenance) => {
+                            found.drawn.push_str(&run.text)
+                        }
+                        _ => found.drawn.push(GAP),
                     }
-                    last = Some((entry.part.as_str(), entry.paragraph));
-                    found.drawn.push_str(text);
-                    continue;
                 }
-                _ => {}
+                found.drawn.push(GAP);
             }
-            last = None;
         }
-        found.drawn.push(GAP);
     }
     // The boxes drawn as pictures, as a PDF's pages are checked.
     exported_boxes(hidden, &made.exported, &instance, &node, found);
     let extracted = written.and_then(|(bytes, _)| folio_ooxml::extract::extract_text(bytes))?;
+    // The headers and footers of the Word template the document is
+    // written on (`docx-template`): the school's words, which the variant
+    // shows as it shows a stylesheet's.
+    for (page, part) in extracted.pages.iter().zip(&extracted.page_parts) {
+        if part.starts_with("word/templateHeader") || part.starts_with("word/templateFooter") {
+            found.drawn.push_str(page);
+            found.drawn.push(GAP);
+        }
+    }
     // A bookmark named for a label the variant does not show, or of
     // content it replaces, which the name may tell, and a link or field
-    // that names one (D-606-1).
+    // that names one (D-606-1): by name, as Word may write it
+    // ([`bookmark_name`]).
     if !extracted.bookmarks.is_empty() || !extracted.links.is_empty() {
-        let labels = labels();
+        let labels: HashMap<String, Span> = labels()
+            .into_iter()
+            .map(|(name, at)| (bookmark_name(&name), at))
+            .collect();
         for name in &extracted.bookmarks {
-            if let Some(&at) = labels.get(name.as_str()) {
+            if let Some(&at) = labels.get(&bookmark_name(name)) {
                 found.provenance(at, "the name of a bookmark");
             }
         }
         for name in &extracted.links {
-            if let Some(&at) = labels.get(name.as_str()) {
+            if let Some(&at) = labels.get(&bookmark_name(name)) {
                 found.provenance(at, "the destination of a link or field");
             }
         }
@@ -653,11 +668,27 @@ fn check_docx(
     Some(extracted.unread)
 }
 
+/// A label or a bookmark's name as Word may write it, which the two are
+/// compared as: Word's bookmark names are of letters, digits and
+/// underscores, at most 40 of them, without regard to case, so each other
+/// character is an underscore.
+fn bookmark_name(name: &str) -> String {
+    name.chars()
+        .map(|c| match c.is_alphanumeric() {
+            true => c,
+            false => '_',
+        })
+        .flat_map(char::to_lowercase)
+        .take(40)
+        .collect()
+}
+
 /// The labels of the instances a build's variant does not show or
 /// replaces, and of everything inside them, an equation's lines included,
 /// by name, each with the span of its element: from the variant's own
 /// document tree and the other variants' selected trees, as
-/// [`Hidden::of`] reads them.
+/// [`Hidden::of`] reads them, less those its own selected tree shows: a
+/// label is unique in a variant, not across them.
 fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<EcoString, Span> {
     fn walk(element: &Element, hidden: &Hidden, inside: bool, out: &mut HashMap<EcoString, Span>) {
         let inside = inside
@@ -714,6 +745,36 @@ fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<EcoS
         if let Some(root) = selected_root(db, theirs) {
             walk(root, hidden, false, &mut out);
         }
+    }
+    // The labels the variant shows, of instances it neither leaves out
+    // nor replaces.
+    fn shown(element: &Element, hidden: &Hidden, out: &mut HashMap<EcoString, Span>) {
+        if hidden.locations.contains(&element.location)
+            || hidden.replaced.contains(&element.location)
+        {
+            return;
+        }
+        if let Some(label) = &element.label {
+            out.remove(label);
+        }
+        for content in contents(element) {
+            for node in content.nodes() {
+                match node {
+                    Node::Element(child) => shown(child, hidden, out),
+                    Node::Slot(slot) => {
+                        for node in slot.body.nodes() {
+                            if let Node::Element(child) = node {
+                                shown(child, hidden, out);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    if let Some(root) = selected_root(db, build) {
+        shown(root, hidden, &mut out);
     }
     out
 }
@@ -2803,6 +2864,28 @@ mod tests {
             }
             _ => text,
         }
+    }
+
+    #[test]
+    fn a_label_each_variant_gives_its_own_is_not_hidden() {
+        let mut world = world();
+        world
+            .set_source(
+                "main.fol",
+                "#if variant == \"exam\" [= Short question <q1>] else [= Full answer <q1>]\n\n\
+                 #figure(class: \"answer\")[An answer.] <ans-1>\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let variant = Name::new("exam").unwrap();
+        let build = Build::new(db, world.project(), Target::Docx, Some(variant));
+        let hidden = Hidden::of(db, build).unwrap();
+        let labels = hidden_labels(db, build, &hidden);
+        assert!(!labels.contains_key("q1"), "{labels:?}");
+        assert!(labels.contains_key("ans-1"), "{labels:?}");
+        // As Word may write it.
+        assert_eq!(bookmark_name("ans-1"), bookmark_name("Ans_1"));
+        assert_ne!(bookmark_name("ans-1"), bookmark_name("ans1"));
     }
 
     #[test]

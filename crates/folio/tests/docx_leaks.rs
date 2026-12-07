@@ -208,3 +208,16 @@ fn an_answer_repeating_a_footer_is_no_leak() {
         .unwrap();
     assert_eq!(leaks(&world, "exam"), []);
 }
+
+#[test]
+fn a_label_the_variant_shows_is_not_a_hidden_label() {
+    // Each variant has its own `<q1>`: the exam's own is no hidden label,
+    // though the mark scheme's, which the exam hides, has its name.
+    let world = world(
+        "#doc(title: [Forces])\n\n\
+         #if variant == \"exam\" [= Short question <q1>] else [= Full worked answer <q1>]\n\n\
+         See @q1.\n",
+    );
+    assert_eq!(leaks(&world, "exam"), []);
+    assert_eq!(leaks(&world, "markscheme"), []);
+}
