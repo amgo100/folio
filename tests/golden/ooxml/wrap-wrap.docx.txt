@@ -136,7 +136,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 1: A wave on the outer side.</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 1 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">1</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: A wave on the outer side.</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>
@@ -271,7 +289,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 2: On the left, with a wider gap.</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 2 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">2</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: On the left, with a wider gap.</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>
@@ -402,7 +438,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 3: On the inner side.</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 3 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">3</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: On the inner side.</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>
@@ -560,7 +614,25 @@
                               <w:pStyle w:val="Normal3"/>
                             </w:pPr>
                             <w:r>
-                              <w:t xml:space="preserve">Figure 4: A figure that fits beside no text of its page stands at the top of the next.</w:t>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 4 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">4</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: A figure that fits beside no text of its page stands at the top of the next.</w:t>
                             </w:r>
                           </w:p>
                         </w:txbxContent>

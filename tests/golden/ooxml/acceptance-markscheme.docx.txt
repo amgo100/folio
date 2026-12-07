@@ -11,6 +11,7 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml" PartName="/word/numbering.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -76,28 +77,40 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">• Use black ink or ball-point pen. You may use a pencil for diagrams.</w:t>
+        <w:t xml:space="preserve">Use black ink or ball-point pen. You may use a pencil for diagrams.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal3"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">• Show your working in every calculation, and give units with your answers.</w:t>
+        <w:t xml:space="preserve">Show your working in every calculation, and give units with your answers.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal3"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">• You may use a scientific calculator.</w:t>
+        <w:t xml:space="preserve">You may use a scientific calculator.</w:t>
       </w:r>
       <w:r>
         <w:rPr>
@@ -127,10 +140,14 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal4"/>
-        <w:ind w:left="360"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">• Data and formulae that you may need are given at the end of the paper, on </w:t>
+        <w:t xml:space="preserve">Data and formulae that you may need are given at the end of the paper, on </w:t>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">page 6</w:t>
@@ -157,14 +174,11 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">1</w:t>
-            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
@@ -254,10 +268,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -406,10 +421,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -521,10 +537,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -573,10 +590,11 @@
                       <w:p>
                         <w:pPr>
                           <w:pStyle w:val="Normal5"/>
+                          <w:numPr>
+                            <w:ilvl w:val="2"/>
+                            <w:numId w:val="2"/>
+                          </w:numPr>
                         </w:pPr>
-                        <w:r>
-                          <w:t xml:space="preserve">(i)</w:t>
-                        </w:r>
                       </w:p>
                     </w:tc>
                     <w:tc>
@@ -638,10 +656,11 @@
                       <w:p>
                         <w:pPr>
                           <w:pStyle w:val="Normal5"/>
+                          <w:numPr>
+                            <w:ilvl w:val="2"/>
+                            <w:numId w:val="2"/>
+                          </w:numPr>
                         </w:pPr>
-                        <w:r>
-                          <w:t xml:space="preserve">(ii)</w:t>
-                        </w:r>
                       </w:p>
                     </w:tc>
                     <w:tc>
@@ -726,14 +745,11 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">2</w:t>
-            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
@@ -802,10 +818,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -898,10 +915,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -999,10 +1017,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -1099,10 +1118,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(d)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -1186,14 +1206,11 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">3</w:t>
-            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
@@ -1264,10 +1281,10 @@
                           <pic:cNvPicPr/>
                         </pic:nvPicPr>
                         <pic:blipFill>
-                          <a:blip r:embed="rId4">
+                          <a:blip r:embed="rId5">
                             <a:extLst>
                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
+                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId6"/>
                               </a:ext>
                             </a:extLst>
                           </a:blip>
@@ -1296,7 +1313,25 @@
               <w:pStyle w:val="Normal10"/>
             </w:pPr>
             <w:r>
-              <w:t xml:space="preserve">Figure 1: The forces on the sledge: the tension </w:t>
+              <w:t xml:space="preserve">Figure </w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="begin"/>
+            </w:r>
+            <w:r>
+              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC </w:instrText>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="separate"/>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">1</w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="end"/>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">: The forces on the sledge: the tension </w:t>
             </w:r>
             <w:r>
               <w:t xml:space="preserve">T</w:t>
@@ -1344,10 +1379,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -1409,10 +1445,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -1511,10 +1548,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -1637,10 +1675,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(d)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -1750,14 +1789,11 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">4</w:t>
-            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
@@ -1823,10 +1859,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -1918,10 +1955,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -1974,10 +2012,11 @@
                       <w:p>
                         <w:pPr>
                           <w:pStyle w:val="Normal5"/>
+                          <w:numPr>
+                            <w:ilvl w:val="2"/>
+                            <w:numId w:val="2"/>
+                          </w:numPr>
                         </w:pPr>
-                        <w:r>
-                          <w:t xml:space="preserve">(i)</w:t>
-                        </w:r>
                       </w:p>
                     </w:tc>
                     <w:tc>
@@ -2066,10 +2105,11 @@
                       <w:p>
                         <w:pPr>
                           <w:pStyle w:val="Normal5"/>
+                          <w:numPr>
+                            <w:ilvl w:val="2"/>
+                            <w:numId w:val="2"/>
+                          </w:numPr>
                         </w:pPr>
-                        <w:r>
-                          <w:t xml:space="preserve">(ii)</w:t>
-                        </w:r>
                       </w:p>
                     </w:tc>
                     <w:tc>
@@ -2142,10 +2182,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -2252,14 +2293,11 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">5</w:t>
-            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
@@ -2310,7 +2348,7 @@
                           <pic:cNvPicPr/>
                         </pic:nvPicPr>
                         <pic:blipFill>
-                          <a:blip r:embed="rId6"/>
+                          <a:blip r:embed="rId7"/>
                           <a:stretch>
                             <a:fillRect/>
                           </a:stretch>
@@ -2336,7 +2374,25 @@
               <w:pStyle w:val="Normal10"/>
             </w:pPr>
             <w:r>
-              <w:t xml:space="preserve">Figure 2: The trace on the oscilloscope screen.</w:t>
+              <w:t xml:space="preserve">Figure </w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="begin"/>
+            </w:r>
+            <w:r>
+              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC </w:instrText>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="separate"/>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">2</w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="end"/>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">: The trace on the oscilloscope screen.</w:t>
             </w:r>
           </w:p>
           <w:tbl>
@@ -2360,10 +2416,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -2455,10 +2512,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -2527,10 +2585,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -2631,10 +2690,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(d)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -2728,14 +2788,11 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">6</w:t>
-            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
@@ -2905,10 +2962,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -3013,10 +3071,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -3088,10 +3147,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -3242,14 +3302,11 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-                <w:bCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">7</w:t>
-            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
@@ -3321,10 +3378,10 @@
                           <pic:cNvPicPr/>
                         </pic:nvPicPr>
                         <pic:blipFill>
-                          <a:blip r:embed="rId7">
+                          <a:blip r:embed="rId8">
                             <a:extLst>
                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId9"/>
                               </a:ext>
                             </a:extLst>
                           </a:blip>
@@ -3369,10 +3426,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(a)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -3481,10 +3539,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(b)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -3556,10 +3615,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(c)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -3647,10 +3707,11 @@
                 <w:p>
                   <w:pPr>
                     <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
                   </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">(d)</w:t>
-                  </w:r>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -3810,10 +3871,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId9">
+                    <a:blip r:embed="rId10">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId11"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -3868,10 +3929,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId11">
+                    <a:blip r:embed="rId12">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId12"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId13"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -3917,10 +3978,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId13">
+                    <a:blip r:embed="rId14">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId14"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId15"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -3975,10 +4036,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId15">
+                    <a:blip r:embed="rId16">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId16"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId17"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -4024,10 +4085,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId17">
+                    <a:blip r:embed="rId18">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId18"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId19"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -4073,10 +4134,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId19">
+                    <a:blip r:embed="rId20">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId20"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId21"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -4131,10 +4192,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId21">
+                    <a:blip r:embed="rId22">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId22"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId23"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -4180,10 +4241,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId23">
+                    <a:blip r:embed="rId24">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId24"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId25"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -4229,10 +4290,10 @@
                     <pic:cNvPicPr/>
                   </pic:nvPicPr>
                   <pic:blipFill>
-                    <a:blip r:embed="rId25">
+                    <a:blip r:embed="rId26">
                       <a:extLst>
                         <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId26"/>
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId27"/>
                         </a:ext>
                       </a:extLst>
                     </a:blip>
@@ -4268,29 +4329,30 @@
   <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
-  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId5" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId6" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId7" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId8" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId9" Target="media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId10" Target="media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId11" Target="media/image5.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId12" Target="media/image5.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId13" Target="media/image6.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId14" Target="media/image6.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId15" Target="media/image7.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId16" Target="media/image7.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId17" Target="media/image8.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId18" Target="media/image8.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId19" Target="media/image9.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId20" Target="media/image9.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId21" Target="media/image10.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId22" Target="media/image10.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId23" Target="media/image11.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId24" Target="media/image11.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId25" Target="media/image12.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId26" Target="media/image12.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId4" Target="numbering.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"/>
+  <Relationship Id="rId5" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId9" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId10" Target="media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId11" Target="media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId12" Target="media/image5.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId13" Target="media/image5.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId14" Target="media/image6.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId15" Target="media/image6.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId16" Target="media/image7.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId17" Target="media/image7.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId18" Target="media/image8.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId19" Target="media/image8.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId20" Target="media/image9.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId21" Target="media/image9.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId22" Target="media/image10.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId23" Target="media/image10.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId24" Target="media/image11.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId25" Target="media/image11.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId26" Target="media/image12.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId27" Target="media/image12.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -4745,6 +4807,55 @@
     </a:fmtScheme>
   </a:themeElements>
 </a:theme>
+== word/numbering.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="0">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Bulleted list"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="bullet"/>
+      <w:lvlText w:val="•"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:abstractNum w:abstractNumId="1">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Questions"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="decimal"/>
+      <w:suff w:val="nothing"/>
+      <w:lvlText w:val="%1"/>
+      <w:lvlJc w:val="left"/>
+      <w:rPr>
+        <w:b/>
+        <w:bCs/>
+      </w:rPr>
+    </w:lvl>
+    <w:lvl w:ilvl="1">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="lowerLetter"/>
+      <w:suff w:val="nothing"/>
+      <w:lvlText w:val="(%2)"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+    <w:lvl w:ilvl="2">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="lowerRoman"/>
+      <w:suff w:val="nothing"/>
+      <w:lvlText w:val="(%3)"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:num w:numId="1">
+    <w:abstractNumId w:val="0"/>
+  </w:num>
+  <w:num w:numId="2">
+    <w:abstractNumId w:val="1"/>
+  </w:num>
+</w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 20537 bytes, sha256 bb662cd3b9cd5d13f3783b0142225095414c0e00bcbc56e98c82118f4076cc0b
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)

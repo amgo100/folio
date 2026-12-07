@@ -31,10 +31,14 @@
 //! - **Floats** ([`drawing`]): text boxes anchored where layout places
 //!   them, and `wrap` floats beside the text.
 //!
+//! - **Numbering** ([`numbering`]): headings, list items and the numbers
+//!   render templates place as items of Word lists, with a list instance
+//!   at each gap a numbering group leaves; figure numbers as `SEQ`
+//!   fields ([`fields`]).
+//!
 //! What later parts of M5 map is written in a simple form that opens in
-//! Word, with a warning: lists' markers as text ([`numbering`], #107),
-//! references as their text ([`fields`], #108), footnotes after the
-//! paragraph of their anchor ([`notes`], #110).
+//! Word, with a warning: references as their text ([`fields`], #108),
+//! footnotes after the paragraph of their anchor ([`notes`], #110).
 //! - **Render templates** ([`templates`]): an element shown with one by
 //!   its template's Office class (SPEC §5.3): its text in its style, a
 //!   one-cell table for a header and a body, tables for grids, and a
@@ -187,13 +191,16 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         note_style: false,
         tables: tables::Tables::default(),
         templates: templates::State::default(),
+        numbers: numbering::State::default(),
     };
     cx.block(&collected.root);
 
     let made = sections::make(&mut cx, styled);
-    let (mut body, exported, styles, table_styles) = body::finish(&mut cx);
+    let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
     let sections = sections::finish(&mut cx, made, &mut body, &styles);
+    let template = dotx::template(db, build, styled);
+    let numbering = numbering::finish(&mut cx, &mut body, &mut styles, template.is_some());
     let (title, subject) = crate::pipeline::doc_metadata(db, build);
     let docx = Docx {
         theme,
@@ -206,13 +213,14 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         styles,
         table_styles,
         body,
+        numbering,
         metadata: folio_ooxml::deck::Metadata {
             title: title.map(|t| t.to_string()),
             subject: subject.map(|s| s.to_string()),
         },
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
-        template: dotx::template(db, build, styled),
+        template,
     };
     Some(Made {
         docx,
@@ -531,6 +539,8 @@ struct Cx<'a> {
     tables: tables::Tables,
     /// What the export of render templates keeps track of.
     templates: templates::State,
+    /// The lists and numbers written so far ([`numbering`]).
+    numbers: numbering::State,
 }
 
 impl Cx<'_> {
