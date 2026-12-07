@@ -138,6 +138,7 @@
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
                             </w:r>
+                            <w:bookmarkStart w:id="0" w:name="fig_wave"/>
                             <w:r>
                               <w:fldChar w:fldCharType="begin"/>
                             </w:r>
@@ -153,6 +154,7 @@
                             <w:r>
                               <w:fldChar w:fldCharType="end"/>
                             </w:r>
+                            <w:bookmarkEnd w:id="0"/>
                             <w:r>
                               <w:t xml:space="preserve">: A wave on the outer side.</w:t>
                             </w:r>
@@ -185,7 +187,22 @@
         <w:t xml:space="preserve"> is broken around it: its lines beside the figure are as wide as the side it leaves, and those below it take the body’s width again, as </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure 1</w:t>
+        <w:t xml:space="preserve">Figure </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> REF fig_wave \h \* MERGEFORMAT </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> shows. displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time</w:t>
@@ -803,6 +820,7 @@
   <w:defaultTabStop w:val="720"/>
   <w:evenAndOddHeaders/>
   <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:updateFields w:val="true"/>
   <w:compat>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>
