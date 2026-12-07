@@ -476,26 +476,28 @@ def extended_block() -> None:
 
         normal = {"left": EB_LEFT, "right": EB_RIGHT}
         wide_right = PAGE_W - EB_NOTE_X - EB_NOTE
-        if indent:
-            # The block stays in a section with the body's margins and
-            # reaches into the margin column by its paragraphs' indent.
-            wide, xp = normal, sp + f'<w:ind w:right="{wide_right - EB_RIGHT}"/>'
-        else:
-            wide, xp = {"left": EB_LEFT, "right": wide_right}, sp
+        # Without a section of its own, the block reaches into the margin
+        # column by its paragraphs' indent.
+        wide = {"left": EB_LEFT, "right": wide_right}
+        xp = sp + (f'<w:ind w:right="{wide_right - EB_RIGHT}"/>' if indent else "")
         body += [
             para(run(f"CASE{tag} Extended block, {title} (SPEC §7.1, §7.6)"), style_ref("Title")),
             para(note(1, 4) + run(f"{tag}P1 " + filler(i + 1, 70)), sp),
+            # With an indent the page is one section, which starts a page;
+            # otherwise the body before the block is a section that does,
+            # and the block and the body after it continuous sections.
             para(note(2, 8) + run(f"{tag}P2 " + filler(i + 2, 30)),
-                 sp + sect_pr(kind="nextPage", **normal)),
+                 sp + ("" if indent else sect_pr(kind="nextPage", **normal))),
             para(run(f"{tag}X1 " + filler(i + 3, 80)), xp),
             para(run(f"{tag}X2 " + filler(i + 4, 80)),
-                 xp + sect_pr(cols=cols, space=EB_GAP, **wide)),
+                 xp + ("" if indent else sect_pr(cols=cols, space=EB_GAP, **wide))),
             para(note(3, 4) + run(f"{tag}P4 " + filler(i + 5, 60)), sp),
         ]
+        last = sect_pr(kind="nextPage" if indent else "continuous", **normal)
         if i + 1 < len(cases):
-            body.append(para(run(f"END{tag}"), sp + sect_pr(**normal)))
+            body.append(para(run(f"END{tag}"), sp + last))
         else:
-            body += [para(run(f"END{tag}"), sp), sect_pr(**normal)]
+            body += [para(run(f"END{tag}"), sp), last]
     docx_package(HERE / "docx" / "extended-block.docx", "".join(body), docx_styles(),
                  namespaces=DRAWING_NS)
 

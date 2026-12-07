@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -189,7 +190,6 @@ def numbering_report(path: Path) -> None:
               f"gets {r['inserted']}, question 4 then shows {r['question4']}")
 
 
-
 # --- Extended blocks (extended-block.docx) -----------------------------------
 
 
@@ -207,7 +207,7 @@ def pdf_words(path: Path) -> list[Word]:
     """The words of a PDF with their boxes in points, through Poppler's
     `pdftotext -bbox`."""
     html = subprocess.run(["pdftotext", "-bbox", str(path), "-"], check=True,
-                          capture_output=True, text=True).stdout
+                          capture_output=True, encoding="utf-8").stdout
     out = []
     for number, page in enumerate(html.split("<page ")[1:], start=1):
         for m in re.finditer(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" '
@@ -251,12 +251,16 @@ def extended_report(pdf: Path, who: str) -> None:
             row.sort(key=lambda w: w.x0)
             i = 0
             while i < len(row):
+                # A note's line is its tag, "note", "line" and a number; a
+                # line of the block on the same baseline may interleave.
                 if re.fullmatch(rf"{case}N\d", row[i].text):
-                    notes.setdefault(row[i].text, []).extend(row[i:i + 4])
-                    i += 4
+                    rest = [w for w in row[i + 1:] if w.text in ("note", "line")
+                            or w.text.isdigit()][:3]
+                    notes.setdefault(row[i].text, []).extend([row[i], *rest])
+                    row = [w for w in row if w not in rest]
                 else:
                     text.append(row[i])
-                    i += 1
+                i += 1
 
         def marker(m: str) -> Word:
             return next(w for w in text if w.text == f"{case}{m}")
@@ -300,6 +304,7 @@ def extended_word(path: Path) -> None:
               else f"text position unknown: {n.get('text_error', '')}")
         print(f"    {n['name']:6} page {n['anchor_page']}, {WRAP.get(n['wrap'], n['wrap'])}, "
               f"{n['width']:.1f} x {n['height']:.1f}pt, {at}")
+
 
 # --- PowerPoint ---------------------------------------------------------------
 
@@ -497,7 +502,13 @@ def main() -> None:
     )
     grid_report(out / "baseline-grid.xps")
     extended_word(out / "word.json")
-    extended_report(out / "extended-block.pdf", "Word")
+    pdf = out / "extended-block.pdf"
+    if not pdf.exists():
+        print(f"\nno {pdf.name}: run probe-word.ps1 from this commit")
+    elif shutil.which("pdftotext") is None:
+        print(f"\n{pdf.name}: install Poppler's pdftotext to read it")
+    else:
+        extended_report(pdf, "Word")
 
 
 if __name__ == "__main__":
