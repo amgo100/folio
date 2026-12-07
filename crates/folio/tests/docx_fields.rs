@@ -242,3 +242,32 @@ fn an_equation_reference_is_a_field_to_its_number() {
     let rest = &parts.document[bookmark..];
     assert!(rest.find("SEQ Equation").unwrap() < rest.find("<w:bookmarkEnd").unwrap());
 }
+
+#[test]
+fn an_outline_word_would_collect_more_of_stays_links() {
+    // Paragraphs of another element in Word's `Heading 1` have its
+    // outline level, which a `TOC \o` field would collect too.
+    let world = world_with(
+        ".aside { export-name: \"Heading 1\"; }\n",
+        &format!("{PAPER}\n#figure(class: \"aside\")[An aside.]\n"),
+    );
+    let parts = compile(&world, "markscheme");
+    let fields = instructions(&parts.document);
+    assert!(
+        !fields.iter().any(|f| f.starts_with("TOC \\o")),
+        "{fields:?}"
+    );
+}
+
+#[test]
+fn a_formula_in_an_entry_is_office_math() {
+    let world =
+        world("#list-of(figure)\n\n#figure(caption: [Speed $v = u + a t$])[A graph.] <fig:v>\n");
+    let parts = compile(&world, "markscheme");
+    let entry = parts
+        .document
+        .find(r#"<w:pStyle w:val="TableofFigures"/>"#)
+        .unwrap();
+    let paragraph = &parts.document[entry..entry + parts.document[entry..].find("</w:p>").unwrap()];
+    assert!(paragraph.contains("<m:oMath "), "{paragraph}");
+}

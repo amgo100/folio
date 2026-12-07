@@ -374,6 +374,8 @@ impl<'a> Cx<'a> {
             }
             _ => {}
         }
+        // What a `TOC \o` field would collect (#108).
+        super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
         let flow = self.flow(Some(at));
         (Some((source, signature, ancestor, Some(flow))), mask)

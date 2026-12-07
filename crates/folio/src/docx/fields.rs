@@ -24,8 +24,10 @@
 //!   its target in Word's `TOC 1…9` or `Table of Figures` style, its page a
 //!   `PAGEREF` field after `, ` (D-65-1, the field's `\p` switch), where
 //!   Word's field would collect the entries Folio lists: every heading
-//!   written at its level, every caption with its `SEQ` field. Another
-//!   outline or list stays its paragraphs of text.
+//!   written at its level, every caption with its `SEQ` field, and no
+//!   other paragraph or field the field would collect; otherwise the
+//!   entries stay, as links, without the field. Another outline or list
+//!   stays its paragraphs of text.
 //!
 //! Each field caches what Folio computed: the reference's text and the
 //! page numbers of Folio's layout of the build, used only for measurement
@@ -35,7 +37,7 @@
 use std::collections::{HashMap, HashSet};
 
 use folio_component::Location;
-use folio_core::resolve::{NBSP, QueryResult, Resolution, Target};
+use folio_core::resolve::{NBSP, QueryResult, Resolution, Target, TitlePiece};
 use folio_core::text::{CollectedParagraph, TextBlock};
 use folio_ooxml::docx::fields::{self as field, Contents, Mark};
 use folio_ooxml::docx::{BuiltinStyle, Inline, ParagraphFormat, Run, RunFormat};
@@ -71,11 +73,30 @@ pub(super) struct State {
     /// The fields whose instructions wait for [`finish`].
     pending: Vec<Pending>,
     /// The `TOC` fields whose instructions wait for [`finish`]: what they
-    /// collect, and the bookmark and level of each entry.
-    contents: Vec<(Contents, Vec<(Option<String>, u32)>)>,
+    /// collect, and the target, bookmark and level of each entry.
+    contents: Vec<(Contents, Vec<Listed>)>,
+    /// The outline level (from 1) of each element whose paragraphs Word
+    /// gives one, which a `TOC \o` field collects.
+    outlined: HashMap<Location, u8>,
+    /// The elements whose numbers are `SEQ` fields, by the fields'
+    /// identifier, which a `TOC \c` field collects.
+    sequences: HashMap<String, HashSet<Location>>,
     /// The bookmarks written so far.
     ids: u32,
 }
+
+/// An entry of an outline or list.
+#[derive(Debug, Clone)]
+struct Listed {
+    target: Location,
+    name: Option<String>,
+    level: u32,
+}
+
+/// The id of the first bookmark: above those Word gives the bookmarks of
+/// a template's headers and footers, which it numbers from 0, so that the
+/// document's ids stay unique.
+const FIRST_ID: u32 = 1 << 20;
 
 /// What a bookmark holds, and the outline level of its paragraph.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,7 +144,10 @@ impl State {
     /// The bookmarks of a build: of its labels, and of the targets of its
     /// outlines and lists without one.
     pub(super) fn new(resolution: Option<&Resolution>) -> Self {
-        let mut state = Self::default();
+        let mut state = Self {
+            ids: FIRST_ID,
+            ..Self::default()
+        };
         let Some(resolution) = resolution else {
             return state;
         };
@@ -251,6 +275,32 @@ pub(super) fn paragraph(
     };
     references(cx, resolution, items);
     bookmarks(cx, resolution, paragraph, start, items);
+    for item in items.iter() {
+        if let Item::Inline(Inline::Field(field)) = item {
+            let location = location_of(cx, field.provenance);
+            note_sequence(cx, resolution, Target::element(location));
+        }
+    }
+}
+
+/// Notes the outline level (from 0) Word gives a paragraph whose style
+/// the block at `location` gives, as the body's styles set it.
+pub(super) fn note_outline(cx: &mut Cx<'_>, location: Location, level: Option<u8>) {
+    if let Some(level) = level.filter(|l| *l < 9) {
+        cx.fields.outlined.entry(location).or_insert(level + 1);
+    }
+}
+
+/// Notes the element whose number a `SEQ` field shows, by the field's
+/// identifier.
+fn note_sequence(cx: &mut Cx<'_>, resolution: &Resolution, target: Target) {
+    if let Some(number) = resolution.number(target) {
+        cx.fields
+            .sequences
+            .entry(super::numbering::identifier(&number.counter))
+            .or_default()
+            .insert(target.location);
+    }
 }
 
 /// Each run of a reference's text, as the text stage set it, split into
@@ -377,6 +427,18 @@ fn bookmarks(
         .map(|b| b.location)
         .collect();
     candidates.push(paragraph.location);
+    // The element whose number is the paragraph's label: the innermost
+    // with a marker of its own.
+    let numbered = start
+        .numbered
+        .then(|| {
+            candidates
+                .iter()
+                .rev()
+                .copied()
+                .find(|l| resolution.marker(*l).is_some_and(|m| m.part.is_none()))
+        })
+        .flatten();
     let mut seen = HashSet::new();
     for location in candidates {
         if !seen.insert(location) || !cx.fields.wanted.contains(&location) {
@@ -411,7 +473,7 @@ fn bookmarks(
                 };
                 range = at..at + 1;
             }
-        } else if start.numbered
+        } else if numbered == Some(location)
             && let Some(marker) = resolution.marker(location).filter(|m| m.part.is_none())
         {
             placed = Holds::Item {
@@ -434,7 +496,7 @@ fn bookmarks(
                 name: name.clone(),
             })),
         );
-        let level = heading_level(cx, location);
+        let level = cx.fields.outlined.get(&location).copied();
         cx.fields.placed.insert(
             name,
             Placed {
@@ -450,6 +512,16 @@ fn bookmarks(
 /// equation's in its first, around its number's `SEQ` field where it has
 /// one.
 pub(super) fn display(cx: &mut Cx<'_>, location: Location, drafts: std::ops::Range<usize>) {
+    if let Some(resolution) = folio_core::pipeline::resolution(cx.db, cx.build) {
+        let numbered = cx.drafts[drafts.clone()].iter().any(|d| {
+            d.items.iter().any(|item| {
+                matches!(item, Item::Inline(Inline::Field(f)) if location_of(cx, f.provenance) == location)
+            })
+        });
+        if numbered {
+            note_sequence(cx, resolution, Target::element(location));
+        }
+    }
     let lines = drafts.len();
     for (i, draft) in drafts.enumerate() {
         let line = u32::try_from(i).ok();
@@ -470,10 +542,10 @@ pub(super) fn display(cx: &mut Cx<'_>, location: Location, drafts: std::ops::Ran
             if cx.fields.placed.contains_key(&name) {
                 continue;
             }
+            let seq = cx.drafts[draft].items.iter().position(|item| {
+                matches!(item, Item::Inline(Inline::Field(f)) if location_of(cx, f.provenance) == location)
+            });
             let items = &mut cx.drafts[draft].items;
-            let seq = items
-                .iter()
-                .position(|item| matches!(item, Item::Inline(Inline::Field(_))));
             let (range, kind) = match seq {
                 Some(at) => {
                     let Item::Inline(Inline::Field(field)) = &items[at] else {
@@ -499,24 +571,6 @@ pub(super) fn display(cx: &mut Cx<'_>, location: Location, drafts: std::ops::Ran
             );
             cx.fields.placed.insert(name, Placed { kind, level: None });
         }
-    }
-}
-
-/// The outline level Word gives the paragraphs of a heading being
-/// written, as the body's styles give it: its built-in heading style's,
-/// else its own level; `None` for any other element.
-fn heading_level(cx: &Cx<'_>, location: Location) -> Option<u8> {
-    let block = cx.enclosing.iter().rev().find(|b| {
-        b.location == location
-            && b.part.is_none()
-            && b.element.namespace.is_none()
-            && b.element.name.as_str() == "heading"
-    })?;
-    match super::styles::block_style(cx.props, block, &cx.headings) {
-        Some(super::styles::StyleSource::Builtin(BuiltinStyle::Heading(level))) => {
-            Some(level.clamp(1, 9))
-        }
-        _ => Some(cx.headings.get(&location).copied().unwrap_or(1).clamp(1, 9)),
     }
 }
 
@@ -599,12 +653,37 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             format.space_after =
                 super::styles::paragraph_format(cx.props, &block.style).space_after;
         }
-        let text = format!(
-            "{}{}, ",
-            entry.marker.as_deref().unwrap_or(""),
-            entry.title_text()
-        );
         let run = |text: &str| Item::Inline(Inline::Run(Run::new(text, provenance)));
+        // Its marker, its title with its formulas as Office Math, and the
+        // separator before its page.
+        let mut title = vec![run(entry.marker.as_deref().unwrap_or(""))];
+        for piece in &entry.title {
+            match piece {
+                TitlePiece::Text(text) => title.push(run(text)),
+                TitlePiece::Formula { math, reading } => {
+                    let formula = cx
+                        .collected
+                        .maths
+                        .iter()
+                        .find(|m| m.span == math.span && m.location == block.location)
+                        .filter(|m| folio_ooxml::omml::fits(&m.formula));
+                    title.push(match formula {
+                        Some(m) => Item::Inline(Inline::Math(folio_ooxml::omml::Math {
+                            formula: m.formula.clone(),
+                            number: m.settings.number,
+                            vector: m.settings.vector,
+                            line: None,
+                            display: false,
+                            paragraph: false,
+                            provenance,
+                        })),
+                        None => run(reading),
+                    });
+                }
+            }
+        }
+        title.push(run(", "));
+        title.retain(|item| !matches!(item, Item::Inline(Inline::Run(r)) if r.text.is_empty()));
         match cx.fields.names.get(&Target::element(entry.target)).cloned() {
             Some(name) => {
                 let link = cx.fields.pending(Pending {
@@ -619,16 +698,14 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
                     before: false,
                     after: false,
                 });
-                items.extend([
-                    begin(link),
-                    run(&text),
-                    begin(page),
-                    run(&entry.page),
-                    end(),
-                    end(),
-                ]);
+                items.push(begin(link));
+                items.extend(title);
+                items.extend([begin(page), run(&entry.page), end(), end()]);
             }
-            None => items.push(run(&format!("{text}{}", entry.page))),
+            None => {
+                items.extend(title);
+                items.push(run(&entry.page));
+            }
         }
         if k == last {
             items.push(end());
@@ -641,28 +718,43 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     }
     let listed = entries
         .iter()
-        .map(|e| {
-            let name = cx.fields.names.get(&Target::element(e.target)).cloned();
-            (name, e.level)
+        .map(|e| Listed {
+            target: e.target,
+            name: cx.fields.names.get(&Target::element(e.target)).cloned(),
+            level: e.level,
         })
         .collect();
     cx.fields.contents.push((what, listed));
     true
 }
 
-/// Whether Word's `TOC` field collects the entries Folio lists: each
-/// entry's bookmark was placed, a heading's in a paragraph of its level
-/// in the field's range, a captioned element's around its `SEQ` field.
-fn collects(state: &State, what: &Contents, entries: &[(Option<String>, u32)]) -> bool {
-    entries.iter().all(|(name, level)| {
-        let Some(placed) = name.as_ref().and_then(|n| state.placed.get(n)) else {
+/// Whether Word's `TOC` field collects the entries Folio lists and no
+/// others: each entry's bookmark was placed, a heading's in a paragraph
+/// of its level, a captioned element's around its `SEQ` field; and no
+/// other element has a paragraph of an outline level in the field's
+/// range, or a `SEQ` field of its sequence.
+fn collects(state: &State, what: &Contents, entries: &[Listed]) -> bool {
+    let found = entries.iter().all(|entry| {
+        let Some(placed) = entry.name.as_ref().and_then(|n| state.placed.get(n)) else {
             return false;
         };
         match what {
-            Contents::Headings(_) => placed.level.map(u32::from) == Some(*level),
+            Contents::Headings(_) => placed.level.map(u32::from) == Some(entry.level),
             Contents::Sequence(_) => matches!(placed.kind, Holds::Seq { .. }),
         }
-    })
+    });
+    let listed: HashSet<Location> = entries.iter().map(|e| e.target).collect();
+    let only = match what {
+        Contents::Headings(deepest) => state
+            .outlined
+            .iter()
+            .all(|(location, level)| level > deepest || listed.contains(location)),
+        Contents::Sequence(identifier) => state
+            .sequences
+            .get(identifier)
+            .is_none_or(|numbered| numbered.is_subset(&listed)),
+    };
+    found && only
 }
 
 /// Gives each `TOC` field its instruction where Word would collect its
@@ -740,7 +832,10 @@ pub(super) fn finish(cx: &mut Cx<'_>) {
                 (Some(Holds::Seq { result }), Kind::Number(number)) if result == number => {
                     (Some(field::reference(&pending.name, false)), false)
                 }
-                (Some(Holds::Item { label }), Kind::Number(number)) if label == number => {
+                // Word's `\n` leaves out a label's final full stop.
+                (Some(Holds::Item { label }), Kind::Number(number))
+                    if label == number && !label.ends_with('.') =>
+                {
                     (Some(field::reference(&pending.name, true)), false)
                 }
                 (Some(_), Kind::Number(_)) => (Some(field::link(&pending.name)), true),
