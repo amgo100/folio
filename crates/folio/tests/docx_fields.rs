@@ -225,3 +225,20 @@ fn an_outline_keeps_its_page_break() {
     let paragraph = &parts.document[toc..toc + parts.document[toc..].find("</w:pPr>").unwrap()];
     assert!(paragraph.contains("<w:pageBreakBefore/>"), "{paragraph}");
 }
+
+#[test]
+fn an_equation_reference_is_a_field_to_its_number() {
+    let world = world_with(
+        "math { numbering: \"(1)\"; }\n",
+        "$ s = 1/2 g t^2 $ <eq:fall>\n\nBy @eq:fall.\n",
+    );
+    let parts = compile(&world, "markscheme");
+    let fields = instructions(&parts.document);
+    assert!(
+        fields.contains(&r"REF eq_fall \h \* MERGEFORMAT".to_owned()),
+        "{fields:?}"
+    );
+    let bookmark = parts.document.find(r#"w:name="eq_fall""#).unwrap();
+    let rest = &parts.document[bookmark..];
+    assert!(rest.find("SEQ Equation").unwrap() < rest.find("<w:bookmarkEnd").unwrap());
+}

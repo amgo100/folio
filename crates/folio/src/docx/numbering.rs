@@ -544,9 +544,9 @@ fn caption_field(
 /// A number as a field shows it: the whole number its pattern formats,
 /// how many bytes of text stand before the field's value, and the value.
 pub(super) struct Shown {
-    full: String,
-    prefix: usize,
-    value: String,
+    pub(super) full: String,
+    pub(super) prefix: usize,
+    pub(super) value: String,
 }
 
 /// A `SEQ` field for the number of `target`, of the sequence named after

@@ -45,13 +45,14 @@
       <w:r>
         <w:t xml:space="preserve">A projectile moves under gravity alone, so its horizontal velocity is constant and its vertical acceleration is </w:t>
       </w:r>
-      <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">g</w:t>
-      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">g</m:t>
+        </m:r>
+      </m:oMath>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -102,7 +103,6 @@
                   <w:pPr>
                     <w:pStyle w:val="Example2"/>
                   </w:pPr>
-                  <w:bookmarkStart w:id="0" w:name="ex_slope"/>
                   <w:r>
                     <w:rPr>
                       <w:b/>
@@ -110,7 +110,6 @@
                     </w:rPr>
                     <w:t xml:space="preserve">Example 1.1: Projectile on a slope</w:t>
                   </w:r>
-                  <w:bookmarkEnd w:id="0"/>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -155,33 +154,36 @@
             <w:r>
               <w:t xml:space="preserve">A particle is projected up a plane inclined at </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">α</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">α</m:t>
+              </m:r>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve"> to the horizontal, with speed </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">u</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">u</m:t>
+              </m:r>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve"> at an angle </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">θ</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">θ</m:t>
+              </m:r>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve"> to the plane. Find the time of flight.</w:t>
             </w:r>
@@ -201,23 +203,118 @@
             <w:r>
               <w:t xml:space="preserve">Resolve along and perpendicular to the plane. Perpendicular to it the acceleration is </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">g cos α</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">g</m:t>
+              </m:r>
+              <m:func>
+                <m:fName>
+                  <m:r>
+                    <m:rPr>
+                      <m:sty m:val="p"/>
+                    </m:rPr>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">cos</m:t>
+                  </m:r>
+                </m:fName>
+                <m:e>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">α</m:t>
+                  </m:r>
+                </m:e>
+              </m:func>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve">, so the particle lands after </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">t = (2 u sin θ)/(g cos α)</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">t</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">=</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">2</m:t>
+                  </m:r>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">u</m:t>
+                  </m:r>
+                  <m:func>
+                    <m:fName>
+                      <m:r>
+                        <m:rPr>
+                          <m:sty m:val="p"/>
+                        </m:rPr>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">sin</m:t>
+                      </m:r>
+                    </m:fName>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">θ</m:t>
+                      </m:r>
+                    </m:e>
+                  </m:func>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">g</m:t>
+                  </m:r>
+                  <m:func>
+                    <m:fName>
+                      <m:r>
+                        <m:rPr>
+                          <m:sty m:val="p"/>
+                        </m:rPr>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">cos</m:t>
+                      </m:r>
+                    </m:fName>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">α</m:t>
+                      </m:r>
+                    </m:e>
+                  </m:func>
+                </m:den>
+              </m:f>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve">.</w:t>
             </w:r>
@@ -290,23 +387,43 @@
             <w:r>
               <w:t xml:space="preserve">A ball is thrown horizontally at </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">12 m/s</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">12</m:t>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m/s</m:t>
+              </m:r>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve"> from the top of a cliff </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">45 m</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">45</m:t>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve"> high. How far from the foot of the cliff does it land?</w:t>
             </w:r>
@@ -326,33 +443,107 @@
             <w:r>
               <w:t xml:space="preserve">It falls </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">45 m</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">45</m:t>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve"> in </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">t = sqrt(2 ⋅ 45/9.8) = 3.03 s</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">t</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">=</m:t>
+              </m:r>
+              <m:rad>
+                <m:radPr>
+                  <m:degHide m:val="1"/>
+                </m:radPr>
+                <m:deg/>
+                <m:e>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">2⋅</m:t>
+                  </m:r>
+                  <m:f>
+                    <m:num>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">45</m:t>
+                      </m:r>
+                    </m:num>
+                    <m:den>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">9.8</m:t>
+                      </m:r>
+                    </m:den>
+                  </m:f>
+                </m:e>
+              </m:rad>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">=3.03</m:t>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">s</m:t>
+              </m:r>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve">, so it lands </w:t>
             </w:r>
-            <w:r>
-              <w:rPr>
-                <w:i/>
-                <w:iCs/>
-              </w:rPr>
-              <w:t xml:space="preserve">36.4 m</w:t>
-            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">36.4</m:t>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+            </m:oMath>
             <w:r>
               <w:t xml:space="preserve"> from the foot.</w:t>
             </w:r>
@@ -376,19 +567,7 @@
         <w:t xml:space="preserve">The method of </w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;ex_slope&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">Example 1.1</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> works for any inclined plane.</w:t>
@@ -429,51 +608,83 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal4"/>
-              <w:jc w:val="center"/>
             </w:pPr>
-            <w:r>
-              <w:drawing>
-                <wp:inline distB="0" distL="0" distR="0" distT="0">
-                  <wp:extent cx="729728" cy="304444"/>
-                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                  <wp:docPr descr="R = (u^2 sin 2 θ)/g" id="1" name="Picture 1"/>
-                  <wp:cNvGraphicFramePr>
-                    <a:graphicFrameLocks noChangeAspect="1"/>
-                  </wp:cNvGraphicFramePr>
-                  <a:graphic>
-                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                      <pic:pic>
-                        <pic:nvPicPr>
-                          <pic:cNvPr descr="R = (u^2 sin 2 θ)/g" id="1" name="Picture 1"/>
-                          <pic:cNvPicPr/>
-                        </pic:nvPicPr>
-                        <pic:blipFill>
-                          <a:blip r:embed="rId4">
-                            <a:extLst>
-                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId5"/>
-                              </a:ext>
-                            </a:extLst>
-                          </a:blip>
-                          <a:stretch>
-                            <a:fillRect/>
-                          </a:stretch>
-                        </pic:blipFill>
-                        <pic:spPr>
-                          <a:xfrm>
-                            <a:off x="0" y="0"/>
-                            <a:ext cx="729728" cy="304444"/>
-                          </a:xfrm>
-                          <a:prstGeom prst="rect">
-                            <a:avLst/>
-                          </a:prstGeom>
-                        </pic:spPr>
-                      </pic:pic>
-                    </a:graphicData>
-                  </a:graphic>
-                </wp:inline>
-              </w:drawing>
-            </w:r>
+            <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:oMathParaPr>
+                <m:jc m:val="centerGroup"/>
+              </m:oMathParaPr>
+              <m:oMath>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">R</m:t>
+                </m:r>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">=</m:t>
+                </m:r>
+                <m:f>
+                  <m:num>
+                    <m:sSup>
+                      <m:e>
+                        <m:r>
+                          <w:rPr>
+                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                          </w:rPr>
+                          <m:t xml:space="preserve">u</m:t>
+                        </m:r>
+                      </m:e>
+                      <m:sup>
+                        <m:r>
+                          <w:rPr>
+                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                          </w:rPr>
+                          <m:t xml:space="preserve">2</m:t>
+                        </m:r>
+                      </m:sup>
+                    </m:sSup>
+                    <m:func>
+                      <m:fName>
+                        <m:r>
+                          <m:rPr>
+                            <m:sty m:val="p"/>
+                          </m:rPr>
+                          <w:rPr>
+                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                          </w:rPr>
+                          <m:t xml:space="preserve">sin</m:t>
+                        </m:r>
+                      </m:fName>
+                      <m:e>
+                        <m:r>
+                          <w:rPr>
+                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                          </w:rPr>
+                          <m:t xml:space="preserve">2</m:t>
+                        </m:r>
+                      </m:e>
+                    </m:func>
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">θ</m:t>
+                    </m:r>
+                  </m:num>
+                  <m:den>
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">g</m:t>
+                    </m:r>
+                  </m:den>
+                </m:f>
+              </m:oMath>
+            </m:oMathPara>
           </w:p>
         </w:tc>
       </w:tr>
@@ -514,51 +725,95 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal4"/>
-              <w:jc w:val="center"/>
             </w:pPr>
-            <w:r>
-              <w:drawing>
-                <wp:inline distB="0" distL="0" distR="0" distT="0">
-                  <wp:extent cx="733792" cy="304444"/>
-                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                  <wp:docPr descr="H = (u^2 sin^2 θ)/(2 g)" id="2" name="Picture 2"/>
-                  <wp:cNvGraphicFramePr>
-                    <a:graphicFrameLocks noChangeAspect="1"/>
-                  </wp:cNvGraphicFramePr>
-                  <a:graphic>
-                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                      <pic:pic>
-                        <pic:nvPicPr>
-                          <pic:cNvPr descr="H = (u^2 sin^2 θ)/(2 g)" id="2" name="Picture 2"/>
-                          <pic:cNvPicPr/>
-                        </pic:nvPicPr>
-                        <pic:blipFill>
-                          <a:blip r:embed="rId6">
-                            <a:extLst>
-                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
-                              </a:ext>
-                            </a:extLst>
-                          </a:blip>
-                          <a:stretch>
-                            <a:fillRect/>
-                          </a:stretch>
-                        </pic:blipFill>
-                        <pic:spPr>
-                          <a:xfrm>
-                            <a:off x="0" y="0"/>
-                            <a:ext cx="733792" cy="304444"/>
-                          </a:xfrm>
-                          <a:prstGeom prst="rect">
-                            <a:avLst/>
-                          </a:prstGeom>
-                        </pic:spPr>
-                      </pic:pic>
-                    </a:graphicData>
-                  </a:graphic>
-                </wp:inline>
-              </w:drawing>
-            </w:r>
+            <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:oMathParaPr>
+                <m:jc m:val="centerGroup"/>
+              </m:oMathParaPr>
+              <m:oMath>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">H</m:t>
+                </m:r>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">=</m:t>
+                </m:r>
+                <m:f>
+                  <m:num>
+                    <m:sSup>
+                      <m:e>
+                        <m:r>
+                          <w:rPr>
+                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                          </w:rPr>
+                          <m:t xml:space="preserve">u</m:t>
+                        </m:r>
+                      </m:e>
+                      <m:sup>
+                        <m:r>
+                          <w:rPr>
+                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                          </w:rPr>
+                          <m:t xml:space="preserve">2</m:t>
+                        </m:r>
+                      </m:sup>
+                    </m:sSup>
+                    <m:func>
+                      <m:fName>
+                        <m:sSup>
+                          <m:e>
+                            <m:r>
+                              <m:rPr>
+                                <m:sty m:val="p"/>
+                              </m:rPr>
+                              <w:rPr>
+                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              </w:rPr>
+                              <m:t xml:space="preserve">sin</m:t>
+                            </m:r>
+                          </m:e>
+                          <m:sup>
+                            <m:r>
+                              <w:rPr>
+                                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                              </w:rPr>
+                              <m:t xml:space="preserve">2</m:t>
+                            </m:r>
+                          </m:sup>
+                        </m:sSup>
+                      </m:fName>
+                      <m:e>
+                        <m:r>
+                          <w:rPr>
+                            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                          </w:rPr>
+                          <m:t xml:space="preserve">θ</m:t>
+                        </m:r>
+                      </m:e>
+                    </m:func>
+                  </m:num>
+                  <m:den>
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">2</m:t>
+                    </m:r>
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">g</m:t>
+                    </m:r>
+                  </m:den>
+                </m:f>
+              </m:oMath>
+            </m:oMathPara>
           </w:p>
         </w:tc>
       </w:tr>
@@ -576,10 +831,6 @@
   <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
-  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId5" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId6" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId7" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -947,11 +1198,3 @@
     </a:fmtScheme>
   </a:themeElements>
 </a:theme>
-== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-3254 bytes, sha256 8bb18545db9f7683ce51219665fc73e35bd167d1f0f19000ffabd3c3f459522b
-== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-5340 bytes, sha256 230a85b05e64fc2ce4eff9274f9699406788d7461eb5023bb9dc22e7afa77f0a
-== word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-3389 bytes, sha256 7d0b0e4d8ecd78ff3030e93e49792211e80024511ef70a0b57584be072ef964c
-== word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-5820 bytes, sha256 ee2739ac1b6c439a2ea76aff96089abe304481005a001d96d2c31d583ed008cb

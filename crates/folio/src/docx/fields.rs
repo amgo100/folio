@@ -89,8 +89,8 @@ struct Placed {
 /// What a bookmark holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Holds {
-    /// A `SEQ` field; whether its result is the whole of Folio's number.
-    Seq { whole: bool },
+    /// A `SEQ` field, and its result: the number a `REF` to it shows.
+    Seq { result: String },
     /// The paragraph of a list item, whose label is this.
     Item { label: String },
     /// A paragraph.
@@ -292,12 +292,24 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
                 }
             }
             None => {
+                // The number as its pattern writes it (`(2)`), else its
+                // value without the pattern's marks around it (`2`), as
+                // a reference may show it.
                 let number = reference
                     .target
                     .and_then(|t| resolution.number(t))
-                    .and_then(|n| n.number.clone());
-                match number.and_then(|n| find_number(&text, &n).map(|at| (n, at))) {
-                    Some((number, at)) => (Kind::Number(number.to_string()), at..at + number.len()),
+                    .and_then(|n| n.number.clone())
+                    .unwrap_or_default();
+                let bare = number.trim_matches(|c: char| !c.is_alphanumeric());
+                let found = [number.as_str(), bare]
+                    .into_iter()
+                    .filter(|n| !n.is_empty())
+                    .find_map(|n| find_number(&text, n).map(|at| (n.to_owned(), at)));
+                match found {
+                    Some((number, at)) => {
+                        let end = at + number.len();
+                        (Kind::Number(number), at..end)
+                    }
                     None => (Kind::Link, 0..text.len()),
                 }
             }
@@ -394,9 +406,8 @@ fn bookmarks(
                 let Item::Inline(Inline::Field(seq)) = &items[at] else {
                     unreachable!("a field");
                 };
-                let number = resolution.number(target).and_then(|n| n.number.clone());
                 placed = Holds::Seq {
-                    whole: number.as_deref() == Some(seq.result.as_str()),
+                    result: seq.result.clone(),
                 };
                 range = at..at + 1;
             }
@@ -431,6 +442,63 @@ fn bookmarks(
                 level,
             },
         );
+    }
+}
+
+/// Places the bookmarks of a display equation and its lines in the
+/// paragraphs `drafts` that hold its lines, in order: a line's, and the
+/// equation's in its first, around its number's `SEQ` field where it has
+/// one.
+pub(super) fn display(cx: &mut Cx<'_>, location: Location, drafts: std::ops::Range<usize>) {
+    let lines = drafts.len();
+    for (i, draft) in drafts.enumerate() {
+        let line = u32::try_from(i).ok();
+        let mut targets = Vec::new();
+        if i == 0 {
+            targets.push(Target {
+                location,
+                line: None,
+            });
+        }
+        if lines > 1 || i == 0 {
+            targets.push(Target { location, line });
+        }
+        for target in targets {
+            let Some(name) = cx.fields.names.get(&target).cloned() else {
+                continue;
+            };
+            if cx.fields.placed.contains_key(&name) {
+                continue;
+            }
+            let items = &mut cx.drafts[draft].items;
+            let seq = items
+                .iter()
+                .position(|item| matches!(item, Item::Inline(Inline::Field(_))));
+            let (range, kind) = match seq {
+                Some(at) => {
+                    let Item::Inline(Inline::Field(field)) = &items[at] else {
+                        unreachable!("a field");
+                    };
+                    let result = field.result.clone();
+                    (at..at + 1, Holds::Seq { result })
+                }
+                None => (0..items.len(), Holds::Paragraph),
+            };
+            let id = cx.fields.ids;
+            cx.fields.ids += 1;
+            items.insert(
+                range.end,
+                Item::Inline(Inline::Mark(Mark::BookmarkEnd { id })),
+            );
+            items.insert(
+                range.start,
+                Item::Inline(Inline::Mark(Mark::BookmarkStart {
+                    id,
+                    name: name.clone(),
+                })),
+            );
+            cx.fields.placed.insert(name, Placed { kind, level: None });
+        }
     }
 }
 
@@ -669,7 +737,7 @@ pub(super) fn finish(cx: &mut Cx<'_>) {
                 (None, _) => (None, false),
                 (Some(_), Kind::Page) => (Some(field::page_reference(&pending.name)), false),
                 (Some(_), Kind::Link) => (Some(field::link(&pending.name)), false),
-                (Some(Holds::Seq { whole: true }), Kind::Number(_)) => {
+                (Some(Holds::Seq { result }), Kind::Number(number)) if result == number => {
                     (Some(field::reference(&pending.name, false)), false)
                 }
                 (Some(Holds::Item { label }), Kind::Number(number)) if label == number => {

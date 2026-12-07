@@ -240,6 +240,11 @@ fn check_deck(
             .map(|(p, _)| p)
             .chain(slide.shapes.iter().filter_map(|shape| match shape {
                 folio_ooxml::deck::Shape::Picture { picture, .. } => Some(picture),
+                // A display formula's picture, where `a14:m` is not read.
+                folio_ooxml::deck::Shape::Math { fallback, .. } => match &**fallback {
+                    folio_ooxml::deck::Shape::Picture { picture, .. } => Some(picture),
+                    _ => None,
+                },
                 _ => None,
             }));
         for picture in pictures {
@@ -248,11 +253,40 @@ fn check_deck(
                 found.drawn.push(GAP);
             }
         }
+        // The text boxes, a display formula's and its fallback's, and the
+        // formulas of the title, the body and groups' panels.
+        let mut bodies: Vec<(&folio_ooxml::deck::TextBody, bool)> = Vec::new();
         for shape in &slide.shapes {
-            if let folio_ooxml::deck::Shape::Text { body, .. } = shape {
-                for run in body.paragraphs.iter().flat_map(|p| &p.runs) {
+            match shape {
+                folio_ooxml::deck::Shape::Text { body, .. } => bodies.push((body, true)),
+                folio_ooxml::deck::Shape::Math { body, fallback, .. } => {
+                    bodies.push((body, true));
+                    if let folio_ooxml::deck::Shape::Text { body, .. } = &**fallback {
+                        bodies.push((body, true));
+                    }
+                }
+                folio_ooxml::deck::Shape::Group { panels, .. } => {
+                    bodies.extend(panels.iter().map(|p| (&p.body, false)));
+                }
+                _ => {}
+            }
+        }
+        bodies.extend(slide.title.iter().chain(&slide.body).map(|b| (b, false)));
+        for (body, runs) in bodies {
+            for paragraph in &body.paragraphs {
+                // The placeholders' and panels' runs are pieces already.
+                for run in paragraph.runs.iter().filter(|_| runs) {
                     if shown_id(run.provenance) {
                         found.drawn.push_str(&run.text);
+                        found.drawn.push(GAP);
+                    }
+                }
+                // Formulas, as the text of their Office Math runs.
+                for math in &paragraph.math {
+                    if shown_id(math.math.provenance)
+                        && let Some(text) = folio_ooxml::omml::text(&math.math)
+                    {
+                        found.drawn.push_str(&text);
                         found.drawn.push(GAP);
                     }
                 }
@@ -404,8 +438,11 @@ fn docx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
 /// the text stage cut where its sources change, each piece with its node
 /// and the innermost instance it is in, a paragraph ending with an empty
 /// piece; an inline formula, in its place, as the writer writes it, a
-/// quantity alone its text (D-969-1) and any other its reading. Display
-/// formulas are pictures, checked as boxes ([`exported_boxes`]).
+/// quantity alone its text (D-969-1), any other the text of its Office
+/// Math runs (SPEC §8.3), or its reading where it is too large for them;
+/// and each display formula of a block the writer writes, as the text of
+/// its Office Math runs, a paragraph of its own. A display too large for
+/// Office Math is a picture, checked as a box ([`exported_boxes`]).
 fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piece> {
     use crate::pptx::Piece;
     let mut pieces = Vec::new();
@@ -458,7 +495,7 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
                         .iter()
                         .map(|p| p.text.as_str())
                         .collect(),
-                    None => math.formula.reading(&math.settings.number).to_string(),
+                    None => formula_text(math, false),
                 };
                 pieces.push(Piece {
                     source: math.span,
@@ -513,7 +550,67 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
         }
         pieces.push(end());
     }
+    // The display formulas, as their paragraphs: of the blocks in the
+    // document and its notes, but not those whose space `hidden` or
+    // `answer-space` keeps without their content.
+    let kept: HashSet<(Location, Option<&folio_component::Name>)> = collected
+        .spaces
+        .iter()
+        .map(|s| (s.location, s.part.as_ref()))
+        .collect();
+    let mut written: HashSet<Location> = HashSet::new();
+    fn walk<'a>(
+        block: &'a folio_core::text::TextBlock,
+        kept: &HashSet<(Location, Option<&'a folio_component::Name>)>,
+        out: &mut HashSet<Location>,
+    ) {
+        if kept.contains(&(block.location, block.part.as_ref())) {
+            return;
+        }
+        if block.part.is_none() {
+            out.insert(block.location);
+        }
+        for child in &block.children {
+            if let folio_core::text::TextFlow::Block(child) = child {
+                walk(child, kept, out);
+            }
+        }
+    }
+    for root in std::iter::once(&collected.root).chain(&collected.notes) {
+        walk(root, &kept, &mut written);
+    }
+    for math in &collected.maths {
+        if math.display
+            && written.contains(&math.location)
+            && folio_ooxml::omml::fits(&math.formula)
+        {
+            pieces.push(Piece {
+                source: math.span,
+                location: math.location,
+                within: 0..usize::MAX,
+                exact: false,
+                text: formula_text(math, true).into(),
+            });
+            pieces.push(end());
+        }
+    }
     pieces
+}
+
+/// A formula's text as an Office file holds it: the text of its Office
+/// Math runs (SPEC §8.3), or its reading where it is too large for them.
+fn formula_text(math: &folio_core::text::TextMath, display: bool) -> String {
+    let omml = folio_ooxml::omml::Math {
+        formula: math.formula.clone(),
+        number: math.settings.number,
+        vector: math.settings.vector,
+        line: None,
+        display,
+        paragraph: display,
+        provenance: folio_ooxml::provenance::ProvenanceId(0),
+    };
+    folio_ooxml::omml::text(&omml)
+        .unwrap_or_else(|| math.formula.reading(&math.settings.number).to_string())
 }
 
 /// A formula that is one quantity alone, which Office files get as its
@@ -2908,6 +3005,24 @@ mod tests {
             let found = docx_leaks_in(hidden, &made, pieces, &bytes, log, labels);
             assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
             assert!(found[0].0.contains("in its Word document"), "{found:?}");
+        });
+    }
+
+    #[test]
+    fn a_hidden_answer_in_an_equation_is_caught() {
+        docx_exam(|hidden, _, made, pieces, bytes, log, labels| {
+            // Office Math's runs are text a reader sees (SPEC §8.3).
+            let words: String = ANSWER
+                .split(' ')
+                .map(|word| format!("<m:r><m:t>{word} </m:t></m:r>"))
+                .collect();
+            let math = format!(
+                "<w:p><m:oMathPara xmlns:m=\"{}\"><m:oMath>{words}</m:oMath></m:oMathPara></w:p>",
+                folio_ooxml::omml::NAMESPACE
+            );
+            let bytes = repackaged(&bytes, in_body(math), &[]);
+            let found = docx_leaks_in(hidden, &made, pieces, &bytes, log, labels);
+            assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
         });
     }
 

@@ -46,8 +46,8 @@ use folio_core::text::{
     Collected, CollectedParagraph, TableRole, TextBlock, TextFlow, collect_text,
 };
 use folio_ooxml::deck::{
-    Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame, Layout,
-    LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Shrink, Table, TableCell,
+    Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame, InlineMath,
+    Layout, LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Shrink, Table, TableCell,
     TextBody, TextStyle,
 };
 use folio_ooxml::media::Image;
@@ -152,6 +152,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         on_template: false,
         number,
         faces: folio_core::fonts::fonts(db, build.project(db)),
+        inline_math: Vec::new(),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -734,6 +735,9 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
             for run in &mut paragraph.runs {
                 scheme(&mut run.style.color);
             }
+            for math in &mut paragraph.math {
+                scheme(&mut math.style.color);
+            }
         }
     };
     let outline_scheme = |color: &mut Color| {
@@ -775,6 +779,7 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
                         outline_scheme(&mut line.outline.color);
                     }
                 }
+                Shape::Math { body: text, .. } => body(text),
                 _ => {}
             }
         }
@@ -1762,6 +1767,9 @@ struct Cx<'a> {
     /// The faces the project can use, whose coverage chooses the spaces of
     /// a quantity's text.
     faces: &'a folio_core::fonts::Fonts,
+    /// The formulas of the paragraph [`Cx::runs`] writes now, which go
+    /// with its runs into its [`Paragraph`] (SPEC §8.3).
+    inline_math: Vec<InlineMath>,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -1859,6 +1867,9 @@ enum FreeKind {
     Laid {
         alt: String,
         provenance: ProvenanceId,
+        /// A display formula's paragraphs as Office Math, written with the
+        /// picture as their fallback (SPEC §8.3).
+        math: Option<Box<TextBody>>,
     },
     /// An element shown with a template of a header and a body (SPEC
     /// §5.3): grouped shapes, the element's box with its body's text and
@@ -2357,6 +2368,7 @@ impl<'a> Cx<'a> {
                     kind: FreeKind::Laid {
                         alt: block.element.to_string(),
                         provenance,
+                        math: None,
                     },
                 });
                 return;
@@ -2443,16 +2455,21 @@ impl<'a> Cx<'a> {
                         self.opened
                             .insert(item.location, [Some(block.location), around]);
                     }
+                    let math = std::mem::take(&mut self.inline_math);
                     // A paragraph whose text a step hides hides its marker.
                     let hidden = self.hiding > 0
-                        || (!runs.is_empty() && runs.iter().all(|r| r.style.hidden));
-                    if !runs.is_empty() || bullet != Bullet::None {
+                        || ((!runs.is_empty() || !math.is_empty())
+                            && runs.iter().all(|r| r.style.hidden)
+                            && math.iter().all(|m| m.style.hidden));
+                    if !runs.is_empty() || !math.is_empty() || bullet != Bullet::None {
                         let paragraph = Paragraph {
                             runs,
                             level,
                             bullet,
                             align: None,
                             hidden,
+                            math,
+                            tabs: Vec::new(),
                         };
                         self.push(body, paragraph, block.location);
                     }
@@ -2475,13 +2492,108 @@ impl<'a> Cx<'a> {
             && self.hiding == 0
         {
             let provenance = self.id(math.span, math.location);
+            let style = fonts.refer(&run_style(self.props, &block.style));
+            let body = folio_ooxml::omml::fits(&math.formula)
+                .then(|| self.display_math(math, &style, provenance));
+            if body.is_none() {
+                self.warn_once(
+                    "math-too-large-display",
+                    math.span,
+                    "a formula too large for PowerPoint's equations is a picture".into(),
+                );
+            }
             free.push(Free {
                 location: math.location,
                 kind: FreeKind::Laid {
                     alt: math.formula.reading(&math.settings.number),
                     provenance,
+                    math: body.map(Box::new),
                 },
             });
+        }
+    }
+
+    /// The paragraphs of a display formula as Office Math (SPEC §8.3), in
+    /// the colour of `style` and the formula's size: one, centred, or a
+    /// numbered one centred at a tab with its number flush right after
+    /// another, and a line numbered on its own a paragraph of its own.
+    /// The tabs are placed once the text box's width is known
+    /// ([`math_tabs`]).
+    fn display_math(
+        &self,
+        math: &folio_core::text::TextMath,
+        style: &TextStyle,
+        provenance: ProvenanceId,
+    ) -> TextBody {
+        let reading = math.formula.reading(&math.settings.number);
+        let size = (math.settings.size.to_pt() * 100.0)
+            .round()
+            .clamp(100.0, 400_000.0) as u32;
+        let style = TextStyle {
+            size: Some(size),
+            color: style.color,
+            ..TextStyle::default()
+        };
+        let number = |line: Option<u32>| {
+            let target = folio_core::resolve::Target {
+                location: math.location,
+                line,
+            };
+            self.resolution.number(target)?.number.clone()
+        };
+        let inline = |line: Option<usize>, paragraph: bool| InlineMath {
+            at: 0,
+            math: folio_ooxml::omml::Math {
+                paragraph,
+                ..omml(math, line, true, provenance)
+            },
+            style: style.clone(),
+            fallback: reading.clone(),
+        };
+        let numbered = |line: Option<usize>, text: &str| {
+            let tab = |text: String| DeckRun {
+                text,
+                style: style.clone(),
+                provenance,
+            };
+            Paragraph {
+                runs: vec![tab("\t".into()), tab(format!("\t{text}"))],
+                math: vec![InlineMath {
+                    at: 1,
+                    ..inline(line, false)
+                }],
+                tabs: vec![
+                    (0, folio_ooxml::deck::Align::Center),
+                    (0, folio_ooxml::deck::Align::End),
+                ],
+                ..Paragraph::new(Vec::new())
+            }
+        };
+        let centred = |line: Option<usize>, paragraph: bool| Paragraph {
+            math: vec![inline(line, paragraph)],
+            align: Some(folio_ooxml::deck::Align::Center),
+            ..Paragraph::new(Vec::new())
+        };
+        let lines: Vec<Option<EcoString>> = (0..math.formula.lines().len())
+            .map(|i| number(u32::try_from(i).ok()))
+            .collect();
+        let paragraphs = if lines.iter().any(Option::is_some) {
+            lines
+                .iter()
+                .enumerate()
+                .map(|(i, text)| match text {
+                    Some(text) => numbered(Some(i), text),
+                    None => centred(Some(i), true),
+                })
+                .collect()
+        } else if let Some(text) = number(None) {
+            vec![numbered(None, &text)]
+        } else {
+            vec![centred(None, true)]
+        };
+        TextBody {
+            paragraphs,
+            shrink: None,
         }
     }
 
@@ -2551,10 +2663,13 @@ impl<'a> Cx<'a> {
                 TextFlow::Paragraph(index) => {
                     let paragraph = &self.collected.paragraphs[*index];
                     let runs = self.runs(paragraph, &base, fonts, None, free);
-                    if !runs.is_empty() {
-                        let hidden = runs.iter().all(|r| r.style.hidden);
+                    let math = std::mem::take(&mut self.inline_math);
+                    if !runs.is_empty() || !math.is_empty() {
+                        let hidden = runs.iter().all(|r| r.style.hidden)
+                            && math.iter().all(|m| m.style.hidden);
                         body.paragraphs.push(Paragraph {
                             hidden,
+                            math,
                             ..Paragraph::new(runs)
                         });
                     }
@@ -2612,8 +2727,7 @@ impl<'a> Cx<'a> {
                         runs,
                         level,
                         bullet,
-                        align: None,
-                        hidden: false,
+                        ..Paragraph::new(Vec::new())
                     };
                     self.push(body, paragraph, owner.location);
                 }
@@ -2715,17 +2829,18 @@ impl<'a> Cx<'a> {
                             TextFlow::Paragraph(index) if own => {
                                 let paragraph = &self.collected.paragraphs[*index];
                                 let runs = self.runs(paragraph, base, fonts, None, free);
+                                let math = std::mem::take(&mut self.inline_math);
                                 let (bullet, level) = match self.pending.take() {
                                     Some((bullet, level, _)) => (bullet, level),
                                     None => (Bullet::None, depth.saturating_sub(1)),
                                 };
-                                if !runs.is_empty() || bullet != Bullet::None {
+                                if !runs.is_empty() || !math.is_empty() || bullet != Bullet::None {
                                     let paragraph = Paragraph {
                                         runs,
                                         level,
                                         bullet,
-                                        align: None,
-                                        hidden: false,
+                                        math,
+                                        ..Paragraph::new(Vec::new())
                                     };
                                     self.push(body, paragraph, owner.location);
                                 }
@@ -2827,7 +2942,7 @@ impl<'a> Cx<'a> {
     }
 
     /// The runs of a paragraph, formatted as they differ from `base`;
-    /// images go to `free` and inline formulas are their reading. A list
+    /// images go to `free` and inline formulas to [`Cx::inline_math`]. A list
     /// item's marker, which PowerPoint sets itself, is left out.
     fn runs(
         &mut self,
@@ -2852,6 +2967,8 @@ impl<'a> Cx<'a> {
         let paused_from = self.paused_from(paragraph);
         let mut runs: Vec<DeckRun> = Vec::new();
         let mut seen_math: Vec<usize> = Vec::new();
+        // The runs before the last formula, which no run after it joins.
+        let mut barrier = 0usize;
         for (segment, style) in paragraph
             .paragraph
             .segments
@@ -2898,13 +3015,14 @@ impl<'a> Cx<'a> {
                             // wide in the faces PowerPoint offers.
                             let width = (spacer.width.to_pt() - size / 4.0).max(0.0);
                             style.spacing = Some((width * 100.0).round() as i32);
-                            push_run(
+                            push_run_after(
                                 &mut runs,
                                 DeckRun {
                                     text: "\u{a0}".into(),
                                     style: diff(&style, base),
                                     provenance: self.id(object.span, object.location),
                                 },
+                                barrier,
                             );
                         } else if let Some(image) = &object.image {
                             if let Some(picture) = self.picture(object.span, object.location, image)
@@ -2952,36 +3070,55 @@ impl<'a> Cx<'a> {
                                     if raised {
                                         style.baseline = Some(SUPERSCRIPT);
                                     }
-                                    push_run(
+                                    push_run_after(
                                         &mut runs,
                                         DeckRun {
                                             text,
                                             style: diff(&style, base),
                                             provenance: id,
                                         },
+                                        barrier,
                                     );
                                 }
                                 continue;
                             }
-                            self.warn_once(
-                                "inline-math",
-                                math.span,
-                                "PowerPoint gets inline formulas as their reading until it gets \
-                                 editable equations"
-                                    .into(),
-                            );
                             let mut style = fonts.refer(&run_style(self.props, &style.style));
-                            style.italic = Some(true);
                             shown.apply(&mut style);
                             let reading = math.formula.reading(&math.settings.number);
                             self.piece(math.span, math.location, &reading);
-                            push_run(
+                            if folio_ooxml::omml::fits(&math.formula) {
+                                // As Office Math, in the text's size and
+                                // colour (SPEC §8.3).
+                                let set = merge(&style, base);
+                                self.inline_math.push(InlineMath {
+                                    at: runs.len(),
+                                    math: omml(math, None, false, id),
+                                    style: TextStyle {
+                                        size: set.size,
+                                        color: style.color,
+                                        hidden: style.hidden,
+                                        ..TextStyle::default()
+                                    },
+                                    fallback: reading,
+                                });
+                                barrier = runs.len();
+                                continue;
+                            }
+                            self.warn_once(
+                                "math-too-large",
+                                math.span,
+                                "a formula too large for PowerPoint's equations is its reading"
+                                    .into(),
+                            );
+                            style.italic = Some(true);
+                            push_run_after(
                                 &mut runs,
                                 DeckRun {
                                     text: reading,
                                     style: diff(&style, base),
                                     provenance: id,
                                 },
+                                barrier,
                             );
                         } else if let Some(drawing) = &object.drawing {
                             // A picture of the drawing as layout sets it
@@ -2992,6 +3129,7 @@ impl<'a> Cx<'a> {
                                 kind: FreeKind::Laid {
                                     alt: drawing.alt.as_deref().unwrap_or("").to_owned(),
                                     provenance,
+                                    math: None,
                                 },
                             });
                         }
@@ -3075,13 +3213,14 @@ impl<'a> Cx<'a> {
                             .unwrap_or(&style.style);
                         let mut style = fonts.refer(&run_style(self.props, computed));
                         shown.apply(&mut style);
-                        push_run(
+                        push_run_after(
                             &mut runs,
                             DeckRun {
                                 text: piece,
                                 style: diff(&style, base),
                                 provenance: id,
                             },
+                            barrier,
                         );
                     }
                 }
@@ -3094,16 +3233,24 @@ impl<'a> Cx<'a> {
             exact: false,
             text: EcoString::new(),
         });
+        // The formulas of the paragraph, which stand between its runs: the
+        // runs are trimmed only at the paragraph's own start and end.
+        let maths = &mut self.inline_math;
         // A paragraph that only spaces are left of, as where the `#only`
         // it held is not there, is no paragraph.
-        if runs.iter().all(|r| r.text.trim().is_empty()) {
+        if maths.is_empty() && runs.iter().all(|r| r.text.trim().is_empty()) {
             runs.clear();
         }
         // Nor does a paragraph start with one.
-        while let Some(first) = runs.first_mut() {
+        while maths.first().is_none_or(|m| m.at > 0)
+            && let Some(first) = runs.first_mut()
+        {
             let trimmed = first.text.trim_start().to_owned();
             if trimmed.is_empty() {
                 runs.remove(0);
+                for math in maths.iter_mut() {
+                    math.at -= 1;
+                }
             } else {
                 first.text = trimmed;
                 break;
@@ -3111,7 +3258,9 @@ impl<'a> Cx<'a> {
         }
         // A footnote anchor's marker, where a note is not shown, leaves
         // trailing spaces; PowerPoint's text needs no trailing space.
-        if let Some(last) = runs.last_mut() {
+        if maths.last().is_none_or(|m| m.at < runs.len())
+            && let Some(last) = runs.last_mut()
+        {
             let trimmed = last.text.trim_end().len();
             last.text.truncate(trimmed);
             if last.text.is_empty() {
@@ -3302,6 +3451,49 @@ fn export_runs(
             ),
             _ => {}
         }
+    }
+}
+
+/// A display formula's paragraphs with their tabs placed: the middle and
+/// the end of a text box's frame, inside its insets.
+fn math_tabs(mut body: TextBody, frame: Frame) -> TextBody {
+    // A text box's left and right insets: 0.1in each.
+    let inner = (frame.width - 2 * 91_440).max(0);
+    for paragraph in &mut body.paragraphs {
+        if paragraph.tabs.len() == 2 {
+            paragraph.tabs[0].0 = inner / 2;
+            paragraph.tabs[1].0 = inner;
+        }
+    }
+    body
+}
+
+/// A formula of the build as Office Math: only its line `line`, or all of
+/// it, set as a display or in the line.
+fn omml(
+    math: &folio_core::text::TextMath,
+    line: Option<usize>,
+    display: bool,
+    provenance: ProvenanceId,
+) -> folio_ooxml::omml::Math {
+    folio_ooxml::omml::Math {
+        formula: math.formula.clone(),
+        number: math.settings.number,
+        vector: math.settings.vector,
+        line,
+        display,
+        paragraph: false,
+        provenance,
+    }
+}
+
+/// Adds a run to a paragraph's runs, as [`push_run`] does, but joined to
+/// none of the first `barrier`, which a formula follows.
+fn push_run_after(runs: &mut Vec<DeckRun>, run: DeckRun, barrier: usize) {
+    if runs.len() > barrier {
+        push_run(runs, run);
+    } else {
+        runs.push(run);
     }
 }
 
@@ -3567,34 +3759,54 @@ fn place(
                     lines,
                 });
             }
-            FreeKind::Laid { alt, provenance } => {
-                match laid.and_then(|(frame, _, fragment)| {
+            FreeKind::Laid {
+                alt,
+                provenance,
+                math,
+            } => {
+                let (frame, shape) = match laid.and_then(|(frame, _, fragment)| {
                     render.export(fragment, &alt).map(|image| (frame, image))
                 }) {
-                    Some((frame, image)) => slide.shapes.push(Shape::Picture {
+                    Some((frame, image)) => (
                         frame,
-                        picture: DeckPicture {
-                            image,
-                            width: frame.width,
-                            height: frame.height,
-                            alt,
-                            provenance,
-                        },
-                    }),
-                    None => slide.shapes.push(Shape::Text {
-                        frame: cell,
-                        body: TextBody {
-                            paragraphs: vec![Paragraph::new(vec![DeckRun {
-                                text: alt,
-                                style: TextStyle {
-                                    italic: Some(true),
-                                    ..TextStyle::default()
-                                },
+                        Shape::Picture {
+                            frame,
+                            picture: DeckPicture {
+                                image,
+                                width: frame.width,
+                                height: frame.height,
+                                alt,
                                 provenance,
-                            }])],
-                            shrink: None,
+                            },
                         },
+                    ),
+                    None => (
+                        cell,
+                        Shape::Text {
+                            frame: cell,
+                            body: TextBody {
+                                paragraphs: vec![Paragraph::new(vec![DeckRun {
+                                    text: alt,
+                                    style: TextStyle {
+                                        italic: Some(true),
+                                        ..TextStyle::default()
+                                    },
+                                    provenance,
+                                }])],
+                                shrink: None,
+                            },
+                        },
+                    ),
+                };
+                match math {
+                    // A display formula, editable in PowerPoint, its picture
+                    // where `a14:m` is not read (SPEC §8.3).
+                    Some(body) => slide.shapes.push(Shape::Math {
+                        frame,
+                        body: math_tabs(*body, frame),
+                        fallback: Box::new(shape),
                     }),
+                    None => slide.shapes.push(shape),
                 }
             }
         }
@@ -3870,42 +4082,58 @@ mod samples {
     /// Moves the provenance ids of a slide by `offset`, as its deck's
     /// provenance follows the deck it joins.
     fn offset_slide(slide: &mut DeckSlide, offset: u32) {
-        let id = |id: &mut ProvenanceId| id.0 = id.0.saturating_add(offset);
-        let body = |body: &mut TextBody| {
+        fn id(id: &mut ProvenanceId, offset: u32) {
+            id.0 = id.0.saturating_add(offset);
+        }
+        fn body(body: &mut TextBody, offset: u32) {
             for paragraph in &mut body.paragraphs {
                 for run in &mut paragraph.runs {
-                    id(&mut run.provenance);
+                    id(&mut run.provenance, offset);
+                }
+                for math in &mut paragraph.math {
+                    id(&mut math.math.provenance, offset);
                 }
             }
-        };
-        for text in [&mut slide.title, &mut slide.body, &mut slide.notes]
-            .into_iter()
-            .flatten()
-        {
-            body(text);
         }
-        for (picture, _) in &mut slide.pictures {
-            id(&mut picture.provenance);
-        }
-        for shape in &mut slide.shapes {
-            match shape {
-                Shape::Text { body: text, .. } => body(text),
-                Shape::Picture { picture, .. } => id(&mut picture.provenance),
+        fn shape(item: &mut Shape, offset: u32) {
+            match item {
+                Shape::Text { body: text, .. } => body(text, offset),
+                Shape::Picture { picture, .. } => id(&mut picture.provenance, offset),
                 Shape::Table { table, .. } => {
                     for (_, cells) in &mut table.rows {
                         for cell in cells {
                             if let TableCell::Cell { body: text, .. } = cell {
-                                body(text);
+                                body(text, offset);
                             }
                         }
                     }
                 }
                 Shape::Group { panels, .. } => {
                     for panel in panels {
-                        body(&mut panel.body);
+                        body(&mut panel.body, offset);
                     }
                 }
+                Shape::Math {
+                    body: text,
+                    fallback,
+                    ..
+                } => {
+                    body(text, offset);
+                    shape(fallback, offset);
+                }
             }
+        }
+        for text in [&mut slide.title, &mut slide.body, &mut slide.notes]
+            .into_iter()
+            .flatten()
+        {
+            body(text, offset);
+        }
+        for (picture, _) in &mut slide.pictures {
+            id(&mut picture.provenance, offset);
+        }
+        for s in &mut slide.shapes {
+            shape(s, offset);
         }
     }
 }

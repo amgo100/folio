@@ -570,6 +570,17 @@ fn write_boxed_paragraph(
             }
             Inline::Mark(mark) => super::fields::write_mark(w, mark),
             Inline::Picture(picture) => parts.inline_picture(w, picture)?,
+            Inline::Math(math) => {
+                if let Some(text) = super::body::write_math(w, math) {
+                    parts.log.record(
+                        parts.part_name,
+                        parts.paragraph,
+                        Emitted::Run(text),
+                        math.provenance,
+                    );
+                }
+            }
+            Inline::PositionTab(tab) => tab.write(w),
             Inline::Anchored(_) => {}
         }
     }

@@ -11,6 +11,7 @@ use super::styles::{BuiltinStyle, ParagraphFormat, RunFormat};
 use super::tables::{RowMerge, Table};
 use crate::content::Picture;
 use crate::media::{Media, write_blip};
+pub use crate::omml::{Math, PositionTab};
 use crate::opc::{Error, Package, PartId};
 use crate::provenance::{Emitted, ProvenanceLog};
 
@@ -165,6 +166,13 @@ fn write_paragraph(
                     picture.provenance,
                 );
             }
+            Inline::Math(math) => {
+                if let Some(text) = write_math(w, math) {
+                    out.log
+                        .record(out.part, index, Emitted::Run(text), math.provenance);
+                }
+            }
+            Inline::PositionTab(tab) => tab.write(w),
             Inline::Anchored(anchored) => super::drawing::write_anchored(
                 w,
                 anchored,
@@ -235,7 +243,32 @@ pub enum Inline {
     /// A bookmark's start or end, or where a field begins or ends around
     /// the content between (#108).
     Mark(super::fields::Mark),
+    /// A formula as Office Math, editable in Word's equation editor
+    /// (SPEC §8.3): an `m:oMathPara` where it is the paragraph's, else an
+    /// `m:oMath` in the line.
+    Math(Math),
+    /// A tab to a place of the text's width, whatever the paragraph's tab
+    /// stops (`w:ptab`): a numbered display's formula is centred by one
+    /// and its number set flush right by another.
+    PositionTab(PositionTab),
 }
+
+/// Writes a formula as Office Math, its runs in Cambria Math, which Word
+/// sets equations in, and returns the text of its runs; nothing where it
+/// is too large ([`crate::omml::fits`]).
+pub(crate) fn write_math(w: &mut XmlWriter, math: &Math) -> Option<String> {
+    crate::omml::write(w, math, &|w, _| {
+        w.start("w:rPr", &[]);
+        w.empty(
+            "w:rFonts",
+            &[("w:ascii", MATH_FONT), ("w:hAnsi", MATH_FONT)],
+        );
+        w.end("w:rPr");
+    })
+}
+
+/// The font Word sets equations in.
+const MATH_FONT: &str = "Cambria Math";
 
 /// A paragraph.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

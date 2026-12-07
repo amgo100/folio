@@ -965,7 +965,7 @@ fn remap_paragraph(paragraph: &mut Paragraph, placed: &Placed) {
                 super::fields::Mark::FieldBegin { format, .. }
                 | super::fields::Mark::FieldEnd { format },
             ) => remap_run(format),
-            Inline::Mark(_) | Inline::Picture(_) => {}
+            Inline::Mark(_) | Inline::Picture(_) | Inline::Math(_) | Inline::PositionTab(_) => {}
             Inline::Anchored(anchored) => {
                 if let super::drawing::Floated::TextBox(blocks) = &mut anchored.content {
                     remap_blocks(blocks, placed);

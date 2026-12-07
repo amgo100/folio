@@ -1,8 +1,7 @@
 //! DOCX builds (SPEC §11.2): a build of the `docx` target writes a Word
 //! document of its paragraphs in styles, with `docDefaults` and a theme
 //! from the document's text, one section from its page master, pictures
-//! of images, drawings and display formulas, and inline formulas as
-//! their reading or a quantity's text until OMML.
+//! of images and drawings; `docx_math.rs` tests its formulas.
 
 use std::io::{Cursor, Read};
 
@@ -137,42 +136,6 @@ fn one_section_from_the_page_master() {
         document.contains(r#"<w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="850""#),
         "{document}"
     );
-}
-
-#[test]
-fn formulas_until_omml() {
-    let world = world(
-        "",
-        "Its speed is #qty(12, \"m s^-1\"), and $v = u + a t$ holds.\n\n$ s = u t $\n",
-    );
-    let (parts, messages) = compile(&world);
-    // An inline formula is its reading, with one warning.
-    assert_eq!(
-        messages,
-        ["Word gets inline formulas as their reading until it gets editable equations"]
-    );
-    let document = part(&parts, "word/document.xml");
-    // A quantity alone is its text, its power raised, with narrow
-    // no-break spaces where the pinned font has them.
-    assert!(
-        document.contains(">12\u{202f}m\u{202f}s</w:t>"),
-        "{document}"
-    );
-    assert!(
-        document.contains(
-            r#"<w:vertAlign w:val="superscript"/></w:rPr><w:t xml:space="preserve">−1</w:t>"#
-        ),
-        "{document}"
-    );
-    assert!(
-        document.contains(r#"<w:i/><w:iCs/></w:rPr><w:t xml:space="preserve">v = u + a t</w:t>"#),
-        "{document}"
-    );
-    // A display formula is a picture of its box, its reading its
-    // description, centred.
-    assert!(document.contains(r#"descr="s = u t""#), "{document}");
-    assert!(document.contains(r#"<w:jc w:val="center"/>"#), "{document}");
-    assert!(parts.iter().any(|(name, _)| name.ends_with(".svg")));
 }
 
 #[test]
