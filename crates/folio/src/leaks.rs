@@ -704,7 +704,7 @@ fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity>
 /// bytes and the writer's provenance log, `None` where it could not be
 /// written) for what `hidden` holds; `allow` as for [`search`], and
 /// `labels` the labels of the instances the variant does not show or
-/// replaces, by [`bookmark_name`], with where each is ([`hidden_labels`]),
+/// replaces, by [`bookmark_key`], with where each is ([`hidden_labels`]),
 /// read only where the file has bookmarks or links to them. How many of the file's text parts could not be read, or
 /// `None` where its text was not searched at all.
 fn check_docx(
@@ -819,7 +819,7 @@ fn check_docx(
     // A bookmark named for a label the variant does not show, or of
     // content it replaces, which the name may tell, and a link or field
     // that names one (D-606-1): by name, as Word may write it
-    // ([`bookmark_name`]). A Word template's own bookmarks are the
+    // ([`bookmark_name`], [`bookmark_key`]). A Word template's own bookmarks are the
     // school's, not the document's.
     let template = |part: &str| {
         part.starts_with("word/templateHeader") || part.starts_with("word/templateFooter")
@@ -828,7 +828,7 @@ fn check_docx(
         let labels = labels();
         let named = |part: &str, name: &str| {
             (!template(part))
-                .then(|| labels.get(&bookmark_name(name)).copied())
+                .then(|| labels.get(&bookmark_key(name)).copied())
                 .flatten()
         };
         for (part, name) in &extracted.bookmarks {
@@ -846,24 +846,39 @@ fn check_docx(
     Some(extracted.unread)
 }
 
-/// A label or a bookmark's name as Word may write it, which the two are
-/// compared as: Word's bookmark names are of letters, digits and
-/// underscores, at most 40 of them, without regard to case, so each other
-/// character is an underscore.
-fn bookmark_name(name: &str) -> String {
-    name.chars()
-        .take(40)
+/// The longest bookmark name Word keeps.
+pub(crate) const MAX_BOOKMARK_NAME: usize = 40;
+
+/// A label as a bookmark's name (SPEC §6.4): letters, digits and
+/// underscores, each other character an underscore, at most 40, starting
+/// with an underscore where the label does not start with a letter, which
+/// a Word bookmark's name must. The DOCX writer names its bookmarks so,
+/// and the leak check compares the names of a file's bookmarks with those
+/// of the labels the variant does not show so ([`bookmark_key`], #1039).
+pub(crate) fn bookmark_name(label: &str) -> String {
+    let mut name: String = label
+        .chars()
         .map(|c| match c.is_alphanumeric() {
             true => c,
             false => '_',
         })
-        .flat_map(char::to_lowercase)
-        .collect()
+        .collect();
+    if !name.starts_with(char::is_alphabetic) {
+        name.insert(0, '_');
+    }
+    name.chars().take(MAX_BOOKMARK_NAME).collect()
+}
+
+/// What a bookmark's name, as a file has it or as [`bookmark_name`] makes
+/// it, is compared by: Word compares bookmark names without regard to
+/// case.
+fn bookmark_key(name: &str) -> String {
+    name.to_lowercase()
 }
 
 /// The labels of the instances a build's variant does not show or
 /// replaces, and of everything inside them, an equation's lines included,
-/// by [`bookmark_name`], each with the span of its element, the first in
+/// by the [`bookmark_key`] of their [`bookmark_name`], each with the span of its element, the first in
 /// the order of the trees: from the variant's own document tree and the
 /// other variants' selected trees, as [`Hidden::of`] reads them, less the
 /// names of those its own selected tree shows: a label is unique in a
@@ -909,7 +924,8 @@ fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<Stri
     let mut hide = |element: &Element, inside: bool| {
         if inside {
             for name in names(element) {
-                out.entry(bookmark_name(name)).or_insert(element.span);
+                out.entry(bookmark_key(&bookmark_name(name)))
+                    .or_insert(element.span);
             }
         }
     };
@@ -942,7 +958,7 @@ fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<Stri
         walk(root, hidden, false, &mut |element, inside| {
             if !inside {
                 for name in names(element) {
-                    out.remove(&bookmark_name(name));
+                    out.remove(&bookmark_key(&bookmark_name(name)));
                 }
             }
         });
@@ -2930,7 +2946,8 @@ mod tests {
                 &format!(
                     "#doc(title: [Forces])\n\n= Question one\n\n\
                      A ball is dropped from rest. Find its speed after two seconds.\n\n\
-                     #figure(class: \"answer\")[{ANSWER}.] <speed>\n"
+                     #figure(class: \"answer\")[{ANSWER}.] <speed>\n\n\
+                     #figure(class: \"answer\")[Twenty.] <2nd>\n"
                 ),
             )
             .unwrap();
@@ -3053,10 +3070,20 @@ mod tests {
         let hidden = Hidden::of(db, build).unwrap();
         let labels = hidden_labels(db, build, &hidden);
         assert!(!labels.contains_key("q1"), "{labels:?}");
-        assert!(labels.contains_key(&bookmark_name("ans-1")), "{labels:?}");
-        // As Word may write it.
-        assert_eq!(bookmark_name("ans-1"), bookmark_name("Ans_1"));
-        assert_ne!(bookmark_name("ans-1"), bookmark_name("ans1"));
+        assert!(labels.contains_key("ans_1"), "{labels:?}");
+        // As the writer names it, compared without regard to case.
+        let key = |label: &str| bookmark_key(&bookmark_name(label));
+        assert_eq!(key("ans-1"), key("Ans_1"));
+        assert_ne!(key("ans-1"), key("ans1"));
+        // A label that does not start with a letter, and a long one, as
+        // the writer names them (#1039).
+        assert_eq!(key("2nd"), "_2nd");
+        assert_eq!(bookmark_key("_2ND"), key("2nd"));
+        assert_eq!(
+            key(&format!("9{}", "a".repeat(50))).len(),
+            MAX_BOOKMARK_NAME
+        );
+        assert!(key(&format!("9{}", "a".repeat(50))).starts_with("_9"));
     }
 
     #[test]
@@ -3183,6 +3210,17 @@ mod tests {
             let found = docx_leaks_in(hidden, &made, pieces, &with_bookmark, log, labels);
             assert_eq!(codes(&found), [LEAK], "{found:?}");
             assert!(found[0].0.contains("the name of a bookmark"), "{found:?}");
+            // A label that does not start with a letter, as the writer
+            // names its bookmark (#1039), in any case.
+            for name in ["_2nd", "_2ND"] {
+                let bookmark = format!(
+                    "<w:p><w:bookmarkStart w:id=\"8\" w:name=\"{name}\"/>\
+                     <w:bookmarkEnd w:id=\"8\"/></w:p>"
+                );
+                let with_bookmark = repackaged(&bytes, in_body(bookmark), &[]);
+                let found = docx_leaks_in(hidden, &made, pieces, &with_bookmark, log, labels);
+                assert_eq!(codes(&found), [LEAK], "{name}: {found:?}");
+            }
             // A link to it, and a field that names it, split across runs.
             for link in [
                 "<w:p><w:hyperlink w:anchor=\"speed\"><w:r><w:t>see</w:t></w:r></w:hyperlink></w:p>",
