@@ -136,8 +136,16 @@ fn a_word_documents_text_is_read_wherever_it_is() {
     let pages: Vec<&str> = extracted.pages.iter().map(String::as_str).collect();
     // The runs of a paragraph joined, a field's result among them, and
     // its instruction apart.
-    assert!(pages[0].starts_with("Shown hidden run\nSee cached result here\n"), "{pages:?}");
-    for text in ["simple result", "deleted words", "Text box words", "In a control"] {
+    assert!(
+        pages[0].starts_with("Shown hidden run\nSee cached result here\n"),
+        "{pages:?}"
+    );
+    for text in [
+        "simple result",
+        "deleted words",
+        "Text box words",
+        "In a control",
+    ] {
         assert!(pages[0].contains(text), "{text}: {pages:?}");
     }
     assert_eq!(

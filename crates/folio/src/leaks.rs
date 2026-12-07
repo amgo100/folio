@@ -213,7 +213,14 @@ fn check_deck(
         }
     }
     // The text the variant shows, piece by piece as the runs hold it.
-    shown_pieces(hidden, &made.pieces, &instance, &node, "the text of a slide", found);
+    shown_pieces(
+        hidden,
+        &made.pieces,
+        &instance,
+        &node,
+        "the text of a slide",
+        found,
+    );
     // The alternate descriptions of pictures, and the text that stands
     // for a picture that could not be drawn, of what the variant shows.
     let shown_id = |id: folio_ooxml::provenance::ProvenanceId| {
@@ -523,7 +530,14 @@ fn check_docx(
             }
         }
     }
-    shown_pieces(hidden, pieces, &instance, &node, "the text of the document", found);
+    shown_pieces(
+        hidden,
+        pieces,
+        &instance,
+        &node,
+        "the text of the document",
+        found,
+    );
     // The alternate descriptions of pictures of what the variant shows.
     let shown_id = |id: folio_ooxml::provenance::ProvenanceId| {
         named(id).is_some_and(|(at, location)| {
@@ -2577,6 +2591,342 @@ mod tests {
             .iter()
             .map(|d| d.message.clone())
             .collect()
+    }
+
+    /// Runs `test` on the exam build of [`world`] as a Word document, its
+    /// answer labelled `<speed>`: its hidden content, the location of the
+    /// hidden answer, the document made and its text pieces, the file
+    /// written from it and its provenance log, and the labels the exam
+    /// does not show.
+    fn docx_exam(
+        test: impl FnOnce(
+            &Hidden,
+            Location,
+            crate::docx::Made,
+            &[crate::pptx::Piece],
+            Vec<u8>,
+            &folio_ooxml::provenance::ProvenanceLog,
+            &HashMap<EcoString, Span>,
+        ),
+    ) {
+        let mut world = world();
+        world
+            .set_manifest(&MANIFEST.replace("[\"pdf\"]", "[\"docx\"]"))
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                &format!(
+                    "#doc(title: [Forces])\n\n= Question one\n\n\
+                     A ball is dropped from rest. Find its speed after two seconds.\n\n\
+                     #figure(class: \"answer\")[{ANSWER}.] <speed>\n"
+                ),
+            )
+            .unwrap();
+        let db = world.db();
+        let variant = Name::new("exam").unwrap();
+        let build = Build::new(db, world.project(), Target::Docx, Some(variant));
+        let hidden = Hidden::of(db, build).unwrap();
+        let doc = document(db, build.project(db), build.variant(db).clone(), None)
+            .as_ref()
+            .unwrap();
+        let answer = figure(&doc.root).unwrap();
+        assert!(hidden.locations.contains(&answer));
+        let made = crate::pipeline::docx_made(db, build).clone().unwrap();
+        let collected = folio_core::text::collect_text(db, build).as_ref().unwrap();
+        let pieces = docx_pieces(collected);
+        let written = made
+            .docx
+            .write(&folio_ooxml::ZipOptions::default())
+            .unwrap();
+        let labels = hidden_labels(db, build, &hidden);
+        assert!(labels.contains_key("speed"), "{labels:?}");
+        test(
+            &hidden,
+            answer,
+            made,
+            &pieces,
+            written.bytes,
+            &written.provenance,
+            &labels,
+        );
+    }
+
+    /// The leaks the DOCX check finds in a document and the file `bytes`.
+    fn docx_leaks_in(
+        hidden: &Hidden,
+        made: &crate::docx::Made,
+        pieces: &[crate::pptx::Piece],
+        bytes: &[u8],
+        log: &folio_ooxml::provenance::ProvenanceLog,
+        labels: &HashMap<EcoString, Span>,
+    ) -> Vec<(EcoString, Option<EcoString>)> {
+        let mut found = Found::of(Some("exam"), "Word document");
+        let labels = || labels.clone();
+        assert_eq!(
+            check_docx(
+                hidden,
+                made,
+                pieces,
+                Some((bytes, log)),
+                &[],
+                &labels,
+                &mut found
+            ),
+            Some(0)
+        );
+        found
+            .diagnostics
+            .iter()
+            .map(|d| (d.message.clone(), d.code.clone()))
+            .collect()
+    }
+
+    /// A package with its parts changed: `edit` given each part's name and
+    /// text, which it may change, and `add`ed parts.
+    fn repackaged(
+        bytes: &[u8],
+        edit: impl Fn(&str, String) -> String,
+        add: &[(&str, &str)],
+    ) -> Vec<u8> {
+        use std::io::{Read, Write};
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        for i in 0..archive.len() {
+            let mut file = archive.by_index(i).unwrap();
+            let name = file.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            let data = match String::from_utf8(data) {
+                Ok(text) if name.ends_with(".xml") => edit(&name, text).into_bytes(),
+                Ok(text) => text.into_bytes(),
+                Err(e) => e.into_bytes(),
+            };
+            out.start_file(name, options).unwrap();
+            out.write_all(&data).unwrap();
+        }
+        for (name, text) in add {
+            out.start_file(*name, options).unwrap();
+            out.write_all(text.as_bytes()).unwrap();
+        }
+        out.finish().unwrap().into_inner()
+    }
+
+    /// The document's body with `xml` added at its end.
+    fn in_body(xml: String) -> impl Fn(&str, String) -> String {
+        move |name, text| match name {
+            "word/document.xml" => {
+                let at = text
+                    .rfind("<w:sectPr")
+                    .unwrap_or_else(|| text.rfind("</w:body>").unwrap());
+                format!("{}{xml}{}", &text[..at], &text[at..])
+            }
+            _ => text,
+        }
+    }
+
+    #[test]
+    fn a_document_that_hides_its_answer_does_not_leak() {
+        docx_exam(|hidden, _, made, pieces, bytes, log, labels| {
+            assert!(!log.entries().is_empty());
+            assert_eq!(
+                docx_leaks_in(hidden, &made, pieces, &bytes, log, labels),
+                vec![]
+            );
+        });
+    }
+
+    #[test]
+    fn a_hidden_answer_in_a_hidden_word_run_is_caught() {
+        docx_exam(|hidden, _, made, pieces, bytes, log, labels| {
+            // A run Word does not show is still in the file.
+            let run =
+                format!("<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>{ANSWER}</w:t></w:r></w:p>");
+            let bytes = repackaged(&bytes, in_body(run), &[]);
+            let found = docx_leaks_in(hidden, &made, pieces, &bytes, log, labels);
+            assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+            assert!(found[0].0.contains("in its Word document"), "{found:?}");
+        });
+    }
+
+    #[test]
+    fn a_hidden_answer_in_a_comment_is_caught() {
+        docx_exam(|hidden, _, made, pieces, bytes, log, labels| {
+            let comments = format!(
+                "<w:comments xmlns:w=\"{}\"><w:comment w:id=\"0\" w:author=\"A\">\
+                 <w:p><w:r><w:t>{ANSWER}</w:t></w:r></w:p></w:comment></w:comments>",
+                folio_ooxml::ns::WORDML
+            );
+            let bytes = repackaged(&bytes, |_, t| t, &[("word/comments.xml", &comments)]);
+            let found = docx_leaks_in(hidden, &made, pieces, &bytes, log, labels);
+            assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+        });
+    }
+
+    #[test]
+    fn a_hidden_answer_in_a_words_alt_text_is_caught() {
+        docx_exam(|hidden, _, made, pieces, bytes, log, labels| {
+            let drawing = format!(
+                "<w:p><w:r><w:drawing><wp:inline><wp:docPr id=\"99\" name=\"Picture\" \
+                 descr=\"{ANSWER}\"/></wp:inline></w:drawing></w:r></w:p>"
+            );
+            let bytes = repackaged(&bytes, in_body(drawing), &[]);
+            let found = docx_leaks_in(hidden, &made, pieces, &bytes, log, labels);
+            assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+        });
+    }
+
+    #[test]
+    fn hidden_text_in_fields_headers_and_properties_is_caught() {
+        docx_exam(|hidden, _, made, pieces, bytes, log, labels| {
+            // A field's cached result.
+            let field = format!(
+                "<w:p><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
+                 <w:r><w:instrText> REF speed </w:instrText></w:r>\
+                 <w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>\
+                 <w:r><w:t>{ANSWER}</w:t></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>"
+            );
+            let bytes_field = repackaged(&bytes, in_body(field), &[]);
+            let found = docx_leaks_in(hidden, &made, pieces, &bytes_field, log, labels);
+            assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+            // A header, a footnote and a custom document property.
+            let w = folio_ooxml::ns::WORDML;
+            for (name, part) in [
+                (
+                    "word/header9.xml",
+                    format!(
+                        "<w:hdr xmlns:w=\"{w}\"><w:p><w:r><w:t>{ANSWER}</w:t></w:r></w:p></w:hdr>"
+                    ),
+                ),
+                (
+                    "word/footnotes.xml",
+                    format!(
+                        "<w:footnotes xmlns:w=\"{w}\"><w:footnote w:id=\"1\"><w:p><w:r>\
+                         <w:t>{ANSWER}</w:t></w:r></w:p></w:footnote></w:footnotes>"
+                    ),
+                ),
+                (
+                    "docProps/custom.xml",
+                    format!(
+                        "<Properties xmlns=\"p\" xmlns:vt=\"vt\"><property pid=\"2\" \
+                         name=\"Answer\"><vt:lpwstr>{ANSWER}</vt:lpwstr></property></Properties>"
+                    ),
+                ),
+            ] {
+                let bytes = repackaged(&bytes, |_, t| t, &[(name, &part)]);
+                let found = docx_leaks_in(hidden, &made, pieces, &bytes, log, labels);
+                assert_eq!(codes(&found), [LEAK_TEXT], "{name}: {found:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_bookmark_named_for_a_hidden_label_is_caught() {
+        docx_exam(|hidden, _, made, pieces, bytes, log, labels| {
+            let bookmark = "<w:p><w:bookmarkStart w:id=\"7\" w:name=\"speed\"/>\
+                            <w:bookmarkEnd w:id=\"7\"/></w:p>"
+                .to_owned();
+            let bytes = repackaged(&bytes, in_body(bookmark), &[]);
+            let found = docx_leaks_in(hidden, &made, pieces, &bytes, log, labels);
+            assert_eq!(codes(&found), [LEAK], "{found:?}");
+            assert!(found[0].0.contains("the name of a bookmark"), "{found:?}");
+        });
+    }
+
+    #[test]
+    fn a_run_of_the_hidden_answer_is_caught_by_provenance() {
+        docx_exam(|hidden, answer, mut made, pieces, _, _, labels| {
+            // A run that names the hidden answer, whatever its text.
+            made.provenance.push((span(answer.source), answer));
+            let id = folio_ooxml::provenance::ProvenanceId(made.provenance.len() as u32 - 1);
+            let mut paragraph = folio_ooxml::docx::Paragraph::default();
+            paragraph
+                .content
+                .push(folio_ooxml::docx::Inline::Run(folio_ooxml::docx::Run::new(
+                    "Nothing like it",
+                    id,
+                )));
+            made.docx
+                .body
+                .push(folio_ooxml::docx::Block::Paragraph(paragraph));
+            let written = made
+                .docx
+                .write(&folio_ooxml::ZipOptions::default())
+                .unwrap();
+            let found = docx_leaks_in(
+                hidden,
+                &made,
+                pieces,
+                &written.bytes,
+                &written.provenance,
+                labels,
+            );
+            assert_eq!(codes(&found), [LEAK], "{found:?}");
+            assert!(found[0].0.contains("of the document"), "{found:?}");
+            // A box of the hidden answer drawn as a picture.
+            made.docx.body.pop();
+            made.exported.push(
+                folio_component::Fragment::new(folio_component::Size::zero()).with_location(answer),
+            );
+            let written = made
+                .docx
+                .write(&folio_ooxml::ZipOptions::default())
+                .unwrap();
+            let found = docx_leaks_in(
+                hidden,
+                &made,
+                pieces,
+                &written.bytes,
+                &written.provenance,
+                labels,
+            );
+            assert_eq!(codes(&found), [LEAK], "{found:?}");
+            assert!(
+                found[0].0.contains("in a picture in the document"),
+                "{found:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn a_document_that_cannot_be_read_is_not_searched() {
+        docx_exam(|hidden, _, made, pieces, bytes, log, labels| {
+            let broken = repackaged(
+                &bytes,
+                |name, text| match name {
+                    "word/document.xml" => text.replace("</w:body>", ""),
+                    _ => text,
+                },
+                &[],
+            );
+            let mut found = Found::of(Some("exam"), "Word document");
+            let labels = || labels.clone();
+            assert_eq!(
+                check_docx(
+                    hidden,
+                    &made,
+                    pieces,
+                    Some((&broken, log)),
+                    &[],
+                    &labels,
+                    &mut found
+                ),
+                Some(1)
+            );
+            assert_eq!(
+                check_docx(
+                    hidden,
+                    &made,
+                    pieces,
+                    Some((b"no zip", log)),
+                    &[],
+                    &labels,
+                    &mut found
+                ),
+                None
+            );
+        });
     }
 
     #[test]

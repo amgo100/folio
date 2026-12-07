@@ -727,7 +727,9 @@ pub(crate) fn emit(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
             }
         }
         Target::Pptx => pptx_written(db, build).clone(),
-        Target::Docx => docx_written(db, build).as_ref().map(|(bytes, _)| bytes.clone()),
+        Target::Docx => docx_written(db, build)
+            .as_ref()
+            .map(|(bytes, _)| bytes.clone()),
         Target::Live => None,
     }
 }
