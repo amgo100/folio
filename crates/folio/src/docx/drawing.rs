@@ -43,13 +43,6 @@ pub(super) struct Render<'a> {
 /// where it cannot be.
 type Exports = Vec<(Option<String>, Option<Image>)>;
 
-#[cfg(test)]
-thread_local! {
-    /// How many boxes [`Render::svg_of`] has exported on this thread, for
-    /// the tests.
-    static EXPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 impl<'a> Render<'a> {
     pub(super) fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
         let fonts = folio_core::fonts::fonts(db, build.project(db));
@@ -75,8 +68,6 @@ impl<'a> Render<'a> {
         {
             return image.clone();
         }
-        #[cfg(test)]
-        EXPORTS.with(|n| n.set(n.get() + 1));
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
         let exported = folio_render::export(
