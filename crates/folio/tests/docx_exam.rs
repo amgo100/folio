@@ -283,9 +283,16 @@ fn the_paper_keeps_its_answer_space_and_the_mark_scheme_its_answers() {
     assert!(mark_code.contains("w:type=\"character\""), "{mark_code}");
     assert!(document.contains("<w:rStyle w:val=\"MarkCode\"/>"));
     assert!(style("MarkerNote").contains("<w:i/>"));
-    let text = markscheme.text();
-    assert!(text.contains("M1"));
-    assert!(text.contains("Accept 9"));
+    assert!(markscheme.text().contains("M1"));
+    // An answer's footnote is a Word footnote of the mark scheme's only.
+    let notes = |built: &Built| {
+        built
+            .parts
+            .iter()
+            .any(|(n, xml)| n == "word/footnotes.xml" && xml.contains(">Accept <"))
+    };
+    assert!(notes(&markscheme));
+    assert!(!notes(&exam));
 }
 
 #[test]
