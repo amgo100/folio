@@ -1,0 +1,1371 @@
+== [Content_Types].xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default ContentType="image/jpeg" Extension="jpeg"/>
+  <Default ContentType="image/png" Extension="png"/>
+  <Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/>
+  <Default ContentType="image/svg+xml" Extension="svg"/>
+  <Default ContentType="application/xml" Extension="xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" PartName="/word/document.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-package.core-properties+xml" PartName="/docProps/core.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml" PartName="/word/header1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml" PartName="/word/footer1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml" PartName="/word/footer2.xml"/>
+</Types>
+== _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="word/document.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+  <Relationship Id="rId2" Target="docProps/core.xml" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>
+</Relationships>
+== word/document.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Title"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Margin notes</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Beside the text</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A sidenote stands in the margin column beside the line that anchors it</w:t>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>3888000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="1224000" cy="395639"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="1" name="sidenote"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="1224000" cy="395639"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:rPr>
+                                <w:sz w:val="14"/>
+                                <w:szCs w:val="14"/>
+                                <w:vertAlign w:val="superscript"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">1 </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">A short note, level with its anchor line.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, its first baseline level with that line. wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Two notes anchored close together</w:t>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658242" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>3888000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="1224000" cy="600998"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="2" name="sidenote"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="1224000" cy="600998"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:rPr>
+                                <w:sz w:val="14"/>
+                                <w:szCs w:val="14"/>
+                                <w:vertAlign w:val="superscript"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">2 </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">The first of two notes anchored on lines close together.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">2</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> stack: the second</w:t>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658243" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>3888000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="1224000" cy="600998"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="3" name="sidenote"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="1224000" cy="600998"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:rPr>
+                                <w:sz w:val="14"/>
+                                <w:szCs w:val="14"/>
+                                <w:vertAlign w:val="superscript"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">3 </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">The second is pushed down below the first, so that they do not overlap.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">3</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> stands below the first. displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Near the foot</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A note anchored near the foot of a page</w:t>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658244" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>216000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="1224000" cy="806358"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="4" name="sidenote"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="1224000" cy="806358"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:rPr>
+                                <w:sz w:val="14"/>
+                                <w:szCs w:val="14"/>
+                                <w:vertAlign w:val="superscript"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">4 </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">A note near the foot rises, by at most its </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:rPr>
+                                <w:rFonts w:ascii="Source Code Pro" w:cs="Source Code Pro" w:eastAsia="Source Code Pro" w:hAnsi="Source Code Pro"/>
+                                <w:sz w:val="14"/>
+                                <w:szCs w:val="14"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">note-max-raise</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">, to end at the column’s foot.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">4</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> moves the notes before it up. energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force Here a long note is anchored on the last lines</w:t>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658245" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>3888000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="1224000" cy="3270669"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="5" name="sidenote"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="1224000" cy="3270669"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:rPr>
+                                <w:sz w:val="14"/>
+                                <w:szCs w:val="14"/>
+                                <w:vertAlign w:val="superscript"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">5 </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">A long note, anchored low on the page, that still fits below its anchor. time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">5</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> of the page. charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">On the next page</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A margin figure that does not fit below the note before it</w:t>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658246" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>216000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="1224000" cy="1111072"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="6" name="marginfigure"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="1224000" cy="1111072"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:drawing>
+                                <wp:inline distB="0" distL="0" distR="0" distT="0">
+                                  <wp:extent cx="1143000" cy="571500"/>
+                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                                  <wp:docPr descr="A sine wave" id="7" name="Picture 7"/>
+                                  <wp:cNvGraphicFramePr>
+                                    <a:graphicFrameLocks noChangeAspect="1"/>
+                                  </wp:cNvGraphicFramePr>
+                                  <a:graphic>
+                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                      <pic:pic>
+                                        <pic:nvPicPr>
+                                          <pic:cNvPr descr="A sine wave" id="7" name="Picture 7"/>
+                                          <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                          <a:blip r:embed="rId7">
+                                            <a:extLst>
+                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                                              </a:ext>
+                                            </a:extLst>
+                                          </a:blip>
+                                          <a:stretch>
+                                            <a:fillRect/>
+                                          </a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                          <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="1143000" cy="571500"/>
+                                          </a:xfrm>
+                                          <a:prstGeom prst="rect">
+                                            <a:avLst/>
+                                          </a:prstGeom>
+                                        </pic:spPr>
+                                      </pic:pic>
+                                    </a:graphicData>
+                                  </a:graphic>
+                                </wp:inline>
+                              </w:drawing>
+                            </w:r>
+                          </w:p>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal4"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 1 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">1</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: A wave, set in the margin.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> moves to the top of the next page’s margin, with a marker beside its anchor line, and is numbered with the figures: </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure 1</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading12"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Reaching into the body</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658248" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>3060000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="2052000" cy="1332916"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="8" name="marginfigure"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="2052000" cy="1332916"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:drawing>
+                                <wp:inline distB="0" distL="0" distR="0" distT="0">
+                                  <wp:extent cx="1143000" cy="571500"/>
+                                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                                  <wp:docPr descr="A wide sine wave" id="9" name="Picture 9"/>
+                                  <wp:cNvGraphicFramePr>
+                                    <a:graphicFrameLocks noChangeAspect="1"/>
+                                  </wp:cNvGraphicFramePr>
+                                  <a:graphic>
+                                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                                      <pic:pic>
+                                        <pic:nvPicPr>
+                                          <pic:cNvPr descr="A wide sine wave" id="9" name="Picture 9"/>
+                                          <pic:cNvPicPr/>
+                                        </pic:nvPicPr>
+                                        <pic:blipFill>
+                                          <a:blip r:embed="rId7">
+                                            <a:extLst>
+                                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                                              </a:ext>
+                                            </a:extLst>
+                                          </a:blip>
+                                          <a:stretch>
+                                            <a:fillRect/>
+                                          </a:stretch>
+                                        </pic:blipFill>
+                                        <pic:spPr>
+                                          <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="1143000" cy="571500"/>
+                                          </a:xfrm>
+                                          <a:prstGeom prst="rect">
+                                            <a:avLst/>
+                                          </a:prstGeom>
+                                        </pic:spPr>
+                                      </pic:pic>
+                                    </a:graphicData>
+                                  </a:graphic>
+                                </wp:inline>
+                              </w:drawing>
+                            </w:r>
+                          </w:p>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal4"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:t xml:space="preserve">Figure </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="begin"/>
+                            </w:r>
+                            <w:r>
+                              <w:instrText xml:space="preserve"> SEQ Figure \* ARABIC \r 2 </w:instrText>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="separate"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">2</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:fldChar w:fldCharType="end"/>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">: A margin figure with </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:rPr>
+                                <w:rFonts w:ascii="Source Code Pro" w:cs="Source Code Pro" w:eastAsia="Source Code Pro" w:hAnsi="Source Code Pro"/>
+                                <w:sz w:val="14"/>
+                                <w:szCs w:val="14"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">bleed</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve"> reaches into the body, and the text beside it wraps around it.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">A margin figure anchored at the start of a paragraph may reach into the body. momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading12"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Full width and back</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A wide block reaches across the body and the margin column</w:t>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658250" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>216000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="1224000" cy="395639"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="10" name="sidenote"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="1224000" cy="395639"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:rPr>
+                                <w:sz w:val="14"/>
+                                <w:szCs w:val="14"/>
+                                <w:vertAlign w:val="superscript"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">6 </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">A note beside the text before the wide block.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">6</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, and the notes keep out of the column beside it. momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal5"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A block with </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Source Code Pro" w:cs="Source Code Pro" w:eastAsia="Source Code Pro" w:hAnsi="Source Code Pro"/>
+          <w:sz w:val="18"/>
+          <w:szCs w:val="18"/>
+        </w:rPr>
+        <w:t xml:space="preserve">extend: outer</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> is laid out across the body and the margin column, so its lines run into the margin. Its anchor</w:t>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658251" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>216000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="1224000" cy="806358"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="11" name="sidenote"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="1224000" cy="806358"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:rPr>
+                                <w:sz w:val="14"/>
+                                <w:szCs w:val="14"/>
+                                <w:vertAlign w:val="superscript"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">7 </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">A note anchored inside the wide block stands below it, level with the first line after it.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">7</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> has no margin beside it. wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">After the wide block the text returns to the body’s width</w:t>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658252" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="page">
+                  <wp:posOffset>216000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="line">
+                  <wp:posOffset>0</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="1224000" cy="395639"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="12" name="sidenote"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="1224000" cy="395639"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal2"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:rPr>
+                                <w:sz w:val="14"/>
+                                <w:szCs w:val="14"/>
+                                <w:vertAlign w:val="superscript"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">8 </w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve">Notes stand in the margin again.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">8</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, and the margin column holds notes again. energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity</w:t>
+      </w:r>
+    </w:p>
+    <w:sectPr>
+      <w:headerReference r:id="rId4" w:type="default"/>
+      <w:headerReference r:id="rId4" w:type="even"/>
+      <w:footerReference r:id="rId5" w:type="default"/>
+      <w:footerReference r:id="rId6" w:type="even"/>
+      <w:pgSz w:h="11906" w:w="8391"/>
+      <w:pgMar w:bottom="850" w:footer="329" w:gutter="0" w:header="305" w:left="850" w:right="2551" w:top="850"/>
+    </w:sectPr>
+  </w:body>
+</w:document>
+== word/_rels/document.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
+  <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
+  <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="header1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header"/>
+  <Relationship Id="rId5" Target="footer1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"/>
+  <Relationship Id="rId6" Target="footer2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"/>
+  <Relationship Id="rId7" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Margin notes</dc:title>
+  <dc:subject>Sidenotes beside their anchors, stacked, raised and moved on</dc:subject>
+</cp:coreProperties>
+== word/styles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
+        <w:sz w:val="20"/>
+        <w:szCs w:val="20"/>
+        <w:lang w:val="en-GB"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr>
+        <w:jc w:val="both"/>
+      </w:pPr>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="80" w:before="100"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
+    <w:name w:val="Default Paragraph Font"/>
+    <w:uiPriority w:val="1"/>
+    <w:semiHidden/>
+    <w:unhideWhenUsed/>
+  </w:style>
+  <w:style w:styleId="Title" w:type="paragraph">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="320" w:before="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="32"/>
+      <w:szCs w:val="32"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading1" w:type="paragraph">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:before="160"/>
+      <w:outlineLvl w:val="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="26"/>
+      <w:szCs w:val="26"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading12" w:type="paragraph">
+    <w:name w:val="Heading 1 2"/>
+    <w:basedOn w:val="Heading1"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pageBreakBefore/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="56"/>
+      <w:jc w:val="left"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="16"/>
+      <w:szCs w:val="16"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="64"/>
+      <w:jc w:val="left"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="16"/>
+      <w:szCs w:val="16"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="16"/>
+      <w:szCs w:val="16"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal5" w:type="paragraph">
+    <w:name w:val="Normal 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="120" w:before="120"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Footer" w:type="paragraph">
+    <w:name w:val="Footer"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="16"/>
+      <w:szCs w:val="16"/>
+    </w:rPr>
+  </w:style>
+</w:styles>
+== word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:mirrorMargins/>
+  <w:defaultTabStop w:val="720"/>
+  <w:evenAndOddHeaders/>
+  <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:compat>
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
+  </w:compat>
+</w:settings>
+== word/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Folio">
+  <a:themeElements>
+    <a:clrScheme name="Folio">
+      <a:dk1>
+        <a:srgbClr val="000000"/>
+      </a:dk1>
+      <a:lt1>
+        <a:srgbClr val="FFFFFF"/>
+      </a:lt1>
+      <a:dk2>
+        <a:srgbClr val="44546A"/>
+      </a:dk2>
+      <a:lt2>
+        <a:srgbClr val="E7E6E6"/>
+      </a:lt2>
+      <a:accent1>
+        <a:srgbClr val="4472C4"/>
+      </a:accent1>
+      <a:accent2>
+        <a:srgbClr val="ED7D31"/>
+      </a:accent2>
+      <a:accent3>
+        <a:srgbClr val="A5A5A5"/>
+      </a:accent3>
+      <a:accent4>
+        <a:srgbClr val="FFC000"/>
+      </a:accent4>
+      <a:accent5>
+        <a:srgbClr val="5B9BD5"/>
+      </a:accent5>
+      <a:accent6>
+        <a:srgbClr val="70AD47"/>
+      </a:accent6>
+      <a:hlink>
+        <a:srgbClr val="0563C1"/>
+      </a:hlink>
+      <a:folHlink>
+        <a:srgbClr val="954F72"/>
+      </a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Folio">
+      <a:majorFont>
+        <a:latin typeface="Source Serif 4"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:majorFont>
+      <a:minorFont>
+        <a:latin typeface="Source Serif 4"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Folio">
+      <a:fillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="12700">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="19050">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>
+== word/header1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p/>
+</w:hdr>
+== word/footer1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:ftr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr>
+      <w:pStyle w:val="Footer"/>
+    </w:pPr>
+    <w:r>
+      <w:fldChar w:fldCharType="begin"/>
+    </w:r>
+    <w:r>
+      <w:instrText xml:space="preserve"> PAGE </w:instrText>
+    </w:r>
+    <w:r>
+      <w:fldChar w:fldCharType="separate"/>
+    </w:r>
+    <w:r>
+      <w:t xml:space="preserve">1</w:t>
+    </w:r>
+    <w:r>
+      <w:fldChar w:fldCharType="end"/>
+    </w:r>
+  </w:p>
+</w:ftr>
+== word/footer2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:ftr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:p>
+    <w:pPr>
+      <w:pStyle w:val="Footer"/>
+    </w:pPr>
+    <w:r>
+      <w:fldChar w:fldCharType="begin"/>
+    </w:r>
+    <w:r>
+      <w:instrText xml:space="preserve"> PAGE </w:instrText>
+    </w:r>
+    <w:r>
+      <w:fldChar w:fldCharType="separate"/>
+    </w:r>
+    <w:r>
+      <w:t xml:space="preserve">2</w:t>
+    </w:r>
+    <w:r>
+      <w:fldChar w:fldCharType="end"/>
+    </w:r>
+  </w:p>
+</w:ftr>
+== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+4885 bytes, sha256 8b064fa32fb6ef9e80e6122bc112b32a5b2ef8177ee9255c0f596456dde998ab
+== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+6597 bytes, sha256 78a3cea0a7ca21b252303bbc63bc8c3766011d323d87f17eb5295785c6385b8f

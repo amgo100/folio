@@ -76,9 +76,10 @@ raw { font: "Source Code Pro", "New Computer Modern"; font-size: 0.9em; }
 // its anchor, and that text's font when it is in another language), so
 // the marker before it is 0.7 and its blocks 0.8 of the body's size
 // (1.143 times the marker's), on their baselines, wherever the anchor is.
+// Word gets them as its own footnotes (SPEC §11.2, D-110-1).
 footnote {
   numbering: "1"; font-size: 0.7em; baseline-shift: 0.35em; font-weight: normal;
-  font-style: normal; space-before: 0.4em;
+  font-style: normal; space-before: 0.4em; docx-note: footnote;
 }
 footnote > paragraph, footnote > section, footnote > list, footnote > enum, footnote > terms,
 footnote > figure {

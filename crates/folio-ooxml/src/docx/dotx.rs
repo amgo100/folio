@@ -886,6 +886,9 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
 
     // What names the styles names the final ids.
     remap_blocks(&mut out.body, &placed);
+    for note in &mut out.footnotes {
+        remap_blocks(&mut note.blocks, &placed);
+    }
     for section in &mut out.sections {
         for set in [&mut section.headers, &mut section.footers] {
             for paragraphs in [&mut set.default, &mut set.first, &mut set.even] {
@@ -965,6 +968,7 @@ fn remap_paragraph(paragraph: &mut Paragraph, placed: &Placed) {
                 super::fields::Mark::FieldBegin { format, .. }
                 | super::fields::Mark::FieldEnd { format },
             ) => remap_run(format),
+            Inline::Note(mark) => remap_run(&mut mark.format),
             Inline::Mark(_) | Inline::Picture(_) | Inline::Math(_) | Inline::PositionTab(_) => {}
             Inline::Anchored(anchored) => {
                 if let super::drawing::Floated::TextBox(blocks) = &mut anchored.content {

@@ -42,9 +42,10 @@
 //!   outlines and figure lists as `TOC` fields, each caching Folio's text
 //!   and page numbers.
 //!
-//! What later parts of M5 map is written in a simple form that opens in
-//! Word, with a warning: footnotes after the paragraph of their anchor
-//! ([`notes`], #110).
+//! - **Notes** ([`notes`]): footnotes as Word's footnotes, and margin
+//!   notes as text boxes in the margin beside their anchors' lines, or
+//!   either as the other, as `docx-note` asks (D-110-1).
+//!
 //! - **Render templates** ([`templates`]): an element shown with one by
 //!   its template's Office class (SPEC §5.3): its text in its style, a
 //!   one-cell table for a header and a body, tables for grids, and a
@@ -201,6 +202,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         templates: templates::State::default(),
         numbers: numbering::State::default(),
         fields: fields::State::new(folio_core::pipeline::resolution(db, build)),
+        notes: notes::State::default(),
         grid: grid::Grid::default(),
         paragraph_at: None,
     };
@@ -235,8 +237,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
         template,
-        fonts: Vec::new(),
+        ..Docx::default()
     };
+    notes::finish(&mut cx, &mut docx);
     docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
@@ -559,6 +562,8 @@ struct Cx<'a> {
     numbers: numbering::State,
     /// The bookmarks and the fields that name them ([`fields`]).
     fields: fields::State,
+    /// The footnotes and margin notes written so far ([`notes`]).
+    notes: notes::State,
     /// What the baseline grid needs ([`grid`]).
     grid: grid::Grid<'a>,
     /// The paragraph of the text stage written next, by index.

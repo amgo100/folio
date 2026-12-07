@@ -83,8 +83,6 @@
                 <w:numId w:val="1"/>
               </w:numPr>
             </w:pPr>
-            <w:bookmarkStart w:id="1048576" w:name="q_ball"/>
-            <w:bookmarkEnd w:id="1048576"/>
           </w:p>
         </w:tc>
         <w:tc>
@@ -792,22 +790,7 @@
         <w:t xml:space="preserve">In </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Question </w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> REF q_ball \n \h \* MERGEFORMAT </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">1</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
+        <w:t xml:space="preserve">Question 1</w:t>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">, the ball is a particle.</w:t>
@@ -1031,7 +1014,6 @@
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
-  <w:updateFields w:val="true"/>
   <w:compat>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>
