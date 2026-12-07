@@ -158,7 +158,25 @@
         <w:ptab w:alignment="right" w:leader="none" w:relativeTo="margin"/>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">(1)</w:t>
+        <w:t xml:space="preserve">(</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">)</w:t>
       </w:r>
     </w:p>
     <w:p>
