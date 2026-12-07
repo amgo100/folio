@@ -1,0 +1,28 @@
+//! The exam in Word (SPEC §13.1): the component's own DOCX mapping.
+//!
+//! The component maps its elements to Word through its default
+//! stylesheet's `@target docx` rules, and gives no output of its own
+//! (`Component::export` returns `None`), so the core writes each instance
+//! as its styles and templates set it (SPEC §3.5):
+//!
+//! - a question and a part are numbered paragraphs: the question with the
+//!   template `numbered`, a part without a template, so that their numbers
+//!   are their first paragraphs' markers, which the Word writer makes items
+//!   of one multi-level list (*1*, *(a)*, *(i)*), with a question's total
+//!   after it and a part's marks at the right margin as its trailer
+//!   (D-609-1);
+//! - an answer is its answer space, ruled lines or a box (SPEC §6.3), and
+//!   in the mark scheme its framed box;
+//! - a mark code is a run of its badge's text, and a note for the marker
+//!   an italic paragraph;
+//! - the paper's total is its text (D-72-1).
+//!
+//! A project that chooses `template: markscheme-table` gets the mark
+//! scheme's table as a Word table, as the template exports.
+
+use crate::elements::{ANSWER, MARK, MARKSCHEME_NOTE, PART, QUESTION};
+
+/// Whether the component maps an element to Word itself.
+pub fn mapped(element: &str) -> bool {
+    matches!(element, QUESTION | PART | ANSWER | MARK | MARKSCHEME_NOTE)
+}

@@ -41,13 +41,22 @@ const MAX_LEVEL: usize = 8;
 const PROVISIONAL: char = '\u{1}';
 
 /// Whether a block is a list item's own block, which nests what it holds
-/// a level deeper.
-pub(super) fn is_item(block: &TextBlock) -> bool {
-    block.element.namespace.is_none()
-        && matches!(
+/// a level deeper: a list's item, or a component's element whose marker
+/// starts it (an exam's question in Word), which [`start`] makes an item
+/// of a list.
+pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    match &block.element.namespace {
+        None => matches!(
             block.element.name.as_str(),
             "list-item" | "enum-item" | "terms-item"
-        )
+        ),
+        Some(_) => {
+            block.part.is_none()
+                && folio_core::pipeline::resolution(cx.db, cx.build)
+                    .and_then(|r| r.marker(block.location))
+                    .is_some_and(|m| m.part.is_none())
+        }
+    }
 }
 
 /// The indent of the paragraphs of a list item `depth` levels deep, at

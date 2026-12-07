@@ -60,6 +60,21 @@ answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
   markscheme-note { slide-role: notes; }
 }
 
+// In Word a question and a part are numbered paragraphs, items of one
+// multi-level list that Word numbers (1, (a), (i)), their text and
+// answer space indented under their number, rather than the grids of
+// their templates: the component maps them to Word itself (SPEC §13.1).
+// A question's total still stands after it, and a part's marks at the
+// right margin as its trailer (D-609-1).
+@target docx {
+  part { template: none; }
+  question { export-name: "Question"; }
+  part { export-name: "Part"; }
+  answer { export-name: "Answer"; }
+  mark { export-name: "Mark Code"; }
+  markscheme-note { export-name: "Marker Note"; }
+}
+
 // The mark scheme's table (`template: markscheme-table`): a row for each
 // question and part, ruled between rows, in four columns: number, answer,
 // notes for the marker and marks.

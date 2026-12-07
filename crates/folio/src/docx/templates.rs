@@ -28,6 +28,11 @@
 //!   Folio lays it out (SVG with a PNG fallback), its slices across pages
 //!   one below the other, described by its `alt`, else its text, and
 //!   followed by the footnotes anchored in it. Nested layouts warn with `mapping-fallback`.
+//!
+//! An instance a component maps to DOCX itself but gives no output for is
+//! written as its declared fallback would write it (SPEC §3.5,
+//! [`fallbacks`]): its component sets it through its styles, such as the
+//! exam's `@target docx` rules, and its template exports by its class.
 
 use std::collections::{HashMap, HashSet};
 
@@ -37,6 +42,7 @@ use folio_component::{
 };
 use folio_core::diag::{self, Diagnostic};
 use folio_core::layout::BlockBox;
+use folio_core::style::OfficeClass;
 use folio_core::text::{TableRole, TextBlock, TextFlow, TextImage};
 use folio_ooxml::docx::{
     Border, FrameSide, Inline, ParagraphBorders, ParagraphFormat, Run, RunFormat,
@@ -223,7 +229,7 @@ fn inline_items(
 /// any other block otherwise, its template's grids and rules through
 /// [`part`].
 pub(super) fn export<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> Option<Exported> {
-    let class = match cx.mappings.and_then(|m| m.get(&block.location)) {
+    let class = match cx.mapping(&block.location) {
         Some(Mapping::Template(class)) => Some(class),
         // An element the core defines, which has no mapping: its
         // template's pieces tell how it exports.
@@ -335,7 +341,7 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         }
         if block.part.is_none()
             && matches!(
-                cx.mappings.and_then(|m| m.get(&block.location)),
+                cx.mapping(&block.location),
                 Some(Mapping::Template(_))
             )
             && !framed_as_block(cx, block)
@@ -420,7 +426,7 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
 /// properties only: one of that class, or one of a header and a body whose
 /// header hiding emptied, which is no table ([`export`]).
 fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
-    match cx.mappings.and_then(|m| m.get(&element.location)) {
+    match cx.mapping(&element.location) {
         Some(Mapping::Template(ExportClass::Block)) => true,
         Some(Mapping::Template(ExportClass::HeaderBody)) => {
             template_header(element).is_none_or(|h| h.children.is_empty())
@@ -496,7 +502,7 @@ pub(super) fn part<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) -> bool {
         .rev()
         .find(|b| b.part.is_none() && b.span == block.span);
     if let Some(element) = element
-        && let Some(mapping) = cx.mappings.and_then(|m| m.get(&element.location))
+        && let Some(mapping) = cx.mapping(&element.location)
         && !matches!(mapping, Mapping::Template(_))
     {
         return false;
@@ -692,4 +698,74 @@ fn collect_value(value: &folio_core::eval::Value, out: &mut HashMap<Location, Ec
         }
         _ => {}
     }
+}
+
+/// The mappings by which the instances a component maps to DOCX itself
+/// without output of its own ([`Component::export`] gave none) are
+/// written: their declared fallback (SPEC §3.5), as
+/// [`folio_component::resolve_mapping`] works it out for an instance that
+/// holds content, by the class of the template it is shown with. The
+/// component sets such an instance through its styles; no fallback is
+/// reported, as it is the component's own mapping.
+///
+/// [`Component::export`]: folio_component::Component::export
+pub(super) fn fallbacks(
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+    mappings: Option<&folio_core::mapping::TargetMappings>,
+    exports: Option<&folio_core::mapping::ComponentExports>,
+) -> HashMap<Location, Mapping> {
+    let mut out = HashMap::new();
+    let Some(mappings) = mappings else {
+        return out;
+    };
+    let own: HashSet<Location> = mappings
+        .instances()
+        .iter()
+        .filter(|(location, mapping)| {
+            *mapping == Mapping::Component && exports.is_none_or(|e| e.get(location).is_none())
+        })
+        .map(|(location, _)| *location)
+        .collect();
+    if own.is_empty() {
+        return out;
+    }
+    let (Some(styled), Some(host)) = (
+        folio_core::pipeline::step_styled(db, build),
+        folio_core::db::component_host(db, build.project(db)).as_ref(),
+    ) else {
+        return out;
+    };
+    let mut stack = vec![&styled.root];
+    while let Some(node) = stack.pop() {
+        stack.extend(node.children.iter());
+        if !own.contains(&node.location) {
+            continue;
+        }
+        let folio_core::style::NodeName::Element(name) = &node.name else {
+            continue;
+        };
+        let Some(component) = name
+            .namespace
+            .as_ref()
+            .and_then(|ns| host.components().find(|c| c.manifest.namespace() == *ns))
+        else {
+            continue;
+        };
+        let (_, fallback) = component.mapping(name.name.as_str());
+        let class = node.template.as_ref().map(|t| match t.office {
+            OfficeClass::Block => ExportClass::Block,
+            OfficeClass::HeaderBody => ExportClass::HeaderBody,
+            OfficeClass::Grid => ExportClass::Grid,
+            OfficeClass::Graphic => ExportClass::Graphic,
+        });
+        let mapping = folio_component::resolve_mapping(
+            folio_component::Target::Docx,
+            &[],
+            fallback,
+            folio_component::MappingFacts::new(class, true),
+        );
+        out.insert(node.location, mapping);
+    }
+    out
 }

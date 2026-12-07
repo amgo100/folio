@@ -19,8 +19,9 @@
 //! - **Target mappings** ([`slides`]): on PPTX a question, a part, an
 //!   answer and a note for the marker are their own text, set as
 //!   paragraphs of the slide, without the grids of their templates (SPEC
-//!   §13.1); on DOCX every element falls back to the generic template
-//!   export (SPEC §3.5).
+//!   §13.1); in Word ([`word`]) a question and a part are numbered
+//!   paragraphs of a multi-level list, set by the default stylesheet's
+//!   `@target docx` rules.
 //! - **Page furniture** ([`furniture`]): `turn-over()` and
 //!   `continuation-note()`, which a page's header or footer calls.
 //! - **A default stylesheet** (`src/exam.fsty`): questions and parts
@@ -38,6 +39,7 @@ pub mod furniture;
 pub mod marks;
 pub mod slides;
 pub mod templates;
+pub mod word;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
@@ -104,21 +106,26 @@ impl Component for Exam {
         declarations.lint_reads =
             LintReads::Fields(EcoVec::from([name(elements::MARKS), name(elements::LINES)]));
         // PowerPoint: questions, parts, answers and notes for the marker
-        // are their own text (SPEC §13.1). Word: none of its own yet, so
-        // every element exports as its template does, or as its text (SPEC
-        // §3.5).
+        // are their own text (SPEC §13.1). Word: questions and parts are
+        // numbered paragraphs, through the default stylesheet's `@target
+        // docx` rules ([`word`]).
         declarations.mappings = declarations
             .elements
             .iter()
             .map(|element| {
-                let targets = slides::mapped(element.name.as_str()).then_some(Target::Pptx);
-                MappingDecl::new(element.name.clone(), targets)
+                let element = element.name.as_str();
+                let targets = [
+                    slides::mapped(element).then_some(Target::Pptx),
+                    word::mapped(element).then_some(Target::Docx),
+                ];
+                MappingDecl::new(name(element), targets.into_iter().flatten())
             })
             .collect();
-        // The paper's total is its text on a slide (D-72-1).
-        declarations
-            .mappings
-            .push(MappingDecl::new(name(marks::TOTAL_MARKS), [Target::Pptx]));
+        // The paper's total is its text on a slide and in Word (D-72-1).
+        declarations.mappings.push(MappingDecl::new(
+            name(marks::TOTAL_MARKS),
+            [Target::Pptx, Target::Docx],
+        ));
         declarations
     }
 

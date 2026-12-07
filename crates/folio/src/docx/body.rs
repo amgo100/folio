@@ -121,7 +121,7 @@ impl<'a> Cx<'a> {
             super::templates::export_blocks(self, blocks, block);
             return;
         }
-        match self.mappings.and_then(|m| m.get(&block.location)) {
+        match self.mapping(&block.location) {
             Some(Mapping::Picture) if own => {
                 super::templates::picture(self, block);
                 return;
@@ -167,7 +167,7 @@ impl<'a> Cx<'a> {
             true => super::templates::export(self, block),
             false => None,
         };
-        let item = own && exported.is_none() && super::numbering::is_item(block);
+        let item = own && exported.is_none() && super::numbering::is_item(self, block);
         if item {
             self.depth = self.depth.saturating_add(1);
         }
