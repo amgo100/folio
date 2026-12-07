@@ -117,10 +117,16 @@ fn inline_formulas_take_the_format_of_their_text() {
         .map(|r| &r[..r.find("</m:r>").unwrap()])
         .collect();
     let text = |run: &str| run[run.find("<m:t").unwrap()..].to_owned();
-    let plain = runs.iter().find(|r| text(r).contains(">x<")).expect(paragraph);
+    let plain = runs
+        .iter()
+        .find(|r| text(r).contains(">x<"))
+        .expect(paragraph);
     assert!(!plain.contains("<w:color"), "{plain}");
     assert!(!plain.contains("<w:sz "), "{plain}");
-    let styled = runs.iter().find(|r| text(r).contains(">v<")).expect(paragraph);
+    let styled = runs
+        .iter()
+        .find(|r| text(r).contains(">v<"))
+        .expect(paragraph);
     assert!(
         styled.contains(
             r#"<w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:eastAsia="Cambria Math" w:cs="Cambria Math"/><w:b/><w:bCs/><w:color w:val="C00000"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>"#
@@ -278,5 +284,32 @@ fn lines_numbered_on_their_own_leave_the_others_centred() {
         paragraphs[2].starts_with("<m:oMathPara "),
         "{}",
         paragraphs[2]
+    );
+}
+
+#[test]
+fn formulas_in_character_styles_take_their_look_directly() {
+    // A formula in an inline element with an export name takes what the
+    // character style gives its text as direct formatting, without naming
+    // the style, whose id a Word template may change (#1020).
+    let world = world(
+        "strong { export-name: \"Key Term\"; color: #c00000; }\n",
+        "A *force $F = m a$ acts*.\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraph = paragraphs(&document)[0];
+    assert!(
+        paragraph.contains(r#"<w:rStyle w:val="KeyTerm"/>"#),
+        "{paragraph}"
+    );
+    let start = paragraph.find("<m:oMath ").expect(paragraph);
+    let formula = &paragraph[start..paragraph.find("</m:oMath>").unwrap()];
+    assert!(!formula.contains("<w:rStyle"), "{formula}");
+    assert!(formula.contains("<w:b/>"), "{formula}");
+    assert_eq!(
+        formula.matches("<m:r>").count(),
+        formula.matches(r#"<w:color w:val="C00000"/>"#).count(),
+        "{formula}"
     );
 }

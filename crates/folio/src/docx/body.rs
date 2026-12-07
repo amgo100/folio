@@ -1151,6 +1151,10 @@ pub(super) fn finish(
                     otherwise,
                     element,
                 } => {
+                    // A formula takes what a character style would give it
+                    // as direct formatting: a Word template's styles are
+                    // remapped on text runs only.
+                    let character = character.filter(|_| math.is_none());
                     let (format, reasons) =
                         made.run(&run.format, para_run.as_ref(), character, mask, otherwise);
                     for (property, reason) in reasons {
