@@ -39,7 +39,11 @@ from the scripts in `scripts/`.
 `scripts/check.sh` builds every target once, in the profiles `cargo test`
 runs them in (`cargo test --no-run --all-targets`), so the test step builds
 nothing more; clippy, rustdoc, the wasm32 build and the MSRV check keep
-their own artifacts. Every test runs per PR. The corpus-wide tests run each
+their own artifacts. After the build it removes the test and binary
+executables in `target/debug/deps` that the build did not report: those of
+earlier builds, whose hashes edits and merges changed, which would
+otherwise pile up at about 130 MB each from gate to gate. Every test runs
+per PR. The corpus-wide tests run each
 corpus project on a thread of its own, and two run lighter per PR than in
 full, where `FOLIO_TEST_FULL=1` (which `--full` sets) runs them as before:
 
