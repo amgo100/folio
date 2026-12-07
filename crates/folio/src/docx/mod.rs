@@ -23,7 +23,8 @@
 //! - **Formulas** (SPEC §8.3): Office Math that Word's equation editor
 //!   edits ([`folio_ooxml::omml`]), an inline formula in the line and a
 //!   display a paragraph of its block's style, a numbered one centred by a
-//!   position tab with its number flush right; a formula that is one
+//!   position tab with its number flush right, aligned lines numbered one
+//!   by one an equation array with each number after `#`; a formula that is one
 //!   quantity alone is its text (D-969-1), and one too large for OMML a
 //!   picture of its box or its reading, with a warning.
 //! - **Dynamic content**: the tree holds its final state, static

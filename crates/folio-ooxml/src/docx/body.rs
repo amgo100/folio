@@ -272,6 +272,10 @@ pub struct MathRun {
     /// italic and vertical alignment are the math's own: Cambria Math, and
     /// the formula's letters and scripts as OMML sets them.
     pub format: RunFormat,
+    /// The equation numbers of a display's lines, by line, where it is
+    /// numbered line by line in one paragraph: each set flush right after
+    /// a `#` in its line's row ([`crate::omml::write_numbered`]).
+    pub numbers: Vec<Option<String>>,
 }
 
 impl MathRun {
@@ -280,6 +284,7 @@ impl MathRun {
         Self {
             math,
             format: RunFormat::default(),
+            numbers: Vec::new(),
         }
     }
 }
@@ -315,7 +320,7 @@ pub(crate) fn write_math(w: &mut XmlWriter, math: &MathRun) -> Option<String> {
         vert: None,
         ..math.format.clone()
     };
-    crate::omml::write(w, &math.math, &|w, _| format.write(w, None))
+    crate::omml::write_numbered(w, &math.math, &math.numbers, &|w, _| format.write(w, None))
 }
 
 /// The font Word sets equations in.

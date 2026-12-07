@@ -206,10 +206,14 @@ fn numbered_displays_set_their_number_flush_right() {
         first.ends_with(&format!("{}{}", tab("right"), number("1"))),
         "{first}"
     );
-    // Each line numbered on its own is a paragraph of its own.
-    assert_eq!(paragraphs.len(), 3, "{document}");
-    assert!(paragraphs[1].ends_with(&number("2")), "{}", paragraphs[1]);
-    assert!(paragraphs[2].ends_with(&number("3")), "{}", paragraphs[2]);
+    // Lines that align, each numbered on its own, are one equation array
+    // with their numbers after `#` (#1025).
+    assert_eq!(paragraphs.len(), 2, "{document}");
+    let second = paragraphs[1];
+    assert!(second.contains("<m:maxDist m:val=\"1\"/>"), "{second}");
+    assert_eq!(second.matches(">#</m:t>").count(), 2, "{second}");
+    assert!(second.contains(">(2)</m:t>"), "{second}");
+    assert!(second.contains(">(3)</m:t>"), "{second}");
     // A display shows the limits of a sum below and above it.
     let world = world_display("$ sum_(i=1)^n i $");
     let (document, _, _) = compile(&world);
@@ -282,6 +286,61 @@ fn lines_numbered_on_their_own_leave_the_others_centred() {
     );
     assert!(
         paragraphs[2].starts_with("<m:oMathPara "),
+        "{}",
+        paragraphs[2]
+    );
+}
+
+#[test]
+fn aligned_lines_numbered_on_their_own_stay_aligned() {
+    // A three-line display that aligns, only its middle line numbered:
+    // one paragraph of one equation array, which keeps the alignment
+    // points of every line, the number in the middle line's row after
+    // `#`, which Word sets flush right (#1025).
+    let world = world(
+        "math { numbering: \"(1)\"; }\n",
+        "$ v = u + a t $\n\n\
+         $ s &= u t + 1/2 a t^2 \\\n  v &= u + a t <eq:v> \\\n  v^2 &= u^2 + 2 a s $\n\n\
+         $ F = m a $\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraphs = paragraphs(&document);
+    assert_eq!(paragraphs.len(), 3, "{document}");
+    let display = paragraphs[1];
+    assert!(display.starts_with("<m:oMathPara "), "{display}");
+    assert_eq!(display.matches("<m:oMathPara ").count(), 1, "{display}");
+    assert_eq!(display.matches("<m:oMath>").count(), 1, "{display}");
+    let rows = display
+        .split("<m:eqArr>")
+        .nth(1)
+        .and_then(|a| a.split("</m:eqArr>").next())
+        .unwrap_or_else(|| panic!("an equation array: {display}"));
+    assert!(
+        rows.starts_with("<m:eqArrPr><m:maxDist m:val=\"1\"/></m:eqArrPr>"),
+        "{rows}"
+    );
+    // Every line's alignment point in the one array.
+    assert_eq!(rows.matches("&amp;=").count(), 3, "{rows}");
+    // The number at the end of the middle line's row, after a `#`, each a
+    // run of its own; the other rows without one.
+    assert_eq!(rows.matches(">#</m:t>").count(), 1, "{rows}");
+    let middle = &rows[rows.match_indices("&amp;=").nth(1).unwrap().0
+        ..rows.match_indices("&amp;=").nth(2).unwrap().0];
+    assert!(
+        middle.contains(
+            "<m:t xml:space=\"preserve\">#</m:t></m:r><m:r><m:rPr><m:sty m:val=\"p\"/></m:rPr>\
+             <w:rPr><w:rFonts w:ascii=\"Cambria Math\" w:hAnsi=\"Cambria Math\" \
+             w:eastAsia=\"Cambria Math\" w:cs=\"Cambria Math\"/></w:rPr>\
+             <m:t xml:space=\"preserve\">(2)</m:t></m:r></m:e><m:e>"
+        ),
+        "{middle}"
+    );
+    assert!(!display.contains("w:ptab"), "{display}");
+    // Its number is text, so the next display's `SEQ` field restarts at
+    // its own value.
+    assert!(
+        paragraphs[2].contains("> SEQ Equation \\* ARABIC \\r 3 </w:instrText>"),
         "{}",
         paragraphs[2]
     );
