@@ -32,6 +32,36 @@ fn project(dir: &Path) -> World {
     world
 }
 
+/// Runs `check` on each of `projects` on threads of their own, one per
+/// core, and fails with the first project's failure, in order, if any
+/// fails. The projects are independent, so this checks what checking them
+/// one after the other checks.
+fn each_project(projects: &[PathBuf], check: impl Fn(&Path) + Sync) {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|scope| {
+        for _ in 0..threads.min(projects.len()) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(dir) = projects.get(i) else { break };
+                    if let Err(panic) =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(dir)))
+                    {
+                        failed.lock().unwrap().push((i, panic));
+                    }
+                }
+            });
+        }
+    });
+    let mut failed = failed.into_inner().unwrap();
+    failed.sort_by_key(|(i, _)| *i);
+    if let Some((_, panic)) = failed.into_iter().next() {
+        std::panic::resume_unwind(panic);
+    }
+}
+
 /// Every build of every corpus project reports the same diagnostics when
 /// checked as when compiled, and the same files read.
 #[test]
@@ -43,13 +73,13 @@ fn checks_report_what_builds_report() {
         .collect();
     projects.sort();
     assert!(!projects.is_empty());
-    for dir in projects {
-        let world = project(&dir);
+    each_project(&projects, |dir| {
+        let world = project(dir);
         for (variant, target) in world.builds() {
             // Checked first in one world, compiled first in another, so
             // neither reuses what the other found.
             let checked = folio::check(&world, target, variant.as_ref()).unwrap();
-            let compiled = folio::compile(&project(&dir), target, variant.as_ref()).unwrap();
+            let compiled = folio::compile(&project(dir), target, variant.as_ref()).unwrap();
             assert_eq!(
                 checked.diagnostics,
                 compiled.diagnostics,
@@ -73,7 +103,7 @@ fn checks_report_what_builds_report() {
             let after = folio::compile(&world, target, variant.as_ref()).unwrap();
             assert_eq!(after, compiled);
         }
-    }
+    });
 }
 
 /// The PDF writer's warnings are diagnostics of the check: here why a
