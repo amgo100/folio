@@ -311,7 +311,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal6"/>
-        <w:spacing w:before="280" w:line="280" w:lineRule="exact"/>
+        <w:spacing w:after="193" w:line="247" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A figure’s caption, set in its own size.</w:t>
@@ -320,7 +320,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
-        <w:spacing w:before="280" w:line="280" w:lineRule="exact"/>
+        <w:spacing w:line="280" w:lineRule="exact"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity</w:t>

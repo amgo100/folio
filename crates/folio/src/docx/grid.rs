@@ -51,6 +51,8 @@ pub(super) struct Grid<'a> {
     snaps: HashMap<usize, Snap>,
     /// The lines of the last layout pass, read when first needed.
     lines: Option<Option<&'a Lines>>,
+    /// The drafts that start a page: where a section starts.
+    starts: Vec<usize>,
 }
 
 /// How a draft meets the grid.
@@ -86,18 +88,25 @@ impl Grid<'_> {
             .and_then(|(_, step)| *step)
     }
 
-    /// Whether the draft at `index` starts the pages of another master.
-    fn starts_master(&self, index: usize) -> bool {
-        index > 0 && self.steps.iter().any(|(from, _)| *from == index)
+    /// Whether a section starts at the draft at `index`, on a new page.
+    fn starts_section(&self, index: usize) -> bool {
+        self.starts.contains(&index)
     }
 }
 
 /// Notes the grid of the master the blocks written from now on are on,
 /// whose step is `step`.
+///
+/// Where a page starts is the sections' to say ([`starts`]).
 pub(super) fn master(cx: &mut Cx<'_>, step: Option<Abs>) {
     let from = cx.drafts.len();
     let step = step.map(|s| twips(s).clamp(20, MAX_LINE));
     cx.grid.steps.push((from, step));
+}
+
+/// Notes the drafts at which sections start, each on a new page.
+pub(super) fn starts(cx: &mut Cx<'_>, starts: Vec<usize>) {
+    cx.grid.starts = starts;
 }
 
 /// Whether the blocks written now are on a page with a grid, in the
@@ -163,17 +172,24 @@ pub(super) fn paragraph(cx: &mut Cx<'_>, index: usize, format: &mut ParagraphFor
         let pitch = pitch.max(20);
         (tallest.div_ceil(pitch).max(1) * pitch).min(MAX_LINE)
     };
+    // Lines as Folio's layout sets them, none shorter than the tallest,
+    // which Word would clip.
+    let laid = exact(layout.height, n).max(tallest.min(MAX_LINE));
     let (line, kind) = match mode {
         // A footnote's paragraph, which Word sets in the body until it
-        // gets footnotes, and a margin note's are blocks of the body's
-        // flow there.
-        _ if cx.note_style => (exact(layout.height, n), SnapKind::Block(GridAlign::Below)),
+        // gets footnotes, is a block of the body's flow there; a float's,
+        // which Folio does not snap, keeps its lines, so that its text
+        // box is as tall as Folio's box and, where it stays in the flow,
+        // is padded as a block.
+        _ if cx.note_style || cx.render.floats.open > 0 => {
+            (laid, SnapKind::Block(GridAlign::Below))
+        }
         GridSnap::Auto | GridSnap::Lines | GridSnap::Rows => (whole(step), SnapKind::Lines),
         GridSnap::Fraction(fraction) => {
             let pitch = (f64::from(step) * fraction.get()).round() as u32;
             (whole(pitch), SnapKind::Block(align))
         }
-        GridSnap::Block | GridSnap::None => (exact(layout.height, n), SnapKind::Block(align)),
+        GridSnap::Block | GridSnap::None => (laid, SnapKind::Block(align)),
     };
     format.line_exact = Some(line);
     cx.grid.snaps.insert(
@@ -229,7 +245,7 @@ impl Padder {
         };
         let starts = paragraph.format.page_break_before == Some(true)
             || own.is_some_and(|o| o.page_break_before == Some(true))
-            || grid.starts_master(index);
+            || grid.starts_section(index);
         if starts {
             *self = Self::default();
         }

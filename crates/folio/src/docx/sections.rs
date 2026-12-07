@@ -239,6 +239,10 @@ struct Plan {
 pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
     let props = &*styled.properties;
     let plans = plans(&cx.sections.changes);
+    // Each section but the first starts a page, which the baseline grid's
+    // padding starts anew from.
+    let starts = plans.iter().skip(1).map(|p| p.from).collect();
+    super::grid::starts(cx, starts);
     let refs = cx.refs.clone();
 
     let value =

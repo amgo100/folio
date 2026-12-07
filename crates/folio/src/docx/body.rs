@@ -219,7 +219,10 @@ impl<'a> Cx<'a> {
         }
         // A sized block's ruled lines after its content, or the box of one
         // with nothing to set (SPEC §6.3).
-        self.sized(block, start);
+        // A picture of the element shows them already.
+        if exported != Some(super::templates::Exported::Picture) {
+            self.sized(block, start);
+        }
         if let Some(kind) = float {
             self.render.floats.open -= 1;
             let end = self.drafts.len();
@@ -255,7 +258,7 @@ impl<'a> Cx<'a> {
         }
         let props = self.props;
         let (borders, shading, frame) = match kind {
-            SpaceKind::Answer => frame_of(props, block),
+            SpaceKind::Answer => self.frame(block),
             _ => (None, None, 0),
         };
         let breakable = kind != SpaceKind::Answer
@@ -305,6 +308,14 @@ impl<'a> Cx<'a> {
         };
         let lines = rules.count;
         let rule = rules.stroke.as_ref().map(stroke_border);
+        if rules.stroke.as_ref().is_some_and(|s| s.dash.is_some()) {
+            let at = self.id(block.span, block.location);
+            self.omitted.push(folio_ooxml::docx::Omitted {
+                property: "rule-stroke".into(),
+                element: block.element.to_string(),
+                at: Some(at),
+            });
+        }
         let breakable = rules.breakable;
         let line = twips(rules.spacing).clamp(20, MAX_LINE);
         let provenance = self.id(block.span, block.location);
@@ -342,6 +353,28 @@ impl<'a> Cx<'a> {
         true
     }
 
+    /// A block's frame ([`frame_of`]), with a dashed side reported as
+    /// drawn solid.
+    fn frame(
+        &mut self,
+        block: &TextBlock,
+    ) -> (
+        Option<folio_ooxml::docx::ParagraphBorders>,
+        Option<Option<Rgb>>,
+        u32,
+    ) {
+        let (borders, shading, added, dashed) = frame_of(self.props, block);
+        if dashed {
+            let at = self.id(block.span, block.location);
+            self.omitted.push(folio_ooxml::docx::Omitted {
+                property: "border-style".into(),
+                element: block.element.to_string(),
+                at: Some(at),
+            });
+        }
+        (borders, shading, added)
+    }
+
     /// What a sized block (SPEC §6.3) adds after the drafts it wrote from
     /// `start`: its ruled lines; or, where it wrote nothing, an empty box
     /// of its `min-height`, framed as its box is.
@@ -354,7 +387,7 @@ impl<'a> Cx<'a> {
         if height <= Abs::zero() {
             return;
         }
-        let (borders, shading, frame) = frame_of(props, block);
+        let (borders, shading, frame) = self.frame(block);
         let provenance = self.id(block.span, block.location);
         let line = twips(height).clamp(20, MAX_LINE);
         let flow = self.body_flow();
@@ -991,11 +1024,10 @@ fn trim(items: &mut Vec<Item>) {
     }
 }
 
-/// The quantity a formula is, when it is one quantity alone and nothing
-/// else (D-969-1).
 /// The frame of a block's box as paragraph borders, its fill as shading,
-/// and how much the frame adds to its paragraph's height in Word, in
-/// twentieths of a point: the padding and borders at its top and foot.
+/// how much the frame adds to its paragraph's height in Word, in
+/// twentieths of a point (the padding and borders at its top and foot),
+/// and whether a side is dashed or dotted, which Word draws solid.
 fn frame_of(
     props: &folio_core::style::Properties,
     block: &TextBlock,
@@ -1003,6 +1035,7 @@ fn frame_of(
     Option<folio_ooxml::docx::ParagraphBorders>,
     Option<Option<Rgb>>,
     u32,
+    bool,
 ) {
     let boxed = block_box(props, block);
     let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
@@ -1028,7 +1061,16 @@ fn frame_of(
     };
     let added = height(&borders.top) + height(&borders.bottom);
     let borders = (borders != folio_ooxml::docx::ParagraphBorders::default()).then_some(borders);
-    (borders, fill.map(Some), added)
+    // A paragraph's border is a solid line.
+    let dashed = [
+        &boxed.border.top,
+        &boxed.border.left,
+        &boxed.border.bottom,
+        &boxed.border.right,
+    ]
+    .iter()
+    .any(|s| s.as_ref().is_some_and(|s| s.dash.is_some()));
+    (borders, fill.map(Some), added, dashed)
 }
 
 /// A block's box as layout reads it from its computed style.
@@ -1048,6 +1090,8 @@ fn stroke_border(stroke: &folio_component::Stroke) -> Border {
     }
 }
 
+/// The quantity a formula is, when it is one quantity alone and nothing
+/// else (D-969-1).
 fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity> {
     match formula.lines() {
         [line] if line.label.is_none() => match line.row.nodes() {
@@ -1153,11 +1197,10 @@ pub(super) fn finish(
         let (style, para_run, direct, reasons) = made.paragraph(&draft.style);
         let mut format = draft.format;
         merge_paragraph(&mut format, &direct);
-        let first_element = draft.items.iter().find_map(|item| match item {
+        if let Some((element, at)) = draft.items.iter().find_map(|item| match item {
             Item::Styled { element, run, .. } => Some((element.clone(), run.provenance)),
             _ => None,
-        });
-        if let Some((element, at)) = first_element.clone() {
+        }) {
             for (property, reason) in reasons {
                 cx.direct.push(folio_ooxml::docx::Direct {
                     property: property.to_owned(),
@@ -1273,22 +1316,16 @@ pub(super) fn finish(
             if std::mem::take(&mut carried) {
                 paragraph.format.page_break_before = Some(true);
             }
-            if gridded
-                && padder.pad(
+            // Reported with the paragraph's text ([`Cx::paragraph`]), or as
+            // the ruled lines and kept space it is.
+            if gridded {
+                padder.pad(
                     &grid,
                     index,
                     &mut paragraph,
                     made.own_paragraph(&draft_style),
                     space_height,
-                )
-                && let Some((element, at)) = first_element
-            {
-                cx.direct.push(folio_ooxml::docx::Direct {
-                    property: "baseline-grid".into(),
-                    element,
-                    reason: DirectReason::NoStyleEquivalent,
-                    at,
-                });
+                );
             }
             body.push(Block::Paragraph(paragraph));
         }
