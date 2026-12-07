@@ -120,7 +120,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -459,7 +466,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -507,7 +521,14 @@
               </w:tc>
             </w:tr>
           </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+            </w:pPr>
+          </w:p>
           <w:tbl>
             <w:tblPr>
               <w:tblStyle w:val="part"/>
@@ -1060,19 +1081,19 @@
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">F</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">=</m:t>
         </m:r>
         <m:r>
           <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
           </w:rPr>
           <m:t xml:space="preserve">ma</m:t>
         </m:r>

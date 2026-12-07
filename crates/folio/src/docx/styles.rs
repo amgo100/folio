@@ -1416,6 +1416,15 @@ impl Made {
         (style.clone(), Some(signature.run.clone()), direct, reasons)
     }
 
+    /// The complete paragraph formatting of the paragraph whose draft has
+    /// the style id `id`: its style's with what it says beyond it.
+    pub(super) fn own_paragraph(&self, id: &str) -> Option<&ParagraphFormat> {
+        id.strip_prefix(PROVISIONAL)
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|index| self.paragraph_signature.get(index))
+            .map(|s| &s.paragraph)
+    }
+
     /// Whether the paragraph or table mark ([`Styles::table_mark`]) whose
     /// draft has the style id `id` starts a page.
     pub(super) fn starts_page(&self, id: &str) -> bool {
