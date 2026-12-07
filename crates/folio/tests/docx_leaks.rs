@@ -174,3 +174,37 @@ fn the_corpus_documents_do_not_leak() {
         assert!(checked.iter().any(|c| c == build), "{checked:?}");
     }
 }
+
+#[test]
+fn an_answer_repeating_a_question_with_a_quantity_is_no_leak() {
+    // The question's formula is a quantity alone, which Word gets as its
+    // text in its place; the hidden answer repeats the question's words
+    // around it.
+    let world = world(
+        "#doc(title: [Forces])\n\n\
+         A ball falls with $qty(9.8, \"m s^-2\")$ for two whole seconds from rest.\n\n\
+         #figure(class: \"answer\")[A ball falls with $qty(9.8, \"m s^-2\")$ for two whole \
+         seconds from rest, so it reaches nineteen point six metres per second.]\n",
+    );
+    assert_eq!(leaks(&world, "exam"), []);
+}
+
+#[test]
+fn an_answer_repeating_a_footer_is_no_leak() {
+    // The footer's words, which the stylesheet gives, are in the
+    // document's footer part; the hidden answer quotes them.
+    let mut world = world(&format!(
+        "#doc(title: [Forces])\n\nA ball is dropped from rest.\n\n\
+         #figure(class: \"answer\")[As the footer says, forces on a ball dropped from rest \
+         decide it: {ANSWER}.]\n"
+    ));
+    world
+        .set_source(
+            "paper.fsty",
+            &format!(
+                "{STYLE}page footer {{ content: \"Forces on a ball dropped from rest decide it\"; }}\n"
+            ),
+        )
+        .unwrap();
+    assert_eq!(leaks(&world, "exam"), []);
+}

@@ -40,6 +40,11 @@ pub struct Extracted {
     /// the labels a variant does not show (D-606-1). They are among
     /// [`Extracted::strings`] too.
     pub bookmarks: Vec<String>,
+    /// The bookmarks the links and fields of a Word document name: a
+    /// link's `w:anchor`, and the bookmark of a `REF`, `PAGEREF`, `NOTEREF`
+    /// or `HYPERLINK \l` field, in the package's order, which the leak
+    /// check checks as it checks [`Extracted::bookmarks`].
+    pub links: Vec<String>,
 }
 
 /// Extracts the text of an Office package, or `None` when it is not a zip
@@ -73,12 +78,14 @@ pub fn extract_text(package: &[u8]) -> Option<Extracted> {
             body,
             attributes,
             bookmarks,
+            links,
         }) = read
         else {
             extracted.unread += 1;
             continue;
         };
         extracted.bookmarks.extend(bookmarks);
+        extracted.links.extend(links);
         if page {
             extracted.pages.push(body);
         } else if !body.trim().is_empty() {
@@ -107,6 +114,7 @@ fn is_page(name: &str) -> bool {
 }
 
 /// The text of a part.
+#[derive(Default)]
 struct Part {
     /// Its body: the runs of a paragraph joined, each paragraph ending a
     /// line, and elsewhere each element's text a line.
@@ -116,6 +124,39 @@ struct Part {
     attributes: Vec<String>,
     /// The names of its bookmarks, which are among `attributes` too.
     bookmarks: Vec<String>,
+    /// The bookmarks its links and fields name ([`Extracted::links`]).
+    links: Vec<String>,
+}
+
+impl Part {
+    /// Adds a field's instruction, and the bookmark it names, if any.
+    fn instruction(&mut self, text: String) {
+        if text.trim().is_empty() {
+            return;
+        }
+        if let Some(target) = field_target(&text) {
+            self.links.push(target);
+        }
+        self.attributes.push(text);
+    }
+}
+
+/// The bookmark a field's instruction names: the first argument of `REF`,
+/// `PAGEREF` and `NOTEREF`, and the `\l` argument of `HYPERLINK`, without
+/// quotation marks.
+fn field_target(instruction: &str) -> Option<String> {
+    let mut words = instruction.split_whitespace();
+    let unquote = |word: &str| word.trim_matches('"').to_owned();
+    match words.next()?.to_ascii_uppercase().as_str() {
+        "REF" | "PAGEREF" | "NOTEREF" => words.next().map(unquote),
+        "HYPERLINK" => {
+            let mut words = words.skip_while(|w| !w.eq_ignore_ascii_case("\\l"));
+            words.next()?;
+            words.next().map(unquote)
+        }
+        _ => None,
+    }
+    .filter(|target| !target.is_empty())
 }
 
 /// The text of a part ([`Part`]). An entity the part does not define stays
@@ -125,14 +166,16 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
     reader.config_mut().check_end_names = true;
     // How many elements are open: none at the end of a well-formed part.
     let mut open = 0usize;
-    let mut body = String::new();
-    let mut attributes = Vec::new();
-    let mut bookmarks = Vec::new();
+    let mut part = Part::default();
     // Whether the text being read is that of a run (`a:t`, `w:t`, and a
     // tracked deletion's `w:delText`).
     let mut in_run = false;
-    // A field's instruction being read (`w:instrText`), which is a string
-    // of its own: it stands between the words of the text around it.
+    // Whether the text being read is a field's instruction (`w:instrText`),
+    // which is a string of its own: it stands between the words of the
+    // text around it.
+    let mut in_instruction = false;
+    // The instruction of the field being read, which its runs may split,
+    // until its result starts (`w:fldChar` of type `separate` or `end`).
     let mut instruction: Option<String> = None;
     // Whether text outside a run was read since the last line ended.
     let mut loose = false;
@@ -140,30 +183,36 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
         match reader.read_event().ok()? {
             Event::Start(start) => {
                 open += 1;
-                in_run = matches!(local(&start), "t" | "delText");
-                if !svg && matches!(local(&start), "instrText" | "delInstrText") {
-                    instruction = Some(String::new());
+                let name = local(&start);
+                in_run = matches!(name, "t" | "delText");
+                if !svg && matches!(name, "instrText" | "delInstrText") {
+                    in_instruction = true;
+                    instruction.get_or_insert_with(String::new);
                 }
                 // A line break with its run properties, as PowerPoint
                 // writes one, parts words as an empty one does.
-                if matches!(local(&start), "br" | "tab") {
-                    body.push(' ');
+                if matches!(name, "br" | "tab") {
+                    part.body.push(' ');
                 }
-                described(&start, &mut attributes, &mut bookmarks)?;
+                if field_char_ends(&start) {
+                    part.instruction(instruction.take().unwrap_or_default());
+                }
+                described(&start, &mut part)?;
             }
             Event::Empty(start) => {
                 if matches!(local(&start), "br" | "tab") {
-                    body.push(' ');
+                    part.body.push(' ');
                 }
-                described(&start, &mut attributes, &mut bookmarks)?;
+                if field_char_ends(&start) {
+                    part.instruction(instruction.take().unwrap_or_default());
+                }
+                described(&start, &mut part)?;
             }
             Event::End(end) => {
                 open = open.checked_sub(1)?;
                 in_run = false;
-                if let Some(text) = instruction.take() {
-                    if !text.trim().is_empty() {
-                        attributes.push(text);
-                    }
+                if in_instruction {
+                    in_instruction = false;
                     continue;
                 }
                 let name = end.name();
@@ -176,14 +225,14 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
                     false => loose || local == "p",
                 };
                 if ends {
-                    body.push('\n');
+                    part.body.push('\n');
                     loose = false;
                 }
             }
             Event::Text(t) => {
                 let t = t.xml10_content();
-                if let Some(text) = &mut instruction {
-                    text.push_str(&t);
+                if in_instruction {
+                    instruction.get_or_insert_with(String::new).push_str(&t);
                     continue;
                 }
                 // Spaces between elements are no text; between references
@@ -191,14 +240,14 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
                 if t.trim().is_empty() && !in_run && !loose {
                     continue;
                 }
-                body.push_str(&t);
+                part.body.push_str(&t);
                 loose |= !in_run;
             }
             Event::CData(t) => {
                 let t = t.into_inner();
-                match &mut instruction {
-                    Some(text) => text.push_str(&t),
-                    None => body.push_str(&t),
+                match in_instruction {
+                    true => instruction.get_or_insert_with(String::new).push_str(&t),
+                    false => part.body.push_str(&t),
                 }
             }
             Event::GeneralRef(r) => {
@@ -209,24 +258,34 @@ fn part_text(text: &str, svg: bool) -> Option<Part> {
                         None => format!("&{};", &*r),
                     },
                 };
-                match &mut instruction {
-                    Some(text) => text.push_str(&resolved),
-                    None => {
-                        body.push_str(&resolved);
-                        loose |= !in_run;
-                    }
+                if in_instruction {
+                    instruction
+                        .get_or_insert_with(String::new)
+                        .push_str(&resolved);
+                    continue;
                 }
+                part.body.push_str(&resolved);
+                loose |= !in_run;
             }
             Event::Eof if open == 0 => break,
             Event::Eof => return None,
             _ => {}
         }
     }
-    Some(Part {
-        body,
-        attributes,
-        bookmarks,
-    })
+    // A field whose result never started.
+    if let Some(text) = instruction {
+        part.instruction(text);
+    }
+    Some(part)
+}
+
+/// Whether an element is a `w:fldChar` that ends a field's instruction: its
+/// result starts (`separate`), or the field ends without one (`end`).
+fn field_char_ends(start: &BytesStart<'_>) -> bool {
+    local(start) == "fldChar"
+        && start.attributes().flatten().any(|a| {
+            a.key.local_name().as_ref() == "fldCharType" && matches!(&*a.value, "separate" | "end")
+        })
 }
 
 /// An element's local name, without its prefix.
@@ -237,16 +296,13 @@ fn local<'a>(start: &'a BytesStart<'_>) -> &'a str {
 
 /// Adds the text an element carries in its attributes that a reader can
 /// come upon: an alternate description or title (`descr`, `title`), a
-/// field's instruction (`w:fldSimple`'s `instr`), a link's tooltip, a
-/// bookmark's name (also to `bookmarks`), the value of a document
-/// variable, a content control's alias or tag, or a form field's text, the
-/// name of a custom document property, and the address of an external
-/// link (a relationship's `Target` with `TargetMode="External"`).
-fn described(
-    start: &BytesStart<'_>,
-    out: &mut Vec<String>,
-    bookmarks: &mut Vec<String>,
-) -> Option<()> {
+/// field's instruction (`w:fldSimple`'s `instr`), a link's tooltip and the
+/// bookmark it goes to (`w:hyperlink`'s `anchor`, also to the part's
+/// links), a bookmark's name (also to its bookmarks), the value of a
+/// document variable, a content control's alias or tag, or a form field's
+/// text, the name of a custom document property, and the address of an
+/// external link (a relationship's `Target` with `TargetMode="External"`).
+fn described(start: &BytesStart<'_>, part: &mut Part) -> Option<()> {
     let element = local(start);
     let mut external = false;
     let mut target = None;
@@ -256,7 +312,7 @@ fn described(
         let key: &str = key.as_ref();
         let read = match (element, key) {
             (_, "descr" | "title" | "tooltip") => true,
-            ("fldSimple", "instr") => true,
+            ("fldSimple", "instr") | ("hyperlink", "anchor") => true,
             ("bookmarkStart" | "property", "name") => true,
             (
                 "docVar" | "alias" | "tag" | "helpText" | "statusText" | "default" | "listEntry"
@@ -289,13 +345,19 @@ fn described(
         if value.trim().is_empty() {
             continue;
         }
-        if element == "bookmarkStart" {
-            bookmarks.push(value.clone());
+        match (element, key) {
+            ("fldSimple", _) => {
+                part.instruction(value);
+                continue;
+            }
+            ("bookmarkStart", _) => part.bookmarks.push(value.clone()),
+            ("hyperlink", "anchor") => part.links.push(value.clone()),
+            _ => {}
         }
-        out.push(value);
+        part.attributes.push(value);
     }
     if let Some(target) = target.filter(|t| external && !t.trim().is_empty()) {
-        out.push(target);
+        part.attributes.push(target);
     }
     Some(())
 }

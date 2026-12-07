@@ -176,4 +176,31 @@ fn a_word_documents_text_is_read_wherever_it_is() {
     // An internal relationship's target is no text.
     assert!(!extracted.strings.iter().any(|s| s == "styles.xml"));
     assert_eq!(extracted.bookmarks, ["the_answer_label"]);
+    assert_eq!(extracted.links, ["the_answer_label"]);
+}
+
+/// A field's instruction split across runs is one string, and the
+/// bookmark a link or field names is read (D-606-1).
+#[test]
+fn links_and_fields_name_their_bookmarks() {
+    let document = r#"<w:document xmlns:w="w"><w:body><w:p>
+        <w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGEREF </w:instrText></w:r>
+        <w:r><w:instrText xml:space="preserve">"answer" \h </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>
+        <w:r><w:t>2</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>
+        <w:hyperlink w:anchor="target"><w:r><w:t>see</w:t></w:r></w:hyperlink>
+        <w:fldSimple w:instr=" HYPERLINK \l &quot;third&quot; "><w:r><w:t>here</w:t></w:r></w:fldSimple>
+        <w:fldSimple w:instr=" PAGE "><w:r><w:t>4</w:t></w:r></w:fldSimple>
+        </w:p></w:body></w:document>"#;
+    let bytes = package(&[("word/document.xml", document)]);
+    let extracted = extract_text(&bytes).unwrap();
+    assert_eq!(extracted.pages, ["2seehere4\n"]);
+    assert_eq!(extracted.links, ["answer", "target", "third"]);
+    assert!(
+        extracted
+            .strings
+            .iter()
+            .any(|s| s == " PAGEREF \"answer\" \\h "),
+        "{:?}",
+        extracted.strings
+    );
 }
