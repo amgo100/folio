@@ -48,6 +48,7 @@ mod body;
 mod dotx;
 mod drawing;
 mod fields;
+mod grid;
 mod notes;
 mod numbering;
 mod sections;
@@ -192,7 +193,11 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         tables: tables::Tables::default(),
         templates: templates::State::default(),
         numbers: numbering::State::default(),
+        grid: grid::Grid::default(),
+        paragraph_at: None,
     };
+    let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
+    grid::master(&mut cx, master.grid.map(|g| g.step));
     cx.block(&collected.root);
 
     let made = sections::make(&mut cx, styled);
@@ -541,6 +546,10 @@ struct Cx<'a> {
     templates: templates::State,
     /// The lists and numbers written so far ([`numbering`]).
     numbers: numbering::State,
+    /// What the baseline grid needs ([`grid`]).
+    grid: grid::Grid<'a>,
+    /// The paragraph of the text stage written next, by index.
+    paragraph_at: Option<usize>,
 }
 
 impl Cx<'_> {

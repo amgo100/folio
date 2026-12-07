@@ -1865,10 +1865,13 @@ fn patch_section(own: &str, taken: &SectionFurniture) -> String {
         }
     }
     out.push_str(&kept);
+    // `w:titlePg` stands before the document grid, the last element.
+    let (rest, grid) = rest.split_at(rest.find("<w:docGrid ").unwrap_or(rest.len()));
     out.push_str(rest);
     if taken.title_page && !rest.contains("<w:titlePg/>") {
         out.push_str("<w:titlePg/>");
     }
+    out.push_str(grid);
     out.push_str("</w:sectPr>");
     out
 }
@@ -1919,6 +1922,12 @@ mod tests {
             "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rId9\"/>\
              <w:footerReference w:type=\"default\" r:id=\"rId5\"/>\
              <w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:titlePg/></w:sectPr>"
+        );
+        // The title page stands before a baseline grid's document grid.
+        let gridded = own.replace("</w:sectPr>", "<w:docGrid w:linePitch=\"280\"/></w:sectPr>");
+        assert!(
+            patch_section(&gridded, &taken)
+                .ends_with("<w:titlePg/><w:docGrid w:linePitch=\"280\"/></w:sectPr>")
         );
     }
 

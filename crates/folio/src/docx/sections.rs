@@ -119,6 +119,7 @@ fn use_master(cx: &mut Cx<'_>) {
     let master = PageMaster::of(&style.page, &styled.properties);
     cx.page = setup(&master, style, styled);
     cx.width = master.body.size.width;
+    super::grid::master(cx, master.grid.map(|g| g.step));
 }
 
 /// What [`enter`] did, for [`leave`].
@@ -299,6 +300,7 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
             page: setup(&master, right, styled),
             start: plan.start,
             title_page,
+            grid: master.grid.map(|g| twips(g.step).clamp(20, 31_680)),
             ..Section::default()
         };
         // The cached result of a page number: an odd page's for odd pages

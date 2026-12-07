@@ -74,13 +74,6 @@ pub(super) struct Draft {
 /// twentieths of a point.
 const MAX_LINE: u32 = 31_680;
 
-/// The rule below an answer line: half a point, black, as layout draws
-/// it by default.
-const RULE: Border = Border {
-    width: 4,
-    color: Rgb(0, 0, 0),
-};
-
 impl<'a> Cx<'a> {
     /// Writes a block and what it holds.
     pub(super) fn block(&mut self, block: &'a TextBlock) {
@@ -186,6 +179,7 @@ impl<'a> Cx<'a> {
                 TextFlow::Paragraph(index) => {
                     let paragraph = &self.collected.paragraphs[*index];
                     self.render.floats.next = Some(*index);
+                    self.paragraph_at = Some(*index);
                     self.paragraph(paragraph);
                     self.render.floats.next = None;
                 }
@@ -223,6 +217,9 @@ impl<'a> Cx<'a> {
             });
             self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
         }
+        // A sized block's ruled lines after its content, or the box of one
+        // with nothing to set (SPEC §6.3).
+        self.sized(block, start);
         if let Some(kind) = float {
             self.render.floats.open -= 1;
             let end = self.drafts.len();
@@ -246,48 +243,45 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// The space a block keeps: ruled lines as paragraphs of their height
-    /// with a rule below, or a space as tall as layout makes it.
+    /// The space a block keeps (SPEC §6.3): an answer space's ruled lines
+    /// as paragraphs of their height with a rule below; else a space as
+    /// tall as layout makes it, framed as an answer space's box is, and
+    /// kept on one page unless `answer-breakable` lets it break. A
+    /// `hidden` block draws nothing.
     fn space(&mut self, block: &TextBlock, kind: SpaceKind) {
-        let props = self.props;
-        let value = |name: &str| block.style.value(props, props.builtin(name));
         let provenance = self.id(block.span, block.location);
-        let lines = match (kind, value("rule-lines")) {
-            (SpaceKind::Answer, Some(Value::Int(n))) if *n > 0 => (*n).min(1_000) as usize,
-            _ => 0,
-        };
-        if lines > 0 {
-            let spacing = match value("rule-spacing") {
-                Some(Value::Length(spacing)) => (*spacing).max(Abs::pt(1.0)),
-                _ => Abs::mm(8.0),
-            };
-            let rule = !matches!(value("rule-stroke"), Some(Value::None));
-            for _ in 0..lines {
-                let flow = self.body_flow();
-                let style = self.styles.exact_paragraph(&self.defaults, flow);
-                self.drafts.push(Draft {
-                    style,
-                    format: ParagraphFormat {
-                        line_exact: Some(twips(spacing).clamp(20, MAX_LINE)),
-                        border_bottom: rule.then_some(RULE),
-                        ..ParagraphFormat::default()
-                    },
-                    items: Vec::new(),
-                });
-            }
-            self.report_direct(
-                "rule-lines",
-                block,
-                DirectReason::NoStyleEquivalent,
-                provenance,
-            );
+        if kind == SpaceKind::Answer && self.ruled_lines(block) {
             return;
         }
+        let props = self.props;
+        let (borders, shading, frame) = match kind {
+            SpaceKind::Answer => frame_of(props, block),
+            _ => (None, None, 0),
+        };
+        let breakable = kind != SpaceKind::Answer
+            || matches!(
+                block.style.value(props, props.builtin("answer-breakable")),
+                Some(Value::Bool(true))
+            );
         let flow = self.body_flow();
         let style = self.styles.exact_paragraph(&self.defaults, flow);
+        // Its height is known once layout has laid the build out
+        // ([`finish`]); the frame adds to it.
+        super::grid::note(
+            self,
+            super::grid::Snap {
+                kind: super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
+                content: frame,
+            },
+        );
         self.drafts.push(Draft {
             style,
-            format: ParagraphFormat::default(),
+            format: ParagraphFormat {
+                keep_lines: (!breakable).then_some(true),
+                borders,
+                shading,
+                ..ParagraphFormat::default()
+            },
             items: vec![Item::Space {
                 location: block.location,
                 part: block.part.clone(),
@@ -295,6 +289,95 @@ impl<'a> Cx<'a> {
         });
         self.report_direct(
             "answer-height",
+            block,
+            DirectReason::NoStyleEquivalent,
+            provenance,
+        );
+    }
+
+    /// Writes the ruled lines of a block with `rule-lines` (SPEC §6.3): a
+    /// paragraph for each, `rule-spacing` high exactly, with its rule
+    /// below, kept on one page unless `rule-breakable` lets a page break
+    /// fall between them. Returns whether the block has any.
+    fn ruled_lines(&mut self, block: &TextBlock) -> bool {
+        let Some(rules) = block_box(self.props, block).rules else {
+            return false;
+        };
+        let lines = rules.count;
+        let rule = rules.stroke.as_ref().map(stroke_border);
+        let breakable = rules.breakable;
+        let line = twips(rules.spacing).clamp(20, MAX_LINE);
+        let provenance = self.id(block.span, block.location);
+        for i in 0..lines {
+            let last = i + 1 == lines;
+            let flow = self.body_flow();
+            let style = self.styles.exact_paragraph(&self.defaults, flow);
+            super::grid::note(
+                self,
+                super::grid::Snap {
+                    kind: match last {
+                        true => super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
+                        false => super::grid::SnapKind::Part,
+                    },
+                    content: line,
+                },
+            );
+            self.drafts.push(Draft {
+                style,
+                format: ParagraphFormat {
+                    keep_next: (!breakable && !last).then_some(true),
+                    line_exact: Some(line),
+                    border_bottom: rule,
+                    ..ParagraphFormat::default()
+                },
+                items: Vec::new(),
+            });
+        }
+        self.report_direct(
+            "rule-lines",
+            block,
+            DirectReason::NoStyleEquivalent,
+            provenance,
+        );
+        true
+    }
+
+    /// What a sized block (SPEC §6.3) adds after the drafts it wrote from
+    /// `start`: its ruled lines; or, where it wrote nothing, an empty box
+    /// of its `min-height`, framed as its box is.
+    fn sized(&mut self, block: &TextBlock, start: usize) {
+        if self.ruled_lines(block) || self.drafts.len() > start {
+            return;
+        }
+        let props = self.props;
+        let height = block_box(props, block).min_height;
+        if height <= Abs::zero() {
+            return;
+        }
+        let (borders, shading, frame) = frame_of(props, block);
+        let provenance = self.id(block.span, block.location);
+        let line = twips(height).clamp(20, MAX_LINE);
+        let flow = self.body_flow();
+        let style = self.styles.exact_paragraph(&self.defaults, flow);
+        super::grid::note(
+            self,
+            super::grid::Snap {
+                kind: super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
+                content: line + frame,
+            },
+        );
+        self.drafts.push(Draft {
+            style,
+            format: ParagraphFormat {
+                line_exact: Some(line),
+                borders,
+                shading,
+                ..ParagraphFormat::default()
+            },
+            items: Vec::new(),
+        });
+        self.report_direct(
+            "min-height",
             block,
             DirectReason::NoStyleEquivalent,
             provenance,
@@ -447,6 +530,7 @@ impl<'a> Cx<'a> {
     /// Writes a paragraph of the text stage, then the footnotes anchored
     /// in it.
     pub(super) fn paragraph(&mut self, paragraph: &'a CollectedParagraph) {
+        let at = self.paragraph_at.take();
         let (noted, mask) = self.style_of(paragraph);
         let mut format = ParagraphFormat::default();
         if self.depth > 0 {
@@ -496,6 +580,18 @@ impl<'a> Cx<'a> {
                     .floats
                     .paragraphs
                     .insert(self.drafts.len(), index);
+            }
+            // Its lines on the page's baseline grid (SPEC §7.3).
+            if let Some(index) = at
+                && super::grid::paragraph(self, index, &mut format)
+                && let Some(block) = self.enclosing.last().copied()
+            {
+                self.report_direct(
+                    "baseline-grid",
+                    block,
+                    DirectReason::NoStyleEquivalent,
+                    provenance,
+                );
             }
             self.drafts.push(Draft {
                 style,
@@ -897,6 +993,61 @@ fn trim(items: &mut Vec<Item>) {
 
 /// The quantity a formula is, when it is one quantity alone and nothing
 /// else (D-969-1).
+/// The frame of a block's box as paragraph borders, its fill as shading,
+/// and how much the frame adds to its paragraph's height in Word, in
+/// twentieths of a point: the padding and borders at its top and foot.
+fn frame_of(
+    props: &folio_core::style::Properties,
+    block: &TextBlock,
+) -> (
+    Option<folio_ooxml::docx::ParagraphBorders>,
+    Option<Option<Rgb>>,
+    u32,
+) {
+    let boxed = block_box(props, block);
+    let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
+        Some(folio_ooxml::docx::FrameSide {
+            border: stroke_border(stroke.as_ref()?),
+            space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
+        })
+    };
+    let borders = folio_ooxml::docx::ParagraphBorders {
+        top: side(&boxed.border.top, boxed.padding.top),
+        left: side(&boxed.border.left, boxed.padding.left),
+        bottom: side(&boxed.border.bottom, boxed.padding.bottom),
+        right: side(&boxed.border.right, boxed.padding.right),
+    };
+    let fill = boxed.background.as_ref().map(|paint| {
+        let folio_component::Paint::Solid(color) = paint;
+        Rgb(color.r, color.g, color.b)
+    });
+    // Word sets a side's border `space` points from the text, and the
+    // border's width beyond it.
+    let height = |side: &Option<folio_ooxml::docx::FrameSide>| {
+        side.map_or(0, |s| s.space * 20 + s.border.width * 20 / 8)
+    };
+    let added = height(&borders.top) + height(&borders.bottom);
+    let borders = (borders != folio_ooxml::docx::ParagraphBorders::default()).then_some(borders);
+    (borders, fill.map(Some), added)
+}
+
+/// A block's box as layout reads it from its computed style.
+fn block_box(
+    props: &folio_core::style::Properties,
+    block: &TextBlock,
+) -> folio_core::layout::BlockBox {
+    folio_core::layout::BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero())
+}
+
+/// A stroke as a paragraph border: a solid line of its width and colour.
+fn stroke_border(stroke: &folio_component::Stroke) -> Border {
+    let folio_component::Paint::Solid(color) = &stroke.paint;
+    Border {
+        width: (stroke.thickness.to_pt() * 8.0).round().clamp(2.0, 96.0) as u32,
+        color: Rgb(color.r, color.g, color.b),
+    }
+}
+
 fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity> {
     match formula.lines() {
         [line] if line.label.is_none() => match line.row.nodes() {
@@ -953,6 +1104,33 @@ pub(super) fn finish(
     // The page break of a space of no height, which is not written: the
     // next paragraph or table starts the page instead.
     let mut carried = false;
+    // The baseline grid (SPEC §7.3): the body's paragraphs padded to it,
+    // in order, but for a table's cells, floats and furniture.
+    let grid = std::mem::take(&mut cx.grid);
+    let mut padder = super::grid::Padder::default();
+    let mut in_table = 0;
+    // The floats anchored out of the flow, as [`anchor_floats`] chooses
+    // them; one that layout sets where it stands stays in the flow.
+    let floated: Vec<std::ops::Range<usize>> = match pages {
+        Some(pages) if !floats.list.is_empty() => {
+            let locations: HashSet<Location> = floats.list.iter().map(|f| f.location).collect();
+            let places = drawing::places(pages, &locations);
+            floats
+                .list
+                .iter()
+                .filter(|f| match places.get(&f.location) {
+                    Some(place) => !(f.kind == drawing::FloatKind::Placed && !place.out),
+                    None => false,
+                })
+                .map(|f| f.drafts.clone())
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    let off_flow = |index: usize| {
+        floats.body.is_some_and(|body| index >= body)
+            || floated.iter().any(|drafts| drafts.contains(&index))
+    };
     for (index, draft) in drafts.into_iter().enumerate() {
         // Not into the furniture after the body.
         if floats.body == Some(index) {
@@ -963,14 +1141,23 @@ pub(super) fn finish(
             [Item::Table(k)] => Some(*k),
             _ => None,
         };
+        let gridded = index >= in_table && !off_flow(index);
+        if let Some(k) = mark {
+            if gridded {
+                in_table = cx.tables.end(k).unwrap_or(index + 1);
+                padder.table();
+            }
+        }
+        let mut space_height = 0;
         let draft_style = draft.style.clone();
         let (style, para_run, direct, reasons) = made.paragraph(&draft.style);
         let mut format = draft.format;
         merge_paragraph(&mut format, &direct);
-        if let Some((element, at)) = draft.items.iter().find_map(|item| match item {
+        let first_element = draft.items.iter().find_map(|item| match item {
             Item::Styled { element, run, .. } => Some((element.clone(), run.provenance)),
             _ => None,
-        }) {
+        });
+        if let Some((element, at)) = first_element.clone() {
             for (property, reason) in reasons {
                 cx.direct.push(folio_ooxml::docx::Direct {
                     property: property.to_owned(),
@@ -1058,6 +1245,7 @@ pub(super) fn finish(
                     let mut left = (height.to_pt() * 20.0)
                         .round()
                         .clamp(0.0, f64::from(u32::MAX)) as u32;
+                    space_height = left;
                     if left == 0 {
                         // No space: no paragraph either, where the space
                         // is all it holds.
@@ -1070,6 +1258,8 @@ pub(super) fn finish(
                         let mut line = paragraph.clone();
                         line.content.clear();
                         line.format.line_exact = Some(MAX_LINE);
+                        // Kept with the rest where the space is kept.
+                        line.format.keep_next = line.format.keep_lines;
                         body.push(Block::Paragraph(line));
                         left -= MAX_LINE;
                     }
@@ -1082,6 +1272,23 @@ pub(super) fn finish(
         } else if mark.is_none() {
             if std::mem::take(&mut carried) {
                 paragraph.format.page_break_before = Some(true);
+            }
+            if gridded
+                && padder.pad(
+                    &grid,
+                    index,
+                    &mut paragraph,
+                    made.own_paragraph(&draft_style),
+                    space_height,
+                )
+                && let Some((element, at)) = first_element
+            {
+                cx.direct.push(folio_ooxml::docx::Direct {
+                    property: "baseline-grid".into(),
+                    element,
+                    reason: DirectReason::NoStyleEquivalent,
+                    at,
+                });
             }
             body.push(Block::Paragraph(paragraph));
         }
@@ -1415,7 +1622,7 @@ fn anchor_floats(
 /// An empty paragraph as low as Word sets one, without spacing, keeps or
 /// a page break but where `page` says, whatever `Normal` gives: one that
 /// anchors floats or parts tables without moving the text.
-fn low(page: bool) -> Paragraph {
+pub(super) fn low(page: bool) -> Paragraph {
     let mut paragraph = Paragraph::default();
     paragraph.format.page_break_before = Some(page);
     paragraph.format.keep_next = Some(false);

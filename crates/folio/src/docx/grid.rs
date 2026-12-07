@@ -1,0 +1,339 @@
+//! The baseline grid in Word (SPEC §7.3, §11.2).
+//!
+//! Word does not snap lines back to a grid once a block has moved them
+//! off it, and its document grid does not move lines of exact spacing, so
+//! the grid is carried by the lines' heights and by padding:
+//!
+//! - A paragraph whose lines snap to the grid (`grid-snap: lines`, the
+//!   initial value for a paragraph's lines) has lines of exact spacing,
+//!   each a whole number of grid lines, as many as its tallest line
+//!   needs, and its space before grows so that its first line starts on
+//!   the grid, as its first baseline stands on the next grid line in
+//!   Folio's layout.
+//! - Any other block (`grid-snap: block`, `none` or a ratio, display
+//!   formulas, pictures, ruled lines and the space `hidden` and
+//!   `answer-space` keep) is padded to a whole number of grid lines, the
+//!   excess placed before or after it as `grid-snap-align` says. Its lines
+//!   are of exact spacing too, as tall as Folio's layout sets them (a
+//!   ratio's on its finer grid), so that Word's block is as tall as
+//!   Folio's: Folio's line count for each paragraph, from the last layout
+//!   pass, sets its height.
+//!
+//! A table's cells do not snap, as in Folio's layout, and a paragraph
+//! after a table is taken to start on the grid, as is one whose height is
+//! not known (a component's text). Floats, notes and furniture are out of
+//! the body's flow. Each section with a grid records its pitch as its
+//! document grid's (`w:docGrid`), without Word's snapping.
+
+use std::collections::HashMap;
+
+use folio_component::Abs;
+use folio_core::layout::{BlockBox, GridAlign, GridSnap, Lines};
+use folio_ooxml::docx::{Inline, Paragraph, ParagraphFormat};
+
+use super::Cx;
+use super::styles::twips;
+
+/// The greatest height Word gives a line exactly (1,584pt), in
+/// twentieths of a point.
+const MAX_LINE: u32 = 31_680;
+
+/// EMU in a twentieth of a point.
+const EMU_PER_TWIP: i64 = 635;
+
+/// What the walk of the body records for the grid.
+#[derive(Debug, Default)]
+pub(super) struct Grid<'a> {
+    /// From the draft at each index on, the step of the grid of the master
+    /// its blocks are on, in twentieths of a point; `None` without one.
+    steps: Vec<(usize, Option<u32>)>,
+    /// How the drafts that say so meet the grid, by index.
+    snaps: HashMap<usize, Snap>,
+    /// The lines of the last layout pass, read when first needed.
+    lines: Option<Option<&'a Lines>>,
+}
+
+/// How a draft meets the grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Snap {
+    pub(super) kind: SnapKind,
+    /// How tall Word sets what it holds, without its spaces, in twentieths
+    /// of a point.
+    pub(super) content: u32,
+}
+
+/// How a draft's block meets the grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SnapKind {
+    /// Its lines are whole grid lines: its first line starts on the grid.
+    Lines,
+    /// As a whole: it is padded to whole grid lines, the excess placed as
+    /// `grid-snap-align` says.
+    Block(GridAlign),
+    /// A part of a block that the block's last draft pads: a ruled line
+    /// before the last.
+    Part,
+}
+
+impl Grid<'_> {
+    /// The step of the grid of the draft at `index`, in twentieths of a
+    /// point.
+    fn step(&self, index: usize) -> Option<u32> {
+        self.steps
+            .iter()
+            .rev()
+            .find(|(from, _)| *from <= index)
+            .and_then(|(_, step)| *step)
+    }
+
+    /// Whether the draft at `index` starts the pages of another master.
+    fn starts_master(&self, index: usize) -> bool {
+        index > 0 && self.steps.iter().any(|(from, _)| *from == index)
+    }
+}
+
+/// Notes the grid of the master the blocks written from now on are on,
+/// whose step is `step`.
+pub(super) fn master(cx: &mut Cx<'_>, step: Option<Abs>) {
+    let from = cx.drafts.len();
+    let step = step.map(|s| twips(s).clamp(20, MAX_LINE));
+    cx.grid.steps.push((from, step));
+}
+
+/// Whether the blocks written now are on a page with a grid, in the
+/// body's flow: not in a table's cell, whose lines do not snap.
+pub(super) fn gridded(cx: &Cx<'_>) -> bool {
+    cx.grid.step(cx.drafts.len()).is_some() && cx.cell.1 == 0
+}
+
+/// Notes how the draft written next meets the grid.
+pub(super) fn note(cx: &mut Cx<'_>, snap: Snap) {
+    if gridded(cx) {
+        cx.grid.snaps.insert(cx.drafts.len(), snap);
+    }
+}
+
+/// The lines of the paragraphs of the last layout pass of the page-number
+/// fixpoint, which lays the build out for measurement and reports nothing
+/// (SPEC §2.3).
+fn lines<'a>(cx: &mut Cx<'a>) -> Option<&'a Lines> {
+    if let Some(lines) = cx.grid.lines {
+        return lines;
+    }
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let lines = folio_core::layout::lines(cx.db, pass).as_ref();
+    cx.grid.lines = Some(lines);
+    lines
+}
+
+/// Gives the paragraph of the text stage at `index`, written next in
+/// `format`, the exact lines that carry the grid, and notes how it meets
+/// the grid: by the `grid-snap` of its innermost block, its lines as many
+/// as Folio's layout breaks it into. Returns whether it did.
+pub(super) fn paragraph(cx: &mut Cx<'_>, index: usize, format: &mut ParagraphFormat) -> bool {
+    if !gridded(cx) {
+        return false;
+    }
+    let Some(step) = cx.grid.step(cx.drafts.len()) else {
+        return false;
+    };
+    let Some(layout) = lines(cx).and_then(|l| l.paragraphs.get(index)) else {
+        return false;
+    };
+    let n = layout.lines.len() as u32;
+    if n == 0 {
+        return false;
+    }
+    let (mode, align) = match cx.enclosing.last() {
+        Some(block) => {
+            let boxed = BlockBox::of(&block.style, cx.props, block.span, Abs::zero(), Abs::zero());
+            (boxed.grid_snap, boxed.grid_align)
+        }
+        None => (GridSnap::Auto, GridAlign::Below),
+    };
+    let tallest = layout
+        .lines
+        .iter()
+        .map(|line| twips(line.ascent + line.descent))
+        .max()
+        .unwrap_or(0);
+    // Each line as many grid lines, of `pitch`, as the tallest needs.
+    let whole = |pitch: u32| {
+        let pitch = pitch.max(20);
+        (tallest.div_ceil(pitch).max(1) * pitch).min(MAX_LINE)
+    };
+    let (line, kind) = match mode {
+        // A footnote's paragraph, which Word sets in the body until it
+        // gets footnotes, and a margin note's are blocks of the body's
+        // flow there.
+        _ if cx.note_style => (exact(layout.height, n), SnapKind::Block(GridAlign::Below)),
+        GridSnap::Auto | GridSnap::Lines | GridSnap::Rows => (whole(step), SnapKind::Lines),
+        GridSnap::Fraction(fraction) => {
+            let pitch = (f64::from(step) * fraction.get()).round() as u32;
+            (whole(pitch), SnapKind::Block(align))
+        }
+        GridSnap::Block | GridSnap::None => (exact(layout.height, n), SnapKind::Block(align)),
+    };
+    format.line_exact = Some(line);
+    cx.grid.snaps.insert(
+        cx.drafts.len(),
+        Snap {
+            kind,
+            content: line.saturating_mul(n),
+        },
+    );
+    true
+}
+
+/// The exact height of each of `n` lines that are `height` tall together.
+fn exact(height: Abs, n: u32) -> u32 {
+    (twips(height) / n.max(1)).clamp(20, MAX_LINE)
+}
+
+/// Pads the paragraphs of the body to the grid as [`super::body::finish`]
+/// makes them, in order. Word, as Folio, sets the larger of a paragraph's
+/// space after and the next one's space before between them (Word's
+/// paragraph spacing without HTML auto spacing), and drops the space
+/// before a paragraph at the top of a page.
+#[derive(Debug, Default)]
+pub(super) struct Padder {
+    /// How far below a grid line the last paragraph's lines ended, in
+    /// twentieths of a point.
+    bottom: u32,
+    /// The last paragraph's space after.
+    after: u32,
+}
+
+impl Padder {
+    /// Pads `paragraph`, made from the draft at `index`, whose style gives
+    /// it the complete formatting `own`, to the grid of its page, if it has
+    /// one; `extra` is the height of the kept space it holds, which only
+    /// layout knows. Returns whether its spaces or lines changed.
+    pub(super) fn pad(
+        &mut self,
+        grid: &Grid<'_>,
+        index: usize,
+        paragraph: &mut Paragraph,
+        own: Option<&ParagraphFormat>,
+        extra: u32,
+    ) -> bool {
+        let Some(step) = grid.step(index) else {
+            *self = Self::default();
+            return false;
+        };
+        let value = |field: fn(&ParagraphFormat) -> Option<u32>| {
+            field(&paragraph.format)
+                .or_else(|| own.and_then(field))
+                .unwrap_or(0)
+        };
+        let starts = paragraph.format.page_break_before == Some(true)
+            || own.is_some_and(|o| o.page_break_before == Some(true))
+            || grid.starts_master(index);
+        if starts {
+            *self = Self::default();
+        }
+        let before = value(|f| f.space_before);
+        let after = value(|f| f.space_after);
+        let mut changed = false;
+        let snap = match grid.snaps.get(&index) {
+            Some(snap) => Snap {
+                content: snap.content + extra,
+                ..*snap
+            },
+            None => match pictures(paragraph) {
+                // A paragraph of pictures, such as a display formula's:
+                // its line exactly as tall as whole grid lines that hold
+                // them with room below for the line's descent.
+                Some(height) => {
+                    let room = step / 4;
+                    let line = ((height + room).div_ceil(step).max(1) * step).min(MAX_LINE);
+                    paragraph.format.line_exact = Some(line);
+                    changed = true;
+                    Snap {
+                        kind: SnapKind::Block(GridAlign::Below),
+                        content: line,
+                    }
+                }
+                // Not known: taken to end on the grid.
+                None => {
+                    *self = Self { bottom: 0, after };
+                    return false;
+                }
+            },
+        };
+        let rest = |at: u32| (step - at % step) % step;
+        // The space between the last paragraph's lines and these, as it
+        // stands: none at the top of a page.
+        let gap = match starts {
+            true => 0,
+            false => self.after.max(before),
+        };
+        // A space before that makes the gap `gap` grown by `by`.
+        let grown = |by: u32| match by {
+            0 => before,
+            by => gap + by,
+        };
+        let (new_before, mut new_after) = (before, after);
+        let new_before = match snap.kind {
+            // The first line on the grid.
+            SnapKind::Lines => {
+                let before = grown(rest(self.bottom + gap));
+                self.bottom = 0;
+                before
+            }
+            SnapKind::Block(GridAlign::Below) | SnapKind::Part => {
+                self.bottom = (self.bottom + gap + snap.content) % step;
+                new_before
+            }
+            SnapKind::Block(align) => {
+                let excess = rest(self.bottom + gap + snap.content);
+                let above = match align {
+                    GridAlign::Centre => excess / 2,
+                    _ => excess,
+                };
+                self.bottom = (self.bottom + gap + above + snap.content) % step;
+                grown(above)
+            }
+        };
+        // A block's excess below it, as its space after, which carries
+        // the grid to whatever follows.
+        if matches!(snap.kind, SnapKind::Block(_)) {
+            new_after = after + rest(self.bottom + after);
+        }
+        self.after = new_after;
+        if new_before != before {
+            paragraph.format.space_before = Some(new_before);
+            changed = true;
+        }
+        if new_after != after {
+            paragraph.format.space_after = Some(new_after);
+            changed = true;
+        }
+        changed
+    }
+
+    /// Notes a table, after which the next paragraph is taken to start on
+    /// the grid.
+    pub(super) fn table(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// How tall the pictures a paragraph holds and nothing else are, in
+/// twentieths of a point; `None` for one that holds anything else.
+fn pictures(paragraph: &Paragraph) -> Option<u32> {
+    if paragraph.content.is_empty() || paragraph.format.line_exact.is_some() {
+        return None;
+    }
+    paragraph
+        .content
+        .iter()
+        .map(|inline| match inline {
+            Inline::Picture(picture) => {
+                Some(u32::try_from(picture.height.max(0) / EMU_PER_TWIP).unwrap_or(MAX_LINE))
+            }
+            _ => None,
+        })
+        .try_fold(0, |tallest: u32, h| h.map(|h| tallest.max(h)))
+}
