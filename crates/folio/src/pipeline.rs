@@ -727,7 +727,9 @@ pub(crate) fn emit(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
             }
         }
         Target::Pptx => pptx_written(db, build).clone(),
-        Target::Docx => docx_written(db, build).clone(),
+        Target::Docx => docx_written(db, build)
+            .as_ref()
+            .map(|(bytes, _)| bytes.clone()),
         Target::Live => None,
     }
 }
@@ -784,15 +786,20 @@ pub(crate) fn pptx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Ma
 }
 
 /// The document a build of the DOCX target writes (SPEC §11.2): its
-/// paragraphs ([`crate::docx`]) written by `folio-ooxml`, or `None` when
-/// the document could not be styled or the writer failed, which is
-/// reported. A query, so that the check and the emit of a build write it
-/// once and report the same.
+/// paragraphs ([`crate::docx`]) written by `folio-ooxml`, with the log of
+/// the provenance of what it holds, in the order of the file, for the leak
+/// check (SPEC §6.4, #114), or `None` when the document could not be
+/// styled or the writer failed, which is reported. A query, so that the
+/// check, the emit and the leak check of a build write it once and report
+/// the same.
 #[salsa::tracked(returns(ref))]
-fn docx_written(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
+pub(crate) fn docx_written(
+    db: &dyn Db,
+    build: Build<'_>,
+) -> Option<(Bytes, folio_ooxml::provenance::ProvenanceLog)> {
     let made = docx_made(db, build).as_ref()?;
     match made.docx.write(&folio_ooxml::ZipOptions::default()) {
-        Ok(written) => Some(written.bytes.into()),
+        Ok(written) => Some((written.bytes.into(), written.provenance)),
         Err(error) => {
             let root = step_styled(db, build)?.root.span;
             let at = document_span(db, build, root);
