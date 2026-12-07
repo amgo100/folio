@@ -41,7 +41,7 @@ pub mod templates;
 
 pub use body::{Block, Inline, Paragraph, Run};
 pub use dotx::{DocxTemplate, Dotx, DotxError, read_dotx};
-pub use fields::Field;
+pub use fields::{Field, Mark};
 pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, Restart};
 pub use numbering::{
     AbstractList, Instance, Level, NumFormat, NumRef, Numbering, Suffix, paragraphs_mut,
@@ -245,6 +245,11 @@ impl Docx {
             settings(
                 self.mirrored,
                 self.even_and_odd,
+                fields::need_update(&self.body)
+                    || self
+                        .footnotes
+                        .iter()
+                        .any(|f| fields::need_update(&f.blocks)),
                 &self.fonts,
                 (!self.footnotes.is_empty()).then_some(&self.footnote_numbering),
             ),
@@ -434,11 +439,14 @@ impl Docx {
 }
 
 /// `settings.xml`: mirrored margins, even headers and how footnotes are
-/// numbered where the document has them, and Word 2013 and later compatibility, as the fixtures of
-/// `tests/office` write it.
+/// numbered where the document has them, `w:updateFields` where it has
+/// fields of references or contents ([`fields::need_update`]), and Word
+/// 2013 and later compatibility, as the fixtures of `tests/office` write
+/// it.
 fn settings(
     mirrored: bool,
     even_and_odd: bool,
+    update_fields: bool,
     fonts: &[crate::fonts::OfficeFont],
     footnotes: Option<&NoteNumbering>,
 ) -> Vec<u8> {
@@ -453,6 +461,11 @@ fn settings(
         w.empty("w:evenAndOddHeaders", &[]);
     }
     w.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
+    // Word offers to update the fields of references and contents
+    // (SPEC §11.2, #108); the schema puts it before `w:footnotePr`.
+    if update_fields {
+        w.empty("w:updateFields", &[("w:val", "true")]);
+    }
     if let Some(numbering) = footnotes {
         numbering.write_settings(&mut w);
     }

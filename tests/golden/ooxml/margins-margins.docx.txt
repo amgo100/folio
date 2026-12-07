@@ -568,6 +568,7 @@
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
                             </w:r>
+                            <w:bookmarkStart w:id="1048576" w:name="fig_wave"/>
                             <w:r>
                               <w:fldChar w:fldCharType="begin"/>
                             </w:r>
@@ -583,6 +584,7 @@
                             <w:r>
                               <w:fldChar w:fldCharType="end"/>
                             </w:r>
+                            <w:bookmarkEnd w:id="1048576"/>
                             <w:r>
                               <w:t xml:space="preserve">: A wave, set in the margin.</w:t>
                             </w:r>
@@ -604,7 +606,22 @@
         <w:t xml:space="preserve"> moves to the top of the next page’s margin, with a marker beside its anchor line, and is numbered with the figures: </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure 1</w:t>
+        <w:t xml:space="preserve">Figure </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> REF fig_wave \h \* MERGEFORMAT </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">.</w:t>
@@ -1200,6 +1217,7 @@
   <w:defaultTabStop w:val="720"/>
   <w:evenAndOddHeaders/>
   <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:updateFields w:val="true"/>
   <w:compat>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>

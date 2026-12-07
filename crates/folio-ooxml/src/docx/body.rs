@@ -149,6 +149,7 @@ fn write_paragraph(
                     field.provenance,
                 );
             }
+            Inline::Mark(mark) => super::fields::write_mark(w, mark),
             Inline::Picture(picture) => {
                 *out.drawing_id += 1;
                 let parts = out.media.add(out.pkg, &picture.image)?;
@@ -248,6 +249,9 @@ pub enum Inline {
     Anchored(Box<Anchored>),
     /// A field, with its result as Folio computed it.
     Field(Field),
+    /// A bookmark's start or end, or where a field begins or ends around
+    /// the content between (#108).
+    Mark(super::fields::Mark),
     /// A footnote's mark: its reference in the text, or the mark that
     /// starts the note (SPEC §11.2, [`super::notes`]).
     Note(super::notes::NoteMark),

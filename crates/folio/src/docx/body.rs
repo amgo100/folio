@@ -167,6 +167,11 @@ impl<'a> Cx<'a> {
             true => super::templates::export(self, block),
             false => None,
         };
+        // An outline or figure list as a `TOC` field (#108), where no
+        // template, mapping or float writes it otherwise.
+        if own && exported.is_none() && float.is_none() && super::fields::contents(self, block) {
+            return;
+        }
         let item = own && exported.is_none() && super::numbering::is_item(block);
         if item {
             self.depth = self.depth.saturating_add(1);
@@ -494,6 +499,8 @@ impl<'a> Cx<'a> {
             }
             _ => {}
         }
+        // What a `TOC \o` field would collect (#108).
+        super::fields::note_outline(self, block.location, format.outline_level);
         let signature = Signature::new(&run, &format, &self.defaults);
         let flow = self.flow(Some(at));
         (Some((source, signature, ancestor, Some(flow))), mask)
@@ -571,9 +578,13 @@ impl<'a> Cx<'a> {
             exported: noted.is_some(),
             start: &start,
         };
-        let items = self.runs(&context, &mut format);
+        let mut items = self.runs(&context, &mut format);
         // A list item's paragraph is written, its label all it shows.
         let written = !items.is_empty() || start.numbered;
+        // References as fields, and the bookmarks they name (#108).
+        if written {
+            super::fields::paragraph(self, paragraph, &start, &mut items);
+        }
         // Only a paragraph that is written counts towards its styles.
         let style = match !written {
             false => self.note_paragraph(noted, mask),
@@ -918,6 +929,7 @@ impl<'a> Cx<'a> {
             whole.paragraph = true;
             paragraphs.push(vec![Item::Inline(Inline::Math(whole.into()))]);
         }
+        let first = self.drafts.len();
         let count = u32::try_from(paragraphs.len()).unwrap_or(u32::MAX);
         for items in paragraphs {
             // Its height on the baseline grid is its box's in Folio's
@@ -938,6 +950,8 @@ impl<'a> Cx<'a> {
                 items,
             });
         }
+        // The bookmarks of the equation and its lines (#108).
+        super::fields::display(self, math.location, first..self.drafts.len());
     }
 
     /// A display's equation number, after the tab that sets it flush
@@ -1707,11 +1721,14 @@ fn anchor_floats(
         draft_of.entry(paragraph).or_insert(draft);
     }
     let floated = |draft: usize| chosen.iter().any(|(f, _)| f.drafts.contains(&draft));
+    // The entries of a table of contents, which Word writes again (#108).
+    let entries = super::fields::entries(cx);
     // A draft that can anchor a float: one that starts a paragraph of the
     // body, not a table's cell.
     let candidate = |draft: usize| {
         !floated(draft)
             && !blocks_of(draft..draft + 1).is_empty()
+            && !entries.contains(&draft)
             && matches!(body.get(block_of[draft]), Some(Block::Paragraph(_)))
     };
     // The page a draft starts on: its paragraph's, or, for one that no
