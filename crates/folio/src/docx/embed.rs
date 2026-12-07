@@ -94,7 +94,10 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>) -> Vec<OfficeFont> {
             let Some(name) = first_family(props, &info.style) else {
                 continue;
             };
-            let index = match families.iter().position(|f| f.name.eq_ignore_ascii_case(&name)) {
+            let index = match families
+                .iter()
+                .position(|f| f.name.eq_ignore_ascii_case(&name))
+            {
                 Some(i) => i,
                 None => {
                     families.push(Family {
@@ -200,15 +203,12 @@ fn embedded(db: &dyn Db, fonts: &folio_core::fonts::Fonts, family: &Family) -> V
             ),
             Err(error) => diag::report(
                 db,
-                Diagnostic::warning(
-                    span,
-                    eco_format!("`{postscript}` is not embedded: {error}"),
-                )
-                .with_code(CODE)
-                .with_hint(eco_format!(
-                    "recipients need `{}` installed; the export report lists it",
-                    family.name
-                )),
+                Diagnostic::warning(span, eco_format!("`{postscript}` is not embedded: {error}"))
+                    .with_code(CODE)
+                    .with_hint(eco_format!(
+                        "recipients need `{}` installed; the export report lists it",
+                        family.name
+                    )),
             ),
         }
     }

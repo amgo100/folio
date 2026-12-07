@@ -26,7 +26,8 @@ use crate::report::ExportReport;
 use crate::xml::XmlWriter;
 
 /// The relationship to an embedded font (ECMA-376 Part 1 §15.2.13).
-pub const FONT_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/font";
+pub const FONT_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/font";
 /// The relationship from a Word document to its font table.
 pub const FONT_TABLE_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable";
@@ -331,7 +332,10 @@ pub fn eot(font: &[u8], family: &str, slot: FaceSlot) -> Vec<u8> {
     }
     h.extend_from_slice(&panose);
     h.push(1); // DEFAULT_CHARSET
-    h.push(u8::from(matches!(slot, FaceSlot::Italic | FaceSlot::BoldItalic)));
+    h.push(u8::from(matches!(
+        slot,
+        FaceSlot::Italic | FaceSlot::BoldItalic
+    )));
     h.extend_from_slice(&u32::from(be16(os2, 4)).to_le_bytes());
     h.extend_from_slice(&be16(os2, 8).to_le_bytes());
     h.extend_from_slice(&0x504Cu16.to_le_bytes());
@@ -371,7 +375,7 @@ mod tests {
         let out = obfuscate(&data, key);
         assert_eq!(out[0], 0xFF);
         assert_eq!(out[1], 1 ^ 0xEE);
-        assert_eq!(out[15], 15 ^ 0x00);
+        assert_eq!(out[15], 15, "the first byte of the GUID, 0x00");
         assert_eq!(out[16], 16 ^ 0xFF);
         assert_eq!(&out[32..], &data[32..]);
         assert_eq!(obfuscate(&out, key), data);

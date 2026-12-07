@@ -949,7 +949,7 @@ fn read_output(
         .and_then(|v| v.bool(cx).map(|b| cx.spanned(b, v.span.clone())))
         .unwrap_or_else(|| Spanned::detached(false));
     let fallback = || Output {
-        embed_fonts: embed_fonts.clone(),
+        embed_fonts,
         ..Output::default()
     };
     let Some(path) = table

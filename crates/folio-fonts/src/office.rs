@@ -149,7 +149,8 @@ pub fn office_face(
         let data: &[u8] = font.data();
         let sub = subsetter::subset(data, font.index(), &remapper)
             .map_err(|e| EmbedError::Malformed(e.to_string()))?;
-        let mut tables = read_tables(&sub, 0).ok_or_else(|| malformed("the subset is unreadable"))?;
+        let mut tables =
+            read_tables(&sub, 0).ok_or_else(|| malformed("the subset is unreadable"))?;
         let cmap: Vec<(u32, u16)> = mapped
             .iter()
             .filter_map(|&(c, g)| Some((c, remapper.get(g)?)))
@@ -451,11 +452,15 @@ mod tests {
     /// and the same bytes every time.
     #[test]
     fn faces_read_back() {
-        for postscript in ["STIXTwoText-Regular", "SourceSerif4-Regular", "NewCM10-Regular"] {
+        for postscript in [
+            "STIXTwoText-Regular",
+            "SourceSerif4-Regular",
+            "NewCM10-Regular",
+        ] {
             let font = bundled_face(postscript);
             let chars: Vec<char> = "Hello, world! ≈ 9.81".chars().collect();
-            let face = office_face(&font, &chars, "Folio Test", OfficeStyle::Regular)
-                .expect("embeddable");
+            let face =
+                office_face(&font, &chars, "Folio Test", OfficeStyle::Regular).expect("embeddable");
             assert_eq!(face.subset, face.truetype, "{postscript}");
             if face.subset {
                 assert!(face.data.len() < font.data().len() / 2, "{postscript}");

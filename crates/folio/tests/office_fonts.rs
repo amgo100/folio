@@ -199,9 +199,14 @@ fn pptx_embeds_the_faces_its_text_uses() {
         "{list}"
     );
     // It follows `p:notesSz`, as the schema orders them.
-    assert!(presentation.find("<p:notesSz").unwrap() < presentation.find("<p:embeddedFontLst").unwrap());
+    assert!(
+        presentation.find("<p:notesSz").unwrap() < presentation.find("<p:embeddedFontLst").unwrap()
+    );
     let rels = text(&pptx, "ppt/_rels/presentation.xml.rels");
-    assert!(rels.contains("relationships/font\" Target=\"fonts/font1.fntdata\""), "{rels}");
+    assert!(
+        rels.contains("relationships/font\" Target=\"fonts/font1.fntdata\""),
+        "{rels}"
+    );
     // An Embedded OpenType font: its header, then the font.
     let eot = entry(&pptx, "ppt/fonts/font5.fntdata").unwrap();
     let size = u32::from_le_bytes(eot[..4].try_into().unwrap()) as usize;
@@ -270,7 +275,9 @@ fn restricted_world(embed: bool) -> World {
     world
         .set_source("main.fsty", "doc { font: \"XTIX Two Text\"; }\n")
         .unwrap();
-    world.set_source("main.fol", "= Forces\n\nA force.\n").unwrap();
+    world
+        .set_source("main.fol", "= Forces\n\nA force.\n")
+        .unwrap();
     world.set_fonts([folio::FontFile::new(
         folio::FontOrigin::Project("fonts/XTIX-Regular.ttf".into()),
         renamed_stix(0x0002),
@@ -297,7 +304,10 @@ fn restricted_fonts_are_refused() {
              Office file cannot embed it"
         );
         assert!(
-            message.hints.iter().any(|h| h.contains("turn off `embed-fonts`")),
+            message
+                .hints
+                .iter()
+                .any(|h| h.contains("turn off `embed-fonts`")),
             "{:?}",
             message.hints
         );
