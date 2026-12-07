@@ -43,13 +43,20 @@
       <w:r>
         <w:t xml:space="preserve">Answer all questions in the spaces provided. Take </w:t>
       </w:r>
-      <w:r>
-        <w:rPr>
-          <w:i/>
-          <w:iCs/>
-        </w:rPr>
-        <w:t xml:space="preserve">g = 9.8</w:t>
-      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">g</m:t>
+        </m:r>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">=9.8</m:t>
+        </m:r>
+      </m:oMath>
       <w:r>
         <w:t xml:space="preserve"> m/s².</w:t>
       </w:r>
