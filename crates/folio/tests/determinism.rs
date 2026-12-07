@@ -29,10 +29,11 @@
 //! locale, `SOURCE_DATE_EPOCH`, working directory and hash seeds of the
 //! shared child, and compares its outputs with the recorded digests, which
 //! catches a change to the output nobody meant and most of what varies
-//! between processes. Blessing runs the per-PR form unless
-//! `FOLIO_TEST_FULL` is set too. After a change meant to alter the
-//! output, run `FOLIO_BLESS=1 cargo test -p folio --test determinism` and
-//! commit the new digests. The file has the format of `sha256sum`, so
+//! between processes. Bless with `FOLIO_TEST_FULL` set too
+//! (`scripts/bless.sh` does), so that both children agree before their
+//! digests are recorded. After a change meant to alter the
+//! output, run `FOLIO_BLESS=1 FOLIO_TEST_FULL=1 cargo test -p folio --test
+//! determinism` and commit the new digests. The file has the format of `sha256sum`, so
 //! outputs written with `FOLIO_DETERMINISM_KEEP=<dir>` can be checked with
 //! `sha256sum -c` from that directory.
 
@@ -343,9 +344,9 @@ fn corpus_is_byte_identical() {
         ("LANG", "pl_PL.UTF-8"),
         ("SOURCE_DATE_EPOCH", "1767225600"),
     ];
-    let fresh = tempfile::tempdir().unwrap();
     let shared = tempfile::tempdir().unwrap();
     let a = if full() {
+        let fresh = tempfile::tempdir().unwrap();
         // Both children at once: they are separate processes, so running
         // them side by side changes nothing they write.
         let first = spawn_child(
@@ -419,7 +420,7 @@ fn corpus_is_byte_identical() {
         recorded == actual,
         "the corpus outputs differ from the digests recorded in {}.\n\
          If the change to the output is intended, run\n  \
-         FOLIO_BLESS=1 cargo test -p folio --test determinism\n\
+         FOLIO_BLESS=1 FOLIO_TEST_FULL=1 cargo test -p folio --test determinism\n\
          and commit the new digests. If it is not, this machine gives other \
          bytes than the one that recorded them, which is a determinism bug.\n\
          recorded:\n{recorded}\nnow:\n{actual}",

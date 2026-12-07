@@ -95,8 +95,8 @@ fn builds_the_corpus() {
     assert_eq!(checked, 68);
 }
 
-/// Runs `folio build` in each project the digests name, a few at a time,
-/// and checks that each build succeeds and writes the outputs named after
+/// Runs `folio build` in each project the digests name, a few at a time
+/// (half the cores, since each build runs its own threads), and checks that each build succeeds and writes the outputs named after
 /// it, as `builds_the_corpus` would one project after another; the
 /// projects are independent copies.
 fn build_projects_in_parallel(root: &Path, digests: &str) {
@@ -113,8 +113,8 @@ fn build_projects_in_parallel(root: &Path, digests: &str) {
             None => projects.push((project, vec![built])),
         }
     }
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    for chunk in projects.chunks(threads) {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 2);
+    for chunk in projects.chunks(threads.max(1)) {
         std::thread::scope(|scope| {
             let handles: Vec<_> = chunk
                 .iter()

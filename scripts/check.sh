@@ -72,28 +72,33 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 # step uses, so the test step builds nothing more.
 step "build"
 artifacts=$(mktemp)
-trap 'rm -f "$artifacts"' EXIT
+started=$(mktemp)  # its time stamp marks when the build started
+trap 'rm -f "$artifacts" "$started"' EXIT
 cargo test --workspace --all-targets --all-features --locked --no-run \
     --message-format=json-render-diagnostics >"$artifacts"
 
-# Executables in deps/ that this build did not report are test and binary
-# executables of earlier builds, whose hashes edits and merges changed:
-# about 130 MB each, never used again. Remove them, so that repeated gates
-# do not fill the disk. A binary that cargo copies out of deps/ is a hard
-# link, so it is kept by its inode.
+# Test executables of earlier builds, whose hashes edits and merges
+# changed, are never used again and take about 130 MB each. Remove an
+# executable in deps/ only when this build reported an executable of the
+# same name with another hash, and it was not written since this gate
+# started; a binary that cargo copies out of deps/ is a hard link, so it is
+# kept by its inode. Executables of other names (another tool's, another
+# worktree's) are left alone.
 step "remove stale test executables"
 deps="${CARGO_TARGET_DIR:-target}/debug/deps"
-keep=$(grep -o '"executable":"[^"]*"' "$artifacts" | sed 's/^"executable":"//; s/"$//' \
-    | while IFS= read -r exe; do stat -c %i "$exe" 2>/dev/null || true; done | sort -u)
-# With nothing to keep, something went wrong: remove nothing.
+reported=$(grep -o '"executable":"[^"]*"' "$artifacts" | sed 's/^"executable":"//; s/"$//' || true)
+keep=$(while IFS= read -r exe; do [[ -n "$exe" ]] && stat -c %i "$exe" 2>/dev/null; done <<<"$reported" | sort -u || true)
+names=$(while IFS= read -r exe; do [[ -n "$exe" ]] && basename "${exe%-*}"; done <<<"$reported" | sort -u || true)
+# With nothing reported, something went wrong: remove nothing.
 if [[ -d "$deps" && -n "$keep" ]]; then
     removed=0
     while IFS= read -r -d '' file; do
-        if ! grep -qx "$(stat -c %i "$file")" <<<"$keep"; then
+        name=$(basename "${file%-*}")
+        if grep -qxF "$name" <<<"$names" && ! grep -qx "$(stat -c %i "$file")" <<<"$keep"; then
             rm -f "$file"
             removed=$((removed + 1))
         fi
-    done < <(find "$deps" -maxdepth 1 -type f -perm -u+x ! -name '*.*' -print0)
+    done < <(find "$deps" -maxdepth 1 -type f -perm -u+x ! -name '*.*' ! -newer "$started" -print0)
     echo "removed $removed stale executables"
 fi
 
