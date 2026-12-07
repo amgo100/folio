@@ -409,6 +409,21 @@ impl ParagraphFormat {
                     None => {}
                 }
             }
+            // A rule alone is drawn between paragraphs of the same rule
+            // too: Word draws the borders of consecutive paragraphs that
+            // have the same ones once around them all, so ruled lines
+            // would otherwise show their last rule only.
+            if let (false, Some(rule)) = (framed, rule) {
+                w.empty(
+                    "w:between",
+                    &[
+                        ("w:val", "single"),
+                        ("w:sz", &rule.border.width.clamp(2, 96).to_string()),
+                        ("w:space", &rule.space.min(31).to_string()),
+                        ("w:color", &rule.border.color.hex()),
+                    ],
+                );
+            }
             w.end("w:pBdr");
         }
         if let Some(fill) = self.shading {

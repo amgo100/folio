@@ -55,6 +55,7 @@ mod dotx;
 mod drawing;
 pub(crate) mod embed;
 mod fields;
+mod grid;
 mod notes;
 mod numbering;
 mod sections;
@@ -200,7 +201,11 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         templates: templates::State::default(),
         numbers: numbering::State::default(),
         fields: fields::State::new(folio_core::pipeline::resolution(db, build)),
+        grid: grid::Grid::default(),
+        paragraph_at: None,
     };
+    let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
+    grid::master(&mut cx, master.grid.map(|g| g.step));
     cx.block(&collected.root);
     fields::finish(&mut cx);
 
@@ -554,6 +559,10 @@ struct Cx<'a> {
     numbers: numbering::State,
     /// The bookmarks and the fields that name them ([`fields`]).
     fields: fields::State,
+    /// What the baseline grid needs ([`grid`]).
+    grid: grid::Grid<'a>,
+    /// The paragraph of the text stage written next, by index.
+    paragraph_at: Option<usize>,
 }
 
 impl Cx<'_> {

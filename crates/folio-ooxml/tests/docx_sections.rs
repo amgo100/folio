@@ -250,3 +250,55 @@ fn a_first_section_taken_over_keeps_its_first_page() {
         "{document}"
     );
 }
+
+#[test]
+fn a_section_with_a_baseline_grid_records_its_pitch_last() {
+    // SPEC §7.3: the pitch of the master's grid as the section's document
+    // grid, without Word's snapping, after its title page, as CT_SectPr
+    // orders them.
+    let docx = document(vec![Section {
+        title_page: true,
+        grid: Some(280),
+        ..section(0, PageSetup::default())
+    }]);
+    let (written, _) = parts(&docx);
+    let xml = part(&written, "word/document.xml");
+    assert!(
+        xml.contains(r#"<w:titlePg/><w:docGrid w:linePitch="280"/></w:sectPr>"#),
+        "{xml}"
+    );
+    // A section without one says nothing of a grid.
+    let plain = document(vec![section(0, PageSetup::default())]);
+    let (written, _) = parts(&plain);
+    assert!(!part(&written, "word/document.xml").contains("docGrid"));
+}
+
+#[test]
+fn ruled_lines_are_drawn_between_paragraphs_with_the_same_rule() {
+    use folio_ooxml::docx::{Border, ParagraphFormat};
+    use folio_ooxml::theme::Rgb;
+    let rule = Border {
+        width: 4,
+        color: Rgb(0, 0, 0),
+    };
+    let line = Paragraph {
+        format: ParagraphFormat {
+            line_exact: Some(454),
+            border_bottom: Some(rule),
+            ..ParagraphFormat::default()
+        },
+        ..Paragraph::default()
+    };
+    let docx = Docx::of_paragraphs(vec![line.clone(), line]);
+    let (parts, _) = parts(&docx);
+    let document = part(&parts, "word/document.xml");
+    // Word draws the borders of consecutive paragraphs that have the same
+    // ones once around them all; `w:between` draws the rule of each.
+    assert_eq!(
+        document
+            .matches(r#"<w:between w:val="single" w:sz="4" w:space="1" w:color="000000"/>"#)
+            .count(),
+        2,
+        "{document}"
+    );
+}

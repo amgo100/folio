@@ -103,7 +103,6 @@
                   <w:pPr>
                     <w:pStyle w:val="Example2"/>
                   </w:pPr>
-                  <w:bookmarkStart w:id="1048576" w:name="ex_slope"/>
                   <w:r>
                     <w:rPr>
                       <w:b/>
@@ -111,7 +110,6 @@
                     </w:rPr>
                     <w:t xml:space="preserve">Example 1.1: Projectile on a slope</w:t>
                   </w:r>
-                  <w:bookmarkEnd w:id="1048576"/>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -194,6 +192,7 @@
             <w:pPr>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="1" w:sz="3" w:val="single"/>
+                <w:between w:color="000000" w:space="1" w:sz="3" w:val="single"/>
               </w:pBdr>
               <w:spacing w:after="100" w:before="100" w:line="20" w:lineRule="exact"/>
             </w:pPr>
@@ -324,7 +323,14 @@
         </w:tc>
       </w:tr>
     </w:tbl>
-    <w:p/>
+    <w:p>
+      <w:pPr>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
     <w:tbl>
       <w:tblPr>
         <w:tblStyle w:val="ExampleTable"/>
@@ -434,6 +440,7 @@
             <w:pPr>
               <w:pBdr>
                 <w:bottom w:color="000000" w:space="1" w:sz="3" w:val="single"/>
+                <w:between w:color="000000" w:space="1" w:sz="3" w:val="single"/>
               </w:pBdr>
               <w:spacing w:after="100" w:before="100" w:line="20" w:lineRule="exact"/>
             </w:pPr>
@@ -569,19 +576,7 @@
         <w:t xml:space="preserve">The method of </w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;ex_slope&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">Example 1.1</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> works for any inclined plane.</w:t>
@@ -703,7 +698,14 @@
         </w:tc>
       </w:tr>
     </w:tbl>
-    <w:p/>
+    <w:p>
+      <w:pPr>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
     <w:tbl>
       <w:tblPr>
         <w:tblStyle w:val="formula"/>
