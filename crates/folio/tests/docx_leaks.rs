@@ -170,7 +170,11 @@ fn the_corpus_documents_do_not_leak() {
             ));
         }
     }
-    for build in ["acceptance:exam", "acceptance:markscheme", "answers:worksheet"] {
+    for build in [
+        "acceptance:exam",
+        "acceptance:markscheme",
+        "answers:worksheet",
+    ] {
         assert!(checked.iter().any(|c| c == build), "{checked:?}");
     }
 }
