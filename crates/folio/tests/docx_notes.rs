@@ -183,7 +183,7 @@ fn a_restart_word_cannot_make_warns() {
     assert!(
         messages
             .iter()
-            .any(|m| m.starts_with("Word numbers footnotes")),
+            .any(|m| m.starts_with("Word numbers its footnotes")),
         "{messages:?}"
     );
     assert!(!part(&parts, "word/settings.xml").contains("numRestart"));
@@ -354,4 +354,52 @@ fn a_footnote_in_a_float_follows_its_paragraph() {
     assert_eq!(notes.len(), 1);
     assert_eq!(text(notes[0]), " A footnote.");
     assert!(document.contains(r#"<w:footnoteReference w:id="1"/>"#));
+}
+
+/// A restart Word cannot make is in the export report, as SPEC §11.2 has
+/// it, beside the warning.
+#[test]
+fn a_restart_word_cannot_make_is_reported() {
+    let world = world(
+        "list-item { counter-reset: footnote; }\n",
+        "- One.#footnote[First.]\n- Two.#footnote[Second.]\n",
+    );
+    let key = folio::BuildKey {
+        variant: Some(Name::new("notes").unwrap()),
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    assert!(
+        reports[0].items.iter().any(|item| matches!(
+            &item.item,
+            folio::ReportItem::Unsupported { property, element, .. }
+                if property == "counter-reset" && element == "footnote"
+        )),
+        "{:#?}",
+        reports[0].items
+    );
+}
+
+/// A note inside a margin note, and a float in one, stay in its text box:
+/// Word holds no text box in a text box.
+#[test]
+fn notes_and_floats_in_a_margin_note_stay_in_it() {
+    let world = world(
+        "figure { placement: top; }\n",
+        "Text.#sidenote[Outer.#sidenote[Inner.] #figure[#image(\"wave.svg\", alt: \"A wave\")][A wave.]]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("Word gets this note")),
+        "{messages:?}"
+    );
+    let document = part(&parts, "word/document.xml");
+    assert_eq!(document.matches("<wp:anchor").count(), 1, "{document}");
+    let boxed = &document[document.find("<w:txbxContent>").unwrap()..];
+    for text in ["Outer.", "Inner.", "A wave."] {
+        assert!(boxed.contains(text), "{text}: {boxed}");
+    }
 }

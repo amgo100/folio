@@ -294,7 +294,11 @@ pub(super) fn after_paragraph<'a>(cx: &mut Cx<'a>, paragraph: &CollectedParagrap
                 let root: &'a TextBlock = &collected.root;
                 let enclosing = std::mem::replace(&mut cx.enclosing, vec![root]);
                 let around = cx.enter_cell();
+                // Its floats, and the margin notes in it, stay in it: a
+                // text box holds no text box (`render.floats.open`).
+                cx.render.floats.open += 1;
                 cx.block(note);
+                cx.render.floats.open -= 1;
                 cx.leave_cell(around);
                 cx.enclosing = enclosing;
                 cx.notes.boxes[index].drafts = start..cx.drafts.len();
@@ -613,9 +617,12 @@ pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
         .map(|t| (!t.kept).then_some(t.blocks))
         .collect();
     // The marks in order, with their sections; new indices in that order.
-    let mut order: Vec<(usize, usize)> = Vec::new();
-    // The footnotes whose marks are in text boxes.
-    let mut moved: Vec<usize> = Vec::new();
+    let mut marks = Marks {
+        notes: &mut notes,
+        order: Vec::new(),
+        mapped: HashMap::new(),
+        moved: Vec::new(),
+    };
     let sections: Vec<usize> = docx.sections.iter().map(|s| s.from).collect();
     let body = std::mem::take(&mut docx.body);
     for (index, block) in body.into_iter().enumerate() {
@@ -625,9 +632,10 @@ pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
             .unwrap_or(0);
         // Outside text boxes, nothing is added: the body keeps its blocks.
         let mut one = vec![block];
-        renumber(&mut one, section, false, &mut notes, &mut order, &mut moved);
+        renumber(&mut one, section, false, &mut marks);
         docx.body.extend(one);
     }
+    let (order, moved) = (marks.order, marks.moved);
     if let Some(note) = moved.first().and_then(|&old| pending.get(old)) {
         warn_after(cx, note.span);
     }
@@ -641,6 +649,8 @@ pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
         return;
     }
     let numbering = numbering(cx, &pending, &order);
+    // What Word cannot number as Folio does, for the export report.
+    docx.omitted.append(&mut cx.omitted);
     docx.footnotes = footnotes;
     docx.footnote_numbering = numbering;
     for section in &mut docx.sections {
@@ -652,17 +662,22 @@ pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
     }
 }
 
-/// Gives the marks of `blocks` their notes' new indices in the order of
-/// `order`, which it extends; a mark in a text box is made raised text,
-/// its note's blocks set after its paragraph.
-fn renumber(
-    blocks: &mut Vec<Block>,
-    section: usize,
-    boxed: bool,
-    notes: &mut [Option<Vec<Block>>],
-    order: &mut Vec<(usize, usize)>,
-    moved: &mut Vec<usize>,
-) {
+/// What [`renumber`] keeps track of.
+struct Marks<'n> {
+    /// Each note's blocks, by its old index, until a mark takes them.
+    notes: &'n mut [Option<Vec<Block>>],
+    /// Each new index's old index and the section of its mark.
+    order: Vec<(usize, usize)>,
+    /// The new index of each old one.
+    mapped: HashMap<usize, usize>,
+    /// The notes whose marks are in text boxes.
+    moved: Vec<usize>,
+}
+
+/// Gives the marks of `blocks` their notes' new indices in the order they
+/// are met; a mark in a text box is made raised text, its note's blocks
+/// set after its paragraph, and so is a mark whose note has no blocks.
+fn renumber(blocks: &mut Vec<Block>, section: usize, boxed: bool, marks: &mut Marks<'_>) {
     let mut at = 0;
     while at < blocks.len() {
         let mut after: Vec<Block> = Vec::new();
@@ -674,26 +689,35 @@ fn renumber(
                             let Some(old) = mark.note else {
                                 continue;
                             };
-                            if boxed {
-                                let run = raised(mark);
-                                moved.push(old);
-                                after.extend(
-                                    notes
-                                        .get_mut(old)
-                                        .and_then(Option::take)
-                                        .unwrap_or_default(),
-                                );
-                                *inline = Inline::Run(run);
+                            if let Some(&new) = marks.mapped.get(&old).filter(|_| !boxed) {
+                                mark.note = Some(new);
                                 continue;
                             }
-                            if notes.get(old).is_some_and(Option::is_some) {
-                                mark.note = Some(order.len());
-                                order.push((old, section));
+                            // A note another mark took stays with it.
+                            let blocks = match marks.mapped.contains_key(&old) {
+                                true => None,
+                                false => marks.notes.get_mut(old).and_then(Option::take),
+                            };
+                            match (boxed, blocks) {
+                                (false, Some(blocks)) => {
+                                    // Kept until the footnotes are made.
+                                    marks.notes[old] = Some(blocks);
+                                    let new = marks.order.len();
+                                    marks.mapped.insert(old, new);
+                                    marks.order.push((old, section));
+                                    mark.note = Some(new);
+                                }
+                                (true, blocks) => {
+                                    marks.moved.push(old);
+                                    after.extend(blocks.unwrap_or_default());
+                                    *inline = Inline::Run(raised(mark));
+                                }
+                                (false, None) => *inline = Inline::Run(raised(mark)),
                             }
                         }
                         Inline::Anchored(anchored) => {
                             if let Floated::TextBox(inner) = &mut anchored.content {
-                                renumber(inner, section, true, notes, order, moved);
+                                renumber(inner, section, true, marks);
                             }
                         }
                         _ => {}
@@ -703,7 +727,7 @@ fn renumber(
             Block::Table(table) => {
                 for row in &mut table.rows {
                     for cell in &mut row.cells {
-                        renumber(&mut cell.content, section, boxed, notes, order, moved);
+                        renumber(&mut cell.content, section, boxed, marks);
                     }
                 }
             }
@@ -735,20 +759,31 @@ fn numbering(cx: &mut Cx<'_>, pending: &[Note], order: &[(usize, usize)]) -> Not
             Some((note, value, section))
         })
         .collect();
-    let format = auto.first().and_then(|(note, _, _)| {
-        let pattern = resolution
+    // One format for every footnote, the first's: Word writes the number
+    // alone (`(1)` is `1`), and a footnote whose numbering differs keeps
+    // the first's, each reported.
+    let pattern_of = |note: &Note| {
+        resolution
             .footnotes
             .iter()
-            .find(|f| f.location == note.location)?
-            .pattern
-            .as_ref()?;
-        Some((note_format(pattern), pattern, note))
-    });
+            .find(|f| f.location == note.location)
+            .and_then(|f| f.pattern.as_ref())
+    };
     let mut numbering = NoteNumbering::default();
-    if let Some((found, pattern, note)) = format {
-        numbering.format = found.unwrap_or_default();
-        // Word writes the number alone: `(1)` is `1`.
-        if found.is_none() || pattern.format(&[1]) != pattern.format_trimmed(&[1]) {
+    let first = auto
+        .first()
+        .and_then(|(note, _, _)| pattern_of(note))
+        .and_then(note_format);
+    numbering.format = first.unwrap_or_default();
+    for (note, _, _) in &auto {
+        let Some(pattern) = pattern_of(note) else {
+            continue;
+        };
+        let format = note_format(pattern);
+        if format.is_none()
+            || format != first
+            || pattern.format(&[1]) != pattern.format_trimmed(&[1])
+        {
             cx.omitted.push(folio_ooxml::docx::Omitted {
                 property: "numbering".into(),
                 element: "footnote".into(),
@@ -781,8 +816,9 @@ fn numbering(cx: &mut Cx<'_>, pending: &[Note], order: &[(usize, usize)]) -> Not
         cx.warn_once(
             "footnote-restart",
             note.span,
-            "Word numbers footnotes through the document, on each page or in each section, so \
-             it does not restart them where this document does",
+            "Word numbers its footnotes through the document, on each page or in each \
+             section, and leaves out notes it gets as text boxes or custom marks, so some \
+             footnotes show other numbers in Word than this document gives them",
         );
         cx.omitted.push(folio_ooxml::docx::Omitted {
             property: "counter-reset".into(),

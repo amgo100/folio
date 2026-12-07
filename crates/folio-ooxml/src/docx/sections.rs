@@ -267,7 +267,17 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut Provenanc
                     }
                 }
                 Inline::PositionTab(tab) => tab.write(&mut w),
-                Inline::Picture(_) | Inline::Anchored(_) | Inline::Note(_) => {}
+                // A footnote's mark: its text, as furniture holds no notes.
+                Inline::Note(mark) => {
+                    write_run(&mut w, &mark.text, &mark.format);
+                    log.record(
+                        name,
+                        index,
+                        Emitted::Run(mark.text.clone()),
+                        mark.provenance,
+                    );
+                }
+                Inline::Picture(_) | Inline::Anchored(_) => {}
             }
         }
         w.end("w:p");
