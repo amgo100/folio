@@ -1733,6 +1733,111 @@ pub fn overrides(
     stage(world, now)
 }
 
+// ---- The export report (SPEC §2.5, §11.2) ----
+
+pub use folio_ooxml::report::{DirectReason, ReportItem, ReportStyleKind, StyleOrigin};
+
+/// The export report of one DOCX or PPTX build ([`export_report`]): what
+/// its file could not say as Office says it (SPEC §2.5, §11.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ExportReport {
+    /// The build.
+    pub build: BuildKey,
+    /// Its items, in the order the writer first reported them: the
+    /// properties left out and written as direct formatting, the fonts
+    /// the file uses, and for DOCX where each style landed (the mapping
+    /// report).
+    pub items: Vec<ExportItem>,
+}
+
+/// One item of an [`ExportReport`], with where in the source it was
+/// first met.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ExportItem {
+    /// What the writer reported.
+    pub item: ReportItem,
+    /// The source node of the first instance of a property left out or
+    /// written directly, when the writer knows it; `None` for a style or
+    /// a font, which no one place in the source gives.
+    pub span: Option<Span>,
+}
+
+/// The export reports of those of `builds` whose target is DOCX or PPTX
+/// (SPEC §2.5, §11.2), for `folio build --report export`, `folio check
+/// --report export` and the editors: one per build whose file the Office
+/// writer wrote, in the order given, whether or not the build has errors
+/// that stop [`compile`] from giving it as output (the command line lists
+/// only builds without errors). A build of another target, and one whose
+/// document could not be styled or written, has none; [`check`] and
+/// [`compile`] report why.
+///
+/// The report comes from the same write as the build's output, so after
+/// [`compile`] or [`check`] of a build it costs nothing to read. Fails as
+/// [`overrides`] does.
+pub fn export_report(
+    world: &World,
+    builds: impl IntoIterator<Item = BuildKey>,
+) -> Result<Vec<ExportReport>, Failed> {
+    let builds: Vec<BuildKey> = builds.into_iter().collect();
+    let now = || {
+        let db = world.db();
+        let mut out = Vec::new();
+        for key in &builds {
+            let build = folio_core::db::Build::versioned(
+                db,
+                world.project(),
+                key.target,
+                key.variant.clone(),
+                key.version.clone(),
+            );
+            let (report, provenance) = match key.target {
+                Target::Docx => {
+                    let office = pipeline::docx_package(db, build);
+                    if office.written.is_none() {
+                        continue;
+                    }
+                    let made = pipeline::docx_made(db, build).as_ref();
+                    (&office.report, made.map(|m| &m.provenance[..]))
+                }
+                Target::Pptx => {
+                    let office = pipeline::pptx_written(db, build);
+                    if office.written.is_none() {
+                        continue;
+                    }
+                    let made = pipeline::pptx_made(db, build).as_ref();
+                    (&office.report, made.map(|m| &m.provenance[..]))
+                }
+                Target::Pdf | Target::Live => continue,
+            };
+            let span_of = |first: &Option<folio_ooxml::provenance::ProvenanceId>| {
+                let id = (*first)?;
+                let (span, _) = provenance?.get(id.0 as usize)?;
+                (!span.is_detached()).then_some(*span)
+            };
+            let items = report
+                .items()
+                .iter()
+                .map(|item| ExportItem {
+                    span: match item {
+                        ReportItem::Unsupported { first, .. }
+                        | ReportItem::Direct { first, .. } => span_of(first),
+                        _ => None,
+                    },
+                    item: item.clone(),
+                })
+                .collect();
+            out.push(ExportReport {
+                build: key.clone(),
+                items,
+            });
+        }
+        out
+    };
+    stage(world, now)
+}
+
 // ---- Strict mode (SPEC §5.5) ----
 
 pub use folio_core::lint::{PRESENTATIONAL_CLASS, STRICT_MODE};

@@ -32,24 +32,45 @@ use folio_syntax::DiagSpan;
 use super::ProjectArgs;
 use super::build::{Checks, Mode, OverrideEntry, Report, run_command_then};
 
+/// What `folio check --report` lists besides the diagnostics.
+#[derive(Debug, Copy, Clone, Default)]
+pub(crate) struct Reports {
+    /// The local overrides (`--report overrides`, SPEC §5.4).
+    pub(crate) overrides: bool,
+    /// The export reports of DOCX and PPTX builds (`--report export`,
+    /// SPEC §11.2).
+    pub(crate) export: bool,
+}
+
 /// Runs `folio check`, with every layout diagnostic when `layout` is set,
 /// the leak check when `leaks` is, as a CI build when `ci` is, requiring
-/// alt text when `strict_a11y` is (`--strict-a11y`), and the list of
-/// local overrides when `overrides` is.
+/// alt text when `strict_a11y` is (`--strict-a11y`), and the lists
+/// `reports` asks for after the diagnostics.
 pub(crate) fn check(
     args: &ProjectArgs,
     layout: bool,
     leaks: bool,
     ci: bool,
     strict_a11y: bool,
-    overrides: bool,
+    reports: Reports,
 ) -> ExitCode {
     let layout = if layout {
         LayoutDiagnostics::All
     } else {
         LayoutDiagnostics::Serious
     };
-    let report: super::build::Then<'_> = &report_overrides;
+    let then =
+        move |world: &World, builds: &[BuildKey], clean: &[BuildKey], report: &mut Report| {
+            let mut failed = false;
+            if reports.overrides {
+                failed |= report_overrides(world, builds, report);
+            }
+            if reports.export {
+                failed |= super::export::report_export(world, builds, clean, report);
+            }
+            failed
+        };
+    let then: super::build::Then<'_> = &then;
     run_command_then(
         args,
         Mode::Check,
@@ -60,7 +81,7 @@ pub(crate) fn check(
             strict: None,
             strict_a11y,
         },
-        overrides.then_some(report),
+        (reports.overrides || reports.export).then_some(then),
     )
 }
 

@@ -115,7 +115,7 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
             }
             // What each component's element becomes, warning of fallbacks.
             folio_core::mapping::target_mappings(db, build);
-            pptx_written(db, build).is_some()
+            pptx_written(db, build).written.is_some()
         }
         Target::Docx => {
             if step_styled(db, build).is_none() {
@@ -726,7 +726,7 @@ pub(crate) fn emit(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
                 }
             }
         }
-        Target::Pptx => pptx_written(db, build).clone(),
+        Target::Pptx => pptx_written(db, build).written.clone(),
         Target::Docx => docx_written(db, build)
             .as_ref()
             .map(|(bytes, _)| bytes.clone()),
@@ -755,24 +755,53 @@ pub(crate) fn doc_metadata(
     )
 }
 
+/// A file an Office writer wrote for a build, or `None` when the document
+/// could not be styled or the writer failed, with the build's export
+/// report (SPEC §2.5, §11.2): what the file could not say as Office says
+/// it, empty when nothing was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Office<W> {
+    /// What the writer gave.
+    pub(crate) written: Option<W>,
+    /// The export report of the file.
+    pub(crate) report: folio_ooxml::report::ExportReport,
+}
+
+impl<W> Office<W> {
+    /// Nothing written.
+    fn none() -> Self {
+        Self {
+            written: None,
+            report: folio_ooxml::report::ExportReport::new(),
+        }
+    }
+}
+
 /// The presentation a build of the PPTX target writes (SPEC §11.3): its
-/// deck ([`crate::pptx`]) written by `folio-ooxml`, or `None` when the
-/// document could not be styled or the writer failed, which is reported.
-/// A query, so that the check and the emit of a build write it once and
-/// report the same.
+/// deck ([`crate::pptx`]) written by `folio-ooxml`, with its export report,
+/// or nothing when the document could not be styled or the writer failed,
+/// which is reported. A query, so that the check and the emit of a build
+/// write it once and report the same, and the export report is read
+/// without writing it again.
 #[salsa::tracked(returns(ref))]
-fn pptx_written(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
-    let made = pptx_made(db, build).as_ref()?;
+pub(crate) fn pptx_written(db: &dyn Db, build: Build<'_>) -> Office<Bytes> {
+    let Some(made) = pptx_made(db, build).as_ref() else {
+        return Office::none();
+    };
     match made.deck.write(&folio_ooxml::ZipOptions::default()) {
-        Ok(written) => Some(written.bytes.into()),
+        Ok(written) => Office {
+            written: Some(written.bytes.into()),
+            report: written.report,
+        },
         Err(error) => {
-            let root = step_styled(db, build)?.root.span;
-            let at = document_span(db, build, root);
-            diag::report(
-                db,
-                Diagnostic::error(at, eco_format!("cannot write the presentation: {error}")),
-            );
-            None
+            if let Some(styled) = step_styled(db, build) {
+                let at = document_span(db, build, styled.root.span);
+                diag::report(
+                    db,
+                    Diagnostic::error(at, eco_format!("cannot write the presentation: {error}")),
+                );
+            }
+            Office::none()
         }
     }
 }
@@ -789,25 +818,40 @@ pub(crate) fn pptx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Ma
 /// paragraphs ([`crate::docx`]) written by `folio-ooxml`, with the log of
 /// the provenance of what it holds, in the order of the file, for the leak
 /// check (SPEC §6.4, #114), or `None` when the document could not be
-/// styled or the writer failed, which is reported. A query, so that the
-/// check, the emit and the leak check of a build write it once and report
-/// the same.
+/// styled or the writer failed, which is reported ([`docx_package`]).
+pub(crate) fn docx_written<'db>(
+    db: &'db dyn Db,
+    build: Build<'db>,
+) -> &'db Option<(Bytes, folio_ooxml::provenance::ProvenanceLog)> {
+    &docx_package(db, build).written
+}
+
+/// The document a build of the DOCX target writes, with the provenance
+/// log of [`docx_written`] and its export report (SPEC §2.5, §11.2). A
+/// query, so that the check, the emit, the leak check and the export
+/// report of a build write it once and report the same.
 #[salsa::tracked(returns(ref))]
-pub(crate) fn docx_written(
+pub(crate) fn docx_package(
     db: &dyn Db,
     build: Build<'_>,
-) -> Option<(Bytes, folio_ooxml::provenance::ProvenanceLog)> {
-    let made = docx_made(db, build).as_ref()?;
+) -> Office<(Bytes, folio_ooxml::provenance::ProvenanceLog)> {
+    let Some(made) = docx_made(db, build).as_ref() else {
+        return Office::none();
+    };
     match made.docx.write(&folio_ooxml::ZipOptions::default()) {
-        Ok(written) => Some((written.bytes.into(), written.provenance)),
+        Ok(written) => Office {
+            written: Some((written.bytes.into(), written.provenance)),
+            report: written.report,
+        },
         Err(error) => {
-            let root = step_styled(db, build)?.root.span;
-            let at = document_span(db, build, root);
-            diag::report(
-                db,
-                Diagnostic::error(at, eco_format!("cannot write the document: {error}")),
-            );
-            None
+            if let Some(styled) = step_styled(db, build) {
+                let at = document_span(db, build, styled.root.span);
+                diag::report(
+                    db,
+                    Diagnostic::error(at, eco_format!("cannot write the document: {error}")),
+                );
+            }
+            Office::none()
         }
     }
 }
