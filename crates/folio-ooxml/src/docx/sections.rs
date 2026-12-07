@@ -259,6 +259,12 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut Provenanc
                 }
                 // Furniture is text and fields: a picture would need the
                 // part's own relationships.
+                Inline::Math(math) => {
+                    if let Some(text) = super::body::write_math(&mut w, math) {
+                        log.record(name, index, Emitted::Run(text), math.provenance);
+                    }
+                }
+                Inline::PositionTab(tab) => tab.write(&mut w),
                 Inline::Picture(_) | Inline::Anchored(_) => {}
             }
         }

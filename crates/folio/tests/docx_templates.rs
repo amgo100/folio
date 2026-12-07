@@ -164,7 +164,7 @@ fn paragraph_styles(xml: &str) -> Vec<&str> {
 #[test]
 fn each_template_exports_by_its_class() {
     let (document, styles, messages) = compile(&corpus());
-    // Inline formulas are their reading until OMML; nothing falls back.
+    // Nothing falls back.
     assert!(
         messages.iter().all(|m| !m.starts_with("mapping-")),
         "{messages:?}"

@@ -1,0 +1,955 @@
+//! Office Math (OMML) from Folio's math tree (SPEC §8.3).
+//!
+//! A [`Math`] is written element by element from its [`Formula`], as the
+//! table in [`folio_math`]'s documentation maps each node, so that Word's
+//! and PowerPoint's equation editors can edit it: an inline formula as an
+//! `m:oMath`, a display as an `m:oMathPara` of one `m:oMath` per line, or
+//! one `m:eqArr` where its lines align. The runs' formatting beyond the
+//! math (their font and size) is the host's: `w:rPr` in a Word document,
+//! `a:rPr` in a slide, written by the closure the caller passes.
+//!
+//! The writer is deterministic: it walks the tree in order and keeps no
+//! map. A formula larger than [`MAX_NODES`] nodes or deeper than
+//! [`MAX_DEPTH`], as a script can build from shared parts, is not written
+//! ([`fits`]): the caller writes its fallback instead.
+
+use folio_math::layout::VectorStyle;
+use folio_math::{
+    Attach, CancelStroke, ColumnAlign, DecorationKind, Formula, MathClass, MathVariant, Node,
+    NumberFormat, Row,
+};
+
+use crate::provenance::ProvenanceId;
+use crate::xml::XmlWriter;
+
+/// The OMML namespace (`m:`).
+pub const NAMESPACE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+
+/// The most nodes a formula written as OMML has, counting shared rows as
+/// often as they occur ([`Row::size`]).
+pub const MAX_NODES: u64 = 20_000;
+
+/// The deepest a formula written as OMML nests ([`Formula::depth`]).
+pub const MAX_DEPTH: u32 = 128;
+
+/// A formula to write as OMML.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Math {
+    /// The formula.
+    pub formula: Formula,
+    /// How its numbers are written: the language's decimal marker and
+    /// digit groups (SPEC §8.1).
+    pub number: NumberFormat,
+    /// How its vectors are set: `math.vector`'s `math-style`.
+    pub vector: VectorStyle,
+    /// Only this line, without its alignment points, or the whole formula.
+    pub line: Option<usize>,
+    /// Whether it is set as a display: limits of n-ary operators below and
+    /// above them, as layout sets them.
+    pub display: bool,
+    /// Whether it is a paragraph of its own (`m:oMathPara`), or stands in
+    /// a paragraph's line (`m:oMath`).
+    pub paragraph: bool,
+    /// Where it comes from (SPEC §6.4).
+    pub provenance: ProvenanceId,
+}
+
+/// A tab to a place of the text's width, whatever the paragraph's tab
+/// stops: Word's `w:ptab`, by which a DOCX numbered display's formula is
+/// centred and its number set flush right
+/// ([`Inline::PositionTab`](crate::docx::Inline::PositionTab)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PositionTab {
+    /// To the middle of the text's width: what follows is centred there.
+    Center,
+    /// To the end of the text's width: what follows ends there.
+    End,
+}
+
+impl PositionTab {
+    /// Writes the tab, in a run of its own.
+    pub(crate) fn write(self, w: &mut XmlWriter) {
+        let alignment = match self {
+            Self::Center => "center",
+            Self::End => "right",
+        };
+        w.start("w:r", &[]);
+        w.empty(
+            "w:ptab",
+            &[
+                ("w:relativeTo", "margin"),
+                ("w:alignment", alignment),
+                ("w:leader", "none"),
+            ],
+        );
+        w.end("w:r");
+    }
+}
+
+/// How a math run looks beyond what OMML says of it, for the host's run
+/// properties: whether it is set in italic and in bold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct RunLook {
+    /// Italic.
+    pub italic: bool,
+    /// Bold.
+    pub bold: bool,
+}
+
+/// Whether a formula can be written as OMML: no more than [`MAX_NODES`]
+/// nodes and [`MAX_DEPTH`] deep.
+pub fn fits(formula: &Formula) -> bool {
+    let size = formula
+        .lines()
+        .iter()
+        .fold(0u64, |size, line| size.saturating_add(line.row.size()));
+    size <= MAX_NODES && formula.depth() <= MAX_DEPTH
+}
+
+/// Writes a formula as OMML, each run's host properties by `props`, and
+/// returns the text of its runs, in order, as a reader sees it, for the
+/// provenance log. A formula that does not [`fit`](fits) writes nothing
+/// and returns `None`.
+pub fn write(
+    w: &mut XmlWriter,
+    math: &Math,
+    props: &dyn Fn(&mut XmlWriter, RunLook),
+) -> Option<String> {
+    if !fits(&math.formula) {
+        return None;
+    }
+    let mut writer = Writer {
+        w,
+        props,
+        number: math.number,
+        vector: math.vector,
+        display: math.display,
+        style: Style::default(),
+        pending: None,
+        text: String::new(),
+    };
+    let lines = math.formula.lines();
+    let one = |i: usize| lines.get(i).map(|line| &line.row);
+    let aligned = lines.len() > 1
+        && lines.iter().any(|line| {
+            line.row
+                .nodes()
+                .iter()
+                .any(|n| matches!(n, Node::AlignPoint(_)))
+        });
+    if math.paragraph {
+        writer.w.start("m:oMathPara", &[("xmlns:m", NAMESPACE)]);
+        writer.w.start("m:oMathParaPr", &[]);
+        writer.w.empty("m:jc", &[("m:val", "centerGroup")]);
+        writer.w.end("m:oMathParaPr");
+        match math.line {
+            Some(i) => writer.math(one(i), false),
+            None if aligned => writer.lines(lines.iter().map(|l| &l.row), true),
+            None if lines.is_empty() => writer.math(None, false),
+            None => {
+                for line in lines {
+                    writer.math(Some(&line.row), false);
+                }
+            }
+        }
+        writer.w.end("m:oMathPara");
+    } else {
+        writer.w.start("m:oMath", &[("xmlns:m", NAMESPACE)]);
+        match math.line {
+            Some(i) => writer.row(one(i).cloned().unwrap_or_default().nodes(), false),
+            None if lines.len() > 1 => {
+                writer.eq_arr(lines.iter().map(|l| &l.row), aligned);
+            }
+            None => writer.row(one(0).cloned().unwrap_or_default().nodes(), false),
+        }
+        writer.flush();
+        writer.w.end("m:oMath");
+    }
+    Some(writer.text)
+}
+
+/// The `m:sty` of a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sty {
+    Plain,
+    Bold,
+    Italic,
+    BoldItalic,
+}
+
+impl Sty {
+    fn val(self) -> &'static str {
+        match self {
+            Self::Plain => "p",
+            Self::Bold => "b",
+            Self::Italic => "i",
+            Self::BoldItalic => "bi",
+        }
+    }
+}
+
+/// The alphabet the runs written now are in, as [`Node::Styled`] and
+/// vectors set it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Style {
+    sty: Option<Sty>,
+    scr: Option<&'static str>,
+}
+
+/// A run's OMML properties.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RunProps {
+    sty: Option<Sty>,
+    scr: Option<&'static str>,
+    /// Normal text (`m:nor`): quoted text.
+    nor: bool,
+    /// Whether the math italicises it by default: a letter of a variable.
+    letter: bool,
+}
+
+struct Writer<'a, 'w> {
+    w: &'w mut XmlWriter,
+    props: &'a dyn Fn(&mut XmlWriter, RunLook),
+    number: NumberFormat,
+    vector: VectorStyle,
+    display: bool,
+    style: Style,
+    /// A run not yet written, joined with the next of the same properties.
+    pending: Option<(RunProps, String)>,
+    text: String,
+}
+
+impl Writer<'_, '_> {
+    /// One `m:oMath` of a row.
+    fn math(&mut self, row: Option<&Row>, align: bool) {
+        self.w.start("m:oMath", &[]);
+        if let Some(row) = row {
+            self.row(row.nodes(), align);
+        }
+        self.flush();
+        self.w.end("m:oMath");
+    }
+
+    /// One `m:oMath` of an equation array of lines.
+    fn lines<'r>(&mut self, rows: impl Iterator<Item = &'r Row>, align: bool) {
+        self.w.start("m:oMath", &[]);
+        self.eq_arr(rows, align);
+        self.w.end("m:oMath");
+    }
+
+    /// An `m:eqArr` of rows, their alignment points `&` where `align`.
+    fn eq_arr<'r>(&mut self, rows: impl Iterator<Item = &'r Row>, align: bool) {
+        self.flush();
+        self.w.start("m:eqArr", &[]);
+        for row in rows {
+            self.arg("m:e", row.nodes(), align);
+        }
+        self.w.end("m:eqArr");
+    }
+
+    /// An argument element (`m:e`, `m:num`, `m:sub`, …) holding a row.
+    fn arg(&mut self, name: &str, nodes: &[Node], align: bool) {
+        self.flush();
+        if nodes.is_empty() {
+            self.w.empty(name, &[]);
+            return;
+        }
+        self.w.start(name, &[]);
+        self.row(nodes, align);
+        self.flush();
+        self.w.end(name);
+    }
+
+    /// An argument element of an optional row.
+    fn opt(&mut self, name: &str, row: Option<&Row>) {
+        match row {
+            Some(row) => self.arg(name, row.nodes(), false),
+            None => self.arg(name, &[], false),
+        }
+    }
+
+    /// The nodes of a row, with numbers a script placed as the nodes they
+    /// are and number literals in the formula's format. An operator before
+    /// its operand is a function of it (`m:func`), and an n-ary operator
+    /// takes the operand after it as its `m:e`.
+    fn row(&mut self, nodes: &[Node], align: bool) {
+        let flat = flat(nodes);
+        let nodes = folio_math::quantity::format_numbers(&flat, &self.number);
+        let mut i = 0;
+        while i < nodes.len() {
+            let node = &nodes[i];
+            match node {
+                Node::Nary(nary) => {
+                    let end = operand_run(&nodes, i + 1);
+                    self.nary(nary, &nodes[i + 1..end]);
+                    i = end;
+                }
+                Node::Operator(_) | Node::Attach(_) if function_name(node) => {
+                    let end = operand(&nodes, i + 1);
+                    if end > i + 1 {
+                        self.func(node, &nodes[i + 1..end]);
+                        i = end;
+                    } else {
+                        self.node(node, align);
+                        i += 1;
+                    }
+                }
+                _ => {
+                    self.node(node, align);
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    fn node(&mut self, node: &Node, align: bool) {
+        match node {
+            Node::Ident(atom) => self.atom(&atom.text, Kind::Letter),
+            Node::Number(atom) => self.atom(&atom.text, Kind::Plain),
+            Node::Symbol(atom) | Node::Middle(atom) => {
+                // A unit's symbol (`kg`) and other letters that are no
+                // variable are upright, as layout sets them.
+                let kind = match atom.text.chars().any(char::is_alphabetic) {
+                    true => Kind::Upright,
+                    false => Kind::Plain,
+                };
+                self.atom(&atom.text, kind);
+            }
+            Node::Text(atom) => self.atom(&atom.text, Kind::Text),
+            Node::Operator(op) => self.atom(&op.name, Kind::Upright),
+            Node::Differential(_) => self.atom("d", Kind::Upright),
+            Node::AlignPoint(_) => {
+                if align {
+                    self.atom("&", Kind::Plain);
+                }
+            }
+            Node::Frac(frac) => {
+                self.flush();
+                self.w.start("m:f", &[]);
+                self.arg("m:num", frac.num.nodes(), false);
+                self.arg("m:den", frac.den.nodes(), false);
+                self.w.end("m:f");
+            }
+            Node::Binom(binom) => {
+                self.flush();
+                self.w.start("m:d", &[]);
+                self.w.start("m:e", &[]);
+                self.w.start("m:f", &[]);
+                self.w.start("m:fPr", &[]);
+                self.w.empty("m:type", &[("m:val", "noBar")]);
+                self.w.end("m:fPr");
+                self.arg("m:num", binom.upper.nodes(), false);
+                self.arg("m:den", binom.lower.nodes(), false);
+                self.w.end("m:f");
+                self.w.end("m:e");
+                self.w.end("m:d");
+            }
+            Node::Attach(attach) => self.attach(attach),
+            Node::Nary(nary) => self.nary(nary, &[]),
+            Node::Root(root) => {
+                self.flush();
+                self.w.start("m:rad", &[]);
+                if root.index.is_none() {
+                    self.w.start("m:radPr", &[]);
+                    self.w.empty("m:degHide", &[("m:val", "1")]);
+                    self.w.end("m:radPr");
+                }
+                self.opt("m:deg", root.index.as_ref());
+                self.arg("m:e", root.radicand.nodes(), false);
+                self.w.end("m:rad");
+            }
+            Node::Delimited(delimited) => {
+                // The body parted at its middle delimiters.
+                let nodes = flat(delimited.body.nodes());
+                let mut parts: Vec<&[Node]> = Vec::new();
+                let mut sep = None;
+                let mut start = 0;
+                for (i, node) in nodes.iter().enumerate() {
+                    if let Node::Middle(atom) = node {
+                        parts.push(&nodes[start..i]);
+                        sep.get_or_insert_with(|| atom.text.clone());
+                        start = i + 1;
+                    }
+                }
+                parts.push(&nodes[start..]);
+                self.delimited(delimited.open, delimited.close, sep.as_deref(), |this| {
+                    for part in &parts {
+                        this.arg("m:e", part, false);
+                    }
+                });
+            }
+            Node::Matrix(matrix) => {
+                // An `aligned` inside a line: one column whose cells align.
+                let aligned = matrix.rows.iter().all(|cells| cells.len() == 1)
+                    && matrix.rows.iter().flatten().any(|cell| {
+                        cell.nodes()
+                            .iter()
+                            .any(|n| matches!(n, Node::AlignPoint(_)))
+                    });
+                let body = |this: &mut Self| {
+                    if aligned {
+                        this.eq_arr(matrix.rows.iter().flatten(), true);
+                    } else {
+                        this.matrix(&matrix.rows, &matrix.align);
+                    }
+                };
+                if matrix.open.is_none() && matrix.close.is_none() {
+                    body(self);
+                } else {
+                    self.delimited(matrix.open, matrix.close, None, |this| {
+                        this.flush();
+                        this.w.start("m:e", &[]);
+                        body(this);
+                        this.w.end("m:e");
+                    });
+                }
+            }
+            Node::Cases(cases) => {
+                self.delimited(Some('{'), None, None, |this| {
+                    this.flush();
+                    this.w.start("m:e", &[]);
+                    this.eq_arr(cases.cases.iter(), true);
+                    this.w.end("m:e");
+                });
+            }
+            Node::Accent(accent) => self.accent(accent.accent, &accent.base),
+            Node::Vector(vector) => {
+                let sty = match self.vector {
+                    VectorStyle::BoldUpright => Some(Sty::Bold),
+                    VectorStyle::BoldItalic => Some(Sty::BoldItalic),
+                    VectorStyle::Arrow => self.style.sty,
+                };
+                let saved = self.style;
+                self.style.sty = sty;
+                match (vector.unit, self.vector) {
+                    (true, _) => self.accent('\u{302}', &vector.base),
+                    (false, VectorStyle::Arrow) => self.accent('\u{20D7}', &vector.base),
+                    (false, _) => self.row(vector.base.nodes(), false),
+                }
+                self.style = saved;
+            }
+            Node::Decoration(decoration) => self.decoration(decoration),
+            Node::Styled(styled) => {
+                let saved = self.style;
+                self.style = match styled.variant {
+                    MathVariant::Upright => Style {
+                        sty: Some(Sty::Plain),
+                        scr: None,
+                    },
+                    MathVariant::Italic => Style {
+                        sty: Some(Sty::Italic),
+                        scr: None,
+                    },
+                    MathVariant::Bold => Style {
+                        sty: Some(Sty::Bold),
+                        scr: None,
+                    },
+                    MathVariant::Calligraphic => script("script"),
+                    MathVariant::Fraktur => script("fraktur"),
+                    MathVariant::DoubleStruck => script("double-struck"),
+                    MathVariant::SansSerif => script("sans-serif"),
+                    MathVariant::Monospace => script("monospace"),
+                };
+                self.row(styled.body.nodes(), false);
+                self.style = saved;
+            }
+            Node::Boxed(boxed) => {
+                self.flush();
+                self.w.start("m:borderBox", &[]);
+                self.arg("m:e", boxed.body.nodes(), false);
+                self.w.end("m:borderBox");
+            }
+            Node::Cancel(cancel) => {
+                self.flush();
+                self.w.start("m:borderBox", &[]);
+                self.w.start("m:borderBoxPr", &[]);
+                for side in ["m:hideTop", "m:hideBot", "m:hideLeft", "m:hideRight"] {
+                    self.w.empty(side, &[("m:val", "1")]);
+                }
+                if matches!(cancel.stroke, CancelStroke::Up | CancelStroke::Cross) {
+                    self.w.empty("m:strikeBLTR", &[("m:val", "1")]);
+                }
+                if matches!(cancel.stroke, CancelStroke::Down | CancelStroke::Cross) {
+                    self.w.empty("m:strikeTLBR", &[("m:val", "1")]);
+                }
+                self.w.end("m:borderBoxPr");
+                self.arg("m:e", cancel.body.nodes(), false);
+                self.w.end("m:borderBox");
+            }
+            Node::Phantom(phantom) => {
+                self.flush();
+                self.w.start("m:phant", &[]);
+                self.w.start("m:phantPr", &[]);
+                self.w.empty("m:show", &[("m:val", "0")]);
+                match (phantom.width, phantom.height) {
+                    // Its height only.
+                    (false, true) => self.w.empty("m:zeroWid", &[("m:val", "1")]),
+                    // Its width only.
+                    (true, false) => {
+                        self.w.empty("m:zeroAsc", &[("m:val", "1")]);
+                        self.w.empty("m:zeroDesc", &[("m:val", "1")]);
+                    }
+                    _ => {}
+                }
+                self.w.end("m:phantPr");
+                self.arg("m:e", phantom.body.nodes(), false);
+                self.w.end("m:phant");
+            }
+            Node::Limits(limits) => self.row(limits.body.nodes(), false),
+            Node::Quantity(quantity) => {
+                let row = quantity.lower(&self.number);
+                self.row(row.nodes(), false);
+            }
+            Node::Script(script) => self.row(script.body.nodes(), align),
+        }
+    }
+
+    /// An atom: a run of text, joined to the run before where their
+    /// properties are alike.
+    fn atom(&mut self, text: &str, kind: Kind) {
+        if text.is_empty() {
+            return;
+        }
+        let props = match kind {
+            Kind::Text => RunProps {
+                sty: None,
+                scr: None,
+                nor: true,
+                letter: false,
+            },
+            _ => RunProps {
+                sty: self.style.sty.or(match kind {
+                    Kind::Upright => Some(Sty::Plain),
+                    _ => None,
+                }),
+                scr: self.style.scr,
+                nor: false,
+                letter: kind == Kind::Letter,
+            },
+        };
+        match &mut self.pending {
+            Some((pending, buffer)) if *pending == props => {
+                buffer.push_str(text);
+            }
+            _ => {
+                self.flush();
+                self.pending = Some((props, text.to_owned()));
+            }
+        }
+    }
+
+    /// Writes the pending run.
+    fn flush(&mut self) {
+        let Some((props, text)) = self.pending.take() else {
+            return;
+        };
+        self.w.start("m:r", &[]);
+        if props.nor || props.sty.is_some() || props.scr.is_some() {
+            self.w.start("m:rPr", &[]);
+            if props.nor {
+                self.w.empty("m:nor", &[]);
+            } else {
+                if let Some(scr) = props.scr {
+                    self.w.empty("m:scr", &[("m:val", scr)]);
+                }
+                if let Some(sty) = props.sty {
+                    self.w.empty("m:sty", &[("m:val", sty.val())]);
+                }
+            }
+            self.w.end("m:rPr");
+        }
+        let look = match props.sty {
+            Some(Sty::Plain) => RunLook::default(),
+            Some(Sty::Bold) => RunLook {
+                italic: false,
+                bold: true,
+            },
+            Some(Sty::Italic) => RunLook {
+                italic: true,
+                bold: false,
+            },
+            Some(Sty::BoldItalic) => RunLook {
+                italic: true,
+                bold: true,
+            },
+            None => RunLook {
+                italic: props.letter && !props.nor && props.scr.is_none(),
+                bold: false,
+            },
+        };
+        (self.props)(self.w, look);
+        self.w
+            .text_element("m:t", &[("xml:space", "preserve")], &text);
+        self.w.end("m:r");
+        self.text.push_str(&text);
+    }
+
+    /// A base with attachments: limits below and above it where layout
+    /// sets them so, else scripts, after pre-scripts.
+    fn attach(&mut self, attach: &Attach) {
+        self.flush();
+        let pre = attach.pre_sub.is_some() || attach.pre_sup.is_some();
+        if pre {
+            self.w.start("m:sPre", &[]);
+            self.opt("m:sub", attach.pre_sub.as_ref());
+            self.opt("m:sup", attach.pre_sup.as_ref());
+            self.w.start("m:e", &[]);
+        }
+        let limits = match attach.base.nodes() {
+            [Node::Operator(op)] => op.limits && self.display,
+            [Node::Symbol(atom)] => atom.class == MathClass::Relation,
+            [Node::Limits(_)] => true,
+            _ => false,
+        };
+        // Primes, then the superscript, as one superscript.
+        let mut sup: Vec<Node> = Vec::new();
+        if attach.primes > 0 {
+            let primes = "′".repeat(usize::from(attach.primes));
+            sup.push(Node::symbol_text(primes.into(), attach.span));
+        }
+        if let Some(row) = &attach.sup {
+            sup.extend(row.nodes().iter().cloned());
+        }
+        let sub = attach.sub.as_ref().map(|row| row.nodes());
+        let sup = (attach.sup.is_some() || attach.primes > 0).then_some(&sup[..]);
+        if limits {
+            let base = match attach.base.nodes() {
+                [Node::Limits(limits)] => limits.body.nodes(),
+                nodes => nodes,
+            };
+            if sup.is_some() {
+                self.w.start("m:limUpp", &[]);
+                self.w.start("m:e", &[]);
+            }
+            match sub {
+                Some(sub) => {
+                    self.w.start("m:limLow", &[]);
+                    self.arg("m:e", base, false);
+                    self.arg("m:lim", sub, false);
+                    self.w.end("m:limLow");
+                }
+                None => {
+                    self.row(base, false);
+                    self.flush();
+                }
+            }
+            if let Some(sup) = sup {
+                self.w.end("m:e");
+                self.arg("m:lim", sup, false);
+                self.w.end("m:limUpp");
+            }
+        } else {
+            let name = match (sub.is_some(), sup.is_some()) {
+                (true, true) => Some("m:sSubSup"),
+                (true, false) => Some("m:sSub"),
+                (false, true) => Some("m:sSup"),
+                (false, false) => None,
+            };
+            match name {
+                Some(name) => {
+                    self.w.start(name, &[]);
+                    self.arg("m:e", attach.base.nodes(), false);
+                    if let Some(sub) = sub {
+                        self.arg("m:sub", sub, false);
+                    }
+                    if let Some(sup) = sup {
+                        self.arg("m:sup", sup, false);
+                    }
+                    self.w.end(name);
+                }
+                None => {
+                    self.row(attach.base.nodes(), false);
+                    self.flush();
+                }
+            }
+        }
+        if pre {
+            self.w.end("m:e");
+            self.w.end("m:sPre");
+        }
+    }
+
+    /// An n-ary operator with its limits and the operand after it.
+    fn nary(&mut self, nary: &folio_math::Nary, operand: &[Node]) {
+        self.flush();
+        let integral = matches!(nary.op, '\u{222B}'..='\u{2233}' | '\u{2A0B}'..='\u{2A1C}');
+        let below = self.display && !integral;
+        let mut op = [0; 4];
+        self.w.start("m:nary", &[]);
+        self.w.start("m:naryPr", &[]);
+        self.w
+            .empty("m:chr", &[("m:val", nary.op.encode_utf8(&mut op))]);
+        self.w.empty(
+            "m:limLoc",
+            &[("m:val", if below { "undOvr" } else { "subSup" })],
+        );
+        if nary.sub.is_none() {
+            self.w.empty("m:subHide", &[("m:val", "1")]);
+        }
+        if nary.sup.is_none() {
+            self.w.empty("m:supHide", &[("m:val", "1")]);
+        }
+        self.w.end("m:naryPr");
+        self.opt("m:sub", nary.sub.as_ref());
+        self.opt("m:sup", nary.sup.as_ref());
+        self.arg("m:e", operand, false);
+        self.w.end("m:nary");
+    }
+
+    /// A function: an operator, or an operator with scripts or limits, and
+    /// its operand.
+    fn func(&mut self, name: &Node, operand: &[Node]) {
+        self.flush();
+        self.w.start("m:func", &[]);
+        self.w.start("m:fName", &[]);
+        self.node(name, false);
+        self.flush();
+        self.w.end("m:fName");
+        self.arg("m:e", operand, false);
+        self.w.end("m:func");
+    }
+
+    /// An `m:d` of delimiters, written by `body`.
+    fn delimited(
+        &mut self,
+        open: Option<char>,
+        close: Option<char>,
+        sep: Option<&str>,
+        body: impl FnOnce(&mut Self),
+    ) {
+        self.flush();
+        self.w.start("m:d", &[]);
+        let (open, close) = (
+            open.map(String::from).unwrap_or_default(),
+            close.map(String::from).unwrap_or_default(),
+        );
+        if open != "(" || close != ")" || sep.is_some() {
+            self.w.start("m:dPr", &[]);
+            self.w.empty("m:begChr", &[("m:val", &open)]);
+            if let Some(sep) = sep {
+                self.w.empty("m:sepChr", &[("m:val", sep)]);
+            }
+            self.w.empty("m:endChr", &[("m:val", &close)]);
+            self.w.end("m:dPr");
+        }
+        body(self);
+        self.flush();
+        self.w.end("m:d");
+    }
+
+    /// An `m:m`, its rows as long as its longest, its columns aligned.
+    fn matrix(&mut self, rows: &[Vec<Row>], align: &[ColumnAlign]) {
+        self.flush();
+        let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+        if columns == 0 {
+            return;
+        }
+        self.w.start("m:m", &[]);
+        self.w.start("m:mPr", &[]);
+        self.w.start("m:mcs", &[]);
+        let jc = |c: usize| match align.get(c).copied().unwrap_or_default() {
+            ColumnAlign::Left => "left",
+            ColumnAlign::Center => "center",
+            ColumnAlign::Right => "right",
+        };
+        let mut c = 0;
+        while c < columns {
+            let mut count = 1;
+            while c + count < columns && jc(c + count) == jc(c) {
+                count += 1;
+            }
+            self.w.start("m:mc", &[]);
+            self.w.start("m:mcPr", &[]);
+            self.w.empty("m:count", &[("m:val", &count.to_string())]);
+            self.w.empty("m:mcJc", &[("m:val", jc(c))]);
+            self.w.end("m:mcPr");
+            self.w.end("m:mc");
+            c += count;
+        }
+        self.w.end("m:mcs");
+        self.w.end("m:mPr");
+        for cells in rows {
+            self.w.start("m:mr", &[]);
+            for c in 0..columns {
+                match cells.get(c) {
+                    Some(cell) => self.arg("m:e", cell.nodes(), false),
+                    None => self.arg("m:e", &[], false),
+                }
+            }
+            self.w.end("m:mr");
+        }
+        self.w.end("m:m");
+    }
+
+    /// An accent over a base.
+    fn accent(&mut self, accent: char, base: &Row) {
+        self.flush();
+        let mut buf = [0; 4];
+        self.w.start("m:acc", &[]);
+        self.w.start("m:accPr", &[]);
+        self.w
+            .empty("m:chr", &[("m:val", accent.encode_utf8(&mut buf))]);
+        self.w.end("m:accPr");
+        self.arg("m:e", base.nodes(), false);
+        self.w.end("m:acc");
+    }
+
+    /// A line or a brace over or under a body, with its annotation as a
+    /// limit.
+    fn decoration(&mut self, decoration: &folio_math::Decoration) {
+        self.flush();
+        let over = decoration.kind.is_over();
+        let limit = if over { "m:limUpp" } else { "m:limLow" };
+        if decoration.annotation.is_some() {
+            self.w.start(limit, &[]);
+            self.w.start("m:e", &[]);
+        }
+        let pos = if over { "top" } else { "bot" };
+        match decoration.kind {
+            DecorationKind::Overline | DecorationKind::Underline => {
+                self.w.start("m:bar", &[]);
+                self.w.start("m:barPr", &[]);
+                self.w.empty("m:pos", &[("m:val", pos)]);
+                self.w.end("m:barPr");
+                self.arg("m:e", decoration.body.nodes(), false);
+                self.w.end("m:bar");
+            }
+            kind => {
+                let chr = match kind {
+                    DecorationKind::Overbrace => "⏞",
+                    DecorationKind::Underbrace => "⏟",
+                    DecorationKind::Overbracket => "⎴",
+                    _ => "⎵",
+                };
+                self.w.start("m:groupChr", &[]);
+                self.w.start("m:groupChrPr", &[]);
+                self.w.empty("m:chr", &[("m:val", chr)]);
+                self.w.empty("m:pos", &[("m:val", pos)]);
+                self.w
+                    .empty("m:vertJc", &[("m:val", if over { "bot" } else { "top" })]);
+                self.w.end("m:groupChrPr");
+                self.arg("m:e", decoration.body.nodes(), false);
+                self.w.end("m:groupChr");
+            }
+        }
+        if let Some(annotation) = &decoration.annotation {
+            self.w.end("m:e");
+            self.arg("m:lim", annotation.nodes(), false);
+            self.w.end(limit);
+        }
+    }
+}
+
+/// What kind of atom a run holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// A variable's letter, italic by default.
+    Letter,
+    /// A number or a symbol, as the math sets it.
+    Plain,
+    /// Upright: an operator's name, the differential, a unit.
+    Upright,
+    /// Quoted text, as normal text.
+    Text,
+}
+
+fn script(scr: &'static str) -> Style {
+    Style {
+        sty: Some(Sty::Plain),
+        scr: Some(scr),
+    }
+}
+
+/// The nodes with each number a script placed as the nodes it is.
+fn flat(nodes: &[Node]) -> Vec<Node> {
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        match node {
+            Node::Script(script) => out.extend(flat(script.body.nodes())),
+            node => out.push(node.clone()),
+        }
+    }
+    out
+}
+
+/// Whether a node names a function: an operator, alone or with scripts
+/// or limits.
+fn function_name(node: &Node) -> bool {
+    match node {
+        Node::Operator(_) => true,
+        Node::Attach(attach) => {
+            attach.pre_sub.is_none()
+                && attach.pre_sup.is_none()
+                && matches!(attach.base.nodes(), [Node::Operator(_)])
+        }
+        _ => false,
+    }
+}
+
+/// Whether a node can be an operand: anything but an operator, a
+/// relation, punctuation, a closing delimiter or an alignment point.
+fn is_operand(node: &Node) -> bool {
+    match node {
+        Node::Symbol(atom) | Node::Middle(atom) => {
+            !atom.text.chars().all(char::is_whitespace)
+                && !matches!(
+                    atom.class,
+                    MathClass::Binary
+                        | MathClass::Relation
+                        | MathClass::Punctuation
+                        | MathClass::Closing
+                        | MathClass::Vary
+                        | MathClass::Large
+                        | MathClass::Space
+                        | MathClass::Fence
+                )
+        }
+        Node::AlignPoint(_) | Node::Nary(_) => false,
+        // A comma between numbers that is no decimal marker.
+        Node::Number(atom) => atom.text != ",",
+        _ => true,
+    }
+}
+
+/// Where the operand that starts at `i` ends: after the one node it is,
+/// or after the closing delimiter that matches an opening one; `i` where
+/// no operand starts there.
+fn operand(nodes: &[Node], i: usize) -> usize {
+    let Some(node) = nodes.get(i) else {
+        return i;
+    };
+    if let Node::Symbol(atom) = node
+        && atom.class == MathClass::Opening
+    {
+        let mut depth = 0usize;
+        for (j, node) in nodes.iter().enumerate().skip(i) {
+            if let Node::Symbol(atom) = node {
+                match atom.class {
+                    MathClass::Opening => depth += 1,
+                    MathClass::Closing => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            return j + 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        return nodes.len();
+    }
+    if is_operand(node) { i + 1 } else { i }
+}
+
+/// Where the operands that start at `i` end: the term an n-ary operator
+/// acts on, up to the next operator, relation or punctuation.
+fn operand_run(nodes: &[Node], i: usize) -> usize {
+    let mut end = i;
+    loop {
+        let next = operand(nodes, end);
+        if next == end {
+            return end;
+        }
+        end = next;
+    }
+}

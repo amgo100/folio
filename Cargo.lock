@@ -845,7 +845,9 @@ version = "0.0.0"
 dependencies = [
  "flate2",
  "folio",
+ "folio-math",
  "folio-render",
+ "folio-syntax",
  "folio-testkit",
  "png",
  "quick-xml 0.42.0",
