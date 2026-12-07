@@ -133,18 +133,40 @@ pub fn write(
     write_numbered(w, math, &[], props)
 }
 
+/// A line's equation number in a numbered equation array
+/// ([`write_numbered`]): its text, and the bookmark around it, if any:
+/// its id, unique in the document, and its name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LineNumber {
+    /// The number as Folio shows it (`(2)`).
+    pub text: String,
+    /// The bookmark that a reference to the line names.
+    pub bookmark: Option<(u32, String)>,
+}
+
+impl LineNumber {
+    /// A number without a bookmark.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            bookmark: None,
+        }
+    }
+}
+
 /// Writes a formula as OMML as [`write`](write()) does, and where it is a
 /// whole display in a paragraph of its own with an equation number for
 /// any of its lines in `numbers` (by line), the lines as one `m:eqArr`
 /// that keeps their alignment points, each number in its line's row
 /// after a `#` (`m:maxDist` on), which Word sets flush right at the
 /// margin (#1025). The number is normal text (`m:nor`), not a `SEQ`
-/// field: Office Math holds no complex field. `numbers` is read only for
+/// field: Office Math holds no complex field; a bookmark the number has
+/// stands around it in the row. `numbers` is read only for
 /// a whole formula (no `line`) in a paragraph of its own.
 pub fn write_numbered(
     w: &mut XmlWriter,
     math: &Math,
-    numbers: &[Option<String>],
+    numbers: &[Option<LineNumber>],
     props: &dyn Fn(&mut XmlWriter, RunLook),
 ) -> Option<String> {
     if !fits(&math.formula) {
@@ -281,7 +303,7 @@ impl Writer<'_, '_> {
         &mut self,
         rows: impl Iterator<Item = &'r Row>,
         align: bool,
-        numbers: &[Option<String>],
+        numbers: &[Option<LineNumber>],
     ) {
         self.flush();
         self.w.start("m:eqArr", &[]);
@@ -293,7 +315,7 @@ impl Writer<'_, '_> {
             self.w.end("m:eqArrPr");
         }
         for (i, row) in rows.enumerate() {
-            match numbers.get(i).and_then(Option::as_deref) {
+            match numbers.get(i).and_then(Option::as_ref) {
                 Some(number) => {
                     self.w.start("m:e", &[]);
                     self.row(row.nodes(), align);
@@ -303,8 +325,19 @@ impl Writer<'_, '_> {
                     self.flush();
                     self.atom("#", Kind::Plain);
                     self.flush();
-                    self.atom(number, Kind::Text);
+                    // Its bookmark around it: OMML holds bookmarks among
+                    // its runs (#1040).
+                    if let Some((id, name)) = &number.bookmark {
+                        self.w.empty(
+                            "w:bookmarkStart",
+                            &[("w:id", &id.to_string()), ("w:name", name)],
+                        );
+                    }
+                    self.atom(&number.text, Kind::Text);
                     self.flush();
+                    if let Some((id, _)) = &number.bookmark {
+                        self.w.empty("w:bookmarkEnd", &[("w:id", &id.to_string())]);
+                    }
                     self.w.end("m:e");
                 }
                 None => self.arg("m:e", row.nodes(), align),
