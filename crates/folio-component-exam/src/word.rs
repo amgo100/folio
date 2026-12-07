@@ -26,3 +26,30 @@ use crate::elements::{ANSWER, MARK, MARKSCHEME_NOTE, PART, QUESTION};
 pub fn mapped(element: &str) -> bool {
     matches!(element, QUESTION | PART | ANSWER | MARK | MARKSCHEME_NOTE)
 }
+
+#[cfg(test)]
+mod tests {
+    use folio_component::{Component, Target};
+
+    use crate::Exam;
+
+    #[test]
+    fn every_element_and_the_total_are_mapped_to_word_and_powerpoint() {
+        let declarations = Exam::new().declarations();
+        for element in &declarations.elements {
+            let mapping = declarations
+                .mappings
+                .iter()
+                .find(|m| m.element == element.name)
+                .unwrap_or_else(|| panic!("no mapping of {}", element.name));
+            assert!(mapping.targets.contains(&Target::Docx), "{}", element.name);
+            assert!(mapping.targets.contains(&Target::Pptx), "{}", element.name);
+        }
+        let total = declarations
+            .mappings
+            .iter()
+            .find(|m| m.element.as_str() == crate::marks::TOTAL_MARKS)
+            .unwrap();
+        assert_eq!(total.targets.as_slice(), [Target::Pptx, Target::Docx]);
+    }
+}

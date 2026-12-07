@@ -83,14 +83,14 @@ fn its_declarations_and_calls_are_deterministic() {
 }
 
 /// Every element in content, every template chosen and the default
-/// stylesheet in both variants, on PDF and on a target the component does
-/// not map: no diagnostics, and no failure.
+/// stylesheet in both variants, on PDF and on Word, which the component
+/// maps itself: no diagnostics, and no failure.
 #[test]
 fn its_stylesheet_and_templates_load_without_errors() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     styles = [\"styles/main.fsty\"]\n\n\
                     [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
-                    [variants.markscheme]\ntargets = [\"pdf\"]\n";
+                    [variants.markscheme]\ntargets = [\"pdf\", \"docx\"]\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -117,8 +117,16 @@ fn its_stylesheet_and_templates_load_without_errors() {
         );
         assert!(compiled.output.is_some(), "{variant}");
     }
-    // DOCX: the component's elements fall back to the generic export, with
-    // warnings, not errors.
-    let compiled = folio::compile(&world, Target::Docx, Some(&name("exam"))).unwrap();
-    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    // DOCX: the component maps its elements to Word itself (SPEC §13.1),
+    // so every variant builds without a diagnostic, the mark scheme's
+    // table included.
+    for variant in ["exam", "markscheme"] {
+        let compiled = folio::compile(&world, Target::Docx, Some(&name(variant))).unwrap();
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{variant}: {:?}",
+            compiled.diagnostics
+        );
+        assert!(compiled.output.is_some(), "{variant}");
+    }
 }
