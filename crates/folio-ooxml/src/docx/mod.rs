@@ -40,7 +40,7 @@ pub mod templates;
 
 pub use body::{Block, Inline, Paragraph, Run};
 pub use dotx::{DocxTemplate, Dotx, DotxError, read_dotx};
-pub use fields::Field;
+pub use fields::{Field, Mark};
 pub use numbering::{
     AbstractList, Instance, Level, NumFormat, NumRef, Numbering, Suffix, paragraphs_mut,
 };
@@ -225,7 +225,11 @@ impl Docx {
         let settings = pkg.add_part(
             "/word/settings.xml",
             content_type::DOCX_SETTINGS,
-            settings(self.mirrored, self.even_and_odd),
+            settings(
+                self.mirrored,
+                self.even_and_odd,
+                fields::need_update(&self.body),
+            ),
         )?;
         pkg.relate(document, rel_type::SETTINGS, settings);
         let theme_xml = match template {
@@ -401,19 +405,26 @@ impl Docx {
 }
 
 /// `settings.xml`: mirrored margins and even headers where the document
-/// has them, and Word 2013 and later compatibility, as the fixtures of
+/// has them, `w:updateFields` where it has fields of references or
+/// contents ([`fields::need_update`]), and Word 2013 and later compatibility, as the fixtures of
 /// `tests/office` write it.
-fn settings(mirrored: bool, even_and_odd: bool) -> Vec<u8> {
+fn settings(mirrored: bool, even_and_odd: bool, update_fields: bool) -> Vec<u8> {
     let mut w = XmlWriter::new();
     w.start("w:settings", &[("xmlns:w", ns::WORDML)]);
     if mirrored {
         w.empty("w:mirrorMargins", &[]);
     }
+
     w.empty("w:defaultTabStop", &[("w:val", "720")]);
     if even_and_odd {
         w.empty("w:evenAndOddHeaders", &[]);
     }
     w.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
+    // Word offers to update the fields of references and contents
+    // (SPEC §11.2, #108); the schema puts it before `w:compat`.
+    if update_fields {
+        w.empty("w:updateFields", &[("w:val", "true")]);
+    }
     w.start("w:compat", &[]);
     w.empty(
         "w:compatSetting",

@@ -1,0 +1,179 @@
+//! Cross-references and contents in DOCX builds (SPEC §11.2, #108):
+//! labels are bookmarks, references `REF` and `PAGEREF` fields to them,
+//! `#outline` and `#list-of` `TOC` fields, each field caching Folio's
+//! text and page numbers, and the document asks Word to update them.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                        lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                        [variants.exam]\ntargets = [\"docx\"]\n\n\
+                        [variants.markscheme]\ntargets = [\"docx\"]\n\n\
+                        [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                        shared-counters = [\"heading\", \"figure\"]\n";
+
+const STYLES: &str = "heading { numbering: \"1\"; }\n\
+                      figure { numbering: \"1\"; placement: here; }\n\
+                      .scheme { display: none; }\n\
+                      @variant markscheme { .scheme { display: auto; } }\n";
+
+fn world(text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("styles/main.fsty", STYLES).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// The document, settings and styles parts of a variant's file.
+struct Parts {
+    document: String,
+    settings: String,
+    styles: String,
+}
+
+fn compile(world: &World, variant: &str) -> Parts {
+    let variant = Name::new(variant).unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut read = |name: &str| {
+        let Ok(mut file) = archive.by_name(name) else {
+            return String::new();
+        };
+        let mut text = String::new();
+        file.read_to_string(&mut text).unwrap();
+        text
+    };
+    Parts {
+        document: read("word/document.xml"),
+        settings: read("word/settings.xml"),
+        styles: read("word/styles.xml"),
+    }
+}
+
+/// The instructions of the document's fields, in order.
+fn instructions(document: &str) -> Vec<String> {
+    document
+        .split("<w:instrText xml:space=\"preserve\">")
+        .skip(1)
+        .map(|rest| {
+            rest[..rest.find("</w:instrText>").unwrap()]
+                .trim()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// The text of the document's runs, joined, with the field instructions
+/// left out.
+fn text(document: &str) -> String {
+    document
+        .split("<w:t xml:space=\"preserve\">")
+        .skip(1)
+        .map(|rest| &rest[..rest.find("</w:t>").unwrap()])
+        .collect()
+}
+
+const PAPER: &str = "#outline(heading)\n\n\
+                     #list-of(figure)\n\n\
+                     = Forces <sec:forces>\n\n\
+                     See @fig:cart, in @sec:forces, on #ref(<fig:cart>, form: \"page\").\n\n\
+                     #figure(caption: [A cart.])[A cart on a slope.] <fig:cart>\n\n\
+                     = Energy\n\n\
+                     #figure(class: \"scheme\", caption: [The answer.])[Kinetic energy.] <fig:answer>\n\n\
+                     Text.\n";
+
+#[test]
+fn references_are_fields_to_bookmarks() {
+    let world = world(PAPER);
+    let parts = compile(&world, "markscheme");
+    let fields = instructions(&parts.document);
+    // A figure's number: its caption's `SEQ` field, in a bookmark named
+    // for its label.
+    assert!(
+        fields.contains(&r"REF fig_cart \h \* MERGEFORMAT".to_owned()),
+        "{fields:?}"
+    );
+    let bookmark = parts.document.find(r#"w:name="fig_cart""#).unwrap();
+    let seq = parts.document[bookmark..].find("SEQ Figure").unwrap();
+    let end = parts.document[bookmark..].find("<w:bookmarkEnd").unwrap();
+    assert!(seq < end, "the bookmark holds the caption's number");
+    // A heading's number: its list item's label.
+    assert!(
+        fields.contains(&r"REF sec_forces \n \h \* MERGEFORMAT".to_owned()),
+        "{fields:?}"
+    );
+    // A page reference's number.
+    assert!(
+        fields.contains(&r"PAGEREF fig_cart \h \* MERGEFORMAT".to_owned()),
+        "{fields:?}"
+    );
+    // The cached results are Folio's text.
+    assert!(
+        text(&parts.document).contains("See Figure\u{a0}1, in Section\u{a0}1, on page\u{a0}1."),
+        "{}",
+        text(&parts.document)
+    );
+    // Word offers to update them.
+    assert!(
+        parts.settings.contains(r#"<w:updateFields w:val="true"/>"#),
+        "{}",
+        parts.settings
+    );
+}
+
+#[test]
+fn contents_are_toc_fields() {
+    let world = world(PAPER);
+    let parts = compile(&world, "markscheme");
+    let fields = instructions(&parts.document);
+    assert!(
+        fields.contains(&r#"TOC \o "1-1" \u \h \z \p ", ""#.replace('"', "&quot;")),
+        "{fields:?}"
+    );
+    assert!(
+        fields.contains(&r#"TOC \c "Figure" \h \z \p ", ""#.replace('"', "&quot;")),
+        "{fields:?}"
+    );
+    // Each entry links to its target, its page a `PAGEREF` field.
+    assert!(
+        fields.contains(&r#"HYPERLINK \l "_Toc1""#.replace('"', "&quot;")),
+        "{fields:?}"
+    );
+    assert!(fields.contains(&r"PAGEREF _Toc1 \h \* MERGEFORMAT".to_owned()));
+    // In Word's styles for them, which the document defines.
+    assert!(parts.document.contains(r#"<w:pStyle w:val="TOC1"/>"#));
+    assert!(
+        parts
+            .document
+            .contains(r#"<w:pStyle w:val="TableofFigures"/>"#)
+    );
+    assert!(parts.styles.contains(r#"w:styleId="TOC1""#));
+    assert!(parts.styles.contains(r#"w:styleId="TableofFigures""#));
+    // The cached entries are Folio's (D-65-1).
+    let shown = text(&parts.document);
+    assert!(shown.contains("1\u{a0}Forces, 1"), "{shown}");
+    assert!(shown.contains("Figure\u{a0}2: The answer, 1"), "{shown}");
+}
+
+#[test]
+fn what_a_variant_hides_names_no_bookmark() {
+    let world = world(PAPER);
+    let parts = compile(&world, "exam");
+    assert!(!parts.document.contains("fig_answer"), "{}", parts.document);
+    assert!(parts.document.contains(r#"w:name="fig_cart""#));
+}
+
+#[test]
+fn a_document_without_references_updates_no_fields() {
+    let world = world("= Forces\n\n#figure(caption: [A cart.])[A cart.]\n");
+    let parts = compile(&world, "markscheme");
+    assert!(
+        !parts.settings.contains("updateFields"),
+        "{}",
+        parts.settings
+    );
+    assert!(!parts.document.contains("bookmarkStart"));
+}

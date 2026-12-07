@@ -481,6 +481,12 @@ pub enum BuiltinStyle {
     Heading(u8),
     /// The text of a footnote (`FootnoteText`).
     FootnoteText,
+    /// An entry of a table of contents of a level from 1 to 9 (`TOC1` …
+    /// `TOC9`), which a `TOC` field's entries take (SPEC §11.2).
+    Toc(u8),
+    /// An entry of a table of figures (`TableofFigures`), which the
+    /// entries of a `TOC \c` field take.
+    TableOfFigures,
 }
 
 impl BuiltinStyle {
@@ -491,6 +497,8 @@ impl BuiltinStyle {
             Self::Title => "Title".into(),
             Self::Heading(level) => format!("Heading{}", level.clamp(1, 9)),
             Self::FootnoteText => "FootnoteText".into(),
+            Self::Toc(level) => format!("TOC{}", level.clamp(1, 9)),
+            Self::TableOfFigures => "TableofFigures".into(),
         }
     }
 
@@ -502,6 +510,8 @@ impl BuiltinStyle {
             Self::Title => "Title".into(),
             Self::Heading(level) => format!("heading {}", level.clamp(1, 9)),
             Self::FootnoteText => "footnote text".into(),
+            Self::Toc(level) => format!("toc {}", level.clamp(1, 9)),
+            Self::TableOfFigures => "table of figures".into(),
         }
     }
 
@@ -513,6 +523,8 @@ impl BuiltinStyle {
             Self::Title => "Title".into(),
             Self::Heading(level) => format!("Heading {}", level.clamp(1, 9)),
             Self::FootnoteText => "Footnote Text".into(),
+            Self::Toc(level) => format!("TOC {}", level.clamp(1, 9)),
+            Self::TableOfFigures => "Table of Figures".into(),
         }
     }
 
@@ -522,9 +534,14 @@ impl BuiltinStyle {
             "Normal" => Some(Self::Normal),
             "Title" => Some(Self::Title),
             "FootnoteText" => Some(Self::FootnoteText),
+            "TableofFigures" => Some(Self::TableOfFigures),
             _ => {
-                let level: u8 = id.strip_prefix("Heading")?.parse().ok()?;
-                (1..=9).contains(&level).then_some(Self::Heading(level))
+                let (make, level): (fn(u8) -> Self, &str) = match id.strip_prefix("Heading") {
+                    Some(level) => (Self::Heading, level),
+                    None => (Self::Toc, id.strip_prefix("TOC")?),
+                };
+                let level: u8 = level.parse().ok()?;
+                (1..=9).contains(&level).then(|| make(level))
             }
         }
     }
@@ -551,6 +568,16 @@ impl BuiltinStyle {
                 style.paragraph.outline_level = Some(level - 1);
             }
             Self::FootnoteText => style.run.size = Some(20),
+            // Word's own: each level indented 11pt more than the one
+            // above, 5pt after each entry.
+            Self::Toc(level) => {
+                let level = level.clamp(1, 9);
+                style.paragraph.space_after = Some(100);
+                if level > 1 {
+                    style.paragraph.indent_start = Some(220 * i32::from(level - 1));
+                }
+            }
+            Self::TableOfFigures => style.paragraph.space_after = Some(0),
         }
         style
     }

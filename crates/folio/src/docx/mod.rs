@@ -7,7 +7,7 @@
 //!   in the style its nearest block with an export name gives ([`styles`]),
 //!   its runs in the character styles of their inline elements with export
 //!   names, carrying only what they say beyond those styles. Generated
-//!   text, such as numbers, markers and references, is the text stage's.
+//!   text, such as numbers and markers, is the text stage's.
 //! - **Styles and theme** ([`styles`]): `docDefaults` from the document's
 //!   text, the style mapping of §11.2 (a main style per export name and a
 //!   style based on it for each other computed style its paragraphs have;
@@ -35,10 +35,14 @@
 //!   render templates place as items of Word lists, with a list instance
 //!   at each gap a numbering group leaves; figure numbers as `SEQ`
 //!   fields ([`fields`]).
+//! - **References and contents** ([`fields`]): labels as bookmarks,
+//!   references as `REF`, `PAGEREF` and `HYPERLINK` fields to them, and
+//!   outlines and figure lists as `TOC` fields, each caching Folio's text
+//!   and page numbers.
 //!
 //! What later parts of M5 map is written in a simple form that opens in
-//! Word, with a warning: references as their text ([`fields`], #108),
-//! footnotes after the paragraph of their anchor ([`notes`], #110).
+//! Word, with a warning: footnotes after the paragraph of their anchor
+//! ([`notes`], #110).
 //! - **Render templates** ([`templates`]): an element shown with one by
 //!   its template's Office class (SPEC §5.3): its text in its style, a
 //!   one-cell table for a header and a body, tables for grids, and a
@@ -192,8 +196,10 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         tables: tables::Tables::default(),
         templates: templates::State::default(),
         numbers: numbering::State::default(),
+        fields: fields::State::new(folio_core::pipeline::resolution(db, build)),
     };
     cx.block(&collected.root);
+    fields::finish(&mut cx);
 
     let made = sections::make(&mut cx, styled);
     let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
@@ -541,6 +547,8 @@ struct Cx<'a> {
     templates: templates::State,
     /// The lists and numbers written so far ([`numbering`]).
     numbers: numbering::State,
+    /// The bookmarks and the fields that name them ([`fields`]).
+    fields: fields::State,
 }
 
 impl Cx<'_> {

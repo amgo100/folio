@@ -568,6 +568,7 @@ fn write_boxed_paragraph(
                     field.provenance,
                 );
             }
+            Inline::Mark(mark) => super::fields::write_mark(w, mark),
             Inline::Picture(picture) => parts.inline_picture(w, picture)?,
             Inline::Anchored(_) => {}
         }

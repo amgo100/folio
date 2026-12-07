@@ -117,6 +117,10 @@ impl<'a> Cx<'a> {
             self.render.floats.open -= 1;
             return;
         }
+        // An outline or figure list as a `TOC` field (#108).
+        if own && super::fields::contents(self, block) {
+            return;
+        }
         // A render template's grids, rows and rules (SPEC §5.3).
         if !own && super::templates::part(self, block) {
             return;
@@ -460,9 +464,13 @@ impl<'a> Cx<'a> {
             exported: noted.is_some(),
             start: &start,
         };
-        let items = self.runs(&context, &mut format);
+        let mut items = self.runs(&context, &mut format);
         // A list item's paragraph is written, its label all it shows.
         let written = !items.is_empty() || start.numbered;
+        // References as fields, and the bookmarks they name (#108).
+        if written {
+            super::fields::paragraph(self, paragraph, &start, &mut items);
+        }
         // Only a paragraph that is written counts towards its styles.
         let style = match !written {
             false => self.note_paragraph(noted, mask),

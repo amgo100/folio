@@ -647,7 +647,7 @@ pub(crate) fn report_own(docx: &Docx, used: &[String], report: &mut ExportReport
             kind_of(style.kind),
             StyleOrigin::Folio,
             &style.id,
-            Some(base_of(style)),
+            base_of(style),
             own_properties(style),
         );
     }
@@ -662,7 +662,7 @@ pub(crate) fn report_own(docx: &Docx, used: &[String], report: &mut ExportReport
                 ReportStyleKind::Paragraph,
                 StyleOrigin::Folio,
                 &style.id,
-                Some(base_of(&style)),
+                base_of(&style),
                 own_properties(&style),
             );
         }
@@ -686,12 +686,15 @@ fn kind_of(kind: StyleKind) -> ReportStyleKind {
     }
 }
 
-/// The id of the style a document's style is based on.
-fn base_of(style: &ParagraphStyle) -> String {
+/// The id of the style a document's style is based on, as the file
+/// writes it ([`super::styles::write_style`]): `Normal`, which is based on
+/// no style, has none (#1011).
+fn base_of(style: &ParagraphStyle) -> Option<String> {
     match (&style.based_on, style.kind) {
-        (Some(base), _) => base.clone(),
-        (None, StyleKind::Character) => "DefaultParagraphFont".into(),
-        (None, StyleKind::Paragraph) => "Normal".into(),
+        (Some(base), _) => Some(base.clone()),
+        (None, StyleKind::Character) => Some("DefaultParagraphFont".into()),
+        (None, StyleKind::Paragraph) if style.id == "Normal" => None,
+        (None, StyleKind::Paragraph) => Some("Normal".into()),
     }
 }
 
@@ -841,7 +844,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             kind_of(style.kind),
             StyleOrigin::Folio,
             &style.id,
-            Some(base_of(style)),
+            base_of(style),
             own_properties(style),
         );
     }
@@ -958,7 +961,11 @@ fn remap_paragraph(paragraph: &mut Paragraph, placed: &Placed) {
         match inline {
             Inline::Run(run) => remap_run(&mut run.format),
             Inline::Field(field) => remap_run(&mut field.format),
-            Inline::Picture(_) => {}
+            Inline::Mark(
+                super::fields::Mark::FieldBegin { format, .. }
+                | super::fields::Mark::FieldEnd { format },
+            ) => remap_run(format),
+            Inline::Mark(_) | Inline::Picture(_) => {}
             Inline::Anchored(anchored) => {
                 if let super::drawing::Floated::TextBox(blocks) = &mut anchored.content {
                     remap_blocks(blocks, placed);
@@ -1920,6 +1927,18 @@ mod tests {
              <w:footerReference w:type=\"default\" r:id=\"rId5\"/>\
              <w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:titlePg/></w:sectPr>"
         );
+    }
+
+    #[test]
+    fn normal_is_based_on_no_style() {
+        // #1011: the report gives the base the file writes.
+        let normal = BuiltinStyle::Normal.style();
+        assert_eq!(base_of(&normal), None);
+        let heading = BuiltinStyle::Heading(1).style();
+        assert_eq!(base_of(&heading).as_deref(), Some("Normal"));
+        let mut own = BuiltinStyle::Heading(2).style();
+        own.based_on = Some("Heading1".into());
+        assert_eq!(base_of(&own).as_deref(), Some("Heading1"));
     }
 
     #[test]
