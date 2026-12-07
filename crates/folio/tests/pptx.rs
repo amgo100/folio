@@ -182,13 +182,23 @@ fn tables_and_formulas() {
         "== Results\n\nWe find $v = s / t$.\n\n#grid(column-tracks: (auto, 1fr))[\n  | A | B |\n  |---|---|\n  | 1 | 2 |\n]\n",
     );
     let (parts, messages) = compile(&world);
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("inline formulas as their reading")),
-        "{messages:?}"
-    );
+    assert!(messages.is_empty(), "{messages:?}");
     let slide = part(&parts, "ppt/slides/slide1.xml");
+    // The formula is Office Math in `a14:m`, in a shape that PowerPoint
+    // reads, and its reading in the same shape for applications that do
+    // not read `a14:m` (SPEC §8.3, §11.3).
+    let choice = slide.find(r#"<mc:Choice xmlns:a14="#).expect(slide);
+    let fallback = slide.find("<mc:Fallback>").expect(slide);
+    assert!(slide[choice..fallback].contains("<a14:m "), "{slide}");
+    assert!(slide[choice..fallback].contains("<m:oMath "), "{slide}");
+    assert!(slide[choice..fallback].contains("We find "), "{slide}");
+    assert!(!slide[fallback..].contains("<a14:m "), "{slide}");
+    assert!(slide[fallback..].contains("<a:t>v = s/t</a:t>"), "{slide}");
+    // Math runs carry their size and Cambria Math.
+    assert!(
+        slide.contains(r#"<a:latin typeface="Cambria Math"/>"#),
+        "{slide}"
+    );
     assert!(
         slide.contains(r#"<a:tblPr firstRow="1" bandRow="1">"#),
         "{slide}"
@@ -196,6 +206,37 @@ fn tables_and_formulas() {
     assert!(slide.contains("<a:gridCol "), "{slide}");
     assert!(slide.contains("<a:t>A</a:t>"), "{slide}");
     assert!(slide.contains("<a:t>2</a:t>"), "{slide}");
+}
+
+#[test]
+fn display_formulas_are_equations_with_their_picture_as_fallback() {
+    let world = world(
+        &format!("{MASTER}\nmath {{ numbering: \"(1)\"; }}\n"),
+        "== Motion\n\n$ s = u t + 1/2 a t^2 $\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let choice = slide.find(r#"<mc:Choice xmlns:a14="#).expect(slide);
+    let fallback = slide.find("<mc:Fallback>").expect(slide);
+    let end = slide.find("</mc:Fallback>").expect(slide);
+    // PowerPoint reads a text box of Office Math at the formula's box,
+    // centred by a tab and numbered at the end of the line.
+    let math = &slide[choice..fallback];
+    assert!(math.contains(r#"txBox="1""#), "{math}");
+    assert!(math.contains("<m:f><m:num>"), "{math}");
+    assert!(math.contains(r#"<a:tab pos="#), "{math}");
+    assert!(math.contains("<a:t>\t(1)</a:t>"), "{math}");
+    // Its runs carry their size, which PowerPoint does not take from the
+    // paragraph.
+    assert!(math.contains(r#"<a:rPr lang="en-GB" sz="#), "{math}");
+    // Elsewhere, the picture of it as Folio sets it, with its reading.
+    let picture = &slide[fallback..end];
+    assert!(picture.contains("<p:pic>"), "{picture}");
+    assert!(
+        picture.contains(r#"descr="s = u t + 1/2 a t^2""#),
+        "{picture}"
+    );
 }
 
 /// A component that maps `card` to PPTX itself: a strong heading, the
@@ -466,15 +507,12 @@ fn quantities_are_text() {
         "{notes}"
     );
 
-    // A formula that holds more than a quantity keeps its reading.
+    // A formula that holds more than a quantity is an equation, without
+    // a warning (SPEC §8.3).
     let formula = world(MASTER, "== Speed\n\nWe find $v = qty(3, \"m s^-1\")$.\n");
-    let (_, messages) = compile(&formula);
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("inline formulas as their reading")),
-        "{messages:?}"
-    );
+    let (parts, messages) = compile(&formula);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(part(&parts, "ppt/slides/slide1.xml").contains("<a14:m "));
 }
 
 /// Every character of a quantity's runs is one the run's font has, in
@@ -522,18 +560,23 @@ fn pauses_hide_the_rest_of_their_paragraph() {
          Intro #pause then #more\n\n  Next #pause#more\n\n  Last #pause$x^2$\n]\n",
     );
     let (parts, messages) = compile(&world);
-    assert!(
-        messages
-            .iter()
-            .all(|m| m.contains("inline formulas as their reading")),
-        "{messages:?}"
-    );
+    assert!(messages.is_empty(), "{messages:?}");
     let runs = |n: usize| -> Vec<(String, bool)> {
-        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+        // What PowerPoint shows: a shape's first branch.
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let shown: String = slide
+            .split("<mc:Fallback>")
+            .enumerate()
+            .map(|(i, piece)| match i {
+                0 => piece,
+                _ => piece.split("</mc:Fallback>").nth(1).unwrap_or(""),
+            })
+            .collect();
+        shown
             .split("<a:r>")
             .skip(1)
             .map(|r| {
-                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let hidden = r.split("<a:t>").next().unwrap().contains("<a:noFill/>");
                 let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
                 (text.trim().to_owned(), hidden)
             })
@@ -564,7 +607,10 @@ fn pauses_hide_the_rest_of_their_paragraph() {
         runs(3)
     );
     assert_eq!(hidden(4, "Last"), Some(false), "{:?}", runs(4));
-    assert_eq!(hidden(4, "x^2"), Some(true), "{:?}", runs(4));
+    // The formula's runs are hidden, its space kept.
+    let slide = part(&parts, "ppt/slides/slide4.xml");
+    let math = &slide[slide.find("<a14:m ").unwrap()..slide.find("</a14:m>").unwrap()];
+    assert!(math.contains("<a:noFill/>"), "{math}");
     let slide = part(&parts, "ppt/slides/slide5.xml");
     assert!(!slide.contains("<a:noFill/>"), "{slide}");
 }
@@ -579,11 +625,21 @@ fn pauses_by_their_place() {
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     let runs = |n: usize| -> Vec<(String, bool)> {
-        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+        // What PowerPoint shows: a shape's first branch.
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let shown: String = slide
+            .split("<mc:Fallback>")
+            .enumerate()
+            .map(|(i, piece)| match i {
+                0 => piece,
+                _ => piece.split("</mc:Fallback>").nth(1).unwrap_or(""),
+            })
+            .collect();
+        shown
             .split("<a:r>")
             .skip(1)
             .map(|r| {
-                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let hidden = r.split("<a:t>").next().unwrap().contains("<a:noFill/>");
                 let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
                 (text.trim().to_owned(), hidden)
             })
@@ -959,14 +1015,17 @@ fn exam_deck(variant: &str) -> (Vec<(String, String)>, Vec<String>) {
 /// The paragraphs of a slide's body, each with whether a step hides it.
 fn paragraphs(slide: &str) -> Vec<(String, bool)> {
     let body = &slide[slide.find(r#"<p:ph idx="1"/>"#).expect("a body")..];
+    // What PowerPoint shows: a shape's first branch, with its formulas.
+    let body = body.split("<mc:Fallback>").next().unwrap();
     body.split("<a:p>")
         .skip(1)
         .map(|p| {
             let p = p.split("</a:p>").next().unwrap();
             let text: String = p
+                .replace(r#"<m:t xml:space="preserve">"#, "<a:t>")
                 .split("<a:t>")
                 .skip(1)
-                .map(|t| t.split('<').next().unwrap())
+                .map(|t| t.split('<').next().unwrap().to_owned())
                 .collect();
             (text, p.contains("<a:noFill/>"))
         })

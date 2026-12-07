@@ -236,11 +236,12 @@ fn each_template_exports_by_its_class() {
     // The paragraphs in the boxes' tables take the main style, unframed.
     assert!(!style_of(&styles, "Example").contains("<w:pBdr>"));
 
-    // A grid: a table of two columns, the name beside the formula.
+    // A grid: a table of two columns, the name beside the formula, an
+    // equation (SPEC §8.3).
     let range = find("Range on level ground");
     assert!(range.starts_with("<w:tbl>"), "{range}");
     assert_eq!(range.matches("<w:gridCol ").count(), 2, "{range}");
-    assert!(range.contains("<w:drawing>"), "{range}");
+    assert!(range.contains("<m:oMathPara "), "{range}");
 
     // An inline element's template: runs in its style.
     let first = find("A projectile moves");
