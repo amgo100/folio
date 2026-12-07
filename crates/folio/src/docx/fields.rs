@@ -591,7 +591,8 @@ fn bookmarks(
 /// Places the bookmarks of a display equation and its lines in the
 /// paragraphs `drafts` that hold its lines, in order: a line's, and the
 /// equation's in its first, around its number's `SEQ` field where it has
-/// one.
+/// one; and where its lines are one numbered equation array, each line's
+/// around its number in its row.
 pub(super) fn display(cx: &mut Cx<'_>, location: Location, drafts: std::ops::Range<usize>) {
     if let Some(resolution) = folio_core::pipeline::resolution(cx.db, cx.build) {
         let numbered = cx.drafts[drafts.clone()].iter().any(|d| {
@@ -601,6 +602,50 @@ pub(super) fn display(cx: &mut Cx<'_>, location: Location, drafts: std::ops::Ran
         });
         if numbered {
             note_sequence(cx, resolution, Target::element(location));
+        }
+    }
+    // Lines numbered in one equation array (#1025): each line's bookmark
+    // around its number in its row, a link's target, as the number is
+    // text there (#1040).
+    if let [draft] = drafts.clone().collect::<Vec<_>>()[..] {
+        let array = cx.drafts[draft].items.iter().position(
+            |item| matches!(item, Item::Inline(Inline::Math(m)) if !m.numbers.is_empty()),
+        );
+        if let Some(at) = array {
+            let count = match &cx.drafts[draft].items[at] {
+                Item::Inline(Inline::Math(m)) => m.numbers.len(),
+                _ => 0,
+            };
+            for i in 0..count {
+                let target = Target {
+                    location,
+                    line: u32::try_from(i).ok(),
+                };
+                let Some(name) = cx.fields.names.get(&target).cloned() else {
+                    continue;
+                };
+                if cx.fields.placed.contains_key(&name) {
+                    continue;
+                }
+                let Item::Inline(Inline::Math(math)) = &mut cx.drafts[draft].items[at] else {
+                    continue;
+                };
+                let Some(number) = math.numbers.get_mut(i).and_then(Option::as_mut) else {
+                    continue;
+                };
+                let id = cx.fields.ids;
+                cx.fields.ids += 1;
+                number.bookmark = Some((id, name.clone()));
+                let boxed = cx.render.floats.open > 0 || cx.note_style;
+                cx.fields.placed.insert(
+                    name,
+                    Placed {
+                        kind: Holds::Paragraph,
+                        level: None,
+                        boxed,
+                    },
+                );
+            }
         }
     }
     let lines = drafts.len();

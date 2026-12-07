@@ -279,7 +279,7 @@ pub struct MathRun {
     /// The equation numbers of a display's lines, by line, where it is
     /// numbered line by line in one paragraph: each set flush right after
     /// a `#` in its line's row ([`crate::omml::write_numbered`]).
-    pub numbers: Vec<Option<String>>,
+    pub numbers: Vec<Option<crate::omml::LineNumber>>,
 }
 
 impl MathRun {
