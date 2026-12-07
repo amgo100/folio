@@ -306,3 +306,17 @@ fn a_reference_to_an_item_is_a_field_to_its_number() {
         "{fields:?}"
     );
 }
+
+#[test]
+fn an_outline_s_label_names_a_bookmark_before_it() {
+    let world = world("#outline(heading) <toc>\n\nSee #ref(<toc>, form: \"page\").\n\n= Forces\n");
+    let parts = compile(&world, "markscheme");
+    let bookmark = parts.document.find(r#"w:name="toc""#).unwrap();
+    let field = parts.document.find("TOC \\o").unwrap();
+    assert!(bookmark < field, "{}", parts.document);
+    let fields = instructions(&parts.document);
+    assert!(
+        fields.contains(&r"PAGEREF toc \h \* MERGEFORMAT".to_owned()),
+        "{fields:?}"
+    );
+}

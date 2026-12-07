@@ -111,10 +111,6 @@ impl<'a> Cx<'a> {
             self.render.floats.open -= 1;
             return;
         }
-        // An outline or figure list as a `TOC` field (#108).
-        if own && super::fields::contents(self, block) {
-            return;
-        }
         // A render template's grids, rows and rules (SPEC §5.3).
         if !own && super::templates::part(self, block) {
             return;
@@ -171,6 +167,11 @@ impl<'a> Cx<'a> {
             true => super::templates::export(self, block),
             false => None,
         };
+        // An outline or figure list as a `TOC` field (#108), where no
+        // template, mapping or float writes it otherwise.
+        if own && exported.is_none() && float.is_none() && super::fields::contents(self, block) {
+            return;
+        }
         let item = own && exported.is_none() && super::numbering::is_item(block);
         if item {
             self.depth = self.depth.saturating_add(1);

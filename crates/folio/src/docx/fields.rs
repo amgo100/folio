@@ -127,10 +127,10 @@ enum Holds {
 struct Pending {
     name: String,
     kind: Kind,
-    /// Whether text of the reference stands before and after the field,
-    /// which a link takes in as well.
-    before: bool,
-    after: bool,
+    /// How many of the reference's runs stand before and after the
+    /// field, which a link takes in as well.
+    before: usize,
+    after: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -303,8 +303,10 @@ fn note_sequence(cx: &mut Cx<'_>, resolution: &Resolution, target: Target) {
     }
 }
 
-/// Each run of a reference's text, as the text stage set it, split into
-/// the text around its number and the number, which a field shows.
+/// The runs of each reference's text, as the text stage set it, made a
+/// field: the run that holds its number split into the text around the
+/// number and the number, which the field shows; or, where none holds it
+/// whole, all of them a link.
 fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
     let mut i = 0;
     while i < items.len() {
@@ -317,6 +319,12 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
             i += 1;
             continue;
         };
+        // The runs of the reference's text.
+        let mut j = i + 1;
+        while matches!(&items.get(j), Some(Item::Styled { run, .. }) if location_of(cx, run.provenance) == location)
+        {
+            j += 1;
+        }
         // The label's name reaches no output where the target is
         // replaced (D-606-1).
         let name = reference
@@ -328,10 +336,17 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
             })
             .and_then(|target| cx.fields.names.get(&target).cloned());
         let Some(name) = name else {
-            i += 1;
+            i = j;
             continue;
         };
-        let text = run.text.clone();
+        let texts: Vec<&str> = items[i..j]
+            .iter()
+            .map(|item| match item {
+                Item::Styled { run, .. } => run.text.as_str(),
+                _ => "",
+            })
+            .collect();
+        let text: String = texts.concat();
         let (kind, range) = match &reference.page {
             Some(word) if word.is_empty() => (Kind::Page, 0..text.len()),
             Some(word) => {
@@ -364,48 +379,83 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
                 }
             }
         };
-        if range.is_empty() {
-            i += 1;
+        if text.is_empty() {
+            i = j;
             continue;
         }
-        let piece = |items: &[Item], part: &str| match &items[i] {
-            Item::Styled {
-                run,
-                character,
-                mask,
-                otherwise,
-                element,
-            } => Item::Styled {
-                run: Run {
-                    text: part.to_owned(),
-                    ..run.clone()
-                },
-                character: *character,
-                mask: *mask,
-                otherwise: *otherwise,
-                element: element.clone(),
-            },
-            _ => unreachable!("a reference's run"),
-        };
-        let (before, after) = (&text[..range.start], &text[range.end..]);
-        let instruction = cx.fields.pending(Pending {
-            name,
-            kind,
-            before: !before.is_empty(),
-            after: !after.is_empty(),
+        // The run that holds the range whole, and where it starts.
+        let mut offset = 0;
+        let holder = texts.iter().enumerate().find_map(|(k, t)| {
+            let at = offset;
+            offset += t.len();
+            (at <= range.start && range.end <= at + t.len() && !range.is_empty()).then_some((k, at))
         });
-        let mut replaced = Vec::new();
-        if !before.is_empty() {
-            replaced.push(piece(items, before));
-        }
-        replaced.push(begin(instruction));
-        replaced.push(piece(items, &text[range.clone()]));
-        replaced.push(end());
-        if !after.is_empty() {
-            replaced.push(piece(items, after));
+        let (kind, holder) = match holder {
+            Some(found) => (kind, Some(found)),
+            None => (Kind::Link, None),
+        };
+        let mut replaced: Vec<Item> = Vec::new();
+        let (before, after);
+        match holder {
+            Some((k, at)) => {
+                let piece = |part: &str| match &items[i + k] {
+                    Item::Styled {
+                        run,
+                        character,
+                        mask,
+                        otherwise,
+                        element,
+                    } => Item::Styled {
+                        run: Run {
+                            text: part.to_owned(),
+                            ..run.clone()
+                        },
+                        character: *character,
+                        mask: *mask,
+                        otherwise: *otherwise,
+                        element: element.clone(),
+                    },
+                    _ => unreachable!("a reference's run"),
+                };
+                let own = texts[k];
+                let (from, to) = (range.start - at, range.end - at);
+                let (head, middle, tail) = (&own[..from], &own[from..to], &own[to..]);
+                before = k + usize::from(!head.is_empty());
+                after = (texts.len() - 1 - k) + usize::from(!tail.is_empty());
+                let instruction = cx.fields.pending(Pending {
+                    name,
+                    kind,
+                    before,
+                    after,
+                });
+                replaced.extend(items[i..i + k].iter().cloned());
+                if !head.is_empty() {
+                    replaced.push(piece(head));
+                }
+                replaced.push(begin(instruction));
+                replaced.push(piece(middle));
+                replaced.push(end());
+                if !tail.is_empty() {
+                    replaced.push(piece(tail));
+                }
+                replaced.extend(items[i + k + 1..j].iter().cloned());
+            }
+            None => {
+                before = 0;
+                after = 0;
+                let instruction = cx.fields.pending(Pending {
+                    name,
+                    kind,
+                    before,
+                    after,
+                });
+                replaced.push(begin(instruction));
+                replaced.extend(items[i..j].iter().cloned());
+                replaced.push(end());
+            }
         }
         let count = replaced.len();
-        items.splice(i..=i, replaced);
+        items.splice(i..j, replaced);
         i += count;
     }
 }
@@ -442,6 +492,15 @@ fn bookmarks(
     let mut seen = HashSet::new();
     for location in candidates {
         if !seen.insert(location) || !cx.fields.wanted.contains(&location) {
+            continue;
+        }
+        // A display equation's is placed with it ([`display`]).
+        if cx
+            .collected
+            .maths
+            .iter()
+            .any(|m| m.display && m.location == location)
+        {
             continue;
         }
         let target = Target::element(location);
@@ -585,7 +644,8 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             && block.element.name.as_str() == name
     };
     let outline = builtin("outline");
-    if !outline && !builtin("list-of") {
+    // A footnote's paragraphs are outside the body's flow.
+    if (!outline && !builtin("list-of")) || cx.note_style {
         return false;
     }
     let Some(resolution) = folio_core::pipeline::resolution(cx.db, cx.build) else {
@@ -603,6 +663,16 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         // only headings have.
         true => {
             if !entries.iter().all(|e| cx.headings.contains_key(&e.target)) {
+                return false;
+            }
+            // A Word template's styles, which the document's reuse by
+            // name, may have outline levels of their own (D-111-1).
+            let template = cx
+                .collected
+                .root
+                .style
+                .value(cx.props, cx.props.builtin("docx-template"));
+            if matches!(template, Some(folio_component::Value::Str(_))) {
                 return false;
             }
             let deepest = entries.iter().map(|e| e.level).max().unwrap_or(1);
@@ -660,6 +730,26 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         );
         let mut items = Vec::new();
         if k == 0 {
+            // The outline's own label's bookmark, before its field.
+            let own = Target::element(block.location);
+            if let Some(name) = cx.fields.names.get(&own).cloned()
+                && !cx.fields.placed.contains_key(&name)
+            {
+                let id = cx.fields.ids;
+                cx.fields.ids += 1;
+                items.push(Item::Inline(Inline::Mark(Mark::BookmarkStart {
+                    id,
+                    name: name.clone(),
+                })));
+                items.push(Item::Inline(Inline::Mark(Mark::BookmarkEnd { id })));
+                cx.fields.placed.insert(
+                    name,
+                    Placed {
+                        kind: Holds::Paragraph,
+                        level: None,
+                    },
+                );
+            }
             items.push(begin(format!("{CONTENTS}{}", cx.fields.contents.len())));
         }
         let run = |text: &str| Item::Inline(Inline::Run(Run::new(text, provenance)));
@@ -698,14 +788,14 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
                 let link = cx.fields.pending(Pending {
                     name: name.clone(),
                     kind: Kind::Link,
-                    before: false,
-                    after: false,
+                    before: 0,
+                    after: 0,
                 });
                 let page = cx.fields.pending(Pending {
                     name,
                     kind: Kind::Page,
-                    before: false,
-                    after: false,
+                    before: 0,
+                    after: 0,
                 });
                 items.push(begin(link));
                 items.extend(title);
@@ -891,16 +981,15 @@ pub(super) fn finish(cx: &mut Cx<'_>) {
                     // A link takes in the reference's text around its
                     // number.
                     if widen {
-                        if let Some(end) = end
-                            && pending.after
-                            && end + 1 < draft.items.len()
-                        {
-                            draft.items.swap(end, end + 1);
+                        if let Some(end) = end {
+                            let to = (end + pending.after).min(draft.items.len() - 1);
+                            let mark = draft.items.remove(end);
+                            draft.items.insert(to, mark);
                         }
-                        if pending.before && i > 0 {
-                            draft.items.swap(i - 1, i);
-                            i -= 1;
-                        }
+                        let to = i.saturating_sub(pending.before);
+                        let mark = draft.items.remove(i);
+                        draft.items.insert(to, mark);
+                        i = to;
                     }
                     i += 1;
                 }
