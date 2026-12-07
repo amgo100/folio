@@ -53,12 +53,15 @@ pub(crate) enum Strict {
 /// (`--strict`, `--strict=report`; SPEC §5.5). A forced strict mode
 /// checks for leaks as the project's own does. With `ci` it is a CI build
 /// ([`BuildMode::Ci`], `--ci`). With `strict_a11y` every image and
-/// drawing needs alt text (`--strict-a11y`, SPEC §9.4, §11.1).
+/// drawing needs alt text (`--strict-a11y`, SPEC §9.4, §11.1). With
+/// `export` it lists the export report of each DOCX and PPTX build after
+/// the builds (`--report export`, SPEC §11.2).
 pub(crate) fn build(
     args: &ProjectArgs,
     strict: Option<Strict>,
     ci: bool,
     strict_a11y: bool,
+    export: bool,
 ) -> ExitCode {
     let mut report = Report::new(args);
     let checks = Checks {
@@ -73,7 +76,7 @@ pub(crate) fn build(
         LayoutDiagnostics::Serious,
         checks,
         &mut report,
-        None,
+        export.then_some(&super::export::report_export as Then<'_>),
     );
     report.finish();
     status
@@ -81,7 +84,8 @@ pub(crate) fn build(
 
 /// What a command does after its builds, with the world and the builds it
 /// chose, such as listing their local overrides (`folio check --report
-/// overrides`). It returns whether it failed.
+/// overrides`) or their export reports (`--report export`). It returns
+/// whether it failed.
 pub(super) type Then<'a> = &'a dyn Fn(&World, &[BuildKey], &mut Report) -> bool;
 
 /// Runs `folio build` or `folio check`, showing the layout diagnostics
@@ -856,6 +860,10 @@ struct Document {
     /// --report overrides` (D-69-1).
     #[serde(skip_serializing_if = "Option::is_none")]
     overrides: Option<Vec<OverrideEntry>>,
+    /// The export reports of the DOCX and PPTX builds; only from `folio
+    /// build --report export` and `folio check --report export`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    export: Option<Vec<super::export::ExportEntry>>,
 }
 
 /// A diagnostic in the JSON document, with the builds that report it.
@@ -871,7 +879,7 @@ struct Entry {
 
 /// A build as a diagnostic names it: its variant, version and target.
 #[derive(Debug, Clone, Eq, PartialEq, Serialize)]
-struct BuildName {
+pub(super) struct BuildName {
     /// The variant, or `None` for a project without variants.
     variant: Option<String>,
     /// The version, or `None` for a project without versions.
@@ -1030,6 +1038,20 @@ impl Report {
         match &mut self.json {
             Some(document) => {
                 document.overrides.get_or_insert_default().extend(entries);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Reports the export reports of `--report export` in the JSON
+    /// document, and answers whether there is one: without it, the caller
+    /// lists them as text. Each call starts the field, so it is there,
+    /// empty, when no build has a report.
+    pub(super) fn export(&mut self, entries: Vec<super::export::ExportEntry>) -> bool {
+        match &mut self.json {
+            Some(document) => {
+                document.export.get_or_insert_default().extend(entries);
                 true
             }
             None => false,

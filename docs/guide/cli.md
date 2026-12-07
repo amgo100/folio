@@ -84,10 +84,11 @@ Builds the outputs and writes them where `[output] path` says (by default `out/`
 | `--strict[=report]` | Force strict mode for this build: formatting in content is an error. With `=report` the violations are warnings and the build goes on ([strict mode](stylesheets.md#strict-mode)) |
 | `--ci` | Build as on a CI server: a font taken from the computer rather than pinned is an error, and every build is checked for leaks ([the leak check](variants.md#the-leak-check)) |
 | `--strict-a11y` | Require alt text: each image and drawing the build shows without `alt` is an error, in every target, and the build writes no file |
+| `--report export` | Also list the export report of each Word and PowerPoint file on standard output, or as the `export` field with `--diagnostics json` ([the export report](#the-export-report)) |
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
 - It never writes outside the project folder, and never over the manifest, the lockfile, a content file, a stylesheet, a hidden file or a font in `fonts/`.
-- At present PDF and PowerPoint files are written. A `docx` target checks the document and warns that it writes no file. A `live` target lays the document out and warns that it presents nothing.
+- At present PDF, Word and PowerPoint files are written. A `live` target lays the document out and warns that it presents nothing.
 
 ## `folio check`
 
@@ -102,9 +103,31 @@ Runs every build up to the point of writing and reports the same diagnostics as 
 | `--leaks` | Also check that content a variant hides reaches none of its outputs. On without it with `--ci`, in strict mode, with `[leaks] check = true` in `folio.toml`, and for variants in a numbering group unless it sets `check = false` |
 | `--ci` | Check as on a CI server, as `folio build --ci` does |
 | `--report overrides` | Also list the local overrides, one per line on standard output, or as the `overrides` field with `--diagnostics json` ([listing overrides](stylesheets.md#listing-overrides)) |
+| `--report export` | Also list the export report of each Word and PowerPoint build, as `folio build --report export` does. Give `--report` twice to list both |
 | `--strict-a11y` | Require alt text, as `folio build --strict-a11y` does |
 
 `folio build` also leaves out the softer layout problems; only `folio check --layout` shows them.
+
+### The export report
+
+A Word or PowerPoint file cannot say everything a stylesheet says. `--report export` lists, for each `docx` and `pptx` build, what its file could not say as Office says it:
+
+- properties Office cannot express, which the file leaves out, such as a baseline grid;
+- formatting written directly on the text rather than through a style, with why: a content override, a property Word styles cannot hold, or an element with no `export-name`;
+- for Word, where each style landed: defined by Folio, or reused from the Word template that `docx-template` on `doc` names, and what it sets or where your stylesheets differ from the template;
+- the fonts the file uses, which recipients need installed.
+
+```text
+$ folio check --report export
+export report of notes (docx):
+  style `heading 1` (paragraph): Folio's `Heading1`, based on `Normal`; sets font-size, font-weight, keep-with-next, space-before, space-after
+  main.fol:5:43: direct formatting (content override): break-before on paragraph
+  font Source Serif 4: not embedded, recipients need it
+export report of notes (pptx):
+  font Source Serif 4: not embedded, recipients need it
+```
+
+A property listed with a place in a file points at the first content it was met on. `folio check` writes the files in memory to make the report, so it lists the same as `folio build`.
 
 ## `folio watch`
 
