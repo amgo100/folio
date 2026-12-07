@@ -1,0 +1,16 @@
+// Notes in Word (SPEC §11.2, D-110-1): a one-sided page with a margin
+// column on the right, footnotes numbered from 1 on each page.
+page {
+  page-size: A4; margin-top: 20mm; margin-bottom: 20mm;
+  margin-inner: 20mm; margin-outer: 55mm; counter-reset: footnote;
+  margin-column: outer, width 40mm, gap 6mm;
+}
+doc { font: "Source Serif 4"; font-size: 11pt; }
+paragraph { space-after: 6pt; }
+figure, marginfigure { numbering: "1"; }
+sidenote { export-name: "Margin Note"; }
+// A sidenote at the foot of the page, and a footnote in the margin.
+sidenote.foot, marginfigure.foot { docx-note: footnote; }
+footnote.margin { docx-note: text-box; }
+// A footnote whose marker is not its number.
+footnote.dagger { numbering: "†"; }
