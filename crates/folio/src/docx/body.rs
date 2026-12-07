@@ -1220,7 +1220,7 @@ fn anchor_floats(
     let candidate = |draft: usize| {
         !floated(draft)
             && !blocks_of(draft..draft + 1).is_empty()
-            && matches!(body.get(block_of[draft]), Some(Block::Paragraph(_)))
+            && matches!(body.get(block_of[draft]), Some(Block::Paragraph(p)) if !super::fields::is_entry(p))
     };
     // The page a draft starts on: its paragraph's, or, for one that no
     // paragraph made (a display formula, a space, a table), that of the

@@ -177,3 +177,51 @@ fn a_document_without_references_updates_no_fields() {
     );
     assert!(!parts.document.contains("bookmarkStart"));
 }
+
+fn world_with(styles: &str, text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+#[test]
+fn an_outline_word_would_collect_otherwise_stays_links() {
+    // A first-level heading in Word's `Heading 2`: a `TOC \o "1-1"` would
+    // leave it out, so the entries are links without the field.
+    let world = world_with("heading { export-name: \"Heading 2\"; }\n", PAPER);
+    let parts = compile(&world, "markscheme");
+    let fields = instructions(&parts.document);
+    assert!(
+        !fields.iter().any(|f| f.starts_with("TOC \\o")),
+        "{fields:?}"
+    );
+    assert!(
+        fields.contains(&r#"HYPERLINK \l "_Toc1""#.replace('"', "&quot;")),
+        "{fields:?}"
+    );
+    // The list of figures, whose captions have their `SEQ` fields, is one.
+    assert!(
+        fields.iter().any(|f| f.starts_with("TOC \\c")),
+        "{fields:?}"
+    );
+    // Every field that begins ends.
+    assert_eq!(
+        parts.document.matches("fldCharType=\"begin\"").count(),
+        parts.document.matches("fldCharType=\"end\"").count()
+    );
+}
+
+#[test]
+fn an_outline_keeps_its_page_break() {
+    let world = world_with(
+        "outline { break-before: page; }\n",
+        &format!("Before.\n\n{PAPER}"),
+    );
+    let parts = compile(&world, "markscheme");
+    let toc = parts.document.find(r#"<w:pStyle w:val="TOC1"/>"#).unwrap();
+    let paragraph = &parts.document[toc..toc + parts.document[toc..].find("</w:pPr>").unwrap()];
+    assert!(paragraph.contains("<w:pageBreakBefore/>"), "{paragraph}");
+}

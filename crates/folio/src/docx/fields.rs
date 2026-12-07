@@ -22,7 +22,9 @@
 //!   headings' outline levels, and `#list-of` a `TOC \c` field over the
 //!   `SEQ` sequence of its elements' counter, each entry a hyperlink to
 //!   its target in Word's `TOC 1…9` or `Table of Figures` style, its page a
-//!   `PAGEREF` field after `, ` (D-65-1, the field's `\p` switch). Another
+//!   `PAGEREF` field after `, ` (D-65-1, the field's `\p` switch), where
+//!   Word's field would collect the entries Folio lists: every heading
+//!   written at its level, every caption with its `SEQ` field. Another
 //!   outline or list stays its paragraphs of text.
 //!
 //! Each field caches what Folio computed: the reference's text and the
@@ -46,6 +48,11 @@ use super::numbering::Start;
 /// before [`finish`] knows what the bookmark holds.
 const PROVISIONAL: &str = "\u{1}bookmark:";
 
+/// What starts the provisional instruction of a `TOC` field, before
+/// [`finish`] knows whether Word would collect its entries as Folio lists
+/// them.
+const CONTENTS: &str = "\u{1}contents:";
+
 /// The longest bookmark name Word keeps.
 const MAX_NAME: usize = 40;
 
@@ -63,13 +70,25 @@ pub(super) struct State {
     placed: HashMap<String, Placed>,
     /// The fields whose instructions wait for [`finish`].
     pending: Vec<Pending>,
+    /// The `TOC` fields whose instructions wait for [`finish`]: what they
+    /// collect, and the bookmark and level of each entry.
+    contents: Vec<(Contents, Vec<(Option<String>, u32)>)>,
     /// The bookmarks written so far.
     ids: u32,
 }
 
+/// What a bookmark holds, and the outline level of its paragraph.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Placed {
+    kind: Holds,
+    /// The outline level (from 1) Word gives the paragraph of a heading's
+    /// bookmark, which a `TOC \o` field collects it by.
+    level: Option<u8>,
+}
+
 /// What a bookmark holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Placed {
+enum Holds {
     /// A `SEQ` field; whether its result is the whole of Folio's number.
     Seq { whole: bool },
     /// The paragraph of a list item, whose label is this.
@@ -109,8 +128,9 @@ impl State {
             return state;
         };
         let mut taken = HashSet::new();
+        let mut refs = 0;
         for labelled in resolution.labels.iter().filter(|l| !l.replaced) {
-            let name = unique(bookmark_name(&labelled.label), &mut taken);
+            let name = unique(bookmark_name(&labelled.label), &mut taken, &mut refs);
             state.names.insert(labelled.target, name);
             state.wanted.insert(labelled.target.location);
         }
@@ -125,7 +145,7 @@ impl State {
                     continue;
                 }
                 toc += 1;
-                let name = unique(format!("_Toc{toc}"), &mut taken);
+                let name = unique(format!("_Toc{toc}"), &mut taken, &mut refs);
                 state.names.insert(target, name);
                 state.wanted.insert(entry.target);
             }
@@ -166,17 +186,35 @@ fn bookmark_name(label: &str) -> String {
 }
 
 /// A name no bookmark of the document has, without regard to case, as
-/// Word compares them: `name`, or it with a number after it.
-fn unique(name: String, taken: &mut HashSet<String>) -> String {
-    let mut candidate = name.clone();
-    let mut n = 1;
+/// Word compares them: `name`, or else a hidden `_Ref` name numbered by
+/// `refs`, which no label's name can be mistaken for by the leak check
+/// as a name with a number after it could.
+fn unique(name: String, taken: &mut HashSet<String>, refs: &mut u32) -> String {
+    let mut candidate = name;
     while !taken.insert(candidate.to_lowercase()) {
-        n += 1;
-        let suffix = format!("_{n}");
-        let keep = MAX_NAME.saturating_sub(suffix.chars().count());
-        candidate = name.chars().take(keep).collect::<String>() + &suffix;
+        *refs += 1;
+        candidate = format!("_Ref{refs}");
     }
     candidate
+}
+
+/// Where `number` stands in `text` as a whole number, not part of a
+/// longer one or of a word: the last such place.
+fn find_number(text: &str, number: &str) -> Option<usize> {
+    text.rmatch_indices(number).map(|(at, _)| at).find(|&at| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + number.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// Whether a paragraph is an entry of a table of contents or figures,
+/// whose `TOC` field Word writes again: no float is anchored there.
+pub(super) fn is_entry(paragraph: &folio_ooxml::docx::Paragraph) -> bool {
+    matches!(
+        BuiltinStyle::from_id(&paragraph.style),
+        Some(BuiltinStyle::Toc(_) | BuiltinStyle::TableOfFigures)
+    )
 }
 
 /// The element instance a provenance id names.
@@ -258,7 +296,7 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
                     .target
                     .and_then(|t| resolution.number(t))
                     .and_then(|n| n.number.clone());
-                match number.and_then(|n| text.rfind(n.as_str()).map(|at| (n, at))) {
+                match number.and_then(|n| find_number(&text, &n).map(|at| (n, at))) {
                     Some((number, at)) => (Kind::Number(number.to_string()), at..at + number.len()),
                     None => (Kind::Link, 0..text.len()),
                 }
@@ -340,7 +378,7 @@ fn bookmarks(
             continue;
         }
         let mut range = 0..items.len();
-        let mut placed = Placed::Paragraph;
+        let mut placed = Holds::Paragraph;
         if cx.fields.captioned.contains(&location) {
             let in_caption = cx
                 .enclosing
@@ -357,7 +395,7 @@ fn bookmarks(
                     unreachable!("a field");
                 };
                 let number = resolution.number(target).and_then(|n| n.number.clone());
-                placed = Placed::Seq {
+                placed = Holds::Seq {
                     whole: number.as_deref() == Some(seq.result.as_str()),
                 };
                 range = at..at + 1;
@@ -365,7 +403,7 @@ fn bookmarks(
         } else if start.numbered
             && let Some(marker) = resolution.marker(location).filter(|m| m.part.is_none())
         {
-            placed = Placed::Item {
+            placed = Holds::Item {
                 label: marker
                     .text
                     .trim_matches(|c: char| c.is_whitespace() || c == NBSP)
@@ -385,7 +423,32 @@ fn bookmarks(
                 name: name.clone(),
             })),
         );
-        cx.fields.placed.insert(name, placed);
+        let level = heading_level(cx, location);
+        cx.fields.placed.insert(
+            name,
+            Placed {
+                kind: placed,
+                level,
+            },
+        );
+    }
+}
+
+/// The outline level Word gives the paragraphs of a heading being
+/// written, as the body's styles give it: its built-in heading style's,
+/// else its own level; `None` for any other element.
+fn heading_level(cx: &Cx<'_>, location: Location) -> Option<u8> {
+    let block = cx.enclosing.iter().rev().find(|b| {
+        b.location == location
+            && b.part.is_none()
+            && b.element.namespace.is_none()
+            && b.element.name.as_str() == "heading"
+    })?;
+    match super::styles::block_style(cx.props, block, &cx.headings) {
+        Some(super::styles::StyleSource::Builtin(BuiltinStyle::Heading(level))) => {
+            Some(level.clamp(1, 9))
+        }
+        _ => Some(cx.headings.get(&location).copied().unwrap_or(1).clamp(1, 9)),
     }
 }
 
@@ -450,8 +513,23 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             Contents::Sequence(_) => BuiltinStyle::TableOfFigures,
         };
         let mut items = Vec::new();
+        let mut format = ParagraphFormat::default();
         if k == 0 {
-            items.push(begin(field::contents(&what, ", ")));
+            items.push(begin(format!("{CONTENTS}{}", cx.fields.contents.len())));
+            // The block's page break and space before stand on its first
+            // entry, its space after on its last.
+            let own = super::styles::paragraph_format(cx.props, &block.style);
+            format.space_before = own.space_before;
+            if matches!(
+                block.style.value(cx.props, cx.props.builtin("break-before")),
+                Some(folio_component::Value::Keyword(k)) if k.as_str() == "page"
+            ) {
+                format.page_break_before = Some(true);
+            }
+        }
+        if k == last {
+            format.space_after =
+                super::styles::paragraph_format(cx.props, &block.style).space_after;
         }
         let text = format!(
             "{}{}, ",
@@ -489,17 +567,85 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         }
         cx.drafts.push(Draft {
             style: style.id(),
-            format: ParagraphFormat::default(),
+            format,
             items,
         });
     }
+    let listed = entries
+        .iter()
+        .map(|e| {
+            let name = cx.fields.names.get(&Target::element(e.target)).cloned();
+            (name, e.level)
+        })
+        .collect();
+    cx.fields.contents.push((what, listed));
     true
+}
+
+/// Whether Word's `TOC` field collects the entries Folio lists: each
+/// entry's bookmark was placed, a heading's in a paragraph of its level
+/// in the field's range, a captioned element's around its `SEQ` field.
+fn collects(state: &State, what: &Contents, entries: &[(Option<String>, u32)]) -> bool {
+    entries.iter().all(|(name, level)| {
+        let Some(placed) = name.as_ref().and_then(|n| state.placed.get(n)) else {
+            return false;
+        };
+        match what {
+            Contents::Headings(_) => placed.level.map(u32::from) == Some(*level),
+            Contents::Sequence(_) => matches!(placed.kind, Holds::Seq { .. }),
+        }
+    })
+}
+
+/// Gives each `TOC` field its instruction where Word would collect its
+/// entries as Folio lists them, and otherwise leaves the field out, its
+/// entries staying paragraphs of links.
+fn finish_contents(cx: &mut Cx<'_>) {
+    let state = &cx.fields;
+    if state.contents.is_empty() {
+        return;
+    }
+    // Whether each open field's end is left out.
+    let mut open: Vec<bool> = Vec::new();
+    for draft in &mut cx.drafts {
+        let mut i = 0;
+        while i < draft.items.len() {
+            match &mut draft.items[i] {
+                Item::Inline(Inline::Mark(Mark::FieldBegin { instruction, .. })) => {
+                    let index = instruction
+                        .strip_prefix(CONTENTS)
+                        .and_then(|n| n.parse::<usize>().ok());
+                    match index.and_then(|n| state.contents.get(n)) {
+                        Some((what, entries)) if collects(state, what, entries) => {
+                            *instruction = field::contents(what, ", ");
+                            open.push(false);
+                        }
+                        Some(_) => {
+                            draft.items.remove(i);
+                            open.push(true);
+                            continue;
+                        }
+                        None => open.push(false),
+                    }
+                }
+                Item::Inline(Inline::Mark(Mark::FieldEnd { .. })) => {
+                    if open.pop() == Some(true) {
+                        draft.items.remove(i);
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+    }
 }
 
 /// Gives each field to a bookmark its instruction, by what the bookmark
 /// holds: a field to a bookmark the document does not have is left out,
 /// its result staying as text.
 pub(super) fn finish(cx: &mut Cx<'_>) {
+    finish_contents(cx);
     let state = &cx.fields;
     if state.pending.is_empty() {
         return;
@@ -518,14 +664,15 @@ pub(super) fn finish(cx: &mut Cx<'_>) {
                 continue;
             };
             let end = matching_end(&draft.items, i);
-            let (instruction, widen) = match (state.placed.get(&pending.name), &pending.kind) {
+            let holds = state.placed.get(&pending.name).map(|p| &p.kind);
+            let (instruction, widen) = match (holds, &pending.kind) {
                 (None, _) => (None, false),
                 (Some(_), Kind::Page) => (Some(field::page_reference(&pending.name)), false),
                 (Some(_), Kind::Link) => (Some(field::link(&pending.name)), false),
-                (Some(Placed::Seq { whole: true }), Kind::Number(_)) => {
+                (Some(Holds::Seq { whole: true }), Kind::Number(_)) => {
                     (Some(field::reference(&pending.name, false)), false)
                 }
-                (Some(Placed::Item { label }), Kind::Number(number)) if label == number => {
+                (Some(Holds::Item { label }), Kind::Number(number)) if label == number => {
                     (Some(field::reference(&pending.name, true)), false)
                 }
                 (Some(_), Kind::Number(_)) => (Some(field::link(&pending.name)), true),
@@ -598,15 +745,17 @@ mod tests {
 
     #[test]
     fn names_are_unique_without_regard_to_case() {
-        let mut taken = HashSet::new();
-        assert_eq!(unique("fig_a".into(), &mut taken), "fig_a");
-        assert_eq!(unique("Fig_A".into(), &mut taken), "Fig_A_2");
-        assert_eq!(unique("fig_a".into(), &mut taken), "fig_a_3");
-        let long = "b".repeat(MAX_NAME);
-        assert_eq!(unique(long.clone(), &mut taken), long);
-        let again = unique(long, &mut taken);
-        assert_eq!(again.chars().count(), MAX_NAME);
-        assert!(again.ends_with("_2"));
+        let (mut taken, mut refs) = (HashSet::new(), 0);
+        assert_eq!(unique("fig_a".into(), &mut taken, &mut refs), "fig_a");
+        assert_eq!(unique("Fig_A".into(), &mut taken, &mut refs), "_Ref1");
+        assert_eq!(unique("fig_a".into(), &mut taken, &mut refs), "_Ref2");
+    }
+
+    #[test]
+    fn numbers_are_found_whole() {
+        assert_eq!(find_number("Figure 1, page 11", "1"), Some(7));
+        assert_eq!(find_number("Question 12", "1"), None);
+        assert_eq!(find_number("Section 2.1", "2.1"), Some(8));
     }
 
     #[test]
