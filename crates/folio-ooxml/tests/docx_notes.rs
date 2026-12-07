@@ -37,11 +37,13 @@ fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
 
 /// A paragraph with a note's reference after its text, and the note.
 fn document() -> Docx {
-    let mut text = Paragraph::default();
-    text.content = vec![
-        Inline::Run(Run::new("A period.", ProvenanceId(0))),
-        Inline::Note(NoteMark::new(Some(0), ProvenanceId(1))),
-    ];
+    let text = Paragraph {
+        content: vec![
+            Inline::Run(Run::new("A period.", ProvenanceId(0))),
+            Inline::Note(NoteMark::new(Some(0), ProvenanceId(1))),
+        ],
+        ..Paragraph::default()
+    };
     let mut note = Paragraph::new(BuiltinStyle::FootnoteText);
     note.content = vec![
         Inline::Note(NoteMark::new(None, ProvenanceId(1))),
@@ -155,21 +157,25 @@ fn a_custom_mark_follows_its_reference() {
 fn a_mark_in_a_text_box_is_its_text() {
     let mut mark = NoteMark::new(Some(0), ProvenanceId(3));
     mark.text = "1".into();
-    let mut boxed = Paragraph::default();
-    boxed.content = vec![Inline::Note(mark)];
-    let mut text = Paragraph::default();
-    text.content = vec![Inline::Anchored(Box::new(Anchored {
-        content: Floated::TextBox(vec![folio_ooxml::docx::Block::Paragraph(boxed)]),
-        width: 100_000,
-        height: 100_000,
-        horizontal: Position::Offset(Relative::Margin, 0),
-        vertical: Position::Offset(Relative::Line, 0),
-        wrap: Wrap::Square(WrapText::Both),
-        distance: Distance::default(),
-        name: "sidenote".into(),
-        alt: String::new(),
-        provenance: ProvenanceId(4),
-    }))];
+    let boxed = Paragraph {
+        content: vec![Inline::Note(mark)],
+        ..Paragraph::default()
+    };
+    let text = Paragraph {
+        content: vec![Inline::Anchored(Box::new(Anchored {
+            content: Floated::TextBox(vec![folio_ooxml::docx::Block::Paragraph(boxed)]),
+            width: 100_000,
+            height: 100_000,
+            horizontal: Position::Offset(Relative::Margin, 0),
+            vertical: Position::Offset(Relative::Line, 0),
+            wrap: Wrap::Square(WrapText::Both),
+            distance: Distance::default(),
+            name: "sidenote".into(),
+            alt: String::new(),
+            provenance: ProvenanceId(4),
+        }))],
+        ..Paragraph::default()
+    };
     let written = Docx::of_paragraphs(vec![text])
         .write(&ZipOptions::default())
         .unwrap();
