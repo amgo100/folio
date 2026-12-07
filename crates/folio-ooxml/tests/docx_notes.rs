@@ -6,9 +6,7 @@ use std::io::{Cursor, Read};
 use std::sync::Arc;
 
 use folio_ooxml::ZipOptions;
-use folio_ooxml::docx::drawing::{
-    Anchored, Distance, Floated, Position, Relative, Wrap, WrapText,
-};
+use folio_ooxml::docx::drawing::{Anchored, Distance, Floated, Position, Relative, Wrap, WrapText};
 use folio_ooxml::docx::{
     BuiltinStyle, Docx, DocxTemplate, Footnote, Inline, NoteFormat, NoteMark, NoteNumbering,
     Paragraph, Restart, Run, Section, read_dotx,
@@ -197,7 +195,10 @@ fn footnotes_on_a_template_keep_their_styles() {
     let parts = parts(&written.bytes);
     let styles = part(&parts, "word/styles.xml");
     assert!(styles.contains(r#"w:styleId="FootnoteText""#), "{styles}");
-    assert!(styles.contains(r#"w:styleId="FootnoteReference""#), "{styles}");
+    assert!(
+        styles.contains(r#"w:styleId="FootnoteReference""#),
+        "{styles}"
+    );
     let footnotes = part(&parts, "word/footnotes.xml");
     assert!(footnotes.contains(r#"<w:pStyle w:val="FootnoteText"/>"#));
 }

@@ -339,7 +339,9 @@ fn a_footnote_in_a_float_follows_its_paragraph() {
     );
     let (parts, messages) = compile(&world);
     assert!(
-        messages.iter().any(|m| m.starts_with("Word gets this note")),
+        messages
+            .iter()
+            .any(|m| m.starts_with("Word gets this note")),
         "{messages:?}"
     );
     let document = part(&parts, "word/document.xml");
