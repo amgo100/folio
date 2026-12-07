@@ -23,7 +23,8 @@ from the scripts in `scripts/`.
 
 | When | Command | What it checks |
 | --- | --- | --- |
-| Before every push | `scripts/check.sh` | Build, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), clippy, rustfmt, rustdoc, the wasm32 build of `folio-render`, MSRV, cargo-deny for both workspaces. |
+| Before every push | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 build of `folio-render`, MSRV. |
+| On main in each epic's profiling pass and at each milestone's close; on a branch when asked | `scripts/check.sh --full` | The same steps with every test in full (`FOLIO_TEST_FULL=1`). |
 | On a branch that is performance work or changes the incremental machinery (query boundaries, cache keys, what is memoised); on main at the end of each epic, with `--base <main at the epic's start>` | `scripts/bench.sh` | The regression gate: instruction counts of the benchmarks of the group `compile` against a base (by default where the branch started); fails above 3%. A regression is found by comparing the regressed benchmark's callgrind profiles at both ends, function by function, ranked by the growth in instructions. Needs Valgrind and `gungraun-runner`. |
 | When the gate runs on a branch that changes what every compile does past Style; on main at the end of each epic, with `--base <main at the epic's start>`; and at each milestone's close | `scripts/bench.sh --reference` | The same for the group `reference`: the full compiles of the reference document, which take long under Callgrind. |
 | On a schedule (nightly or weekly) | `scripts/fuzz.sh [seconds]` | The fuzz smoke job: each target for 60 s by default. Needs nightly Rust and `cargo-fuzz`. |
@@ -32,6 +33,29 @@ from the scripts in `scripts/`.
 | After changes to `folio-ooxml` or to what the DOCX and PPTX writers write | `python tests/office/check.py` | Every Office output of the corpus and `folio-ooxml`'s minimal packages: read as packages, the Open XML SDK validator (needs the .NET SDK; skipped with a note without it) and LibreOffice headless (below, Office checks). |
 | When an epic or a milestone closes, on Windows with Microsoft 365 | `tests/office/probe-outputs.ps1` | Word and PowerPoint open the same packages without a repair and read them the same after a save; decks play their animations into a video (`tests/office/README.md`). |
 | At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the digests of `digests.txt` on aarch64 as on x86-64, and `cargo test -p folio-pdf --test colour` passes there and on x86-64 without AVX2 (SPEC §2.4). |
+
+### Per-PR and full tests
+
+`scripts/check.sh` builds every target once, in the profiles `cargo test`
+runs them in (`cargo test --no-run --all-targets`), so the test step builds
+nothing more; clippy, rustdoc, the wasm32 build and the MSRV check keep
+their own artifacts. After the build it removes the test and binary
+executables in `target/debug/deps` that the build did not report: those of
+earlier builds, whose hashes edits and merges changed, which would
+otherwise pile up at about 130 MB each from gate to gate. Every test runs
+per PR. `cargo test -p folio --test check`, `--test sources_read`
+and the corpus builds and leak checks of `folio-cli`'s `cli` and `leaks`
+tests take the corpus projects side by side, one per core. Two tests run
+lighter per PR than in full, where `FOLIO_TEST_FULL=1` (which `--full`
+sets) runs them as before:
+
+| Test | Per PR | In full |
+| --- | --- | --- |
+| `cargo test -p folio --test determinism` | One child process with the varied threads, time zone, locale, `SOURCE_DATE_EPOCH`, working directory and hash seeds builds every build of each project in parallel on one world, once; its outputs are compared with `digests.txt`. | Two child processes, at the same time: each build in a fresh world, one thread, in reverse order; and every build of a project in parallel on one world after an edit and its revert, with the varied environment. Their outputs and diagnostics are compared byte for byte, then with `digests.txt`. |
+| `cargo test -p folio-testkit --test differential` | 4 random sequences of edits, side by side. | 12 sequences. `FOLIO_DIFFERENTIAL_CASES` overrides both. |
+
+Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p <crate>
+--test <name>`.
 
 A schedule is up to the machine that runs it, for example a `cron` entry
 that runs `scripts/fuzz.sh 600` and `scripts/bench.sh --wall` and mails
@@ -327,8 +351,9 @@ is skipped. Committed inputs are pinned to the changes they make
 `Change::describe` writes them.
 
 The `differential` harness also runs as a property test on stable:
-`cargo test -p folio-testkit --test differential` checks 12 random
-sequences of 6 edits beyond the seed corpus. `FOLIO_DIFFERENTIAL_CASES=<n>`
+`cargo test -p folio-testkit --test differential` checks 4 random
+sequences of 6 edits beyond the seed corpus per PR, 12 in full
+(`FOLIO_TEST_FULL=1`). `FOLIO_DIFFERENTIAL_CASES=<n>`
 runs more, and a failure names its seed, which
 `FOLIO_DIFFERENTIAL_SEED=<seed> FOLIO_DIFFERENTIAL_CASES=1` reruns alone.
 `crates/folio/tests/incremental.rs` checks that results are reused: a
