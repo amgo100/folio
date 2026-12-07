@@ -809,6 +809,7 @@ dependencies = [
  "memmap2",
  "sha2",
  "skrifa 0.50.0",
+ "subsetter",
  "tempfile",
 ]
 

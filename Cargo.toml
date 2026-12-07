@@ -136,6 +136,7 @@ serde_json = { version = "1.0.154", features = ["preserve_order"] }
 # Font parsing (fontations): maintained, and shared with the shaper and PDF
 # writer of SPEC §2.2.
 skrifa = "0.50.0"
+subsetter = "0.2.6"
 # Rasterisation of display lists (SPEC §12.2). No default features: `simd`
 # is off so that every platform draws the same pixels from the same scalar
 # float code (SPEC §2.4), and PNG goes through `png` directly.

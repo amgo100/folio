@@ -19,6 +19,8 @@ fontdb = { workspace = true }
 memmap2.workspace = true
 sha2.workspace = true
 skrifa.workspace = true
+# Subsets of faces for embedding in DOCX and PPTX (SPEC §2.2, §2.5).
+subsetter.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
