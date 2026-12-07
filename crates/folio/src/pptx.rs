@@ -2497,7 +2497,7 @@ impl<'a> Cx<'a> {
                 .then(|| self.display_math(math, &style, provenance));
             if body.is_none() {
                 self.warn_once(
-                    "math-too-large",
+                    "math-too-large-display",
                     math.span,
                     "a formula too large for PowerPoint's equations is a picture".into(),
                 );

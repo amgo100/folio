@@ -135,3 +135,14 @@ fn too_large_a_formula_is_not_written() {
     };
     assert!(omml::write(&mut w, &big, &|_, _| {}).is_none());
 }
+
+#[test]
+fn an_n_ary_operator_takes_the_next_with_its_term() {
+    let xml = omml("\\sum_i \\sum_j a_{ij} + \\int_0^1 \\, -f");
+    // The outer sum's term is the inner sum with its own.
+    assert!(
+        xml.contains("<m:e><m:nary><m:naryPr><m:chr m:val=\"∑\"/>"),
+        "{xml}"
+    );
+    assert!(!xml.contains("<m:e/></m:nary>"), "{xml}");
+}

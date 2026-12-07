@@ -253,14 +253,29 @@ fn check_deck(
                 found.drawn.push(GAP);
             }
         }
+        // The text boxes, a display formula's and its fallback's, and the
+        // formulas of the title, the body and groups' panels.
+        let mut bodies: Vec<(&folio_ooxml::deck::TextBody, bool)> = Vec::new();
         for shape in &slide.shapes {
-            let body = match shape {
-                folio_ooxml::deck::Shape::Text { body, .. }
-                | folio_ooxml::deck::Shape::Math { body, .. } => body,
-                _ => continue,
-            };
+            match shape {
+                folio_ooxml::deck::Shape::Text { body, .. } => bodies.push((body, true)),
+                folio_ooxml::deck::Shape::Math { body, fallback, .. } => {
+                    bodies.push((body, true));
+                    if let folio_ooxml::deck::Shape::Text { body, .. } = &**fallback {
+                        bodies.push((body, true));
+                    }
+                }
+                folio_ooxml::deck::Shape::Group { panels, .. } => {
+                    bodies.extend(panels.iter().map(|p| (&p.body, false)));
+                }
+                _ => {}
+            }
+        }
+        bodies.extend(slide.title.iter().chain(&slide.body).map(|b| (b, false)));
+        for (body, runs) in bodies {
             for paragraph in &body.paragraphs {
-                for run in &paragraph.runs {
+                // The placeholders' and panels' runs are pieces already.
+                for run in paragraph.runs.iter().filter(|_| runs) {
                     if shown_id(run.provenance) {
                         found.drawn.push_str(&run.text);
                         found.drawn.push(GAP);

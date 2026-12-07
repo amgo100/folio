@@ -966,10 +966,29 @@ fn operand(nodes: &[Node], i: usize) -> usize {
 /// acts on, up to the next operator, relation or punctuation.
 fn operand_run(nodes: &[Node], i: usize) -> usize {
     let mut end = i;
+    // Spaces and a sign before the term are part of it: `∫ \, f`, `∑ −a`.
+    while let Some(Node::Symbol(atom)) = nodes.get(end)
+        && (atom.text.chars().all(char::is_whitespace) || atom.class == MathClass::Space)
+    {
+        end += 1;
+    }
+    if let Some(Node::Symbol(atom)) = nodes.get(end)
+        && matches!(atom.text.as_str(), "−" | "-" | "+" | "±" | "∓")
+        && end + 1 < nodes.len()
+    {
+        end += 1;
+    }
+    let start = end;
     loop {
+        // Another n-ary operator takes its own term with it: `∑ ∑ a`.
+        if let Some(Node::Nary(_)) = nodes.get(end) {
+            end = operand_run(nodes, end + 1);
+            continue;
+        }
         let next = operand(nodes, end);
         if next == end {
-            return end;
+            // Nothing but spaces or a sign: no term.
+            return if end == start { i } else { end };
         }
         end = next;
     }
