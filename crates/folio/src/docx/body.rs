@@ -157,9 +157,6 @@ impl<'a> Cx<'a> {
         if float.is_some() {
             self.render.floats.open += 1;
         }
-        if own && super::notes::is_margin_note(block) {
-            super::notes::warn_margin_note(self, block);
-        }
         // The generic export of a render template (SPEC §5.3), where it is
         // not the element's text, in place of what the block holds; a
         // float so written is anchored as any other.
@@ -654,6 +651,13 @@ impl<'a> Cx<'a> {
                         .iter()
                         .filter(|o| o.at >= range.start && o.at < range.end)
                     {
+                        // A note's anchor without a marker (#110).
+                        if let Some(anchor) =
+                            paragraph.notes.iter().find(|a| a.range.start == object.at)
+                        {
+                            super::notes::at_anchor(self, paragraph, anchor, object.at, &mut items);
+                            continue;
+                        }
                         if object.spacer.is_some() {
                             // The space a dynamic element keeps after what
                             // it shows: Word sets the text as it is.
@@ -762,7 +766,16 @@ impl<'a> Cx<'a> {
                             .unwrap_or(paragraph.location);
                         let provenance = self.id(paragraph.span, location);
                         let mut run = styles::run_format(self.props, &style.style, &self.refs);
-                        if anchors.iter().any(|a| a.start <= from && to <= a.end) {
+                        // A note's anchor: Word's mark, or raised text
+                        // (#110).
+                        if let Some(anchor) = paragraph
+                            .notes
+                            .iter()
+                            .find(|a| a.range.start <= from && to <= a.range.end)
+                        {
+                            if super::notes::at_anchor(self, paragraph, anchor, from, &mut items) {
+                                continue;
+                            }
                             run.vert = Some(VertAlign::Superscript);
                         }
                         self.styled_run(&mut items, piece, &run, location, context, provenance);
@@ -1522,6 +1535,8 @@ pub(super) fn finish(
         }
         blocks.push((mark, body));
     }
+    // Footnotes and margin notes out of the body (#110).
+    super::notes::take(cx, &mut blocks);
     let (mut body, table_styles) = super::tables::assemble(cx, blocks, &made.styles);
     if let Some(pages) = pages {
         anchor_floats(cx, &floats, pages, &made.styles, &mut body);

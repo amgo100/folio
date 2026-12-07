@@ -38,9 +38,12 @@
 //!   at each gap a numbering group leaves; figure numbers as `SEQ`
 //!   fields ([`fields`]).
 //!
+//! - **Notes** ([`notes`]): footnotes as Word's footnotes, and margin
+//!   notes as text boxes in the margin beside their anchors' lines, or
+//!   either as the other, as `docx-note` asks (D-110-1).
+//!
 //! What later parts of M5 map is written in a simple form that opens in
-//! Word, with a warning: references as their text ([`fields`], #108),
-//! footnotes after the paragraph of their anchor ([`notes`], #110).
+//! Word, with a warning: references as their text ([`fields`], #108).
 //! - **Render templates** ([`templates`]): an element shown with one by
 //!   its template's Office class (SPEC §5.3): its text in its style, a
 //!   one-cell table for a header and a body, tables for grids, and a
@@ -199,6 +202,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         tables: tables::Tables::default(),
         templates: templates::State::default(),
         numbers: numbering::State::default(),
+        notes: notes::State::default(),
         grid: grid::Grid::default(),
         paragraph_at: None,
     };
@@ -232,8 +236,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
         template,
-        fonts: Vec::new(),
+        ..Docx::default()
     };
+    notes::finish(&mut cx, &mut docx);
     docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
@@ -557,6 +562,8 @@ struct Cx<'a> {
     templates: templates::State,
     /// The lists and numbers written so far ([`numbering`]).
     numbers: numbering::State,
+    /// The footnotes and margin notes written so far ([`notes`]).
+    notes: notes::State,
     /// What the baseline grid needs ([`grid`]).
     grid: grid::Grid<'a>,
     /// The paragraph of the text stage written next, by index.

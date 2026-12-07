@@ -12,6 +12,7 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml" PartName="/word/numbering.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml" PartName="/word/footnotes.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -32,9 +33,6 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal2"/>
-      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -63,9 +61,6 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal2"/>
-      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Answer </w:t>
       </w:r>
@@ -82,7 +77,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Normal2"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -95,7 +90,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
+        <w:pStyle w:val="Normal3"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -108,7 +103,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
+        <w:pStyle w:val="Normal3"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -120,32 +115,14 @@
       </w:r>
       <w:r>
         <w:rPr>
-          <w:sz w:val="15"/>
-          <w:szCs w:val="15"/>
-          <w:vertAlign w:val="superscript"/>
+          <w:rStyle w:val="FootnoteReference"/>
         </w:rPr>
-        <w:t xml:space="preserve">1</w:t>
+        <w:footnoteReference w:id="1"/>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="FootnoteText"/>
-      </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:sz w:val="15"/>
-          <w:szCs w:val="15"/>
-          <w:vertAlign w:val="superscript"/>
-        </w:rPr>
-        <w:t xml:space="preserve">1 </w:t>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">A calculator that can store text or formulae may not be used.</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal5"/>
+        <w:pStyle w:val="Normal4"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -179,7 +156,11 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -188,9 +169,6 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Question"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A cyclist rides along a straight, level road. She passes a marker post at </w:t>
             </w:r>
@@ -208,11 +186,9 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:sz w:val="15"/>
-                <w:szCs w:val="15"/>
-                <w:vertAlign w:val="superscript"/>
+                <w:rStyle w:val="FootnoteReference"/>
               </w:rPr>
-              <w:t xml:space="preserve">2</w:t>
+              <w:footnoteReference w:id="2"/>
             </w:r>
             <w:r>
               <w:t xml:space="preserve"> at </w:t>
@@ -236,302 +212,434 @@
               <w:t xml:space="preserve">.</w:t>
             </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Calculate her speed at the end of the acceleration.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:rPr>
+                      <w:rStyle w:val="FootnoteReference"/>
+                    </w:rPr>
+                    <w:footnoteReference w:id="3"/>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="FootnoteText"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:sz w:val="15"/>
-                <w:szCs w:val="15"/>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">2 </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">Her acceleration is the same in size and direction throughout.</w:t>
-            </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Show that she travels about </w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">38 m</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> while she accelerates.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate her speed at the end of the acceleration.</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:sz w:val="15"/>
-                <w:szCs w:val="15"/>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">3</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="FootnoteText"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:sz w:val="15"/>
-                <w:szCs w:val="15"/>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">3 </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">Give your answer to two significant figures.</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Show that she travels about </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">38 m</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> while she accelerates.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">The combined mass of the cyclist and her bicycle is </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">85 kg</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">. Newton’s second law relates the resultant force on a body to its acceleration: </w:t>
-            </w:r>
-            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
-              <m:r>
-                <m:rPr>
-                  <m:sty m:val="b"/>
-                </m:rPr>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">F</m:t>
-              </m:r>
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">=</m:t>
-              </m:r>
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">m</m:t>
-              </m:r>
-              <m:r>
-                <m:rPr>
-                  <m:sty m:val="b"/>
-                </m:rPr>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">a</m:t>
-              </m:r>
-            </m:oMath>
-            <w:r>
-              <w:t xml:space="preserve">.</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="2"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Explain why the law is written in terms of vectors.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[1]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="2"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the resultant force on the cyclist while she accelerates.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[1]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:r>
+                    <w:t xml:space="preserve">The combined mass of the cyclist and her bicycle is </w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">85 kg</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">. Newton’s second law relates the resultant force on a body to its acceleration: </w:t>
+                  </w:r>
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="b"/>
+                      </m:rPr>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">F</m:t>
+                    </m:r>
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">=</m:t>
+                    </m:r>
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">m</m:t>
+                    </m:r>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="b"/>
+                      </m:rPr>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">a</m:t>
+                    </m:r>
+                  </m:oMath>
+                  <w:r>
+                    <w:t xml:space="preserve">.</w:t>
+                  </w:r>
+                </w:p>
+                <w:tbl>
+                  <w:tblPr>
+                    <w:tblStyle w:val="part"/>
+                    <w:tblW w:type="dxa" w:w="8674"/>
+                    <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+                  </w:tblPr>
+                  <w:tblGrid>
+                    <w:gridCol w:w="510"/>
+                    <w:gridCol w:w="8164"/>
+                  </w:tblGrid>
+                  <w:tr>
+                    <w:trPr>
+                      <w:cantSplit/>
+                    </w:trPr>
+                    <w:tc>
+                      <w:tcPr>
+                        <w:tcW w:type="dxa" w:w="510"/>
+                      </w:tcPr>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal5"/>
+                          <w:numPr>
+                            <w:ilvl w:val="2"/>
+                            <w:numId w:val="2"/>
+                          </w:numPr>
+                        </w:pPr>
+                      </w:p>
+                    </w:tc>
+                    <w:tc>
+                      <w:tcPr>
+                        <w:tcW w:type="dxa" w:w="8164"/>
+                      </w:tcPr>
+                      <w:p>
+                        <w:pPr>
+                          <w:tabs>
+                            <w:tab w:pos="8164" w:val="right"/>
+                          </w:tabs>
+                        </w:pPr>
+                        <w:r>
+                          <w:t xml:space="preserve">Explain why the law is written in terms of vectors.</w:t>
+                        </w:r>
+                        <w:r>
+                          <w:t xml:space="preserve"> </w:t>
+                          <w:tab/>
+                          <w:t xml:space="preserve">[1]</w:t>
+                        </w:r>
+                      </w:p>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal6"/>
+                          <w:keepNext/>
+                          <w:pBdr>
+                            <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                            <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                          </w:pBdr>
+                          <w:spacing w:line="454" w:lineRule="exact"/>
+                        </w:pPr>
+                      </w:p>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal7"/>
+                          <w:pBdr>
+                            <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                            <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                          </w:pBdr>
+                          <w:spacing w:line="454" w:lineRule="exact"/>
+                        </w:pPr>
+                      </w:p>
+                    </w:tc>
+                  </w:tr>
+                </w:tbl>
+                <w:p>
+                  <w:pPr>
+                    <w:keepNext w:val="0"/>
+                    <w:keepLines w:val="0"/>
+                    <w:pageBreakBefore w:val="0"/>
+                    <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:tbl>
+                  <w:tblPr>
+                    <w:tblStyle w:val="part"/>
+                    <w:tblW w:type="dxa" w:w="8674"/>
+                    <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+                  </w:tblPr>
+                  <w:tblGrid>
+                    <w:gridCol w:w="510"/>
+                    <w:gridCol w:w="8164"/>
+                  </w:tblGrid>
+                  <w:tr>
+                    <w:trPr>
+                      <w:cantSplit/>
+                    </w:trPr>
+                    <w:tc>
+                      <w:tcPr>
+                        <w:tcW w:type="dxa" w:w="510"/>
+                      </w:tcPr>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal5"/>
+                          <w:numPr>
+                            <w:ilvl w:val="2"/>
+                            <w:numId w:val="2"/>
+                          </w:numPr>
+                        </w:pPr>
+                      </w:p>
+                    </w:tc>
+                    <w:tc>
+                      <w:tcPr>
+                        <w:tcW w:type="dxa" w:w="8164"/>
+                      </w:tcPr>
+                      <w:p>
+                        <w:pPr>
+                          <w:tabs>
+                            <w:tab w:pos="8164" w:val="right"/>
+                          </w:tabs>
+                        </w:pPr>
+                        <w:r>
+                          <w:t xml:space="preserve">Calculate the resultant force on the cyclist while she accelerates.</w:t>
+                        </w:r>
+                        <w:r>
+                          <w:t xml:space="preserve"> </w:t>
+                          <w:tab/>
+                          <w:t xml:space="preserve">[1]</w:t>
+                        </w:r>
+                      </w:p>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal6"/>
+                          <w:keepNext/>
+                          <w:pBdr>
+                            <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                            <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                          </w:pBdr>
+                          <w:spacing w:line="454" w:lineRule="exact"/>
+                        </w:pPr>
+                      </w:p>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal7"/>
+                          <w:pBdr>
+                            <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                            <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                          </w:pBdr>
+                          <w:spacing w:line="454" w:lineRule="exact"/>
+                        </w:pPr>
+                      </w:p>
+                    </w:tc>
+                  </w:tr>
+                </w:tbl>
+                <w:p/>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
+          <w:p/>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -558,7 +666,11 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -567,9 +679,6 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Question"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A ball is kicked from level ground with a velocity of </w:t>
             </w:r>
@@ -610,241 +719,382 @@
               <w:t xml:space="preserve">.</w:t>
             </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Calculate the horizontal and vertical components of the ball’s initial velocity.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the horizontal and vertical components of the ball’s initial velocity.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Show that the ball is in the air for about </w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">2.1 s</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Calculate the horizontal distance the ball travels before it lands.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Show that the ball is in the air for about </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">2.1 s</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the horizontal distance the ball travels before it lands.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">State and explain how the distance would change if air resistance were not negligible.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">State and explain how the distance would change if air resistance were not negligible.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
+          <w:p/>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -871,7 +1121,11 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -880,9 +1134,6 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Question"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A child pulls a sledge across level snow with a rope, as shown in </w:t>
             </w:r>
@@ -935,7 +1186,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question4"/>
+              <w:pStyle w:val="Normal9"/>
             </w:pPr>
             <w:r>
               <w:drawing>
@@ -983,7 +1234,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question5"/>
+              <w:pStyle w:val="Normal10"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Figure </w:t>
@@ -1051,241 +1302,382 @@
               <w:t xml:space="preserve">.</w:t>
             </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Explain why the resultant force on the sledge is zero.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[1]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Explain why the resultant force on the sledge is zero.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[1]</w:t>
-            </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Calculate the frictional force </w:t>
+                  </w:r>
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">F</m:t>
+                    </m:r>
+                  </m:oMath>
+                  <w:r>
+                    <w:t xml:space="preserve"> on the sledge.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Calculate the normal contact force </w:t>
+                  </w:r>
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">R</m:t>
+                    </m:r>
+                  </m:oMath>
+                  <w:r>
+                    <w:t xml:space="preserve"> on the sledge.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the frictional force </w:t>
-            </w:r>
-            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">F</m:t>
-              </m:r>
-            </m:oMath>
-            <w:r>
-              <w:t xml:space="preserve"> on the sledge.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the normal contact force </w:t>
-            </w:r>
-            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">R</m:t>
-              </m:r>
-            </m:oMath>
-            <w:r>
-              <w:t xml:space="preserve"> on the sledge.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the work done by the tension in the rope as the sledge moves </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">25 m</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Calculate the work done by the tension in the rope as the sledge moves </w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">25 m</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
+          <w:p/>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -1312,7 +1704,11 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -1321,9 +1717,6 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Question"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A student makes a resistor from a wire of length </w:t>
             </w:r>
@@ -1361,290 +1754,456 @@
               <w:t xml:space="preserve">.</w:t>
             </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Show that the resistance of the wire is about </w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">3.7 Ω</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Show that the resistance of the wire is about </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">3.7 Ω</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:r>
+                    <w:t xml:space="preserve">The wire is connected across a cell of electromotive force </w:t>
+                  </w:r>
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">ε</m:t>
+                    </m:r>
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">=1.50 </m:t>
+                    </m:r>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="p"/>
+                      </m:rPr>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">V</m:t>
+                    </m:r>
+                  </m:oMath>
+                  <w:r>
+                    <w:t xml:space="preserve"> and internal resistance </w:t>
+                  </w:r>
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">r</m:t>
+                    </m:r>
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">=0.80 </m:t>
+                    </m:r>
+                    <m:r>
+                      <m:rPr>
+                        <m:sty m:val="p"/>
+                      </m:rPr>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">Ω</m:t>
+                    </m:r>
+                  </m:oMath>
+                  <w:r>
+                    <w:t xml:space="preserve">.</w:t>
+                  </w:r>
+                </w:p>
+                <w:tbl>
+                  <w:tblPr>
+                    <w:tblStyle w:val="part"/>
+                    <w:tblW w:type="dxa" w:w="8674"/>
+                    <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+                  </w:tblPr>
+                  <w:tblGrid>
+                    <w:gridCol w:w="510"/>
+                    <w:gridCol w:w="8164"/>
+                  </w:tblGrid>
+                  <w:tr>
+                    <w:trPr>
+                      <w:cantSplit/>
+                    </w:trPr>
+                    <w:tc>
+                      <w:tcPr>
+                        <w:tcW w:type="dxa" w:w="510"/>
+                      </w:tcPr>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal5"/>
+                          <w:numPr>
+                            <w:ilvl w:val="2"/>
+                            <w:numId w:val="2"/>
+                          </w:numPr>
+                        </w:pPr>
+                      </w:p>
+                    </w:tc>
+                    <w:tc>
+                      <w:tcPr>
+                        <w:tcW w:type="dxa" w:w="8164"/>
+                      </w:tcPr>
+                      <w:p>
+                        <w:pPr>
+                          <w:tabs>
+                            <w:tab w:pos="8164" w:val="right"/>
+                          </w:tabs>
+                        </w:pPr>
+                        <w:r>
+                          <w:t xml:space="preserve">Calculate the current in the wire.</w:t>
+                        </w:r>
+                        <w:r>
+                          <w:t xml:space="preserve"> </w:t>
+                          <w:tab/>
+                          <w:t xml:space="preserve">[2]</w:t>
+                        </w:r>
+                      </w:p>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal6"/>
+                          <w:keepNext/>
+                          <w:pBdr>
+                            <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                            <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                          </w:pBdr>
+                          <w:spacing w:line="454" w:lineRule="exact"/>
+                        </w:pPr>
+                      </w:p>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal5"/>
+                          <w:keepNext/>
+                          <w:pBdr>
+                            <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                            <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                          </w:pBdr>
+                          <w:spacing w:line="454" w:lineRule="exact"/>
+                        </w:pPr>
+                      </w:p>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal7"/>
+                          <w:pBdr>
+                            <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                            <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                          </w:pBdr>
+                          <w:spacing w:line="454" w:lineRule="exact"/>
+                        </w:pPr>
+                      </w:p>
+                    </w:tc>
+                  </w:tr>
+                </w:tbl>
+                <w:p>
+                  <w:pPr>
+                    <w:keepNext w:val="0"/>
+                    <w:keepLines w:val="0"/>
+                    <w:pageBreakBefore w:val="0"/>
+                    <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:tbl>
+                  <w:tblPr>
+                    <w:tblStyle w:val="part"/>
+                    <w:tblW w:type="dxa" w:w="8674"/>
+                    <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+                  </w:tblPr>
+                  <w:tblGrid>
+                    <w:gridCol w:w="510"/>
+                    <w:gridCol w:w="8164"/>
+                  </w:tblGrid>
+                  <w:tr>
+                    <w:trPr>
+                      <w:cantSplit/>
+                    </w:trPr>
+                    <w:tc>
+                      <w:tcPr>
+                        <w:tcW w:type="dxa" w:w="510"/>
+                      </w:tcPr>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal5"/>
+                          <w:numPr>
+                            <w:ilvl w:val="2"/>
+                            <w:numId w:val="2"/>
+                          </w:numPr>
+                        </w:pPr>
+                      </w:p>
+                    </w:tc>
+                    <w:tc>
+                      <w:tcPr>
+                        <w:tcW w:type="dxa" w:w="8164"/>
+                      </w:tcPr>
+                      <w:p>
+                        <w:pPr>
+                          <w:tabs>
+                            <w:tab w:pos="8164" w:val="right"/>
+                          </w:tabs>
+                        </w:pPr>
+                        <w:r>
+                          <w:t xml:space="preserve">Calculate the potential difference across the terminals of the cell.</w:t>
+                        </w:r>
+                        <w:r>
+                          <w:t xml:space="preserve"> </w:t>
+                          <w:tab/>
+                          <w:t xml:space="preserve">[1]</w:t>
+                        </w:r>
+                      </w:p>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal6"/>
+                          <w:keepNext/>
+                          <w:pBdr>
+                            <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                            <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                          </w:pBdr>
+                          <w:spacing w:line="454" w:lineRule="exact"/>
+                        </w:pPr>
+                      </w:p>
+                      <w:p>
+                        <w:pPr>
+                          <w:pStyle w:val="Normal7"/>
+                          <w:pBdr>
+                            <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                            <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                          </w:pBdr>
+                          <w:spacing w:line="454" w:lineRule="exact"/>
+                        </w:pPr>
+                      </w:p>
+                    </w:tc>
+                  </w:tr>
+                </w:tbl>
+                <w:p/>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">The wire is connected across a cell of electromotive force </w:t>
-            </w:r>
-            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">ε</m:t>
-              </m:r>
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">=1.50 </m:t>
-              </m:r>
-              <m:r>
-                <m:rPr>
-                  <m:sty m:val="p"/>
-                </m:rPr>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">V</m:t>
-              </m:r>
-            </m:oMath>
-            <w:r>
-              <w:t xml:space="preserve"> and internal resistance </w:t>
-            </w:r>
-            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">r</m:t>
-              </m:r>
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">=0.80 </m:t>
-              </m:r>
-              <m:r>
-                <m:rPr>
-                  <m:sty m:val="p"/>
-                </m:rPr>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">Ω</m:t>
-              </m:r>
-            </m:oMath>
-            <w:r>
-              <w:t xml:space="preserve">.</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="2"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the current in the wire.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="2"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="720"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the potential difference across the terminals of the cell.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[1]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the number of electrons that pass through the wire in </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">2.0 min</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Calculate the number of electrons that pass through the wire in </w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">2.0 min</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
+          <w:p/>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -1671,7 +2230,11 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -1680,9 +2243,6 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Question"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A microphone connected to an oscilloscope detects the sound from a loudspeaker. </w:t>
             </w:r>
@@ -1707,7 +2267,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question4"/>
+              <w:pStyle w:val="Normal9"/>
             </w:pPr>
             <w:r>
               <w:drawing>
@@ -1749,7 +2309,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question5"/>
+              <w:pStyle w:val="Normal10"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Figure </w:t>
@@ -1773,247 +2333,388 @@
               <w:t xml:space="preserve">: The trace on the oscilloscope screen.</w:t>
             </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Determine the frequency of the sound.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Determine the frequency of the sound.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Determine the peak voltage of the signal from the microphone.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[1]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">The speed of sound in air is </w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">340 m s</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:rPr>
+                      <w:vertAlign w:val="superscript"/>
+                    </w:rPr>
+                    <w:t xml:space="preserve">−1</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">. Calculate the wavelength of the sound.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Determine the peak voltage of the signal from the microphone.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[1]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">The speed of sound in air is </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">340 m s</w:t>
-            </w:r>
-            <w:r>
-              <w:rPr>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">−1</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">. Calculate the wavelength of the sound.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Explain the difference between a progressive wave and a stationary wave in terms of the phase of neighbouring points.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[3]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Explain the difference between a progressive wave and a stationary wave in terms of the phase of neighbouring points.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[3]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
+          <w:p/>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -2040,7 +2741,11 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -2050,7 +2755,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question6"/>
+              <w:pStyle w:val="Normal11"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Light from a laser passes through two narrow slits, and the fringes are seen on a screen. The table gives the measurements.</w:t>
@@ -2076,9 +2781,6 @@
                   <w:tcW w:type="dxa" w:w="3799"/>
                 </w:tcPr>
                 <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Question"/>
-                  </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">Quantity</w:t>
                   </w:r>
@@ -2089,9 +2791,6 @@
                   <w:tcW w:type="dxa" w:w="5385"/>
                 </w:tcPr>
                 <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Question"/>
-                  </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">Value</w:t>
                   </w:r>
@@ -2107,9 +2806,6 @@
                   <w:tcW w:type="dxa" w:w="3799"/>
                 </w:tcPr>
                 <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Question"/>
-                  </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">Wavelength of the light, </w:t>
                   </w:r>
@@ -2128,9 +2824,6 @@
                   <w:tcW w:type="dxa" w:w="5385"/>
                 </w:tcPr>
                 <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Question"/>
-                  </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">633 nm</w:t>
                   </w:r>
@@ -2146,9 +2839,6 @@
                   <w:tcW w:type="dxa" w:w="3799"/>
                 </w:tcPr>
                 <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Question"/>
-                  </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">Slit separation, </w:t>
                   </w:r>
@@ -2167,9 +2857,6 @@
                   <w:tcW w:type="dxa" w:w="5385"/>
                 </w:tcPr>
                 <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Question"/>
-                  </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">(0.25 ± 0.01) mm</w:t>
                   </w:r>
@@ -2185,9 +2872,6 @@
                   <w:tcW w:type="dxa" w:w="3799"/>
                 </w:tcPr>
                 <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Question"/>
-                  </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">Distance from the slits to the screen, </w:t>
                   </w:r>
@@ -2206,9 +2890,6 @@
                   <w:tcW w:type="dxa" w:w="5385"/>
                 </w:tcPr>
                 <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Question"/>
-                  </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">2.40 m</w:t>
                   </w:r>
@@ -2218,208 +2899,320 @@
           </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part2"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the fringe separation </w:t>
-            </w:r>
-            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">w</m:t>
-              </m:r>
-            </m:oMath>
-            <w:r>
-              <w:t xml:space="preserve">, using equation (</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">11</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">).</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Calculate the fringe separation </w:t>
+                  </w:r>
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">w</m:t>
+                    </m:r>
+                  </m:oMath>
+                  <w:r>
+                    <w:t xml:space="preserve">, using equation (</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">11</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">).</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Explain why the two slits act as coherent sources.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Explain why the two slits act as coherent sources.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the percentage uncertainty in </w:t>
-            </w:r>
-            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">w</m:t>
-              </m:r>
-            </m:oMath>
-            <w:r>
-              <w:t xml:space="preserve"> that the uncertainty in </w:t>
-            </w:r>
-            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
-              <m:r>
-                <w:rPr>
-                  <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
-                </w:rPr>
-                <m:t xml:space="preserve">s</m:t>
-              </m:r>
-            </m:oMath>
-            <w:r>
-              <w:t xml:space="preserve"> alone gives.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Calculate the percentage uncertainty in </w:t>
+                  </w:r>
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">w</m:t>
+                    </m:r>
+                  </m:oMath>
+                  <w:r>
+                    <w:t xml:space="preserve"> that the uncertainty in </w:t>
+                  </w:r>
+                  <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:r>
+                      <w:rPr>
+                        <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                      </w:rPr>
+                      <m:t xml:space="preserve">s</m:t>
+                    </m:r>
+                  </m:oMath>
+                  <w:r>
+                    <w:t xml:space="preserve"> alone gives.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
+          <w:p/>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -2446,7 +3239,11 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="2"/>
+              </w:numPr>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -2455,9 +3252,6 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Question"/>
-            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A string of length </w:t>
             </w:r>
@@ -2600,7 +3394,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question7"/>
+              <w:pStyle w:val="Normal12"/>
             </w:pPr>
             <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:oMathParaPr>
@@ -2648,233 +3442,374 @@
               </m:oMath>
             </m:oMathPara>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Calculate the frequency of the first harmonic.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[3]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Calculate the frequency of the first harmonic.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[3]</w:t>
-            </w:r>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">State the positions of the nodes and the antinodes when the string vibrates at its first harmonic.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">The tension is increased to four times its value. State the new frequency of the first harmonic, and explain your answer.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[2]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
+              <w:keepNext w:val="0"/>
+              <w:keepLines w:val="0"/>
+              <w:pageBreakBefore w:val="0"/>
+              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
             </w:pPr>
           </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">State the positions of the nodes and the antinodes when the string vibrates at its first harmonic.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">The tension is increased to four times its value. State the new frequency of the first harmonic, and explain your answer.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[2]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal7"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Part"/>
-              <w:numPr>
-                <w:ilvl w:val="1"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
-              <w:tabs>
-                <w:tab w:pos="9184" w:val="right"/>
-              </w:tabs>
-              <w:ind w:hanging="360" w:left="360"/>
-            </w:pPr>
-            <w:r>
-              <w:t xml:space="preserve">Question 2</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">, on </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">page 2</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">, assumed no air resistance. Suggest why a similar assumption is reasonable for the string in this question.</w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve"> </w:t>
-              <w:tab/>
-              <w:t xml:space="preserve">[1]</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal6"/>
-              <w:keepNext/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Normal8"/>
-              <w:pBdr>
-                <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-                <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-              </w:pBdr>
-              <w:spacing w:line="454" w:lineRule="exact"/>
-            </w:pPr>
-          </w:p>
+          <w:tbl>
+            <w:tblPr>
+              <w:tblStyle w:val="part"/>
+              <w:tblW w:type="dxa" w:w="9184"/>
+              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+            </w:tblPr>
+            <w:tblGrid>
+              <w:gridCol w:w="510"/>
+              <w:gridCol w:w="8674"/>
+            </w:tblGrid>
+            <w:tr>
+              <w:trPr>
+                <w:cantSplit/>
+              </w:trPr>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="510"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal5"/>
+                    <w:numPr>
+                      <w:ilvl w:val="1"/>
+                      <w:numId w:val="2"/>
+                    </w:numPr>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+              <w:tc>
+                <w:tcPr>
+                  <w:tcW w:type="dxa" w:w="8674"/>
+                </w:tcPr>
+                <w:p>
+                  <w:pPr>
+                    <w:tabs>
+                      <w:tab w:pos="8674" w:val="right"/>
+                    </w:tabs>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">Question 2</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">, on </w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">page 2</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">, assumed no air resistance. Suggest why a similar assumption is reasonable for the string in this question.</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve"> </w:t>
+                    <w:tab/>
+                    <w:t xml:space="preserve">[1]</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal6"/>
+                    <w:keepNext/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Normal7"/>
+                    <w:pBdr>
+                      <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                      <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+                    </w:pBdr>
+                    <w:spacing w:line="454" w:lineRule="exact"/>
+                  </w:pPr>
+                </w:p>
+              </w:tc>
+            </w:tr>
+          </w:tbl>
+          <w:p/>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question8"/>
+        <w:pStyle w:val="Normal13"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -2893,9 +3828,6 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal2"/>
-      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -3011,33 +3943,12 @@
       </w:r>
       <w:r>
         <w:rPr>
-          <w:sz w:val="15"/>
-          <w:szCs w:val="15"/>
-          <w:vertAlign w:val="superscript"/>
+          <w:rStyle w:val="FootnoteReference"/>
         </w:rPr>
-        <w:t xml:space="preserve">4</w:t>
+        <w:footnoteReference w:id="4"/>
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="FootnoteText"/>
-      </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:sz w:val="15"/>
-          <w:szCs w:val="15"/>
-          <w:vertAlign w:val="superscript"/>
-        </w:rPr>
-        <w:t xml:space="preserve">4 </w:t>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">Values are given to three significant figures, which is enough for every question in this paper.</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal2"/>
-      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -3047,6 +3958,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3108,6 +4022,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3205,6 +4122,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3290,6 +4210,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3379,9 +4302,6 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal2"/>
-      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -3391,6 +4311,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3452,6 +4375,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3522,9 +4448,6 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal2"/>
-      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -3534,6 +4457,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3595,6 +4521,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3666,6 +4595,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3715,9 +4647,6 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal2"/>
-      </w:pPr>
       <w:r>
         <w:rPr>
           <w:b/>
@@ -3727,6 +4656,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3776,6 +4708,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3837,6 +4772,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal14"/>
+      </w:pPr>
       <w:r>
         <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
       </w:r>
@@ -3945,6 +4883,7 @@
   <Relationship Id="rId5" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId6" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId7" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="footnotes.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -3974,7 +4913,7 @@
     <w:name w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="80" w:before="80"/>
+      <w:spacing w:after="110" w:before="110"/>
     </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
@@ -4006,7 +4945,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="110" w:before="110"/>
+      <w:spacing w:after="44"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal3" w:type="paragraph">
@@ -4015,7 +4954,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="44" w:before="110"/>
+      <w:spacing w:after="44" w:before="44"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal4" w:type="paragraph">
@@ -4024,7 +4963,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="44" w:before="44"/>
+      <w:spacing w:after="330" w:before="44"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal5" w:type="paragraph">
@@ -4033,7 +4972,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="330" w:before="44"/>
+      <w:spacing w:after="0" w:before="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
@@ -4042,7 +4981,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="110"/>
+      <w:spacing w:after="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal7" w:type="paragraph">
@@ -4051,7 +4990,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0"/>
+      <w:spacing w:before="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal8" w:type="paragraph">
@@ -4060,7 +4999,72 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="110" w:before="0"/>
+      <w:spacing w:after="330" w:before="0"/>
+      <w:jc w:val="right"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:before="200"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal10" w:type="paragraph">
+    <w:name w:val="Normal 10"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepLines/>
+      <w:spacing w:after="200" w:before="0"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+    <w:rPr>
+      <w:i/>
+      <w:iCs/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal11" w:type="paragraph">
+    <w:name w:val="Normal 11"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="220"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal12" w:type="paragraph">
+    <w:name w:val="Normal 12"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="80"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal13" w:type="paragraph">
+    <w:name w:val="Normal 13"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="0"/>
+      <w:jc w:val="right"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal14" w:type="paragraph">
+    <w:name w:val="Normal 14"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="80" w:before="80"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="FootnoteText" w:type="paragraph">
@@ -4075,108 +5079,6 @@
       <w:sz w:val="18"/>
       <w:szCs w:val="18"/>
     </w:rPr>
-  </w:style>
-  <w:style w:styleId="Question2" w:type="paragraph">
-    <w:name w:val="Question 2"/>
-    <w:basedOn w:val="Question"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:numPr>
-        <w:ilvl w:val="0"/>
-        <w:numId w:val="2"/>
-      </w:numPr>
-      <w:spacing w:after="0" w:before="0"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Question" w:type="paragraph">
-    <w:name w:val="Question"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="110" w:before="110"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Question3" w:type="paragraph">
-    <w:name w:val="Question 3"/>
-    <w:basedOn w:val="Question"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="330" w:before="0"/>
-      <w:jc w:val="right"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Question4" w:type="paragraph">
-    <w:name w:val="Question 4"/>
-    <w:basedOn w:val="Question"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:keepNext/>
-      <w:keepLines/>
-      <w:spacing w:before="200"/>
-      <w:jc w:val="center"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Question5" w:type="paragraph">
-    <w:name w:val="Question 5"/>
-    <w:basedOn w:val="Question"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:keepLines/>
-      <w:spacing w:after="200" w:before="0"/>
-      <w:jc w:val="center"/>
-    </w:pPr>
-    <w:rPr>
-      <w:i/>
-      <w:iCs/>
-    </w:rPr>
-  </w:style>
-  <w:style w:styleId="Question6" w:type="paragraph">
-    <w:name w:val="Question 6"/>
-    <w:basedOn w:val="Question"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="220"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Question7" w:type="paragraph">
-    <w:name w:val="Question 7"/>
-    <w:basedOn w:val="Question"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="80" w:before="80"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Question8" w:type="paragraph">
-    <w:name w:val="Question 8"/>
-    <w:basedOn w:val="Question"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:before="0"/>
-      <w:jc w:val="right"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Part" w:type="paragraph">
-    <w:name w:val="Part"/>
-    <w:basedOn w:val="Question"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-  </w:style>
-  <w:style w:styleId="Part2" w:type="paragraph">
-    <w:name w:val="Part 2"/>
-    <w:basedOn w:val="Part"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:before="220"/>
-    </w:pPr>
   </w:style>
   <w:style w:styleId="Heading1" w:type="paragraph">
     <w:name w:val="heading 1"/>
@@ -4194,6 +5096,14 @@
       <w:bCs/>
       <w:sz w:val="26"/>
       <w:szCs w:val="26"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="FootnoteReference" w:type="character">
+    <w:name w:val="footnote reference"/>
+    <w:basedOn w:val="DefaultParagraphFont"/>
+    <w:qFormat/>
+    <w:rPr>
+      <w:vertAlign w:val="superscript"/>
     </w:rPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">
@@ -4225,6 +5135,33 @@
   </w:style>
   <w:style w:styleId="question" w:type="table">
     <w:name w:val="question"/>
+    <w:uiPriority w:val="59"/>
+    <w:tblPr>
+      <w:tblBorders>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
+        <w:insideH w:val="nil"/>
+        <w:insideV w:val="nil"/>
+      </w:tblBorders>
+      <w:tblCellMar>
+        <w:top w:type="dxa" w:w="0"/>
+        <w:left w:type="dxa" w:w="0"/>
+        <w:bottom w:type="dxa" w:w="0"/>
+        <w:right w:type="dxa" w:w="0"/>
+      </w:tblCellMar>
+    </w:tblPr>
+    <w:tblStylePr w:type="firstRow">
+      <w:tcPr>
+        <w:tcBorders>
+          <w:bottom w:color="000000" w:space="0" w:sz="3" w:val="single"/>
+        </w:tcBorders>
+      </w:tcPr>
+    </w:tblStylePr>
+  </w:style>
+  <w:style w:styleId="part" w:type="table">
+    <w:name w:val="part"/>
     <w:uiPriority w:val="59"/>
     <w:tblPr>
       <w:tblBorders>
@@ -4283,6 +5220,10 @@
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:footnotePr>
+    <w:footnote w:id="-1"/>
+    <w:footnote w:id="0"/>
+  </w:footnotePr>
   <w:compat>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>
@@ -4414,7 +5355,6 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
-      <w:pStyle w:val="Question2"/>
       <w:suff w:val="nothing"/>
       <w:lvlText w:val="%1"/>
       <w:lvlJc w:val="left"/>
@@ -4426,12 +5366,14 @@
     <w:lvl w:ilvl="1">
       <w:start w:val="1"/>
       <w:numFmt w:val="lowerLetter"/>
+      <w:suff w:val="nothing"/>
       <w:lvlText w:val="(%2)"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
     <w:lvl w:ilvl="2">
       <w:start w:val="1"/>
       <w:numFmt w:val="lowerRoman"/>
+      <w:suff w:val="nothing"/>
       <w:lvlText w:val="(%3)"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
@@ -4449,3 +5391,103 @@
 27056 bytes, sha256 7717b423c457cdb118923150f12e35462cdcf7533eb9487b97d4630e9605a232
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 7221 bytes, sha256 2ecafa6c543c7ac6ee31ed86dd450834d9dcc5581cd9407a362c4e322c9ddd39
+== word/footnotes.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:footnotes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:footnote w:id="-1" w:type="separator">
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+      </w:pPr>
+      <w:r>
+        <w:separator/>
+      </w:r>
+    </w:p>
+  </w:footnote>
+  <w:footnote w:id="0" w:type="continuationSeparator">
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+      </w:pPr>
+      <w:r>
+        <w:continuationSeparator/>
+      </w:r>
+    </w:p>
+  </w:footnote>
+  <w:footnote w:id="1">
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rStyle w:val="FootnoteReference"/>
+        </w:rPr>
+        <w:footnoteRef/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">A calculator that can store text or formulae may not be used.</w:t>
+      </w:r>
+    </w:p>
+  </w:footnote>
+  <w:footnote w:id="2">
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rStyle w:val="FootnoteReference"/>
+        </w:rPr>
+        <w:footnoteRef/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Her acceleration is the same in size and direction throughout.</w:t>
+      </w:r>
+    </w:p>
+  </w:footnote>
+  <w:footnote w:id="3">
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rStyle w:val="FootnoteReference"/>
+        </w:rPr>
+        <w:footnoteRef/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Give your answer to two significant figures.</w:t>
+      </w:r>
+    </w:p>
+  </w:footnote>
+  <w:footnote w:id="4">
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rStyle w:val="FootnoteReference"/>
+        </w:rPr>
+        <w:footnoteRef/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Values are given to three significant figures, which is enough for every question in this paper.</w:t>
+      </w:r>
+    </w:p>
+  </w:footnote>
+</w:footnotes>
