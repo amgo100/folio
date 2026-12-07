@@ -471,6 +471,9 @@ pub struct Deck {
     /// order, and the slides' placeholders take the template layouts'
     /// types and indices. `None` writes the deck's own master.
     pub template: Option<std::sync::Arc<crate::template::Template>>,
+    /// The families the text uses, with the faces embedded for them
+    /// (SPEC §2.5; [`crate::fonts`]).
+    pub fonts: Vec<crate::fonts::OfficeFont>,
 }
 
 /// A piece of the master's footer.
@@ -504,6 +507,7 @@ impl Default for Deck {
             metadata: Metadata::default(),
             footer: Vec::new(),
             template: None,
+            fonts: Vec::new(),
         }
     }
 }
@@ -1055,10 +1059,12 @@ impl Deck {
         pkg.relate(presentation, rel_type::TABLE_STYLES, table_styles);
 
         let notes_rel = notes_master.map(|(_, rel)| rel);
+        let font_rels = crate::fonts::add_pptx(&mut pkg, presentation, &self.fonts)?;
         pkg.set_data(
             presentation,
-            self.presentation_xml(&master_rel, notes_rel.as_ref(), &slide_rels),
+            self.presentation_xml(&master_rel, notes_rel.as_ref(), &slide_rels, &font_rels),
         );
+        crate::fonts::report(&self.fonts, &mut report);
 
         for font in [
             self.theme.font(FontSlot::Minor),
@@ -1096,9 +1102,20 @@ impl Deck {
         w.finish()
     }
 
-    fn presentation_xml(&self, master: &RelId, notes: Option<&RelId>, slides: &[RelId]) -> Vec<u8> {
+    fn presentation_xml(
+        &self,
+        master: &RelId,
+        notes: Option<&RelId>,
+        slides: &[RelId],
+        fonts: &[Vec<(crate::fonts::FaceSlot, RelId)>],
+    ) -> Vec<u8> {
         let mut w = XmlWriter::new();
-        start_part(&mut w, "p:presentation", &[("saveSubsetFonts", "1")]);
+        let embed: &[(&str, &str)] = if fonts.is_empty() {
+            &[("saveSubsetFonts", "1")]
+        } else {
+            &[("embedTrueTypeFonts", "1"), ("saveSubsetFonts", "1")]
+        };
+        start_part(&mut w, "p:presentation", embed);
         w.start("p:sldMasterIdLst", &[]);
         w.empty(
             "p:sldMasterId",
@@ -1144,6 +1161,7 @@ impl Deck {
                 ("cy", &NOTES_SIZE.1.to_string()),
             ],
         );
+        crate::fonts::pptx_list(&mut w, &self.fonts, fonts);
         w.end("p:presentation");
         w.finish()
     }

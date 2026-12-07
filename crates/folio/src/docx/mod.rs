@@ -47,6 +47,7 @@
 mod body;
 mod dotx;
 mod drawing;
+pub(crate) mod embed;
 mod fields;
 mod notes;
 mod numbering;
@@ -221,6 +222,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
         template,
+        fonts: embed::office_fonts(db, build),
     };
     Some(Made {
         docx,
