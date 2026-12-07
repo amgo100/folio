@@ -579,6 +579,17 @@ fn write_boxed_paragraph(
                     mark.provenance,
                 );
             }
+            Inline::Math(math) => {
+                if let Some(text) = super::body::write_math(w, math) {
+                    parts.log.record(
+                        parts.part_name,
+                        parts.paragraph,
+                        Emitted::Run(text),
+                        math.provenance,
+                    );
+                }
+            }
+            Inline::PositionTab(tab) => tab.write(w),
             Inline::Anchored(_) => {}
         }
     }

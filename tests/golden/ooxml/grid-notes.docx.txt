@@ -13,7 +13,6 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml" PartName="/word/header1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml" PartName="/word/footer1.xml"/>
-  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml" PartName="/word/footnotes.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -46,67 +45,15 @@
         <w:pStyle w:val="Normal2"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">Every line of body text stands on the page’s baseline grid</w:t>
+        <w:t xml:space="preserve">Every line of body text stands on the page’s baseline grid, whatever its leading: the lines of a paragraph are one grid line apart, and a paragraph after a heading, a display or a table starts on the grid again. wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge</w:t>
       </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
       <w:r>
-        <mc:AlternateContent>
-          <mc:Choice Requires="wps">
-            <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
-                <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="margin">
-                  <wp:posOffset>3528000</wp:posOffset>
-                </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
-                </wp:positionV>
-                <wp:extent cx="1008000" cy="451714"/>
-                <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapSquare wrapText="bothSides"/>
-                <wp:docPr descr="" id="1" name="sidenote"/>
-                <wp:cNvGraphicFramePr/>
-                <a:graphic>
-                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-                    <wps:wsp>
-                      <wps:cNvSpPr txBox="1"/>
-                      <wps:spPr>
-                        <a:xfrm>
-                          <a:off x="0" y="0"/>
-                          <a:ext cx="1008000" cy="451714"/>
-                        </a:xfrm>
-                        <a:prstGeom prst="rect">
-                          <a:avLst/>
-                        </a:prstGeom>
-                        <a:noFill/>
-                        <a:ln>
-                          <a:noFill/>
-                        </a:ln>
-                      </wps:spPr>
-                      <wps:txbx>
-                        <w:txbxContent>
-                          <w:p>
-                            <w:pPr>
-                              <w:pStyle w:val="Normal3"/>
-                            </w:pPr>
-                            <w:r>
-                              <w:t xml:space="preserve">A margin note starts level with its anchor line, on the grid.</w:t>
-                            </w:r>
-                          </w:p>
-                        </w:txbxContent>
-                      </wps:txbx>
-                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
-                        <a:spAutoFit/>
-                      </wps:bodyPr>
-                    </wps:wsp>
-                  </a:graphicData>
-                </a:graphic>
-              </wp:anchor>
-            </w:drawing>
-          </mc:Choice>
-        </mc:AlternateContent>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">, whatever its leading: the lines of a paragraph are one grid line apart, and a paragraph after a heading, a display or a table starts on the grid again. wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge</w:t>
+        <w:t xml:space="preserve">A margin note starts level with its anchor line, on the grid.</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -119,51 +66,117 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
-        <w:jc w:val="center"/>
+        <w:pStyle w:val="Normal3"/>
       </w:pPr>
       <w:r>
-        <w:drawing>
-          <wp:inline distB="0" distL="0" distR="0" distT="0">
-            <wp:extent cx="3348000" cy="337007"/>
-            <wp:effectExtent b="0" l="0" r="0" t="0"/>
-            <wp:docPr descr="∫_0^1 x^2 d x = 1/3" id="2" name="Picture 2"/>
-            <wp:cNvGraphicFramePr>
-              <a:graphicFrameLocks noChangeAspect="1"/>
-            </wp:cNvGraphicFramePr>
-            <a:graphic>
-              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                <pic:pic>
-                  <pic:nvPicPr>
-                    <pic:cNvPr descr="∫_0^1 x^2 d x = 1/3" id="2" name="Picture 2"/>
-                    <pic:cNvPicPr/>
-                  </pic:nvPicPr>
-                  <pic:blipFill>
-                    <a:blip r:embed="rId6">
-                      <a:extLst>
-                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
-                        </a:ext>
-                      </a:extLst>
-                    </a:blip>
-                    <a:stretch>
-                      <a:fillRect/>
-                    </a:stretch>
-                  </pic:blipFill>
-                  <pic:spPr>
-                    <a:xfrm>
-                      <a:off x="0" y="0"/>
-                      <a:ext cx="3348000" cy="337007"/>
-                    </a:xfrm>
-                    <a:prstGeom prst="rect">
-                      <a:avLst/>
-                    </a:prstGeom>
-                  </pic:spPr>
-                </pic:pic>
-              </a:graphicData>
-            </a:graphic>
-          </wp:inline>
-        </w:drawing>
+        <w:ptab w:alignment="center" w:leader="none" w:relativeTo="margin"/>
+      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:nary>
+          <m:naryPr>
+            <m:chr m:val="∫"/>
+            <m:limLoc m:val="subSup"/>
+          </m:naryPr>
+          <m:sub>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">0</m:t>
+            </m:r>
+          </m:sub>
+          <m:sup>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">1</m:t>
+            </m:r>
+          </m:sup>
+          <m:e>
+            <m:sSup>
+              <m:e>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">x</m:t>
+                </m:r>
+              </m:e>
+              <m:sup>
+                <m:r>
+                  <w:rPr>
+                    <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+                  </w:rPr>
+                  <m:t xml:space="preserve">2</m:t>
+                </m:r>
+              </m:sup>
+            </m:sSup>
+            <m:r>
+              <m:rPr>
+                <m:sty m:val="p"/>
+              </m:rPr>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">d</m:t>
+            </m:r>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">x</m:t>
+            </m:r>
+          </m:e>
+        </m:nary>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">=</m:t>
+        </m:r>
+        <m:f>
+          <m:num>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">1</m:t>
+            </m:r>
+          </m:num>
+          <m:den>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">3</m:t>
+            </m:r>
+          </m:den>
+        </m:f>
+      </m:oMath>
+      <w:r>
+        <w:ptab w:alignment="right" w:leader="none" w:relativeTo="margin"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">(</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">)</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -184,7 +197,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
+        <w:pStyle w:val="Normal4"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A table snaps as a block too.</w:t>
@@ -345,7 +358,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal5"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle</w:t>
@@ -353,7 +366,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal6"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A figure’s caption, set in its own size.</w:t>
@@ -404,79 +417,45 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal4"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Its lines stand on a grid of half the page’s step, closer than whole grid lines would put them; the line after it is on the page’s grid again.</w:t>
       </w:r>
       <w:r>
         <w:rPr>
-          <w:rStyle w:val="FootnoteReference"/>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
         </w:rPr>
-        <w:footnoteReference w:id="1"/>
+        <w:t xml:space="preserve">1</w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve"> momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave</w:t>
+        <w:t xml:space="preserve"> momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">1 </w:t>
       </w:r>
       <w:r>
-        <mc:AlternateContent>
-          <mc:Choice Requires="wps">
-            <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658243" simplePos="0">
-                <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="margin">
-                  <wp:posOffset>3528000</wp:posOffset>
-                </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
-                </wp:positionV>
-                <wp:extent cx="1008000" cy="870814"/>
-                <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:wrapSquare wrapText="bothSides"/>
-                <wp:docPr descr="" id="3" name="sidenote"/>
-                <wp:cNvGraphicFramePr/>
-                <a:graphic>
-                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-                    <wps:wsp>
-                      <wps:cNvSpPr txBox="1"/>
-                      <wps:spPr>
-                        <a:xfrm>
-                          <a:off x="0" y="0"/>
-                          <a:ext cx="1008000" cy="870814"/>
-                        </a:xfrm>
-                        <a:prstGeom prst="rect">
-                          <a:avLst/>
-                        </a:prstGeom>
-                        <a:noFill/>
-                        <a:ln>
-                          <a:noFill/>
-                        </a:ln>
-                      </wps:spPr>
-                      <wps:txbx>
-                        <w:txbxContent>
-                          <w:p>
-                            <w:pPr>
-                              <w:pStyle w:val="Normal3"/>
-                            </w:pPr>
-                            <w:r>
-                              <w:t xml:space="preserve">A margin note of several lines starts level with its anchor, and its later lines stand on the grid of notes, 11pt apart.</w:t>
-                            </w:r>
-                          </w:p>
-                        </w:txbxContent>
-                      </wps:txbx>
-                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
-                        <a:spAutoFit/>
-                      </wps:bodyPr>
-                    </wps:wsp>
-                  </a:graphicData>
-                </a:graphic>
-              </wp:anchor>
-            </w:drawing>
-          </mc:Choice>
-        </mc:AlternateContent>
+        <w:t xml:space="preserve">A footnote’s lines stand on the grid of notes, every 11pt up from the foot of the body, whatever their leading: velocity time momentum wave acceleration force field particle displacement energy charge mass.</w:t>
       </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
       <w:r>
-        <w:t xml:space="preserve"> velocity time field particle acceleration force charge mass displacement energy</w:t>
+        <w:t xml:space="preserve">A margin note of several lines starts level with its anchor, and its later lines stand on the grid of notes, 11pt apart.</w:t>
       </w:r>
     </w:p>
     <w:tbl>
@@ -634,7 +613,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal5"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A table with </w:t>
@@ -652,12 +631,30 @@
       </w:r>
       <w:r>
         <w:rPr>
-          <w:rStyle w:val="FootnoteReference"/>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
         </w:rPr>
-        <w:footnoteReference w:id="2"/>
+        <w:t xml:space="preserve">2</w:t>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:sz w:val="14"/>
+          <w:szCs w:val="14"/>
+          <w:vertAlign w:val="superscript"/>
+        </w:rPr>
+        <w:t xml:space="preserve">2 </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">A second note, after the first on the same grid.</w:t>
       </w:r>
     </w:p>
     <w:sectPr>
@@ -676,9 +673,6 @@
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
   <Relationship Id="rId4" Target="header1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header"/>
   <Relationship Id="rId5" Target="footer1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer"/>
-  <Relationship Id="rId6" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId7" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId8" Target="footnotes.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -787,11 +781,12 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="64"/>
+      <w:spacing w:after="100" w:before="100"/>
+      <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
-      <w:sz w:val="16"/>
-      <w:szCs w:val="16"/>
+      <w:sz w:val="20"/>
+      <w:szCs w:val="20"/>
     </w:rPr>
   </w:style>
   <w:style w:styleId="Normal4" w:type="paragraph">
@@ -800,7 +795,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="100" w:before="100"/>
+      <w:spacing w:after="120" w:before="100"/>
       <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
@@ -814,7 +809,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="120" w:before="100"/>
+      <w:spacing w:before="120"/>
       <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
@@ -824,20 +819,6 @@
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
     <w:name w:val="Normal 6"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:before="120"/>
-      <w:jc w:val="both"/>
-    </w:pPr>
-    <w:rPr>
-      <w:sz w:val="20"/>
-      <w:szCs w:val="20"/>
-    </w:rPr>
-  </w:style>
-  <w:style w:styleId="Normal7" w:type="paragraph">
-    <w:name w:val="Normal 7"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -872,14 +853,6 @@
     <w:rPr>
       <w:sz w:val="16"/>
       <w:szCs w:val="16"/>
-    </w:rPr>
-  </w:style>
-  <w:style w:styleId="FootnoteReference" w:type="character">
-    <w:name w:val="footnote reference"/>
-    <w:basedOn w:val="DefaultParagraphFont"/>
-    <w:qFormat/>
-    <w:rPr>
-      <w:vertAlign w:val="superscript"/>
     </w:rPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">
@@ -969,10 +942,6 @@
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
-  <w:footnotePr>
-    <w:footnote w:id="-1"/>
-    <w:footnote w:id="0"/>
-  </w:footnotePr>
   <w:compat>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>
@@ -1114,69 +1083,3 @@
     </w:r>
   </w:p>
 </w:ftr>
-== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4645 bytes, sha256 2cd2103b9d944c94b4b402f3e4cc604ee4a0844bceb2a8aec41f35408d3e16c1
-== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-6110 bytes, sha256 13194164bc39f1b465ad1c89a3c8816913cbaee06489edd0e30da3aea51c05ce
-== word/footnotes.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:footnotes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
-  <w:footnote w:id="-1" w:type="separator">
-    <w:p>
-      <w:pPr>
-        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-      </w:pPr>
-      <w:r>
-        <w:separator/>
-      </w:r>
-    </w:p>
-  </w:footnote>
-  <w:footnote w:id="0" w:type="continuationSeparator">
-    <w:p>
-      <w:pPr>
-        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
-      </w:pPr>
-      <w:r>
-        <w:continuationSeparator/>
-      </w:r>
-    </w:p>
-  </w:footnote>
-  <w:footnote w:id="1">
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="FootnoteText"/>
-      </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:rStyle w:val="FootnoteReference"/>
-        </w:rPr>
-        <w:footnoteRef/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve"> </w:t>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">A footnote’s lines stand on the grid of notes, every 11pt up from the foot of the body, whatever their leading: velocity time momentum wave acceleration force field particle displacement energy charge mass.</w:t>
-      </w:r>
-    </w:p>
-  </w:footnote>
-  <w:footnote w:id="2">
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="FootnoteText"/>
-      </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:rStyle w:val="FootnoteReference"/>
-        </w:rPr>
-        <w:footnoteRef/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve"> </w:t>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">A second note, after the first on the same grid.</w:t>
-      </w:r>
-    </w:p>
-  </w:footnote>
-</w:footnotes>
