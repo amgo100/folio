@@ -1,9 +1,44 @@
-//! Lists (SPEC §11.2): until `numbering.xml` links multi-level lists to
-//! their styles (#107), a list item's marker is the text the text stage
-//! sets at the start of its first paragraph, and its depth an indent.
+//! Lists and numbers (SPEC §11.2): headings, list items and the numbers a
+//! render template places with `counter()` (questions, parts) as items of
+//! multi-level lists in `numbering.xml`, which Word numbers; figure
+//! numbers as `SEQ` fields ([`super::fields`]).
+//!
+//! The walk notes each numbered paragraph with a provisional reference
+//! and leaves out the marker the text stage set; [`finish`] then numbers
+//! the body as Word will read it, in document order: where Word's count
+//! would part from Folio's (a gap a numbering group leaves, a list that
+//! starts again), the item starts a new list instance with start
+//! overrides for its level and every level above it, as the fixture of
+//! `tests/office` verified (instance boundaries of §11.2); and a `SEQ`
+//! field that would part from Folio's number takes a reset switch.
+//!
+//! A number Word's formats cannot express (Folio's letters past z, its
+//! symbols, a pattern whose levels disagree) keeps its marker as text,
+//! listed in the export report.
 
-use folio_core::text::TextBlock;
-use folio_ooxml::docx::numbering::LIST_INDENT;
+use std::collections::HashMap;
+use std::ops::Range;
+
+use folio_component::{Location, Value};
+use folio_core::resolve::{NBSP, Target};
+use folio_core::text::{CollectedParagraph, TextBlock};
+use folio_ooxml::docx::{
+    AbstractList, Block, Field, Inline, Instance, Level, NumFormat, NumRef, Numbering,
+    ParagraphFormat, ParagraphStyle, RunFormat, Suffix, paragraphs_mut,
+};
+use folio_ooxml::provenance::ProvenanceId;
+use folio_ooxml::report::DirectReason;
+
+pub(super) use folio_ooxml::docx::numbering::LIST_INDENT;
+
+use super::Cx;
+
+/// The deepest level of Word's lists, from 0.
+const MAX_LEVEL: usize = 8;
+
+/// What starts a field's provisional instruction, before [`finish`] gives
+/// the field its switches.
+const PROVISIONAL: char = '\u{1}';
 
 /// Whether a block is a list item's own block, which nests what it holds
 /// a level deeper.
@@ -19,4 +54,1082 @@ pub(super) fn is_item(block: &TextBlock) -> bool {
 /// most nine levels, as Word's lists have.
 pub(super) fn indent(depth: u8) -> i32 {
     LIST_INDENT * i32::from(depth.min(9))
+}
+
+/// What the walk keeps track of for lists and numbers.
+#[derive(Debug, Default)]
+pub(super) struct State {
+    /// The markers waiting for the next paragraph, outermost first: the
+    /// element instance, and whether the marker is of its caption.
+    waiting: Vec<(Location, bool)>,
+    /// The lists, by their index.
+    lists: Vec<List>,
+    /// The lists whose first level each counter's items are, in the
+    /// order they were made.
+    roots: HashMap<String, Vec<usize>>,
+    /// The element instances numbered as items of a list.
+    items: HashMap<Location, Item>,
+    /// The numbered paragraphs, by the provisional instance their
+    /// reference names.
+    pending: Vec<Item>,
+    /// The `SEQ` fields, by the index their provisional instruction
+    /// names.
+    seqs: Vec<Seq>,
+}
+
+/// A list being made.
+#[derive(Debug, Clone, Default)]
+struct List {
+    /// The counter of each level's items.
+    counters: Vec<Option<String>>,
+    /// The number format of each level, which the labels of deeper levels
+    /// show too.
+    formats: Vec<Option<NumFormat>>,
+    /// Each level's definition, once an item has it.
+    levels: Vec<Option<Level>>,
+}
+
+impl List {
+    fn new() -> Self {
+        Self {
+            counters: vec![None; MAX_LEVEL + 1],
+            formats: vec![None; MAX_LEVEL + 1],
+            levels: vec![None; MAX_LEVEL + 1],
+        }
+    }
+}
+
+/// An item of a list.
+#[derive(Debug, Clone)]
+struct Item {
+    list: usize,
+    level: u8,
+    /// Folio's values of its level and every level above it, from 0.
+    values: Vec<u64>,
+    /// Whether it is a bullet, which shows no value.
+    bullet: bool,
+    /// Its element, for the export report.
+    element: String,
+    provenance: ProvenanceId,
+}
+
+/// A `SEQ` field.
+#[derive(Debug, Clone)]
+struct Seq {
+    identifier: String,
+    format: NumFormat,
+    value: u64,
+}
+
+/// What a paragraph's start becomes: the bytes of its marker left out,
+/// and the number in it written as a field.
+#[derive(Debug, Default)]
+pub(super) struct Start {
+    /// The bytes of the paragraph's text before this are the marker Word
+    /// draws as the label of a list item.
+    pub(super) skip: usize,
+    /// The bytes of the number a field shows in their place.
+    pub(super) field: Option<(Range<usize>, Inline)>,
+    /// Whether the paragraph is a list item's, written even where nothing
+    /// is left of its text, as a number in a cell of its own is.
+    pub(super) numbered: bool,
+}
+
+/// Notes the markers a block's paragraph will start with: its element's,
+/// or, for a caption, its figure's.
+pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) {
+    let Some(resolution) = folio_core::pipeline::resolution(cx.db, cx.build) else {
+        return;
+    };
+    if let Some(marker) = resolution.marker(block.location)
+        && marker.part == block.part
+    {
+        cx.numbers
+            .waiting
+            .push((block.location, block.part.is_some()));
+    }
+}
+
+/// Forgets a block's marker that no paragraph took.
+pub(super) fn leave(cx: &mut Cx<'_>, block: &TextBlock) {
+    let caption = block.part.is_some();
+    cx.numbers
+        .waiting
+        .retain(|w| *w != (block.location, caption));
+}
+
+/// Plans the start of a paragraph about to be written: a list item's
+/// marker made its numbering, or a figure's number made a field.
+pub(super) fn start(
+    cx: &mut Cx<'_>,
+    paragraph: &CollectedParagraph,
+    format: &mut ParagraphFormat,
+) -> Start {
+    let waiting = std::mem::take(&mut cx.numbers.waiting);
+    // Footnotes go to their own part (#110), and furniture has none.
+    if cx.note_style {
+        return Start::default();
+    }
+    let Some(resolution) = folio_core::pipeline::resolution(cx.db, cx.build) else {
+        return Start::default();
+    };
+    let text = paragraph.paragraph.text.as_str();
+    let joined: String = waiting
+        .iter()
+        .filter_map(|(location, _)| resolution.marker(*location))
+        .map(|m| m.text.as_str())
+        .collect();
+    if joined.is_empty() || !text.starts_with(&joined) {
+        // A render template sets no marker: it places the number itself.
+        return counter_cell(cx, paragraph, format);
+    }
+    // Word gives a paragraph one label: markers that start one together
+    // stay text.
+    let [(location, caption)] = waiting[..] else {
+        return Start::default();
+    };
+    let Some(block) = own_block(cx, location) else {
+        return Start::default();
+    };
+    if caption {
+        return caption_field(cx, paragraph, block, &joined);
+    }
+    let kind = match (&block.element.namespace, block.element.name.as_str()) {
+        (None, "heading") => Kind::Heading,
+        (None, "list-item") => Kind::Bullet,
+        (None, "enum-item") => Kind::Item,
+        (Some(_), _) => Kind::Item,
+        _ => return Start::default(),
+    };
+    let provenance = cx.id(paragraph.span, location);
+    match plan(cx, block, kind, &joined, RunFormat::default(), provenance) {
+        Some(reference) => {
+            format.numbering = Some(reference);
+            if kind != Kind::Heading && format.indent_start.is_some() {
+                format.hanging = Some(LIST_INDENT);
+            }
+            Start {
+                skip: joined.len(),
+                field: None,
+                numbered: true,
+            }
+        }
+        None => {
+            omit(cx, block, provenance);
+            Start::default()
+        }
+    }
+}
+
+/// The element's own block among the blocks being written.
+fn own_block<'a>(cx: &Cx<'a>, location: Location) -> Option<&'a TextBlock> {
+    cx.enclosing
+        .iter()
+        .rev()
+        .find(|b| b.location == location && b.part.is_none())
+        .copied()
+}
+
+/// Notes in the export report that an element's number stays text.
+fn omit(cx: &mut Cx<'_>, block: &TextBlock, at: ProvenanceId) {
+    cx.omitted.push(folio_ooxml::docx::Omitted {
+        property: "numbering".into(),
+        element: block.element.to_string(),
+        at: Some(at),
+    });
+}
+
+/// What a numbered element is in a list.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Kind {
+    /// A heading, a level of the list `heading` by its values.
+    Heading,
+    /// A list item or a component's element, a level below the item it
+    /// is in.
+    Item,
+    /// A bullet, which shows no value.
+    Bullet,
+    /// The number a render template places in a cell of its own.
+    Cell,
+}
+
+/// The paragraph of a number a render template places with `counter()`,
+/// alone in its paragraph (the cell of a question's number), made an
+/// item of a list with nothing after its label.
+fn counter_cell(
+    cx: &mut Cx<'_>,
+    paragraph: &CollectedParagraph,
+    format: &mut ParagraphFormat,
+) -> Start {
+    let location = paragraph.location;
+    let in_template = cx
+        .enclosing
+        .iter()
+        .any(|b| b.location == location && b.part.is_some());
+    if !in_template {
+        return Start::default();
+    }
+    let Some(block) = own_block(cx, location) else {
+        return Start::default();
+    };
+    let Some(resolution) = folio_core::pipeline::resolution(cx.db, cx.build) else {
+        return Start::default();
+    };
+    let text = paragraph.paragraph.text.as_str();
+    let Some(number) = resolution
+        .number(Target::element(location))
+        .and_then(|n| n.number.clone())
+    else {
+        return Start::default();
+    };
+    if text != number.as_str()
+        || paragraph.sources.is_empty()
+        || paragraph.sources.iter().any(|s| s.span != block.span)
+    {
+        return Start::default();
+    }
+    // The label in the number's weight and slant.
+    let run = paragraph
+        .segments
+        .first()
+        .map(|s| super::styles::run_format(cx.props, &s.style, &cx.refs))
+        .unwrap_or_default();
+    let label = RunFormat {
+        bold: run.bold.filter(|b| *b),
+        italic: run.italic.filter(|i| *i),
+        ..RunFormat::default()
+    };
+    let provenance = cx.id(paragraph.span, location);
+    let marker = format!("{number}{NBSP}");
+    match plan(cx, block, Kind::Cell, &marker, label, provenance) {
+        Some(reference) => {
+            format.numbering = Some(reference);
+            Start {
+                skip: text.len(),
+                field: None,
+                numbered: true,
+            }
+        }
+        None => {
+            omit(cx, block, provenance);
+            Start::default()
+        }
+    }
+}
+
+/// Makes an element an item of a list, its level defined by its numbering
+/// pattern and `marker` (its number and the space after it), and returns
+/// the provisional reference its paragraph takes; `None` where Word
+/// cannot show its number.
+fn plan(
+    cx: &mut Cx<'_>,
+    block: &TextBlock,
+    kind: Kind,
+    marker: &str,
+    label: RunFormat,
+    provenance: ProvenanceId,
+) -> Option<NumRef> {
+    let resolution = folio_core::pipeline::resolution(cx.db, cx.build)?;
+    let location = block.location;
+    let (counter, values, number) = match kind {
+        Kind::Bullet => ("list-item".to_owned(), vec![1], None),
+        _ => {
+            let number = resolution.number(Target::element(location))?;
+            let shown = number.number.clone()?;
+            if marker != format!("{shown}{NBSP}") {
+                return None;
+            }
+            (
+                number.counter.to_string(),
+                number.values.to_vec(),
+                Some(shown),
+            )
+        }
+    };
+    if values.contains(&0) || values.is_empty() {
+        return None;
+    }
+    if kind != Kind::Heading && values.len() != 1 {
+        // Counted within another element: Word's list has no level for
+        // that element's number.
+        return None;
+    }
+    let pattern = match kind {
+        Kind::Bullet => None,
+        _ => {
+            let pattern = Pattern::parse(&pattern_of(cx, block)?);
+            if pattern.format(&values).as_deref() != number.as_deref() {
+                return None;
+            }
+            Some(pattern)
+        }
+    };
+    // Where it may stand: a heading at the level of its values, another
+    // item a level below the item around it, in that item's list, or
+    // else at the first level of a list of its counter's; the first
+    // whose levels its label agrees with, else a new list.
+    let mut candidates: Vec<(Option<usize>, usize, Vec<u64>)> = Vec::new();
+    let roots = cx.numbers.roots.get(&counter).cloned().unwrap_or_default();
+    match kind {
+        Kind::Heading => {
+            let level = values.len() - 1;
+            if level > MAX_LEVEL {
+                return None;
+            }
+            candidates.extend(roots.iter().map(|l| (Some(*l), level, values.clone())));
+            candidates.push((None, level, values.clone()));
+        }
+        _ => {
+            let parent = cx
+                .enclosing
+                .iter()
+                .rev()
+                .filter(|b| b.location != location)
+                .find_map(|b| cx.numbers.items.get(&b.location));
+            if let Some(parent) = parent
+                && usize::from(parent.level) < MAX_LEVEL
+            {
+                let mut all = parent.values.clone();
+                all.push(values[0]);
+                candidates.push((Some(parent.list), usize::from(parent.level) + 1, all));
+            }
+            candidates.extend(roots.iter().map(|l| (Some(*l), 0, values.clone())));
+            candidates.push((None, 0, values.clone()));
+        }
+    }
+    let n = match kind {
+        Kind::Heading => values.len(),
+        _ => 1,
+    };
+    let suffix = match kind {
+        Kind::Heading => Suffix::Space,
+        Kind::Cell => Suffix::Nothing,
+        Kind::Item | Kind::Bullet => Suffix::Tab,
+    };
+    for (list, level, all) in candidates {
+        let (text, formats) = match &pattern {
+            None => (
+                marker.trim_end_matches(NBSP).to_owned(),
+                vec![NumFormat::Bullet],
+            ),
+            Some(pattern) => match pattern.level_text(n, level) {
+                Some(found) => found,
+                None => continue,
+            },
+        };
+        let Some(&format) = formats.last() else {
+            continue;
+        };
+        let definition = Level {
+            format,
+            text,
+            start: 1,
+            style: None,
+            suffix,
+            indent: None,
+            run: label.clone(),
+        };
+        let state = &mut cx.numbers;
+        let list = match list {
+            Some(list) => list,
+            None => {
+                let mut fresh = List::new();
+                if level == 0 || kind == Kind::Heading {
+                    fresh.counters[0] = Some(counter.clone());
+                }
+                state.lists.push(fresh);
+                let list = state.lists.len() - 1;
+                state.roots.entry(counter.clone()).or_default().push(list);
+                list
+            }
+        };
+        let list_def = &mut state.lists[list];
+        // The levels it shows must be formatted as their own items are,
+        // and its own level be defined as its other items define it.
+        let first = level + 1 - formats.len();
+        let agrees =
+            formats.iter().enumerate().all(|(offset, f)| {
+                list_def.formats[first + offset].is_none_or(|known| known == *f)
+            }) && list_def.levels[level]
+                .as_ref()
+                .is_none_or(|known| *known == definition)
+                && list_def.counters[level]
+                    .as_ref()
+                    .is_none_or(|c| *c == counter);
+        if !agrees {
+            continue;
+        }
+        for (offset, f) in formats.iter().enumerate() {
+            list_def.formats[first + offset] = Some(*f);
+        }
+        list_def.levels[level] = Some(definition);
+        list_def.counters[level] = Some(counter.clone());
+        let item = Item {
+            list,
+            level: level as u8,
+            values: all,
+            bullet: kind == Kind::Bullet,
+            element: block.element.to_string(),
+            provenance,
+        };
+        state.items.insert(location, item.clone());
+        state.pending.push(item);
+        return Some(NumRef {
+            instance: (state.pending.len() - 1) as u32,
+            level: level as u8,
+        });
+    }
+    None
+}
+
+/// The numbering pattern of an element's block: its own `numbering`, or
+/// for an `enum` item without one, its enum's.
+fn pattern_of(cx: &Cx<'_>, block: &TextBlock) -> Option<String> {
+    let numbering = |b: &TextBlock| match b.style.value(cx.props, cx.props.builtin("numbering")) {
+        Some(Value::Str(text)) => Some(text.to_string()),
+        _ => None,
+    };
+    numbering(block).or_else(|| {
+        cx.enclosing
+            .iter()
+            .rev()
+            .find(|b| {
+                b.part.is_none()
+                    && b.element.namespace.is_none()
+                    && b.element.name.as_str() == "enum"
+            })
+            .and_then(|b| numbering(b))
+    })
+}
+
+/// The start of a figure's caption: its number, in the marker the text
+/// stage set (`Figure 2: `), a `SEQ` field.
+fn caption_field(
+    cx: &mut Cx<'_>,
+    paragraph: &CollectedParagraph,
+    block: &TextBlock,
+    marker: &str,
+) -> Start {
+    let location = block.location;
+    let provenance = cx.id(paragraph.span, location);
+    match seq_field(cx, Target::element(location), provenance) {
+        Some((shown, field)) => {
+            // The number stands after the word and its no-break space, or
+            // starts the marker where there is no word.
+            let at = match marker.starts_with(shown.full.as_str()) {
+                true => Some(0),
+                false => marker
+                    .find(&format!("{NBSP}{}", shown.full))
+                    .map(|i| i + NBSP.len_utf8()),
+            };
+            let Some(at) = at else {
+                // Not where it was looked for: the marker stays text.
+                cx.numbers.seqs.pop();
+                return Start::default();
+            };
+            let from = at + shown.prefix;
+            Start {
+                skip: 0,
+                field: Some((from..from + shown.value.len(), field)),
+                numbered: false,
+            }
+        }
+        None => {
+            omit(cx, block, provenance);
+            Start::default()
+        }
+    }
+}
+
+/// A number as a field shows it: the whole number its pattern formats,
+/// how many bytes of text stand before the field's value, and the value.
+pub(super) struct Shown {
+    full: String,
+    prefix: usize,
+    value: String,
+}
+
+/// A `SEQ` field for the number of `target`, of the sequence named after
+/// its counter (`Figure`, `Equation`), with Folio's number as its result,
+/// in the run formatting of its paragraph's style; `None` where its
+/// pattern has no field format or its value is counted within another
+/// element. The field's switches are set once the body is in order
+/// ([`finish`]). For a display equation's number (#109) and a figure's.
+pub(super) fn seq_field(
+    cx: &mut Cx<'_>,
+    target: Target,
+    provenance: ProvenanceId,
+) -> Option<(Shown, Inline)> {
+    let resolution = folio_core::pipeline::resolution(cx.db, cx.build)?;
+    let number = resolution.number(target)?;
+    let full = number.number.clone()?;
+    let [value] = number.values[..] else {
+        return None;
+    };
+    let block = own_block(cx, target.location);
+    let pattern = match block?.style.value(cx.props, cx.props.builtin("numbering")) {
+        Some(Value::Str(text)) => Pattern::parse(text),
+        _ => return None,
+    };
+    let [(ref prefix, format)] = pattern.pieces[..] else {
+        return None;
+    };
+    let shown = format.format(value)?;
+    if pattern.format(&[value]).as_deref() != Some(full.as_str()) {
+        return None;
+    }
+    let identifier = identifier(&number.counter);
+    cx.numbers.seqs.push(Seq {
+        identifier,
+        format,
+        value,
+    });
+    let field = Field {
+        instruction: format!("{PROVISIONAL}{}", cx.numbers.seqs.len() - 1),
+        result: shown.clone(),
+        format: RunFormat::default(),
+        provenance,
+    };
+    Some((
+        Shown {
+            full: full.to_string(),
+            prefix: prefix.len(),
+            value: shown,
+        },
+        Inline::Field(field),
+    ))
+}
+
+/// The name of a counter's sequence: its element's name, capitalised and
+/// without its component's namespace or other characters a field's
+/// identifier may not have (`figure` is `Figure`).
+fn identifier(counter: &str) -> String {
+    let name = counter.rsplit('.').next().unwrap_or(counter);
+    let mut out: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if let Some(first) = out.get(0..1) {
+        let upper = first.to_ascii_uppercase();
+        out.replace_range(0..1, &upper);
+    }
+    if out.is_empty() || !out.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        out.insert_str(0, "Seq");
+    }
+    out
+}
+
+/// A numbering pattern (SPEC §5.1) in Word's terms: each counting symbol
+/// with the text before it, and the text after the last, as
+/// `folio_core::resolve::numbering` reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pattern {
+    pieces: Vec<(String, NumFormat)>,
+    suffix: String,
+    /// Whether it has a symbol Word has no format for (`*`).
+    foreign: bool,
+}
+
+impl Pattern {
+    fn parse(text: &str) -> Self {
+        let mut pieces = Vec::new();
+        let mut current = String::new();
+        let mut foreign = false;
+        let chars: Vec<char> = text.chars().collect();
+        for (i, &c) in chars.iter().enumerate() {
+            let letter = |j: Option<usize>| {
+                j.and_then(|j| chars.get(j))
+                    .is_some_and(|c| c.is_alphabetic())
+            };
+            let in_word = c.is_alphabetic() && (letter(i.checked_sub(1)) || letter(Some(i + 1)));
+            let symbol = match c {
+                _ if in_word => None,
+                '1' => Some(NumFormat::Decimal),
+                'a' => Some(NumFormat::LowerLetter),
+                'A' => Some(NumFormat::UpperLetter),
+                'i' => Some(NumFormat::LowerRoman),
+                'I' => Some(NumFormat::UpperRoman),
+                '*' => {
+                    foreign = true;
+                    Some(NumFormat::Decimal)
+                }
+                _ => None,
+            };
+            match symbol {
+                Some(symbol) => pieces.push((std::mem::take(&mut current), symbol)),
+                None => current.push(c),
+            }
+        }
+        Self {
+            pieces,
+            suffix: current,
+            foreign,
+        }
+    }
+
+    /// The text before each value and its format: the piece's, or past
+    /// the pieces the separator and the last symbol.
+    fn piece(&self, i: usize) -> Option<(&str, NumFormat)> {
+        let (last_prefix, last) = self.pieces.last()?;
+        let separator = if self.pieces.len() > 1 && !last_prefix.is_empty() {
+            last_prefix.as_str()
+        } else {
+            "."
+        };
+        Some(match self.pieces.get(i) {
+            Some((prefix, symbol)) => (prefix.as_str(), *symbol),
+            None => (separator, *last),
+        })
+    }
+
+    /// The values formatted as Word formats them, or `None` where Word's
+    /// formats cannot show them as Folio does.
+    fn format(&self, values: &[u64]) -> Option<String> {
+        if self.foreign || self.pieces.is_empty() {
+            return None;
+        }
+        let mut out = String::new();
+        for (i, &value) in values.iter().enumerate() {
+            let (prefix, symbol) = self.piece(i)?;
+            out.push_str(prefix);
+            out.push_str(&symbol.format(value)?);
+        }
+        out.push_str(&self.suffix);
+        Some(out)
+    }
+
+    /// The label of an item at `level` showing `n` values, its own the
+    /// last, as Word's `w:lvlText` writes it (`%1.%2.`), with each value's
+    /// format; `None` where its text holds a `%`, which Word reads as a
+    /// value.
+    fn level_text(&self, n: usize, level: usize) -> Option<(String, Vec<NumFormat>)> {
+        if self.foreign || n == 0 || n > level + 1 {
+            return None;
+        }
+        let first = level + 1 - n;
+        let mut text = String::new();
+        let mut formats = Vec::with_capacity(n);
+        for i in 0..n {
+            let (prefix, symbol) = self.piece(i)?;
+            if prefix.contains('%') {
+                return None;
+            }
+            text.push_str(prefix);
+            text.push_str(&format!("%{}", first + i + 1));
+            formats.push(symbol);
+        }
+        if self.suffix.contains('%') {
+            return None;
+        }
+        text.push_str(&self.suffix);
+        Some((text, formats))
+    }
+}
+
+/// Word's count of one list as the body numbers it.
+#[derive(Debug, Clone, Default)]
+struct Count {
+    /// The instance the last item named, if any.
+    instance: Option<u32>,
+    /// The level from which the instance's start overrides hold down to
+    /// the top: an item above it ends the instance.
+    from: usize,
+    /// The instance's start overrides, by level.
+    starts: HashMap<usize, u64>,
+    /// Each level's last value.
+    values: [u64; MAX_LEVEL + 1],
+    /// Whether a level starts again at its next item.
+    fresh: [bool; MAX_LEVEL + 1],
+    /// Whether an item in a text box was numbered since the last, which
+    /// Word may count in another order: the next starts an instance.
+    boxed: bool,
+}
+
+/// Numbers the body: each provisional reference made an instance and
+/// level of its list, each provisional `SEQ` field given its switches,
+/// and each list level linked to the style all its paragraphs and no
+/// others have, where the document has no template. Returns the lists.
+pub(super) fn finish(
+    cx: &mut Cx<'_>,
+    body: &mut [Block],
+    styles: &mut [ParagraphStyle],
+    template: bool,
+) -> Numbering {
+    let state = std::mem::take(&mut cx.numbers);
+    let mut instances: Vec<Instance> = Vec::new();
+    let mut counts: Vec<Count> = vec![Count::default(); state.lists.len()];
+    // The numbered paragraphs: their item and style, in order.
+    let mut numbered: Vec<(usize, String)> = Vec::new();
+    let mut seq_last: HashMap<String, (Option<u64>, bool)> = HashMap::new();
+    let mut style_uses: HashMap<String, usize> = HashMap::new();
+    paragraphs_mut(body, &mut |paragraph, boxed| {
+        *style_uses.entry(paragraph.style.clone()).or_default() += 1;
+        if let Some(reference) = paragraph.format.numbering {
+            let index = reference.instance as usize;
+            let item = &state.pending[index];
+            let id = place(&mut counts[item.list], &mut instances, item, boxed);
+            paragraph.format.numbering = Some(NumRef {
+                instance: id,
+                level: item.level,
+            });
+            numbered.push((index, paragraph.style.clone()));
+        }
+        for inline in &mut paragraph.content {
+            let Inline::Field(field) = inline else {
+                continue;
+            };
+            let Some(index) = field
+                .instruction
+                .strip_prefix(PROVISIONAL)
+                .and_then(|i| i.parse::<usize>().ok())
+            else {
+                continue;
+            };
+            let seq = &state.seqs[index];
+            let (last, dirty) = seq_last.entry(seq.identifier.clone()).or_default();
+            let expected = last.map_or(1, |l| l + 1);
+            let reset = (boxed || *dirty || seq.value != expected).then_some(seq.value);
+            if boxed {
+                *dirty = true;
+            } else {
+                *last = Some(seq.value);
+                *dirty = false;
+            }
+            field.instruction =
+                folio_ooxml::docx::fields::seq(&seq.identifier, seq.format, None, reset);
+        }
+    });
+
+    // The lists, each level linked to its paragraphs' style where that
+    // style is theirs alone.
+    let mut lists: Vec<AbstractList> = state
+        .lists
+        .iter()
+        .enumerate()
+        .map(|(id, list)| AbstractList {
+            id: id as u32,
+            name: list.counters[0]
+                .as_deref()
+                .map(list_name)
+                .unwrap_or_default(),
+            levels: {
+                let defined = list
+                    .levels
+                    .iter()
+                    .rposition(Option::is_some)
+                    .map_or(0, |i| i + 1);
+                list.levels[..defined]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, level)| {
+                        level.clone().unwrap_or_else(|| Level {
+                            format: list.formats[i].unwrap_or(NumFormat::Decimal),
+                            text: format!("%{}", i + 1),
+                            start: 1,
+                            style: None,
+                            suffix: Suffix::Tab,
+                            indent: None,
+                            run: RunFormat::default(),
+                        })
+                    })
+                    .collect()
+            },
+        })
+        .collect();
+    let mut linked: HashMap<(usize, u8), (String, u32)> = HashMap::new();
+    if !template {
+        let mut by_level: HashMap<(usize, u8), Vec<&str>> = HashMap::new();
+        for (index, style) in &numbered {
+            let item = &state.pending[*index];
+            by_level
+                .entry((item.list, item.level))
+                .or_default()
+                .push(style.as_str());
+        }
+        let mut keys: Vec<(usize, u8)> = by_level.keys().copied().collect();
+        keys.sort_unstable();
+        let mut taken: Vec<String> = Vec::new();
+        for key in keys {
+            let uses = &by_level[&key];
+            // The style the others are based on: a main style and its
+            // variants (`Heading 1`, `Heading 1 2`).
+            let Some(style) = uses
+                .iter()
+                .copied()
+                .find(|main| uses.iter().all(|s| based_on(styles, s, main)))
+            else {
+                continue;
+            };
+            if taken.iter().any(|t| t == style) {
+                continue;
+            }
+            // Every paragraph in the style, or one based on it, is an item
+            // of this level.
+            let derived: Vec<&str> = styles
+                .iter()
+                .filter(|s| based_on(styles, &s.id, style))
+                .map(|s| s.id.as_str())
+                .collect();
+            let all: usize = derived
+                .iter()
+                .map(|s| style_uses.get(*s).copied().unwrap_or(0))
+                .sum();
+            let defined = styles.iter().any(|s| {
+                s.id == style && s.kind == folio_ooxml::docx::styles::StyleKind::Paragraph
+            });
+            if !defined || all != uses.len() {
+                continue;
+            }
+            let Some(first) = instances.iter().find(|i| i.list == key.0 as u32) else {
+                continue;
+            };
+            taken.push(style.to_owned());
+            linked.insert(key, (style.to_owned(), first.id));
+        }
+        for ((list, level), (style, instance)) in &linked {
+            if let Some(definition) = lists[*list].levels.get_mut(usize::from(*level)) {
+                definition.style = Some(style.clone());
+            }
+            if let Some(defined) = styles.iter_mut().find(|s| s.id == *style) {
+                defined.paragraph.numbering = Some(NumRef {
+                    instance: *instance,
+                    level: *level,
+                });
+            }
+        }
+    }
+    // A paragraph whose style gives its numbering says nothing of it;
+    // any other's reference is direct formatting, reported.
+    let mut at = 0;
+    paragraphs_mut(body, &mut |paragraph, _| {
+        let Some(reference) = paragraph.format.numbering else {
+            return;
+        };
+        let (index, _) = &numbered[at];
+        at += 1;
+        let item = &state.pending[*index];
+        match linked.get(&(item.list, item.level)) {
+            Some((_, instance)) if *instance == reference.instance => {
+                paragraph.format.numbering = None;
+            }
+            _ => cx.direct.push(folio_ooxml::docx::Direct {
+                property: "numbering".into(),
+                element: item.element.clone(),
+                reason: DirectReason::NoStyleEquivalent,
+                at: item.provenance,
+            }),
+        }
+    });
+    // A level no item has keeps its place with a plain label.
+    lists.retain(|list| !list.levels.is_empty());
+    Numbering { lists, instances }
+}
+
+/// Whether the style `id` is `base` or based on it.
+fn based_on(styles: &[ParagraphStyle], id: &str, base: &str) -> bool {
+    let mut at = id;
+    for _ in 0..64 {
+        if at == base {
+            return true;
+        }
+        match styles
+            .iter()
+            .find(|s| s.id == at)
+            .and_then(|s| s.based_on.as_deref())
+        {
+            Some(next) => at = next,
+            None => return false,
+        }
+    }
+    false
+}
+
+/// The name of a counter's list, as Word's list dialogs show it.
+fn list_name(counter: &str) -> String {
+    let name = counter.rsplit('.').next().unwrap_or(counter);
+    match name {
+        "heading" => "Headings".into(),
+        "enum-item" => "Numbered list".into(),
+        "list-item" => "Bulleted list".into(),
+        other => {
+            let mut out = identifier(other);
+            out.push('s');
+            out
+        }
+    }
+}
+
+/// The instance an item names, as Word counts: the list's current one
+/// where Word's count gives Folio's value, else a new one with start
+/// overrides for its level and every level above it.
+fn place(count: &mut Count, instances: &mut Vec<Instance>, item: &Item, boxed: bool) -> u32 {
+    let level = usize::from(item.level).min(MAX_LEVEL);
+    let value = item.values.get(level).copied().unwrap_or(1);
+    let mut new = |overrides: bool| {
+        let id = instances.len() as u32 + 1;
+        let starts = match overrides {
+            true => (0..=level)
+                .map(|l| {
+                    (
+                        l as u8,
+                        u32::try_from(item.values.get(l).copied().unwrap_or(1)).unwrap_or(u32::MAX),
+                    )
+                })
+                .collect(),
+            false => Vec::new(),
+        };
+        instances.push(Instance {
+            id,
+            list: item.list as u32,
+            starts,
+        });
+        id
+    };
+    if boxed {
+        // Its own instance, which says every value it shows; the next item
+        // in the body starts another.
+        count.boxed = true;
+        return new(true);
+    }
+    let start = |count: &Count, l: usize| count.starts.get(&l).copied().unwrap_or(1);
+    let predicted = match count.instance {
+        Some(_) if !count.fresh[level] => count.values[level] + 1,
+        _ => start(count, level),
+    };
+    let first = count.instance.is_none();
+    let parts = count.boxed || level < count.from || (!item.bullet && predicted != value) || first;
+    if parts {
+        // The first instance needs no overrides where Word's count starts
+        // as Folio's does.
+        let plain = first && level == 0 && (item.bullet || value == 1);
+        let id = new(!plain);
+        *count = Count {
+            instance: Some(id),
+            from: if plain { 0 } else { level },
+            starts: match plain {
+                true => HashMap::new(),
+                false => (0..=level)
+                    .map(|l| (l, item.values.get(l).copied().unwrap_or(1)))
+                    .collect(),
+            },
+            fresh: [true; MAX_LEVEL + 1],
+            ..Count::default()
+        };
+        for l in 0..level {
+            count.values[l] = item.values.get(l).copied().unwrap_or(1);
+            count.fresh[l] = false;
+        }
+    }
+    count.values[level] = if item.bullet { 1 } else { value };
+    count.fresh[level] = false;
+    for fresh in &mut count.fresh[level + 1..] {
+        *fresh = true;
+    }
+    count.instance.expect("an instance is open")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(level: u8, values: &[u64]) -> Item {
+        Item {
+            list: 0,
+            level,
+            values: values.to_vec(),
+            bullet: false,
+            element: "exam.question".into(),
+            provenance: ProvenanceId(0),
+        }
+    }
+
+    /// The fixture's exam (`tests/office/generate.py`, list Z): 1 (a) (b)
+    /// 2 (a), Question 3 hidden, 4 (a), part 4(b) hidden, (c), 5 (a),
+    /// Question 6 hidden, 7 (a).
+    #[test]
+    fn gaps_start_instances_as_the_fixture_verified() {
+        let items = [
+            item(0, &[1]),
+            item(1, &[1, 1]),
+            item(1, &[1, 2]),
+            item(0, &[2]),
+            item(1, &[2, 1]),
+            item(0, &[4]),
+            item(1, &[4, 1]),
+            item(1, &[4, 3]),
+            item(0, &[5]),
+            item(1, &[5, 1]),
+            item(0, &[7]),
+            item(1, &[7, 1]),
+        ];
+        let mut count = Count::default();
+        let mut instances = Vec::new();
+        let ids: Vec<u32> = items
+            .iter()
+            .map(|i| place(&mut count, &mut instances, i, false))
+            .collect();
+        assert_eq!(ids, [1, 1, 1, 1, 1, 2, 2, 3, 4, 4, 5, 5]);
+        let starts: Vec<Vec<(u8, u32)>> = instances.iter().map(|i| i.starts.clone()).collect();
+        assert_eq!(
+            starts,
+            [
+                vec![],
+                vec![(0, 4)],
+                vec![(0, 4), (1, 3)],
+                vec![(0, 5)],
+                vec![(0, 7)],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_list_that_starts_again_is_an_instance() {
+        let mut count = Count::default();
+        let mut instances = Vec::new();
+        for v in [1, 2, 1, 2] {
+            place(&mut count, &mut instances, &item(0, &[v]), false);
+        }
+        assert_eq!(instances.len(), 2);
+        assert_eq!(instances[1].starts, vec![(0, 1)]);
+    }
+
+    #[test]
+    fn an_item_in_a_text_box_has_its_own_instance() {
+        let mut count = Count::default();
+        let mut instances = Vec::new();
+        let a = place(&mut count, &mut instances, &item(0, &[1]), false);
+        let b = place(&mut count, &mut instances, &item(0, &[2]), true);
+        let c = place(&mut count, &mut instances, &item(0, &[3]), false);
+        assert_eq!((a, b, c), (1, 2, 3));
+        assert_eq!(instances[2].starts, vec![(0, 3)]);
+    }
+
+    #[test]
+    fn patterns_as_word_labels() {
+        let heading = Pattern::parse("1.");
+        assert_eq!(
+            heading.level_text(2, 1),
+            Some(("%1.%2.".into(), vec![NumFormat::Decimal; 2]))
+        );
+        assert_eq!(heading.format(&[2, 3]).as_deref(), Some("2.3."));
+        let part = Pattern::parse("(a)");
+        assert_eq!(
+            part.level_text(1, 1),
+            Some(("(%2)".into(), vec![NumFormat::LowerLetter]))
+        );
+        assert_eq!(part.format(&[28]), None);
+        assert_eq!(
+            Pattern::parse("Task 1.").level_text(1, 0),
+            Some(("Task %1.".into(), vec![NumFormat::Decimal]))
+        );
+        assert_eq!(Pattern::parse("*").format(&[1]), None);
+        assert_eq!(
+            Pattern::parse("1.a").level_text(3, 2).map(|(t, _)| t),
+            Some("%1.%2.%3".into())
+        );
+    }
+
+    #[test]
+    fn identifiers() {
+        assert_eq!(identifier("figure"), "Figure");
+        assert_eq!(identifier("exam.question"), "Question");
+        assert_eq!(identifier("enum-item"), "Enumitem");
+    }
 }

@@ -1,6 +1,6 @@
-//! The generic export of render templates (SPEC §5.3, §11.2): a paragraph
-//! style with borders and shading, a one-cell table for a header and a
-//! body, a table for a grid (#983).
-//!
-//! Not written yet: the caller sets the pieces a template places as the
-//! paragraphs of their text.
+//! The generic export of render templates (SPEC §5.3, §11.2, #983)
+//! needs no writer of its own: the DOCX target writes a template's text
+//! in a paragraph style framed and filled by its borders and shading
+//! ([`super::ParagraphBorders`]), a header and a body as a one-cell table
+//! and grids and rows as tables ([`super::tables`]), and graphic
+//! primitives as pictures ([`super::drawing`]).

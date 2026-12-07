@@ -1,0 +1,67 @@
+#doc(title: [Gapped numbering], subject: "Year 12 physics")
+
+// SPEC §11.2: the paper shows Questions 1, 2, 4, 5 and 7, part 4(c)
+// after 4(a), headings 1, 2 and 4, and Figures 1, 2 and 4; the mark
+// scheme shows every number between.
+
+= Kinematics
+
+#question[
+  A car accelerates uniformly from rest.
+  #part(marks: 1)[State what is meant by uniform acceleration.]
+  #part(marks: 1)[Sketch its velocity–time graph.]
+]
+
+#question[
+  A ball is dropped from a height of 5 m.
+  #part(marks: 1)[Calculate the time it takes to fall.]
+]
+
+#question(class: "scheme")[
+  A worked example for the marker.
+  #part(marks: 1)[Show the working.]
+]
+
+#question[
+  A stone is thrown upwards.
+  #part(marks: 1)[Calculate its greatest height.]
+  #part(class: "scheme", marks: 1)[Give the time to the top.]
+  #part(marks: 1)[Calculate the time of flight.]
+]
+
+#question[
+  A trolley runs down a ramp.
+  #part(marks: 1)[Name the forces on it.]
+]
+
+#question(class: "scheme")[
+  A second worked example.
+  #part(marks: 1)[Show the working.]
+]
+
+#question[
+  A pendulum swings.
+  #part(marks: 1)[State the energy changes.]
+]
+
+#figure(caption: [A velocity–time graph.])[The line rises from the origin.]
+
+#figure(caption: [The path of the ball.])[A parabola.]
+
+#figure(class: "scheme", caption: [The marker's sketch.])[A sketch.]
+
+#figure(caption: [The forces on the trolley.])[Weight, normal contact force and friction.]
+
+= Dynamics
+
++ Newton's first law.
++ Newton's second law.
+  + Force is the rate of change of momentum.
+  + For a constant mass, $F = m a$.
++ Newton's third law.
+
+#heading(class: "scheme")[Worked answers]
+
+= Energy
+
+Energy is conserved.
