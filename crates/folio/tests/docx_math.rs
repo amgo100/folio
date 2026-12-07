@@ -91,11 +91,51 @@ fn inline_formulas_are_equations_and_quantities_text() {
     );
     assert!(
         paragraph.contains(
-            r#"<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr><m:t xml:space="preserve">v</m:t></m:r>"#
+            r#"<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:eastAsia="Cambria Math" w:cs="Cambria Math"/></w:rPr><m:t xml:space="preserve">v</m:t></m:r>"#
         ),
         "{paragraph}"
     );
     assert!(!paragraph.contains("<w:i/>"), "{paragraph}");
+}
+
+#[test]
+fn inline_formulas_take_the_format_of_their_text() {
+    // A formula in coloured, larger, bold text has that colour, size and
+    // weight on its runs, beside the math font, as the text's runs have
+    // (#1020); its letters stay as OMML sets them, not italic by the text.
+    let world = world(
+        "$warn: #c00000;\n",
+        "Plain $x$, then #styled(color: tok.warn, font-size: 14pt, font-weight: 700, \
+         font-style: \"italic\")[so $v = u + a t$ holds].\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraph = paragraphs(&document)[0];
+    let runs: Vec<&str> = paragraph
+        .split("<m:r>")
+        .skip(1)
+        .map(|r| &r[..r.find("</m:r>").unwrap()])
+        .collect();
+    let text = |run: &str| run[run.find("<m:t").unwrap()..].to_owned();
+    let plain = runs.iter().find(|r| text(r).contains(">x<")).expect(paragraph);
+    assert!(!plain.contains("<w:color"), "{plain}");
+    assert!(!plain.contains("<w:sz "), "{plain}");
+    let styled = runs.iter().find(|r| text(r).contains(">v<")).expect(paragraph);
+    assert!(
+        styled.contains(
+            r#"<w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:eastAsia="Cambria Math" w:cs="Cambria Math"/><w:b/><w:bCs/><w:color w:val="C00000"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>"#
+        ),
+        "{styled}"
+    );
+    assert!(!styled.contains("<w:i/>"), "{styled}");
+    // Every run of the formula has it.
+    let formula = &paragraph[paragraph.rfind("<m:oMath ").unwrap()..];
+    let formula = &formula[..formula.find("</m:oMath>").unwrap()];
+    assert_eq!(
+        formula.matches("<m:r>").count(),
+        formula.matches(r#"<w:color w:val="C00000"/>"#).count(),
+        "{formula}"
+    );
 }
 
 #[test]

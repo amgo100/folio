@@ -30,6 +30,9 @@ pub(super) enum Item {
     Styled {
         /// The run, its format the text's complete formatting.
         run: Run,
+        /// The inline formula that stands in the run's place, in its
+        /// format (#1020); the run's text is then empty.
+        math: Option<Box<folio_ooxml::omml::Math>>,
         /// The inline element whose character style it takes, as
         /// [`styles::Styles::character`] noted it.
         character: Option<usize>,
@@ -667,9 +670,17 @@ impl<'a> Cx<'a> {
             return;
         }
         if folio_ooxml::omml::fits(&math.formula) {
-            items.push(Item::Inline(Inline::Math(omml(
-                math, None, false, provenance,
-            ))));
+            // In the format of the text around it, as its runs are.
+            let omml = Box::new(omml(math, None, false, provenance));
+            self.styled(
+                items,
+                String::new(),
+                Some(omml),
+                &run,
+                location,
+                context,
+                provenance,
+            );
             return;
         }
         self.warn_once(
@@ -728,7 +739,7 @@ impl<'a> Cx<'a> {
         let numbered = |line: Option<usize>, text: &ecow::EcoString, this: &mut Self| {
             let mut items = vec![
                 Item::Inline(Inline::PositionTab(PositionTab::Center)),
-                Item::Inline(Inline::Math(omml(math, line, true, provenance))),
+                Item::Inline(Inline::Math(omml(math, line, true, provenance).into())),
                 Item::Inline(Inline::PositionTab(PositionTab::End)),
             ];
             let target = folio_core::resolve::Target {
@@ -746,7 +757,7 @@ impl<'a> Cx<'a> {
                     None => {
                         let mut line = omml(math, Some(i), true, provenance);
                         line.paragraph = true;
-                        vec![Item::Inline(Inline::Math(line))]
+                        vec![Item::Inline(Inline::Math(line.into()))]
                     }
                 });
             }
@@ -755,7 +766,7 @@ impl<'a> Cx<'a> {
         } else {
             let mut whole = omml(math, None, true, provenance);
             whole.paragraph = true;
-            paragraphs.push(vec![Item::Inline(Inline::Math(whole))]);
+            paragraphs.push(vec![Item::Inline(Inline::Math(whole.into()))]);
         }
         for items in paragraphs {
             self.drafts.push(Draft {
@@ -803,6 +814,22 @@ impl<'a> Cx<'a> {
         &mut self,
         items: &mut Vec<Item>,
         text: String,
+        run: &RunFormat,
+        location: Location,
+        context: &RunContext<'_>,
+        provenance: ProvenanceId,
+    ) {
+        self.styled(items, text, None, run, location, context, provenance);
+    }
+
+    /// Adds a run of text, or a formula in its place, as
+    /// [`Self::styled_run`] does.
+    #[allow(clippy::too_many_arguments)]
+    fn styled(
+        &mut self,
+        items: &mut Vec<Item>,
+        text: String,
+        math: Option<Box<folio_ooxml::omml::Math>>,
         run: &RunFormat,
         location: Location,
         context: &RunContext<'_>,
@@ -875,11 +902,13 @@ impl<'a> Cx<'a> {
             .unwrap_or_default();
         if let Some(Item::Styled {
             run: last,
+            math: None,
             character: c,
             mask: m,
             otherwise: o,
             element: e,
         }) = items.last_mut()
+            && math.is_none()
             && last.format == full
             && last.provenance == provenance
             && *c == character
@@ -896,6 +925,7 @@ impl<'a> Cx<'a> {
                 format: full,
                 provenance,
             },
+            math,
             character,
             mask,
             otherwise,
@@ -975,7 +1005,7 @@ impl<'a> Cx<'a> {
 /// A paragraph does not start or end with spaces, and one that only
 /// spaces are left of is no paragraph.
 fn trim(items: &mut Vec<Item>) {
-    let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
+    let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, math: None, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
     if items.iter().all(blank) {
         items.clear();
         return;
@@ -1115,6 +1145,7 @@ pub(super) fn finish(
                 Item::Table(_) => {}
                 Item::Styled {
                     run,
+                    math,
                     character,
                     mask,
                     otherwise,
@@ -1129,6 +1160,17 @@ pub(super) fn finish(
                             reason,
                             at: run.provenance,
                         });
+                    }
+                    if let Some(math) = math {
+                        // A formula in the format of the text it stands
+                        // in (#1020).
+                        paragraph
+                            .content
+                            .push(Inline::Math(folio_ooxml::docx::body::MathRun {
+                                math: *math,
+                                format,
+                            }));
+                        continue;
                     }
                     match paragraph.content.last_mut() {
                         Some(Inline::Run(last))
