@@ -512,10 +512,10 @@ fn a_page_break_goes_before_a_display_formula_or_ruled_lines() {
          #figure(class: \"answer\")[Hidden.]\n",
     );
     let (document, styles, _) = compile(&world);
-    // The formula's picture is the block's first paragraph, in the block's
-    // style: it takes the break, the text after it does not (#997).
-    let (id, formula) = paragraph_with(&document, "<w:drawing>");
-    assert!(breaks(&document, &styles, "<w:drawing>"), "{formula}");
+    // The formula's paragraph is the block's first, in the block's style:
+    // it takes the break, the text after it does not (#997).
+    let (id, formula) = paragraph_with(&document, "<m:oMathPara ");
+    assert!(breaks(&document, &styles, "<m:oMathPara "), "{formula}");
     assert_ne!(id, "Normal", "{formula}");
     assert!(!breaks(&document, &styles, "After the formula."));
     // The first ruled line takes the answer's break, the second not.

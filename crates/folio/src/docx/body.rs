@@ -12,6 +12,7 @@ use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::{
     Align, Block, Border, Inline, Paragraph, ParagraphFormat, Run, RunFormat, VertAlign,
 };
+use folio_ooxml::omml::PositionTab;
 use folio_ooxml::provenance::ProvenanceId;
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
@@ -189,7 +190,8 @@ impl<'a> Cx<'a> {
         if item {
             self.depth = self.depth.saturating_sub(1);
         }
-        // A display formula of the block: a picture of its box, centred.
+        // A display formula of the block, as Office Math (SPEC §8.3), or a
+        // picture of its box where it is too large for Word's equations.
         // A picture of the element shows it already.
         if own
             && exported != Some(super::templates::Exported::Picture)
@@ -199,23 +201,7 @@ impl<'a> Cx<'a> {
                 .iter()
                 .find(|m| m.display && m.location == block.location)
         {
-            let provenance = self.id(math.span, math.location);
-            let alt = math.formula.reading(&math.settings.number).to_string();
-            let style = self.paragraph_style(&block.style);
-            self.drafts.push(Draft {
-                style,
-                format: ParagraphFormat {
-                    align: Some(Align::Center),
-                    ..ParagraphFormat::default()
-                },
-                items: vec![Item::Laid {
-                    location: math.location,
-                    alt,
-                    provenance,
-                    cropped: true,
-                }],
-            });
-            self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
+            self.display_math(math, block);
         }
         // A sized block's ruled lines after its content, or the box of one
         // with nothing to set (SPEC §6.3).
@@ -272,10 +258,10 @@ impl<'a> Cx<'a> {
         // ([`finish`]); the frame adds to it.
         super::grid::note(
             self,
-            super::grid::Snap {
-                kind: super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
-                content: frame,
-            },
+            super::grid::Snap::new(
+                super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
+                frame,
+            ),
         );
         self.drafts.push(Draft {
             style,
@@ -333,13 +319,13 @@ impl<'a> Cx<'a> {
             let style = self.styles.exact_paragraph(&self.defaults, flow);
             super::grid::note(
                 self,
-                super::grid::Snap {
-                    kind: match last {
+                super::grid::Snap::new(
+                    match last {
                         true => super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
                         false => super::grid::SnapKind::Part,
                     },
-                    content: line,
-                },
+                    line,
+                ),
             );
             self.drafts.push(Draft {
                 style,
@@ -402,10 +388,10 @@ impl<'a> Cx<'a> {
         let style = self.styles.exact_paragraph(&self.defaults, flow);
         super::grid::note(
             self,
-            super::grid::Snap {
-                kind: super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
-                content: line + frame,
-            },
+            super::grid::Snap::new(
+                super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
+                line + frame,
+            ),
         );
         self.drafts.push(Draft {
             style,
@@ -645,7 +631,7 @@ impl<'a> Cx<'a> {
 
     /// The runs of a paragraph, each with its complete formatting, which
     /// the styles made later turn into direct formatting; images are
-    /// pictures, inline formulas their reading.
+    /// pictures, inline formulas Office Math.
     fn runs(&mut self, context: &RunContext<'_>, format: &mut ParagraphFormat) -> Vec<Item> {
         let paragraph = context.paragraph;
         let text = paragraph.paragraph.text.as_str();
@@ -788,8 +774,8 @@ impl<'a> Cx<'a> {
     }
 
     /// An inline formula: a quantity alone as its text (D-969-1), any
-    /// other its reading in italics, with a warning once a build, until
-    /// Word gets OMML (#109).
+    /// other as Office Math (SPEC §8.3), or its reading in italics, with a
+    /// warning once a build, where it is too large for Word's equations.
     fn inline_math(
         &mut self,
         formula: usize,
@@ -817,15 +803,146 @@ impl<'a> Cx<'a> {
             }
             return;
         }
+        if folio_ooxml::omml::fits(&math.formula) {
+            items.push(Item::Inline(Inline::Math(omml(
+                math, None, false, provenance,
+            ))));
+            return;
+        }
         self.warn_once(
-            "inline-math",
+            "math-too-large",
             math.span,
-            "Word gets inline formulas as their reading until it gets editable equations",
+            "a formula too large for Word's equations is its reading",
         );
         let mut run = run;
         run.italic = Some(true);
         let reading = math.formula.reading(&math.settings.number).to_string();
         self.styled_run(items, reading, &run, location, context, provenance);
+    }
+
+    /// A display formula, in the style of its block (SPEC §8.3, §11.2): a
+    /// paragraph of Office Math; a numbered one centred by a tab with its
+    /// number flush right after another, a line numbered on its own in a
+    /// paragraph of its own; and one too large for Word's equations a
+    /// picture of its box with its reading as its description.
+    fn display_math(&mut self, math: &'a folio_core::text::TextMath, block: &TextBlock) {
+        let provenance = self.id(math.span, math.location);
+        let style = self.paragraph_style(&block.style);
+        if !folio_ooxml::omml::fits(&math.formula) {
+            self.warn_once(
+                "math-too-large-display",
+                math.span,
+                "a formula too large for Word's equations is a picture",
+            );
+            let alt = math.formula.reading(&math.settings.number).to_string();
+            self.drafts.push(Draft {
+                style,
+                format: ParagraphFormat {
+                    align: Some(Align::Center),
+                    ..ParagraphFormat::default()
+                },
+                items: vec![Item::Laid {
+                    location: math.location,
+                    alt,
+                    provenance,
+                    cropped: true,
+                }],
+            });
+            self.report_direct("align", block, DirectReason::NoStyleEquivalent, provenance);
+            return;
+        }
+        let resolution = folio_core::pipeline::resolution(self.db, self.build);
+        let number = |line: Option<u32>| {
+            let target = folio_core::resolve::Target {
+                location: math.location,
+                line,
+            };
+            resolution?.number(target)?.number.clone()
+        };
+        let lines: Vec<Option<ecow::EcoString>> = (0..math.formula.lines().len())
+            .map(|i| number(u32::try_from(i).ok()))
+            .collect();
+        let numbered = |line: Option<usize>, text: &ecow::EcoString, this: &mut Self| {
+            let mut items = vec![
+                Item::Inline(Inline::PositionTab(PositionTab::Center)),
+                Item::Inline(Inline::Math(omml(math, line, true, provenance))),
+                Item::Inline(Inline::PositionTab(PositionTab::End)),
+            ];
+            let target = folio_core::resolve::Target {
+                location: math.location,
+                line: line.and_then(|l| u32::try_from(l).ok()),
+            };
+            items.extend(this.equation_number(target, text, provenance));
+            items
+        };
+        let mut paragraphs: Vec<Vec<Item>> = Vec::new();
+        if lines.iter().any(Option::is_some) {
+            for (i, text) in lines.iter().enumerate() {
+                paragraphs.push(match text {
+                    Some(text) => numbered(Some(i), text, self),
+                    None => {
+                        let mut line = omml(math, Some(i), true, provenance);
+                        line.paragraph = true;
+                        vec![Item::Inline(Inline::Math(line))]
+                    }
+                });
+            }
+        } else if let Some(text) = number(None) {
+            paragraphs.push(numbered(None, &text, self));
+        } else {
+            let mut whole = omml(math, None, true, provenance);
+            whole.paragraph = true;
+            paragraphs.push(vec![Item::Inline(Inline::Math(whole))]);
+        }
+        let count = u32::try_from(paragraphs.len()).unwrap_or(u32::MAX);
+        for items in paragraphs {
+            // Its height on the baseline grid is its box's in Folio's
+            // layout ([`finish`]).
+            super::grid::note(
+                self,
+                super::grid::Snap {
+                    display: Some((math.location, count)),
+                    ..super::grid::Snap::new(
+                        super::grid::SnapKind::Block(folio_core::layout::GridAlign::Below),
+                        0,
+                    )
+                },
+            );
+            self.drafts.push(Draft {
+                style: style.clone(),
+                format: ParagraphFormat::default(),
+                items,
+            });
+        }
+    }
+
+    /// A display's equation number, after the tab that sets it flush
+    /// right: its value a `SEQ` field (SPEC §11.2) between the text of its
+    /// pattern, or the text Folio resolved where it has no field.
+    fn equation_number(
+        &mut self,
+        target: folio_core::resolve::Target,
+        text: &str,
+        provenance: ProvenanceId,
+    ) -> Vec<Item> {
+        let run = |text: &str| Item::Inline(Inline::Run(Run::new(text, provenance)));
+        match super::numbering::seq_field(self, target, provenance) {
+            // Its text is the number Folio resolved, as `text` is.
+            Some((shown, field)) => {
+                let full = shown.full.as_str();
+                let end = shown.prefix + shown.value.len();
+                let mut items = Vec::new();
+                if shown.prefix > 0 {
+                    items.push(run(&full[..shown.prefix]));
+                }
+                items.push(Item::Inline(field));
+                if end < full.len() {
+                    items.push(run(&full[end..]));
+                }
+                items
+            }
+            None => vec![run(text)],
+        }
     }
 
     /// Adds a run of a paragraph's text with its formatting `run`, in the
@@ -1098,6 +1215,25 @@ fn stroke_border(stroke: &folio_component::Stroke) -> Border {
     }
 }
 
+/// A formula of the build as Office Math: only its line `line`, or all of
+/// it, set as a display or in the line.
+fn omml(
+    math: &folio_core::text::TextMath,
+    line: Option<usize>,
+    display: bool,
+    provenance: ProvenanceId,
+) -> folio_ooxml::omml::Math {
+    folio_ooxml::omml::Math {
+        formula: math.formula.clone(),
+        number: math.settings.number,
+        vector: math.settings.vector,
+        line,
+        display,
+        paragraph: false,
+        provenance,
+    }
+}
+
 /// The quantity a formula is, when it is one quantity alone and nothing
 /// else (D-969-1).
 fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity> {
@@ -1138,6 +1274,9 @@ pub(super) fn finish(
             Item::Inline(_) | Item::Styled { .. } | Item::Table(_) => {}
         }
     }
+    // The boxes of display formulas on the baseline grid, whose height
+    // their paragraphs take there ([`super::grid`]).
+    wanted.extend(cx.grid.displays());
     let pages = match wanted.is_empty() && !spaces && floats.list.is_empty() {
         true => None,
         false => {
@@ -1200,7 +1339,14 @@ pub(super) fn finish(
             in_table = cx.tables.end(k).unwrap_or(index + 1);
             padder.table();
         }
-        let mut space_height = 0;
+        // A display formula's share of its box's height.
+        let mut space_height = grid
+            .display(index)
+            .and_then(|(location, count)| {
+                let height = boxes.get(&location)?.size.height;
+                Some(twips(height / f64::from(count.max(1))))
+            })
+            .unwrap_or(0);
         let draft_style = draft.style.clone();
         let (style, para_run, direct, reasons) = made.paragraph(&draft.style);
         let mut format = draft.format;

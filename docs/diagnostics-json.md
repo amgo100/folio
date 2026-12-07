@@ -48,6 +48,7 @@ A reader that closes standard error before the document ends, as `head` does, ge
 | `diagnostics` | array of diagnostics | Every diagnostic of the command, in the order the terminal would show them. A diagnostic that several builds report appears once. |
 | `builds` | array of builds | The builds that were compiled or checked, in the manifest's order, each once. It is empty when the command stopped before compiling, for example because the manifest has errors, and always from `folio fmt`, which builds nothing. |
 | `overrides` | array of overrides | Only from `folio check --report overrides`: the local overrides of the builds it checked (SPEC §5.4), each once, by file and position, the weakest form first where several start at one place. Left out without the flag, and when no build was checked, as when the manifest has errors. Decision recorded: D-69-1 = A. |
+| `export` | array of export reports | Only from `folio build --report export` and `folio check --report export`: the export report of each DOCX and PPTX build without errors, whose file was written (or, from `folio check`, would be: a check writes it in memory), in the order of `builds` (SPEC §2.5, §11.2). PDF and live builds have none. Left out without the flag, and when no build was run, as when the manifest has errors; empty when no chosen build is a DOCX or PPTX build. |
 | `formatted` | array of strings | Only from `folio fmt`: the files it rewrote, relative to the project directory with `/` between directories, in path order. Empty with `--check`, which rewrites nothing, and when every file was formatted already. A file that a link leads to is listed once, under the first path that reaches it. Compilers before the field was added leave it out, so a missing field means the files are not known, not that none was rewritten. |
 
 ### An override
@@ -60,6 +61,24 @@ A reader that closes standard error before the document ends, as `head` does, ge
 | `label` | string or `null` | The label of the element it styles, if it has one. |
 | `properties` | array of strings | The properties it declares, as written (`"space-before"`, `"multicol.columns"`). |
 | `scope` | string or `null` | The variant or target it is limited to: the name after `@` of a field (`"markscheme"`), or a scoped rule's scopes (`"variant markscheme"`, `"target pptx"`). |
+
+### An export report
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `variant`, `version`, `target` | as in a build | The build whose file it reports on: `"docx"` or `"pptx"`. |
+| `items` | array of items | What the file could not say as Office says it, each once, in the order the writer first met it. |
+
+Each item has a `kind`, and the fields of its kind:
+
+| `kind` | Fields | Meaning |
+| --- | --- | --- |
+| `"unsupported"` | `property`, `element`, `count`, `location` | A property Office cannot express, which the file leaves out: its name as stylesheets write it (`"baseline-grid"`), the element it was set on, how many times it was left out, and where it was first met with a known source, a location as diagnostics have them, or `null`. |
+| `"direct"` | `property`, `element`, `reason`, `count`, `location` | A property written as direct formatting rather than through a style, with why: `"content-override"` (a local override in content, SPEC §5.4), `"no-style-equivalent"` (Word styles cannot hold it: anchors, table widths, section settings, a paragraph's numbering) or `"no-export-name"` (the element that sets it has no `export-name`, so no style of its own; giving it one makes the formatting a style). The other fields as for `"unsupported"`. |
+| `"style"` | `name`, `styles`, `origin`, `id`, `based_on`, `differences` | Where one of a Word document's styles landed (the mapping report, SPEC §11.2): its name, what it styles (`"paragraph"`, `"character"` or `"table"`), `"folio"` when Folio defines it or `"template"` when the `docx-template`'s style of that name is reused, its id in the file, the id of another style it is based on or `null`, and its differences as stylesheets name the properties: for Folio's own style, those it records beyond its base; for a reused one, those whose values in the stylesheets differ from the template's, which the file shows as the template has them. |
+| `"font"` | `family`, `embedded` | A font family the file uses, and whether the file embeds it; one that is not embedded is one the file's recipients need. |
+
+New kinds, and new values of `reason`, `styles` and `origin`, may appear without a change of version.
 
 ### A diagnostic
 
@@ -103,7 +122,7 @@ Most diagnostics have no code yet. These have one:
 | `strict-a11y` | error | With `--strict-a11y`, an image or drawing that the build shows has no `alt` text, or only spaces, in any target (SPEC §9.4, §11.1). At the element; for an image a render template places, at its `image(..)` in the template, with the first element it is shown for as a related span. |
 | `leak` | error | Something written to a variant's output comes from content the variant does not show, by its provenance (SPEC §6.4): a box, glyph, image, structure element, bookmark, alternate description, destination, link or metadata entry. At the hidden content. Reported by `folio check --leaks`, and by `folio build`, `folio check` and the outputs of `folio watch` wherever the check runs without being asked: with `--ci`, in strict mode, with `[leaks] check = true`, and for a project with two or more variants in a numbering group unless `[leaks] check = false` (D-602-1). |
 | `leak-text` | error | The text of an output, as a reader extracts it, holds six whole words in a row, or 30 letters and digits, of content the variant does not show (SPEC §6.4), unless it lies within a phrase of `[leaks] allow` in `folio.toml`. At the quoted words in the hidden text node, with the hidden instance as a related span where that is elsewhere; at the innermost element with a span for text with no node. Reported as `leak` is. |
-| `leak-unsearched` | warning | The leak check could not search an output's text, or all of it: the file could not be written, or parts of a PowerPoint file could not be read back (SPEC §6.4). Provenance is still checked. At the document's root (PDF: the whole document). |
+| `leak-unsearched` | warning | The leak check could not search an output's text, or all of it: the file could not be written, or parts of a Word or PowerPoint file could not be read back (SPEC §6.4). Provenance is still checked. At the document's root (PDF: the whole document). |
 | `pptx-footer-unsupported` | warning | In a PPTX build, a piece of the slide master's footer `content` that a PowerPoint footer cannot show (it shows text, `field(doc.title)`, `field(doc.subject)` and `slide-number()`), a field the document does not give, or another declaration of the footer, whose look comes from the master (SPEC §11.3). At the piece or declaration. |
 | `pptx-slide-size` | warning | A slide size outside the 1 to 56 inches a side PowerPoint allows: the presentation's slides are made the nearest size it allows, and what layout places on them scaled to fit (SPEC §11.3). At the slide master, or the document's root. |
 | `pptx-template` | error, warning | In a PPTX build, a slide master's `pptx-template` that names a file that is missing, breaks the limits on templates, is no presentation, or holds parts Folio does not copy (an error: the slides are written on Folio's own master), or a template with macros, which are left out (a warning) (SPEC §11.3). At the declaration. |

@@ -202,8 +202,8 @@ fn cells_keep_images_formulas_and_tables() {
         document.contains(r#"<wp:extent cx="1080000" cy="270000"/>"#),
         "{document}"
     );
-    // The display formula a picture with its reading.
-    assert!(document.contains(r#"descr="s = u t""#), "{document}");
+    // The display formula an equation (SPEC §8.3).
+    assert!(document.contains("<m:oMathPara "), "{document}");
     // A table in a cell, followed by the paragraph a cell ends with.
     assert_eq!(document.matches("<w:tbl>").count(), 2);
     let inner = document.find("</w:tbl>").unwrap();

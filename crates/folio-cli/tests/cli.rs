@@ -291,6 +291,164 @@ fn builds_the_chosen_variants_into_the_manifest_path() {
     assert!(stderr(&output).contains("declares no variant `slides`"));
 }
 
+/// A project with a PDF, a DOCX and a PPTX build, one paragraph of which
+/// a content override breaks to a new page.
+fn office_project() -> tempfile::TempDir {
+    let manifest = format!(
+        "{MANIFEST}styles = [\"styles/main.fsty\"]\n\n\
+         [variants.notes]\ntargets = [\"pdf\", \"docx\", \"pptx\"]\n"
+    );
+    project(&[
+        ("folio.toml", &manifest),
+        (
+            "styles/main.fsty",
+            "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n",
+        ),
+        (
+            "main.fol",
+            "= Forces\n\nOne.\n\n#figure(override: (break-before: \"page\"))[Two.]\n",
+        ),
+    ])
+}
+
+/// `--report export` lists the export report of each DOCX and PPTX build
+/// on standard output (SPEC §11.2, #1002), after `folio check` and `folio
+/// build` alike.
+#[test]
+fn report_export_lists_the_export_reports() {
+    let dir = office_project();
+    let output = folio(dir.path(), &["check", "--report", "export"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let listing = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert_eq!(
+        listing,
+        "export report of notes (docx):\n  \
+         style `Normal` (paragraph): Folio's `Normal`; sets space-before, space-after\n  \
+         style `heading 1` (paragraph): Folio's `Heading1`, based on `Normal`; \
+         sets font-size, font-weight, keep-with-next, space-before, space-after\n  \
+         style `Normal 2` (paragraph): Folio's `Normal2`, based on `Normal`; \
+         sets space-before, space-after, align\n  \
+         main.fol:5:43: direct formatting (content override): break-before on paragraph\n  \
+         font Source Serif 4: not embedded, recipients need it\n\
+         export report of notes (pptx):\n  \
+         font Source Serif 4: not embedded, recipients need it\n"
+    );
+
+    // `folio build` lists the same after writing the files.
+    let output = folio(dir.path(), &["build", "--report", "export"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), listing);
+    assert!(
+        stderr(&output).contains("wrote out/main-notes.docx"),
+        "{}",
+        stderr(&output)
+    );
+
+    // Without the flag, nothing is listed.
+    let output = folio(dir.path(), &["build"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(output.stdout.is_empty());
+
+    // A build with errors writes no file, so it has no report: in strict
+    // mode, the content override is an error.
+    let output = folio(dir.path(), &["build", "--strict", "--report", "export"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        output.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+
+    // Narrowed to PDF, there is no report to list.
+    let output = folio(
+        dir.path(),
+        &["check", "--report", "export", "--target", "pdf"],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(output.stdout.is_empty());
+}
+
+/// With `--diagnostics json`, the export reports are the document's
+/// `export`, one per DOCX and PPTX build, with locations as diagnostics
+/// have them; beside `overrides` when both are asked for.
+#[test]
+fn report_export_in_the_json_document() {
+    let dir = office_project();
+    let output = folio(
+        dir.path(),
+        &[
+            "check",
+            "--report",
+            "export",
+            "--report",
+            "overrides",
+            "--diagnostics",
+            "json",
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(output.stdout.is_empty());
+    let document: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(document["version"], 1);
+    assert_eq!(document["overrides"].as_array().unwrap().len(), 1);
+    let export = document["export"].as_array().unwrap();
+    assert_eq!(export.len(), 2);
+    assert_eq!(export[0]["variant"], "notes");
+    assert_eq!(export[0]["version"], serde_json::Value::Null);
+    assert_eq!(export[0]["target"], "docx");
+    assert_eq!(export[1]["target"], "pptx");
+    let items = export[0]["items"].as_array().unwrap();
+    let direct = items.iter().find(|i| i["kind"] == "direct").unwrap();
+    assert_eq!(
+        *direct,
+        serde_json::json!({
+            "kind": "direct",
+            "property": "break-before",
+            "element": "paragraph",
+            "reason": "content-override",
+            "count": 1,
+            "location": {
+                "path": "main.fol",
+                "bytes": { "start": 58, "end": 62 },
+                "start": { "line": 5, "column": 43 },
+                "end": { "line": 5, "column": 47 },
+            },
+        })
+    );
+    let heading = items.iter().find(|i| i["name"] == "heading 1").unwrap();
+    assert_eq!(
+        *heading,
+        serde_json::json!({
+            "kind": "style",
+            "name": "heading 1",
+            "styles": "paragraph",
+            "origin": "folio",
+            "id": "Heading1",
+            "based_on": "Normal",
+            "differences": [
+                "font-size", "font-weight", "keep-with-next", "space-before", "space-after"
+            ],
+        })
+    );
+    assert_eq!(
+        export[1]["items"],
+        serde_json::json!([
+            { "kind": "font", "family": "Source Serif 4", "embedded": false },
+        ])
+    );
+
+    // `folio build` gives the same; without the flag, no `export`.
+    let output = folio(
+        dir.path(),
+        &["build", "--report", "export", "--diagnostics", "json"],
+    );
+    let built: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(built["export"], document["export"]);
+    let output = folio(dir.path(), &["check", "--diagnostics", "json"]);
+    let document: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert!(document.get("export").is_none());
+}
+
 /// `folio check --report overrides` lists the local overrides on
 /// standard output, by file and position (SPEC §5.4).
 #[test]

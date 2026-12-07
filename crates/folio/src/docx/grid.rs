@@ -27,7 +27,7 @@
 
 use std::collections::HashMap;
 
-use folio_component::Abs;
+use folio_component::{Abs, Location};
 use folio_core::layout::{BlockBox, GridAlign, GridSnap, Lines};
 use folio_ooxml::docx::{Inline, Paragraph, ParagraphFormat};
 
@@ -62,6 +62,21 @@ pub(super) struct Snap {
     /// How tall Word sets what it holds, without its spaces, in twentieths
     /// of a point.
     pub(super) content: u32,
+    /// For a paragraph of a display formula in Office Math, the formula's
+    /// instance and how many paragraphs it takes: its height is that of
+    /// its box in Folio's layout, shared between them.
+    pub(super) display: Option<(Location, u32)>,
+}
+
+impl Snap {
+    /// A draft of `content` that meets the grid as `kind` says.
+    pub(super) fn new(kind: SnapKind, content: u32) -> Self {
+        Self {
+            kind,
+            content,
+            display: None,
+        }
+    }
 }
 
 /// How a draft's block meets the grid.
@@ -86,6 +101,19 @@ impl Grid<'_> {
             .rev()
             .find(|(from, _)| *from <= index)
             .and_then(|(_, step)| *step)
+    }
+
+    /// The display formulas in Office Math whose boxes the grid needs.
+    pub(super) fn displays(&self) -> impl Iterator<Item = Location> + '_ {
+        self.snaps
+            .values()
+            .filter_map(|s| s.display.map(|(l, _)| l))
+    }
+
+    /// The display formula the draft at `index` holds a paragraph of, and
+    /// how many paragraphs it takes.
+    pub(super) fn display(&self, index: usize) -> Option<(Location, u32)> {
+        self.snaps.get(&index)?.display
     }
 
     /// Whether a section starts on a new page after the draft `last` and
@@ -196,13 +224,9 @@ pub(super) fn paragraph(cx: &mut Cx<'_>, index: usize, format: &mut ParagraphFor
         GridSnap::Block | GridSnap::None => (laid, SnapKind::Block(align)),
     };
     format.line_exact = Some(line);
-    cx.grid.snaps.insert(
-        cx.drafts.len(),
-        Snap {
-            kind,
-            content: line.saturating_mul(n),
-        },
-    );
+    cx.grid
+        .snaps
+        .insert(cx.drafts.len(), Snap::new(kind, line.saturating_mul(n)));
     true
 }
 
@@ -230,8 +254,8 @@ pub(super) struct Padder {
 impl Padder {
     /// Pads `paragraph`, made from the draft at `index`, whose style gives
     /// it the complete formatting `own`, to the grid of its page, if it has
-    /// one; `extra` is the height of the kept space it holds, which only
-    /// layout knows. Returns whether its spaces or lines changed.
+    /// one; `extra` is the height of the kept space it holds, or of its
+    /// share of a display formula, which only layout knows. Returns whether its spaces or lines changed.
     pub(super) fn pad(
         &mut self,
         grid: &Grid<'_>,
@@ -266,6 +290,15 @@ impl Padder {
         let after = value(|f| f.space_after);
         let mut changed = false;
         let snap = match grid.snaps.get(&index) {
+            // A display formula's paragraph: its line exactly as tall as
+            // whole grid lines that hold its share of the formula's box.
+            Some(snap) if snap.display.is_some() => {
+                let height = extra;
+                let line = whole_lines(height, step);
+                paragraph.format.line_exact = Some(line);
+                changed = true;
+                Snap::new(snap.kind, line)
+            }
             Some(snap) => Snap {
                 content: snap.content + extra,
                 ..*snap
@@ -275,14 +308,10 @@ impl Padder {
                 // its line exactly as tall as whole grid lines that hold
                 // them with room below for the line's descent.
                 Some(height) => {
-                    let room = step / 4;
-                    let line = ((height + room).div_ceil(step).max(1) * step).min(MAX_LINE);
+                    let line = whole_lines(height, step);
                     paragraph.format.line_exact = Some(line);
                     changed = true;
-                    Snap {
-                        kind: SnapKind::Block(GridAlign::Below),
-                        content: line,
-                    }
+                    Snap::new(SnapKind::Block(GridAlign::Below), line)
                 }
                 // Not known: taken to end on the grid.
                 None => {
@@ -352,6 +381,13 @@ impl Padder {
         self.bottom = 0;
         self.after = 0;
     }
+}
+
+/// The exact height, in whole grid lines of `step`, of a line that holds
+/// something `height` tall with room below it for the line's descent.
+fn whole_lines(height: u32, step: u32) -> u32 {
+    let room = step / 4;
+    ((height + room).div_ceil(step).max(1) * step).min(MAX_LINE)
 }
 
 /// How tall the pictures a paragraph holds and nothing else are, in

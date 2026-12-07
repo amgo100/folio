@@ -302,6 +302,10 @@ enum Feature {
     Query,
     /// `folio check --report overrides`.
     ReportOverrides,
+    /// `folio check --report export`.
+    CheckReportExport,
+    /// `folio build --report export`.
+    BuildReportExport,
     /// `folio fonts lock`.
     FontsLock,
     /// `folio build --ci`.
@@ -322,14 +326,34 @@ impl Feature {
             "watch" => vec![Self::Watch],
             "query" => vec![Self::Query],
             "fonts" => vec![Self::FontsLock],
-            "check" => [
-                (asks_for(rest, "--report"), Self::ReportOverrides),
-                (asks_for(rest, "--ci"), Self::CheckCi),
+            "check" => {
+                let reports = values_of(rest, "--report");
+                // A value this version does not know is left to the pinned
+                // one, which may know it, as `overrides` was before
+                // `export`; `--report` without one is a usage error that
+                // the pinned version reports.
+                [
+                    (reports.iter().any(|r| r != "export"), Self::ReportOverrides),
+                    (
+                        reports.iter().any(|r| r == "export"),
+                        Self::CheckReportExport,
+                    ),
+                    (asks_for(rest, "--ci"), Self::CheckCi),
+                ]
+                .into_iter()
+                .filter_map(|(asked, feature)| asked.then_some(feature))
+                .collect()
+            }
+            "build" => [
+                (asks_for(rest, "--ci"), Self::BuildCi),
+                (
+                    values_of(rest, "--report").iter().any(|r| r == "export"),
+                    Self::BuildReportExport,
+                ),
             ]
             .into_iter()
             .filter_map(|(asked, feature)| asked.then_some(feature))
             .collect(),
-            "build" if asks_for(rest, "--ci") => vec![Self::BuildCi],
             _ => Vec::new(),
         }
     }
@@ -340,6 +364,8 @@ impl Feature {
             Self::Watch => "watch",
             Self::Query => "query",
             Self::ReportOverrides => "check --report overrides",
+            Self::CheckReportExport => "check --report export",
+            Self::BuildReportExport => "build --report export",
             Self::FontsLock => "fonts lock",
             Self::BuildCi => "build --ci",
             Self::CheckCi => "check --ci",
@@ -352,6 +378,8 @@ impl Feature {
             Self::Watch => "watch",
             Self::Query => "query <selector>",
             Self::ReportOverrides => "check --report overrides",
+            Self::CheckReportExport => "check --report export",
+            Self::BuildReportExport => "build --report export",
             Self::FontsLock => "fonts lock",
             Self::BuildCi => "build --ci",
             Self::CheckCi => "check --ci",
@@ -364,6 +392,8 @@ impl Feature {
             Self::Watch => "previews and writes the outputs",
             Self::Query => "queries the project",
             Self::ReportOverrides => "checks the project and lists its overrides",
+            Self::CheckReportExport => "checks the project and lists its export reports",
+            Self::BuildReportExport => "builds the project and lists its export reports",
             Self::FontsLock => "locks the fonts the project uses",
             Self::BuildCi => "builds the project as on a CI server",
             Self::CheckCi => "checks the project as on a CI server",
@@ -376,6 +406,8 @@ impl Feature {
             Self::Watch => "they",
             Self::Query => "the numbers",
             Self::ReportOverrides => "the diagnostics",
+            Self::CheckReportExport => "the diagnostics",
+            Self::BuildReportExport => "the outputs",
             Self::FontsLock => "the faces it locks",
             Self::BuildCi => "the outputs",
             Self::CheckCi => "the diagnostics",
@@ -405,12 +437,17 @@ impl Feature {
             Self::FontsLock => ["fonts", "lock", "--help"].map(|a| a.as_ref()).to_vec(),
             Self::BuildCi => ["build", "--ci", "--help"].map(|a| a.as_ref()).to_vec(),
             Self::CheckCi => ["check", "--ci", "--help"].map(|a| a.as_ref()).to_vec(),
-            Self::ReportOverrides => {
+            Self::ReportOverrides | Self::CheckReportExport | Self::BuildReportExport => {
                 missing = missing_dir();
+                let (command, what) = match self {
+                    Self::ReportOverrides => ("check", "overrides"),
+                    Self::CheckReportExport => ("check", "export"),
+                    _ => ("build", "export"),
+                };
                 vec![
-                    "check".as_ref(),
+                    command.as_ref(),
                     "--report".as_ref(),
-                    "overrides".as_ref(),
+                    what.as_ref(),
                     "--root".as_ref(),
                     missing.as_os_str(),
                 ]
@@ -423,7 +460,9 @@ impl Feature {
             // Status 1: no project there, so the flag was taken. A version
             // without it says so with status 2; anything else is no
             // answer that it has it.
-            Self::ReportOverrides => status.code() == Some(i32::from(FAILURE)),
+            Self::ReportOverrides | Self::CheckReportExport | Self::BuildReportExport => {
+                status.code() == Some(i32::from(FAILURE))
+            }
         };
         let mut child = Command::new(binary)
             .args(&args)
@@ -477,6 +516,29 @@ fn asks_for(args: &[OsString], flag: &str) -> bool {
         }
     }
     false
+}
+
+/// The values the arguments of `folio build` or `folio check` give `flag`,
+/// such as `--report`, in order: the next argument, or what follows `=`.
+fn values_of(args: &[OsString], flag: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let arg = arg.to_string_lossy();
+        if arg == "--" {
+            break;
+        }
+        if arg == flag {
+            if let Some(value) = rest.next() {
+                values.push(value.to_string_lossy().into_owned());
+            }
+        } else if let Some(value) = arg.strip_prefix(flag).and_then(|v| v.strip_prefix('=')) {
+            values.push(value.to_owned());
+        } else if CHECK_VALUED.contains(&arg.as_ref()) {
+            rest.next();
+        }
+    }
+    values
 }
 
 /// The flags of `folio check` that take a value as the next argument,
@@ -709,6 +771,7 @@ mod tests {
         );
         assert_eq!(of(&["check", "--", "--report"]), Vec::<Feature>::new());
         assert_eq!(of(&["build", "--report"]), Vec::<Feature>::new());
+        assert_eq!(of(&["check", "--report"]), Vec::<Feature>::new());
         assert_eq!(of(&["build", "--ci"]), vec![Feature::BuildCi]);
         assert_eq!(of(&["check", "--layout", "--ci"]), vec![Feature::CheckCi]);
         assert_eq!(of(&["build", "--root", "--ci"]), Vec::<Feature>::new());
@@ -717,6 +780,22 @@ mod tests {
         assert_eq!(
             of(&["check", "--report", "overrides", "--ci"]),
             vec![Feature::ReportOverrides, Feature::CheckCi]
+        );
+        assert_eq!(
+            of(&["check", "--report", "export"]),
+            vec![Feature::CheckReportExport]
+        );
+        assert_eq!(
+            of(&["check", "--report=export", "--report", "overrides"]),
+            vec![Feature::ReportOverrides, Feature::CheckReportExport]
+        );
+        assert_eq!(
+            of(&["build", "--report", "export", "--ci"]),
+            vec![Feature::BuildCi, Feature::BuildReportExport]
+        );
+        assert_eq!(
+            of(&["build", "--root", "--report", "export"]),
+            Vec::<Feature>::new()
         );
     }
 

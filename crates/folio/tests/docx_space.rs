@@ -70,7 +70,10 @@ fn exact_empty<'a>(paragraphs: &[&'a str]) -> Vec<&'a str> {
         .iter()
         .copied()
         .filter(|p| {
-            p.contains(r#"w:lineRule="exact""#) && !p.contains("<w:t>") && !p.contains("<w:t ")
+            p.contains(r#"w:lineRule="exact""#)
+                && !p.contains("<w:t>")
+                && !p.contains("<w:t ")
+                && !p.contains("<m:oMath")
         })
         .collect()
 }
@@ -201,6 +204,7 @@ fn the_baseline_grid_is_carried_by_exact_lines_and_padding() {
          line below the line before it, whatever its leading.\n\n\
          #figure(class: \"space\")[]\n\n\
          The next paragraph.\n\n\
+         $ x = (a + b) / 2 $\n\n\
          #heading(class: \"above\")[Another heading]\n\n\
          The last paragraph.\n",
     );
@@ -240,6 +244,12 @@ fn the_baseline_grid_is_carried_by_exact_lines_and_padding() {
     let after = attr(above, "w:spacing", "w:after").unwrap_or(0);
     assert_eq!((before + line) % step, 0, "{above}");
     assert_eq!(after % step, 0, "{above}");
+    // A display formula in Office Math has a line of whole grid lines
+    // that holds its box.
+    let display = *all.iter().find(|p| p.contains("<m:oMath")).unwrap();
+    let line = attr(display, "w:spacing", "w:line").unwrap();
+    assert_eq!(line % step, 0, "{display}");
+    assert!(line >= step, "{display}");
     // Ruled lines 8 mm apart are padded to whole grid lines as a block:
     // the last line's space after takes the excess.
     let rules = exact_empty(&all);

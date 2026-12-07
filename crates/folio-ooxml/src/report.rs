@@ -64,7 +64,7 @@ pub enum ReportItem {
         element: String,
         /// How many times it was left out.
         count: u32,
-        /// Where it was first met.
+        /// Where it was first met with a known source.
         first: Option<ProvenanceId>,
     },
     /// A property written as direct formatting.
@@ -77,7 +77,7 @@ pub enum ReportItem {
         reason: DirectReason,
         /// How many times.
         count: u32,
-        /// Where it was first met.
+        /// Where it was first met with a known source.
         first: Option<ProvenanceId>,
     },
     /// Where one of the document's styles landed (the mapping report,
@@ -122,13 +122,19 @@ impl ExportReport {
         Self::default()
     }
 
-    /// Reports a property left out because Office cannot express it.
+    /// Reports a property left out because Office cannot express it. Its
+    /// place is the first one given that is not `None`; so for
+    /// [`Self::direct`].
     pub fn unsupported(&mut self, property: &str, element: &str, at: Option<ProvenanceId>) {
         let key = (0, property.to_owned(), element.to_owned(), 0);
         match self.index.get(&key) {
             Some(&i) => {
-                if let ReportItem::Unsupported { count, .. } = &mut self.items[i] {
+                if let ReportItem::Unsupported { count, first, .. } = &mut self.items[i] {
                     *count += 1;
+                    // Where it was first met with a known source.
+                    if first.is_none() {
+                        *first = at;
+                    }
                 }
             }
             None => self.push(
@@ -154,8 +160,12 @@ impl ExportReport {
         let key = (1, property.to_owned(), element.to_owned(), reason as u8);
         match self.index.get(&key) {
             Some(&i) => {
-                if let ReportItem::Direct { count, .. } = &mut self.items[i] {
+                if let ReportItem::Direct { count, first, .. } = &mut self.items[i] {
                     *count += 1;
+                    // Where it was first met with a known source.
+                    if first.is_none() {
+                        *first = at;
+                    }
                 }
             }
             None => self.push(
@@ -262,6 +272,7 @@ mod tests {
     #[test]
     fn keeps_each_item_once() {
         let mut r = ExportReport::new();
+        r.unsupported("baseline-grid", "page", None);
         r.unsupported("baseline-grid", "page", Some(ProvenanceId(4)));
         r.unsupported("baseline-grid", "page", Some(ProvenanceId(9)));
         r.direct(
@@ -279,7 +290,7 @@ mod tests {
             ReportItem::Unsupported {
                 property: "baseline-grid".into(),
                 element: "page".into(),
-                count: 2,
+                count: 3,
                 first: Some(ProvenanceId(4)),
             }
         );

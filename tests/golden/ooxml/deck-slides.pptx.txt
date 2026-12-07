@@ -1941,36 +1941,113 @@
           </a:p>
         </p:txBody>
       </p:sp>
-      <p:pic>
-        <p:nvPicPr>
-          <p:cNvPr descr="v = f λ" id="4" name="Picture 3"/>
-          <p:cNvPicPr>
-            <a:picLocks noChangeAspect="1" noGrp="1"/>
-          </p:cNvPicPr>
-          <p:nvPr/>
-        </p:nvPicPr>
-        <p:blipFill>
-          <a:blip r:embed="rId2">
-            <a:extLst>
-              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId3"/>
-              </a:ext>
-            </a:extLst>
-          </a:blip>
-          <a:stretch>
-            <a:fillRect/>
-          </a:stretch>
-        </p:blipFill>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="609600" y="1807870"/>
-            <a:ext cx="10972800" cy="231140"/>
-          </a:xfrm>
-          <a:prstGeom prst="rect">
-            <a:avLst/>
-          </a:prstGeom>
-        </p:spPr>
-      </p:pic>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="4" name="TextBox 3"/>
+              <p:cNvSpPr txBox="1"/>
+              <p:nvPr/>
+            </p:nvSpPr>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1807870"/>
+                <a:ext cx="10972800" cy="231140"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+              <a:noFill/>
+            </p:spPr>
+            <p:txBody>
+              <a:bodyPr rtlCol="0" wrap="square">
+                <a:normAutofit/>
+              </a:bodyPr>
+              <a:lstStyle/>
+              <a:p>
+                <a:pPr algn="ctr" indent="0" marL="0">
+                  <a:buNone/>
+                </a:pPr>
+                <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                  <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                    <m:oMathParaPr>
+                      <m:jc m:val="centerGroup"/>
+                    </m:oMathParaPr>
+                    <m:oMath>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="2000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="0" lang="en-GB" sz="2000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">=</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="2000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">fλ</m:t>
+                      </m:r>
+                    </m:oMath>
+                  </m:oMathPara>
+                </a14:m>
+                <a:endParaRPr lang="en-GB"/>
+              </a:p>
+            </p:txBody>
+          </p:sp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:pic>
+            <p:nvPicPr>
+              <p:cNvPr descr="v = f λ" id="4" name="Picture 3"/>
+              <p:cNvPicPr>
+                <a:picLocks noChangeAspect="1" noGrp="1"/>
+              </p:cNvPicPr>
+              <p:nvPr/>
+            </p:nvPicPr>
+            <p:blipFill>
+              <a:blip r:embed="rId2">
+                <a:extLst>
+                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId3"/>
+                  </a:ext>
+                </a:extLst>
+              </a:blip>
+              <a:stretch>
+                <a:fillRect/>
+              </a:stretch>
+            </p:blipFill>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1807870"/>
+                <a:ext cx="10972800" cy="231140"/>
+              </a:xfrm>
+              <a:prstGeom prst="rect">
+                <a:avLst/>
+              </a:prstGeom>
+            </p:spPr>
+          </p:pic>
+        </mc:Fallback>
+      </mc:AlternateContent>
       <p:sp>
         <p:nvSpPr>
           <p:cNvPr id="5" name="Footer Placeholder 5"/>
