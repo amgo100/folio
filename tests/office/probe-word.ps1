@@ -86,6 +86,39 @@ foreach ($f in Get-ChildItem (Join-Path $here "docx") -Filter *.docx) {
       }
     }
   }
+  if ($f.BaseName -eq "extended-block") {
+    # The margins and columns Word reads for each section, and where it puts
+    # each margin note. Positions are in points from the page's top left
+    # (wdHorizontalPositionRelativeToPage 5, wdVerticalPositionRelativeToPage
+    # 6, page wdActiveEndPageNumber 3); the text positions and their lines
+    # are in extended-block.pdf, which analyse.py reads.
+    $sections = @()
+    foreach ($s in $doc.Sections) {
+      $r = $s.Range.Duplicate; $r.Collapse(1)
+      $sections += [ordered]@{
+        index = $s.Index; start = $s.PageSetup.SectionStart; page = $r.Information(3)
+        left = $s.PageSetup.LeftMargin; right = $s.PageSetup.RightMargin
+        columns = $s.PageSetup.TextColumns.Count
+        first = $s.Range.Paragraphs(1).Range.Text.Trim().Split(" ")[0]
+      }
+    }
+    $info.sections = $sections
+    $notes = @()
+    foreach ($sh in $doc.Shapes) {
+      $note = [ordered]@{
+        name = $sh.Name; wrap = $sh.WrapFormat.Type; wrap_side = $sh.WrapFormat.Side
+        left = $sh.Left; top = $sh.Top; width = $sh.Width; height = $sh.Height
+        relative_h = $sh.RelativeHorizontalPosition; relative_v = $sh.RelativeVerticalPosition
+        anchor_page = $sh.Anchor.Information(3)
+      }
+      try {
+        $t = $sh.TextFrame.TextRange.Duplicate; $t.Collapse(1)
+        $note.text_x = $t.Information(5); $note.text_y = $t.Information(6)
+      } catch { $note.text_error = "$_" }
+      $notes += $note
+    }
+    $info.notes = $notes
+  }
   $results.files[$f.BaseName] = $info
   $doc.Close(0)
 }
