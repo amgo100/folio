@@ -669,6 +669,11 @@ impl<'a> Cx<'a> {
         let provenance = self.id(math.span, math.location);
         let style = self.paragraph_style(&block.style);
         if !folio_ooxml::omml::fits(&math.formula) {
+            self.warn_once(
+                "math-too-large-display",
+                math.span,
+                "a formula too large for Word's equations is a picture",
+            );
             let alt = math.formula.reading(&math.settings.number).to_string();
             self.drafts.push(Draft {
                 style,
@@ -711,12 +716,11 @@ impl<'a> Cx<'a> {
             for (i, text) in lines.iter().enumerate() {
                 paragraphs.push(match text {
                     Some(text) => numbered(Some(i), text, self),
-                    None => vec![Item::Inline(Inline::Math(omml(
-                        math,
-                        Some(i),
-                        true,
-                        provenance,
-                    )))],
+                    None => {
+                        let mut line = omml(math, Some(i), true, provenance);
+                        line.paragraph = true;
+                        vec![Item::Inline(Inline::Math(line))]
+                    }
                 });
             }
         } else if let Some(text) = number(None) {

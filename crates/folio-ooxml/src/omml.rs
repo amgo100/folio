@@ -364,8 +364,12 @@ impl Writer<'_, '_> {
                 let mut parts: Vec<&[Node]> = Vec::new();
                 let mut sep = None;
                 let mut start = 0;
+                // An `m:d` has one separator: middle delimiters other than
+                // the first one's stay in their part as symbols.
                 for (i, node) in nodes.iter().enumerate() {
-                    if let Node::Middle(atom) = node {
+                    if let Node::Middle(atom) = node
+                        && sep.as_ref().is_none_or(|sep| *sep == atom.text)
+                    {
                         parts.push(&nodes[start..i]);
                         sep.get_or_insert_with(|| atom.text.clone());
                         start = i + 1;
@@ -905,8 +909,9 @@ fn is_operand(node: &Node) -> bool {
                 )
         }
         Node::AlignPoint(_) | Node::Nary(_) => false,
-        // A comma between numbers that is no decimal marker.
-        Node::Number(atom) => atom.text != ",",
+        // A number, and a comma between numbers, which is a decimal
+        // marker once the numbers are formatted.
+        Node::Number(_) => true,
         _ => true,
     }
 }
@@ -937,6 +942,16 @@ fn operand(nodes: &[Node], i: usize) -> usize {
             }
         }
         return nodes.len();
+    }
+    // A number with a decimal comma is three nodes: `0`, `,`, `5`.
+    if let Node::Number(_) = node {
+        let mut end = i + 1;
+        while let [Node::Number(comma), Node::Number(_), ..] = &nodes[end.min(nodes.len())..]
+            && comma.text == ","
+        {
+            end += 2;
+        }
+        return end;
     }
     if is_operand(node) { i + 1 } else { i }
 }

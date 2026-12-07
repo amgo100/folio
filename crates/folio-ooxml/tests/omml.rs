@@ -36,23 +36,88 @@ fn omml(latex: &str) -> String {
 }
 
 #[test]
-fn print() {
-    for latex in [
-        "v = u + a t",
-        "\\frac{m v - m u}{t}",
-        "x_{i+1}^2 + y'",
-        "\\sum_{i=1}^n i = \\frac{n(n+1)}{2}",
-        "\\sin x + \\lim_{x \\to 0} f(x)",
-        "\\sqrt{x} + \\sqrt[3]{y}",
-        "\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}",
-        "{}^{235}_{92}U",
-        "\\binom{n}{k} + \\cancel{x} + \\boxed{E} + \\phantom{b}",
-        "\\overbrace{a+b}^{n} + \\overline{x} + \\hat{\\theta} + \\mathbf{F} + \\mathcal{L}",
-        "f(x) = \\begin{cases} x & x > 0 \\\\ 0 & \\text{else} \\end{cases}",
-        "\\left\\{ x \\middle| x > 0 \\right\\}",
-        "\\int_0^T v \\, dt",
-        "a &= b \\\\ c &= d",
+fn nodes_map_to_their_elements() {
+    for (latex, element) in [
+        ("\\frac{m v - m u}{t}", "<m:f><m:num>"),
+        ("x_{i+1}^2", "<m:sSubSup><m:e>"),
+        ("y'", "<m:sup><m:r><m:t xml:space=\"preserve\">′</m:t>"),
+        ("\\sum_{i=1}^n i", "<m:nary><m:naryPr><m:chr m:val=\"∑\"/>"),
+        ("\\sin x", "<m:func><m:fName>"),
+        ("\\lim_{x \\to 0} f", "<m:fName><m:sSub>"),
+        ("\\sqrt{x}", "<m:degHide m:val=\"1\"/>"),
+        ("\\sqrt[3]{y}", "<m:deg><m:r>"),
+        ("\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}", "<m:mcJc m:val=\"center\"/>"),
+        ("{}^{235}_{92}U", "<m:sPre><m:sub>"),
+        ("\\binom{n}{k}", "<m:type m:val=\"noBar\"/>"),
+        ("\\cancel{x}", "<m:strikeBLTR m:val=\"1\"/>"),
+        ("\\boxed{E}", "<m:borderBox><m:e>"),
+        ("\\phantom{b}", "<m:show m:val=\"0\"/>"),
+        ("\\overbrace{a+b}^{n}", "<m:limUpp><m:e><m:groupChr>"),
+        ("\\overline{x}", "<m:pos m:val=\"top\"/>"),
+        ("\\hat{\\theta}", "<m:acc><m:accPr>"),
+        ("\\mathbf{F}", "<m:sty m:val=\"b\"/>"),
+        ("\\mathcal{L}", "<m:scr m:val=\"script\"/>"),
+        ("\\begin{cases} x & x > 0 \\\\ 0 & \\text{else} \\end{cases}", "<m:eqArr>"),
+        ("\\text{else}", "<m:nor/>"),
+        ("\\left\\{ x \\middle| x > 0 \\right\\}", "<m:sepChr m:val=\"|\"/>"),
+        ("a &= b \\\\ c &= d", "&amp;="),
     ] {
-        println!("{latex}\n  {}\n", omml(latex));
+        let xml = omml(latex);
+        assert!(xml.contains(element), "{latex}: {xml}");
     }
+    // The text of the runs, as a reader sees it.
+    let (_, text) = write(&math("v = u + a t"));
+    assert_eq!(text, "v=u+at");
+}
+
+#[test]
+fn a_function_takes_a_number_with_a_decimal_comma() {
+    use folio_math::{Formula, Node, Operator, Row};
+    // `sin 0,5` in native math: a comma between numbers without spaces.
+    let span = Span::detached();
+    let row = Row::new([
+        Node::Operator(Operator {
+            name: "sin".into(),
+            limits: false,
+            span,
+        }),
+        Node::number("0".into(), span),
+        Node::decimal_comma(span),
+        Node::number("5".into(), span),
+    ]);
+    let mut polish = Math {
+        formula: Formula::row(row, span),
+        ..math("x")
+    };
+    polish.number = NumberFormat::COMMA;
+    let (xml, _) = write(&polish);
+    assert!(
+        xml.contains(r#"<m:e><m:r><m:t xml:space="preserve">0,5</m:t></m:r></m:e></m:func>"#),
+        "{xml}"
+    );
+}
+
+#[test]
+fn middle_delimiters_other_than_the_first_stay_symbols() {
+    let xml = omml("\\left\\langle a \\middle| b \\middle\\| c \\right\\rangle");
+    assert!(xml.contains(r#"<m:sepChr m:val="|"/>"#), "{xml}");
+    assert_eq!(xml.matches("<m:e>").count(), 2, "{xml}");
+    assert!(xml.contains("‖"), "{xml}");
+}
+
+#[test]
+fn too_large_a_formula_is_not_written() {
+    let mut row = folio_math::Row::new([folio_math::Node::symbol('x', Span::detached())]);
+    for _ in 0..20 {
+        row = folio_math::Row::new([folio_math::Node::Frac(std::sync::Arc::new(folio_math::Frac {
+            num: row.clone(),
+            den: row,
+            span: Span::detached(),
+        }))]);
+    }
+    let formula = folio_math::Formula::row(row, Span::detached());
+    assert!(!omml::fits(&formula));
+    let mut w = XmlWriter::new();
+    let big = Math { formula, ..math("x") };
+    assert!(omml::write(&mut w, &big, &|_, _| {}).is_none());
 }

@@ -2455,10 +2455,12 @@ impl<'a> Cx<'a> {
                         self.opened
                             .insert(item.location, [Some(block.location), around]);
                     }
+                    let math = std::mem::take(&mut self.inline_math);
                     // A paragraph whose text a step hides hides its marker.
                     let hidden = self.hiding > 0
-                        || (!runs.is_empty() && runs.iter().all(|r| r.style.hidden));
-                    let math = std::mem::take(&mut self.inline_math);
+                        || ((!runs.is_empty() || !math.is_empty())
+                            && runs.iter().all(|r| r.style.hidden)
+                            && math.iter().all(|m| m.style.hidden));
                     if !runs.is_empty() || !math.is_empty() || bullet != Bullet::None {
                         let paragraph = Paragraph {
                             runs,
@@ -2493,6 +2495,13 @@ impl<'a> Cx<'a> {
             let style = fonts.refer(&run_style(self.props, &block.style));
             let body = folio_ooxml::omml::fits(&math.formula)
                 .then(|| self.display_math(math, &style, provenance));
+            if body.is_none() {
+                self.warn_once(
+                    "math-too-large",
+                    math.span,
+                    "a formula too large for PowerPoint's equations is a picture".into(),
+                );
+            }
             free.push(Free {
                 location: math.location,
                 kind: FreeKind::Laid {
@@ -2656,7 +2665,8 @@ impl<'a> Cx<'a> {
                     let runs = self.runs(paragraph, &base, fonts, None, free);
                     let math = std::mem::take(&mut self.inline_math);
                     if !runs.is_empty() || !math.is_empty() {
-                        let hidden = !runs.is_empty() && runs.iter().all(|r| r.style.hidden);
+                        let hidden = runs.iter().all(|r| r.style.hidden)
+                            && math.iter().all(|m| m.style.hidden);
                         body.paragraphs.push(Paragraph {
                             hidden,
                             math,
@@ -3223,16 +3233,24 @@ impl<'a> Cx<'a> {
             exact: false,
             text: EcoString::new(),
         });
+        // The formulas of the paragraph, which stand between its runs: the
+        // runs are trimmed only at the paragraph's own start and end.
+        let maths = &mut self.inline_math;
         // A paragraph that only spaces are left of, as where the `#only`
         // it held is not there, is no paragraph.
-        if runs.iter().all(|r| r.text.trim().is_empty()) {
+        if maths.is_empty() && runs.iter().all(|r| r.text.trim().is_empty()) {
             runs.clear();
         }
         // Nor does a paragraph start with one.
-        while let Some(first) = runs.first_mut() {
+        while maths.first().is_none_or(|m| m.at > 0)
+            && let Some(first) = runs.first_mut()
+        {
             let trimmed = first.text.trim_start().to_owned();
             if trimmed.is_empty() {
                 runs.remove(0);
+                for math in maths.iter_mut() {
+                    math.at -= 1;
+                }
             } else {
                 first.text = trimmed;
                 break;
@@ -3240,7 +3258,9 @@ impl<'a> Cx<'a> {
         }
         // A footnote anchor's marker, where a note is not shown, leaves
         // trailing spaces; PowerPoint's text needs no trailing space.
-        if let Some(last) = runs.last_mut() {
+        if maths.last().is_none_or(|m| m.at < runs.len())
+            && let Some(last) = runs.last_mut()
+        {
             let trimmed = last.text.trim_end().len();
             last.text.truncate(trimmed);
             if last.text.is_empty() {
@@ -3434,7 +3454,6 @@ fn export_runs(
     }
 }
 
-/// Adds a run, joining it to the last where they are formatted alike.
 /// A display formula's paragraphs with their tabs placed: the middle and
 /// the end of a text box's frame, inside its insets.
 fn math_tabs(mut body: TextBody, frame: Frame) -> TextBody {
@@ -3478,6 +3497,7 @@ fn push_run_after(runs: &mut Vec<DeckRun>, run: DeckRun, barrier: usize) {
     }
 }
 
+/// Adds a run, joining it to the last where they are formatted alike.
 fn push_run(runs: &mut Vec<DeckRun>, run: DeckRun) {
     if let Some(last) = runs.last_mut()
         && last.style == run.style

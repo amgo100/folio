@@ -207,3 +207,18 @@ fn numbers_take_the_language_decimal_marker() {
     assert!(document.contains("9,81"), "{document}");
     assert!(document.contains("1,5"), "{document}");
 }
+
+#[test]
+fn lines_numbered_on_their_own_leave_the_others_centred() {
+    let world = world(
+        "math { numbering: \"(1)\"; }\n",
+        "$ a = b \\\n  c = d <eq:c> \\\n  e = f $\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraphs = paragraphs(&document);
+    assert_eq!(paragraphs.len(), 3, "{document}");
+    assert!(paragraphs[0].starts_with("<m:oMathPara "), "{}", paragraphs[0]);
+    assert!(paragraphs[1].contains(">(1)</w:t>"), "{}", paragraphs[1]);
+    assert!(paragraphs[2].starts_with("<m:oMathPara "), "{}", paragraphs[2]);
+}

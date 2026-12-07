@@ -734,7 +734,7 @@
                 </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>Range:</a:t>
+                  <a:t>Range: </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -846,7 +846,7 @@
                 </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>Range:</a:t>
+                  <a:t>Range: </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -993,7 +993,7 @@
                 </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>Range:</a:t>
+                  <a:t>Range: </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -1105,7 +1105,7 @@
                 </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>Range:</a:t>
+                  <a:t>Range: </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -1252,7 +1252,7 @@
                 </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>Range:</a:t>
+                  <a:t>Range: </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -1364,7 +1364,7 @@
                 </a:pPr>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>Range:</a:t>
+                  <a:t>Range: </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">

@@ -209,6 +209,19 @@ fn tables_and_formulas() {
 }
 
 #[test]
+fn formulas_keep_the_spaces_beside_them() {
+    let world = world(MASTER, "== Speed\n\n$v$ is the speed and $a$ $b$ the rest of $c$\n");
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let shown = slide.split("<mc:Fallback>").next().unwrap();
+    assert!(shown.contains("<a:t> is the speed and </a:t>"), "{shown}");
+    assert!(shown.contains("<a:t> </a:t>"), "{shown}");
+    assert!(shown.contains("<a:t> the rest of </a:t>"), "{shown}");
+    assert_eq!(shown.matches("<a14:m ").count(), 4, "{shown}");
+}
+
+#[test]
 fn display_formulas_are_equations_with_their_picture_as_fallback() {
     let world = world(
         &format!("{MASTER}\nmath {{ numbering: \"(1)\"; }}\n"),

@@ -1069,6 +1069,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -1079,12 +1085,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -1155,6 +1155,12 @@
                     </m:sSup>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -1361,6 +1367,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -1371,12 +1383,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -1411,6 +1417,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -1602,6 +1614,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -1710,6 +1728,12 @@
                   <a:t>v = u + a t = 4.0 + 0.80 × 6.0</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -1721,16 +1745,16 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>v = 8.8 m s^(−1)</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -1781,6 +1805,12 @@
                   <a:t>s = u t + 1/2 a t^2 = 4.0 × 6.0 + 1/2 × 0.80 × 6.0^2</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -1792,16 +1822,16 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>s = 38.4 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -1900,6 +1930,12 @@
                     <a:noFill/>
                   </a:rPr>
                   <a:t>F = m a = 85 × 0.80 = 68 N</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -2200,16 +2236,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -2292,6 +2328,10 @@
                     </m:sSup>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -2492,6 +2532,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -2502,12 +2548,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -2542,6 +2582,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -2733,6 +2779,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -2843,6 +2895,10 @@
                   <a:t>v = u + a t = 4.0 + 0.80 × 6.0</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
@@ -2850,16 +2906,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>v = 8.8 m s^(−1)</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -2904,6 +2960,12 @@
                   <a:t>s = u t + 1/2 a t^2 = 4.0 × 6.0 + 1/2 × 0.80 × 6.0^2</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -2915,16 +2977,16 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>s = 38.4 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -3023,6 +3085,12 @@
                     <a:noFill/>
                   </a:rPr>
                   <a:t>F = m a = 85 × 0.80 = 68 N</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -3323,16 +3391,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -3415,6 +3483,10 @@
                     </m:sSup>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -3645,16 +3717,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -3695,6 +3767,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -3882,6 +3958,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -3992,6 +4074,10 @@
                   <a:t>v = u + a t = 4.0 + 0.80 × 6.0</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
@@ -3999,16 +4085,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>v = 8.8 m s^(−1)</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -4055,6 +4141,10 @@
                   <a:t>s = u t + 1/2 a t^2 = 4.0 × 6.0 + 1/2 × 0.80 × 6.0^2</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
@@ -4062,16 +4152,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>s = 38.4 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -4166,6 +4256,12 @@
                     <a:noFill/>
                   </a:rPr>
                   <a:t>F = m a = 85 × 0.80 = 68 N</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -4466,16 +4562,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -4558,6 +4654,10 @@
                     </m:sSup>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -4788,16 +4888,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -4838,6 +4938,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -5019,6 +5123,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -5129,6 +5239,10 @@
                   <a:t>v = u + a t = 4.0 + 0.80 × 6.0</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
@@ -5136,16 +5250,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>v = 8.8 m s^(−1)</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -5192,6 +5306,10 @@
                   <a:t>s = u t + 1/2 a t^2 = 4.0 × 6.0 + 1/2 × 0.80 × 6.0^2</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
@@ -5199,16 +5317,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>s = 38.4 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -5297,6 +5415,12 @@
                     <a:noFill/>
                   </a:rPr>
                   <a:t>F = m a = 85 × 0.80 = 68 N</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -5597,16 +5721,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -5689,6 +5813,10 @@
                     </m:sSup>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -5919,16 +6047,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -5969,6 +6097,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -6160,6 +6292,10 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>B1</a:t>
                 </a:r>
@@ -6266,6 +6402,10 @@
                   <a:t>v = u + a t = 4.0 + 0.80 × 6.0</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
@@ -6273,16 +6413,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>v = 8.8 m s^(−1)</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -6329,6 +6469,10 @@
                   <a:t>s = u t + 1/2 a t^2 = 4.0 × 6.0 + 1/2 × 0.80 × 6.0^2</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
@@ -6336,16 +6480,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>s = 38.4 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -6436,6 +6580,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>F = m a = 85 × 0.80 = 68 N</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -7161,16 +7309,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -7203,6 +7351,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -7510,6 +7664,12 @@
                   <a:t>s = 14.7 × 2.10</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -7522,16 +7682,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 31 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -8323,16 +8483,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -8365,6 +8525,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -8660,6 +8826,12 @@
                   <a:t>s = 14.7 × 2.10</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -8672,16 +8844,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 31 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -9487,16 +9659,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -9529,6 +9701,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -9814,6 +9992,12 @@
                   <a:t>s = 14.7 × 2.10</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -9826,16 +10010,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 31 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -10645,12 +10829,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -10685,6 +10869,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -10968,12 +11156,12 @@
                   <a:t>s = 14.7 × 2.10</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -10986,6 +11174,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 31 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -11791,12 +11983,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -11831,6 +12023,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -12104,12 +12300,12 @@
                   <a:t>s = 14.7 × 2.10</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -12122,6 +12318,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 31 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -12655,16 +12855,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -12697,6 +12897,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -13343,6 +13549,12 @@
                   <a:t>F = T cos θ = 40 cos 25 °</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -13355,16 +13567,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 36 N</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -14061,16 +14273,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -14103,6 +14315,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -14743,6 +14961,12 @@
                   <a:t>F = T cos θ = 40 cos 25 °</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -14755,16 +14979,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 36 N</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -15475,12 +15699,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -15515,6 +15739,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -16153,12 +16381,12 @@
                   <a:t>F = T cos θ = 40 cos 25 °</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -16171,6 +16399,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 36 N</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -16877,12 +17109,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -16917,6 +17149,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -17571,12 +17807,12 @@
                   <a:t>F = T cos θ = 40 cos 25 °</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -17589,6 +17825,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 36 N</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -18287,12 +18527,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -18327,6 +18567,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -18987,12 +19231,12 @@
                   <a:t>F = T cos θ = 40 cos 25 °</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -19005,6 +19249,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 36 N</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -19492,6 +19740,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -19502,12 +19756,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -19665,6 +19913,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -19889,16 +20143,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -19931,6 +20185,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -20030,6 +20290,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -20118,6 +20384,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -20128,12 +20400,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -20271,6 +20537,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -20379,6 +20651,12 @@
                   <a:t>A = 0.20 × 10^(−6) m^2</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -20390,16 +20668,16 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>R = (ρ L)/A = (4.9 × 10^(−7) × 1.50)/(0.20 × 10^(−6)) = 3.68 Ω</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -20470,6 +20748,12 @@
                   <a:t>I = ε/(R + r) = 1.50/(3.68 + 0.80)</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -20482,16 +20766,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 0.34 A</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -20526,6 +20810,12 @@
                     <a:noFill/>
                   </a:rPr>
                   <a:t>V = ε − I r = 1.50 − 0.335 × 0.80 = 1.23 V</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -20570,6 +20860,12 @@
                   <a:t>Δ Q = I Δ t = 0.335 × 120 = 40 C</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -20581,16 +20877,16 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>N = (Δ Q)/e = 40/(1.60 × 10^(−19)) = 2.5 × 10^20</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -20848,16 +21144,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -21043,6 +21339,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -21263,16 +21563,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -21305,6 +21605,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -21404,6 +21710,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -21492,6 +21804,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -21502,12 +21820,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -21645,6 +21957,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -21755,6 +22073,10 @@
                   <a:t>A = 0.20 × 10^(−6) m^2</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
@@ -21762,16 +22084,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>R = (ρ L)/A = (4.9 × 10^(−7) × 1.50)/(0.20 × 10^(−6)) = 3.68 Ω</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -21838,6 +22160,12 @@
                   <a:t>I = ε/(R + r) = 1.50/(3.68 + 0.80)</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -21850,16 +22178,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 0.34 A</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -21894,6 +22222,12 @@
                     <a:noFill/>
                   </a:rPr>
                   <a:t>V = ε − I r = 1.50 − 0.335 × 0.80 = 1.23 V</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -21938,6 +22272,12 @@
                   <a:t>Δ Q = I Δ t = 0.335 × 120 = 40 C</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -21949,16 +22289,16 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>N = (Δ Q)/e = 40/(1.60 × 10^(−19)) = 2.5 × 10^20</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -22216,16 +22556,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -22411,6 +22751,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -22649,12 +22993,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -22689,6 +23033,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -22784,6 +23132,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -22872,6 +23226,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -22882,12 +23242,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -23025,6 +23379,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -23135,6 +23495,10 @@
                   <a:t>A = 0.20 × 10^(−6) m^2</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
@@ -23142,16 +23506,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>R = (ρ L)/A = (4.9 × 10^(−7) × 1.50)/(0.20 × 10^(−6)) = 3.68 Ω</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -23220,12 +23584,12 @@
                   <a:t>I = ε/(R + r) = 1.50/(3.68 + 0.80)</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -23238,6 +23602,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 0.34 A</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -23268,6 +23636,12 @@
                     <a:noFill/>
                   </a:rPr>
                   <a:t>V = ε − I r = 1.50 − 0.335 × 0.80 = 1.23 V</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -23312,6 +23686,12 @@
                   <a:t>Δ Q = I Δ t = 0.335 × 120 = 40 C</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -23323,16 +23703,16 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>N = (Δ Q)/e = 40/(1.60 × 10^(−19)) = 2.5 × 10^20</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -23590,16 +23970,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -23785,6 +24165,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -24023,12 +24407,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -24063,6 +24447,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -24172,6 +24560,10 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>B1</a:t>
                 </a:r>
@@ -24256,6 +24648,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -24266,12 +24664,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -24409,6 +24801,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -24519,6 +24917,10 @@
                   <a:t>A = 0.20 × 10^(−6) m^2</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
@@ -24526,16 +24928,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>R = (ρ L)/A = (4.9 × 10^(−7) × 1.50)/(0.20 × 10^(−6)) = 3.68 Ω</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -24604,12 +25006,12 @@
                   <a:t>I = ε/(R + r) = 1.50/(3.68 + 0.80)</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -24622,6 +25024,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 0.34 A</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -24654,6 +25060,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>V = ε − I r = 1.50 − 0.335 × 0.80 = 1.23 V</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -24694,6 +25104,12 @@
                   <a:t>Δ Q = I Δ t = 0.335 × 120 = 40 C</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -24705,16 +25121,16 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>N = (Δ Q)/e = 40/(1.60 × 10^(−19)) = 2.5 × 10^20</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -24972,16 +25388,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -25167,6 +25583,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -25405,12 +25825,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -25445,6 +25865,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -25554,6 +25978,10 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>B1</a:t>
                 </a:r>
@@ -25648,16 +26076,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -25819,6 +26247,10 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
                 </a:r>
@@ -25925,6 +26357,10 @@
                   <a:t>A = 0.20 × 10^(−6) m^2</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
@@ -25932,16 +26368,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>R = (ρ L)/A = (4.9 × 10^(−7) × 1.50)/(0.20 × 10^(−6)) = 3.68 Ω</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -26010,12 +26446,12 @@
                   <a:t>I = ε/(R + r) = 1.50/(3.68 + 0.80)</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -26028,6 +26464,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 0.34 A</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -26060,6 +26500,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>V = ε − I r = 1.50 − 0.335 × 0.80 = 1.23 V</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -26102,6 +26546,10 @@
                   <a:t>Δ Q = I Δ t = 0.335 × 120 = 40 C</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
@@ -26109,16 +26557,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>N = (Δ Q)/e = 40/(1.60 × 10^(−19)) = 2.5 × 10^20</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -26482,6 +26930,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -26601,16 +27055,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -26643,6 +27097,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -26869,6 +27329,12 @@
                   <a:t>2.5 × 2.0 V = 5.0 V</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -26915,6 +27381,12 @@
                   <a:t>λ = v/f = 340/500</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -26927,16 +27399,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 0.68 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -27395,6 +27867,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -27514,16 +27992,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -27556,6 +28034,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -27772,6 +28256,12 @@
                   <a:t>2.5 × 2.0 V = 5.0 V</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -27818,6 +28308,12 @@
                   <a:t>λ = v/f = 340/500</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -27830,16 +28326,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 0.68 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -28304,6 +28800,10 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>B1</a:t>
                 </a:r>
@@ -28419,16 +28919,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -28461,6 +28961,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -28679,6 +29185,10 @@
                   <a:t>2.5 × 2.0 V = 5.0 V</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>B1</a:t>
                 </a:r>
@@ -28721,6 +29231,12 @@
                   <a:t>λ = v/f = 340/500</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -28733,16 +29249,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 0.68 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -29207,6 +29723,10 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>B1</a:t>
                 </a:r>
@@ -29336,12 +29856,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -29376,6 +29896,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -29590,6 +30114,10 @@
                   <a:t>2.5 × 2.0 V = 5.0 V</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>B1</a:t>
                 </a:r>
@@ -29634,12 +30162,12 @@
                   <a:t>λ = v/f = 340/500</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -29652,6 +30180,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 0.68 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -30112,6 +30644,10 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>B1</a:t>
                 </a:r>
@@ -30241,12 +30777,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -30281,6 +30817,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -30481,6 +31021,10 @@
                   <a:t>2.5 × 2.0 V = 5.0 V</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>B1</a:t>
                 </a:r>
@@ -30525,12 +31069,12 @@
                   <a:t>λ = v/f = 340/500</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>M1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>M1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -30543,6 +31087,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 0.68 m</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -30888,16 +31436,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -30930,6 +31478,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -31080,6 +31634,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -31090,12 +31650,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> is inversely proportional to </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -31113,7 +31667,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>, so the uncertainty in </a:t>
+                  <a:t> is inversely proportional to </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -31132,7 +31686,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t> is also </a:t>
+                  <a:t>, so the uncertainty in </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -31151,7 +31705,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>. </a:t>
+                  <a:t> is also </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -31166,6 +31720,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>. </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -31251,6 +31811,12 @@
                   <a:t>w = (λ D)/s = (633 × 10^(−9) × 2.40)/(0.25 × 10^(−3))</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -31263,16 +31829,16 @@
                   <a:t> </a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>= 6.1 mm</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -31379,6 +31945,12 @@
                   <a:t>0.01/0.25 × 100 = 4 %</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -31390,12 +31962,6 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> is inversely proportional to </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
@@ -31405,7 +31971,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>, so the uncertainty in </a:t>
+                  <a:t> is inversely proportional to </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -31417,7 +31983,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t> is also </a:t>
+                  <a:t>, so the uncertainty in </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -31429,13 +31995,19 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>. </a:t>
+                  <a:t> is also </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>4 %</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>. </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -31555,7 +32127,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Wavelength of the light,</a:t>
+                        <a:t>Wavelength of the light, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -31627,7 +32199,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Slit separation,</a:t>
+                        <a:t>Slit separation, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -31699,7 +32271,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Distance from the slits to the screen,</a:t>
+                        <a:t>Distance from the slits to the screen, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -32046,12 +32618,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -32086,6 +32658,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -32232,6 +32808,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -32242,12 +32824,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> is inversely proportional to </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -32265,7 +32841,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>, so the uncertainty in </a:t>
+                  <a:t> is inversely proportional to </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -32284,7 +32860,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t> is also </a:t>
+                  <a:t>, so the uncertainty in </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -32303,7 +32879,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>. </a:t>
+                  <a:t> is also </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -32318,6 +32894,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>. </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -32405,12 +32987,12 @@
                   <a:t>w = (λ D)/s = (633 × 10^(−9) × 2.40)/(0.25 × 10^(−3))</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -32423,6 +33005,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 6.1 mm</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -32525,6 +33111,12 @@
                   <a:t>0.01/0.25 × 100 = 4 %</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -32536,12 +33128,6 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> is inversely proportional to </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
@@ -32551,7 +33137,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>, so the uncertainty in </a:t>
+                  <a:t> is inversely proportional to </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -32563,7 +33149,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t> is also </a:t>
+                  <a:t>, so the uncertainty in </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -32575,13 +33161,19 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>. </a:t>
+                  <a:t> is also </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>4 %</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>. </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -32701,7 +33293,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Wavelength of the light,</a:t>
+                        <a:t>Wavelength of the light, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -32773,7 +33365,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Slit separation,</a:t>
+                        <a:t>Slit separation, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -32845,7 +33437,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Distance from the slits to the screen,</a:t>
+                        <a:t>Distance from the slits to the screen, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -33192,12 +33784,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -33232,6 +33824,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -33368,6 +33964,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -33378,12 +33980,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> is inversely proportional to </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -33401,7 +33997,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>, so the uncertainty in </a:t>
+                  <a:t> is inversely proportional to </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -33420,7 +34016,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t> is also </a:t>
+                  <a:t>, so the uncertainty in </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -33439,7 +34035,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>. </a:t>
+                  <a:t> is also </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -33454,6 +34050,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>. </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -33541,12 +34143,12 @@
                   <a:t>w = (λ D)/s = (633 × 10^(−9) × 2.40)/(0.25 × 10^(−3))</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -33559,6 +34161,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 6.1 mm</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -33651,6 +34257,12 @@
                   <a:t>0.01/0.25 × 100 = 4 %</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -33662,12 +34274,6 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> is inversely proportional to </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
@@ -33677,7 +34283,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>, so the uncertainty in </a:t>
+                  <a:t> is inversely proportional to </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -33689,7 +34295,7 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t> is also </a:t>
+                  <a:t>, so the uncertainty in </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -33701,13 +34307,19 @@
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
-                  <a:t>. </a:t>
+                  <a:t> is also </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>4 %</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>. </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -33827,7 +34439,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Wavelength of the light,</a:t>
+                        <a:t>Wavelength of the light, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -33899,7 +34511,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Slit separation,</a:t>
+                        <a:t>Slit separation, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -33971,7 +34583,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Distance from the slits to the screen,</a:t>
+                        <a:t>Distance from the slits to the screen, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -34318,12 +34930,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -34358,6 +34970,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -34500,16 +35116,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> is inversely proportional to </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -34527,7 +35143,7 @@
                 </a14:m>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>, so the uncertainty in </a:t>
+                  <a:t> is inversely proportional to </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -34546,7 +35162,7 @@
                 </a14:m>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t> is also </a:t>
+                  <a:t>, so the uncertainty in </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -34565,7 +35181,7 @@
                 </a14:m>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>. </a:t>
+                  <a:t> is also </a:t>
                 </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -34582,6 +35198,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>. </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -34665,12 +35285,12 @@
                   <a:t>w = (λ D)/s = (633 × 10^(−9) × 2.40)/(0.25 × 10^(−3))</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -34683,6 +35303,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>= 6.1 mm</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -34777,16 +35401,16 @@
                   <a:t>0.01/0.25 × 100 = 4 %</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>M1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> is inversely proportional to </a:t>
-                </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
@@ -34797,7 +35421,7 @@
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>, so the uncertainty in </a:t>
+                  <a:t> is inversely proportional to </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -34809,7 +35433,7 @@
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t> is also </a:t>
+                  <a:t>, so the uncertainty in </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -34821,7 +35445,7 @@
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>. </a:t>
+                  <a:t> is also </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
@@ -34830,6 +35454,10 @@
                     </a:solidFill>
                   </a:rPr>
                   <a:t>4 %</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t>. </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -34945,7 +35573,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Wavelength of the light,</a:t>
+                        <a:t>Wavelength of the light, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -35017,7 +35645,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Slit separation,</a:t>
+                        <a:t>Slit separation, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -35089,7 +35717,7 @@
                           <a:ea typeface="+mn-ea"/>
                           <a:cs typeface="+mn-cs"/>
                         </a:rPr>
-                        <a:t>Distance from the slits to the screen,</a:t>
+                        <a:t>Distance from the slits to the screen, </a:t>
                       </a:r>
                       <a:r>
                         <a:rPr i="1" lang="en-GB" sz="1100">
@@ -35545,16 +36173,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -35624,6 +36252,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -35634,12 +36268,6 @@
                     <a:noFill/>
                   </a:rPr>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -35749,6 +36377,12 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
@@ -36288,16 +36922,16 @@
                   <a:t>v = sqrt(52/(1.2 × 10^(−3)))</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB">
@@ -36312,6 +36946,12 @@
                   <a:t>= 208 m s^(−1)</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB">
                     <a:noFill/>
                   </a:rPr>
@@ -36323,16 +36963,16 @@
                   </a:rPr>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB">
-                    <a:noFill/>
-                  </a:rPr>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>f = v/(2 L) = 208/1.30 = 160 Hz</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB">
+                    <a:noFill/>
+                  </a:rPr>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB">
@@ -38955,12 +39595,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -39038,16 +39678,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -39177,6 +39817,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -39714,12 +40358,12 @@
                   <a:t>v = sqrt(52/(1.2 × 10^(−3)))</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -39734,6 +40378,10 @@
                   <a:t>= 208 m s^(−1)</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
@@ -39741,16 +40389,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>f = v/(2 L) = 208/1.30 = 160 Hz</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -42329,12 +42977,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -42412,16 +43060,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -42551,6 +43199,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -43078,12 +43730,12 @@
                   <a:t>v = sqrt(52/(1.2 × 10^(−3)))</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -43098,6 +43750,10 @@
                   <a:t>= 208 m s^(−1)</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
@@ -43105,16 +43761,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>f = v/(2 L) = 208/1.30 = 160 Hz</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -45683,12 +46339,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -45766,16 +46422,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -45905,6 +46561,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -46418,12 +47078,12 @@
                   <a:t>v = sqrt(52/(1.2 × 10^(−3)))</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -46438,6 +47098,10 @@
                   <a:t>= 208 m s^(−1)</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
@@ -46445,16 +47109,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>f = v/(2 L) = 208/1.30 = 160 Hz</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
@@ -49009,12 +49673,12 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -49092,16 +49756,16 @@
                   </m:oMath>
                 </a14:m>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
                 <a:br>
                   <a:rPr lang="en-GB"/>
                 </a:br>
-                <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
                 <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
                   <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                     <m:r>
@@ -49231,6 +49895,10 @@
                     </m:r>
                   </m:oMath>
                 </a14:m>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>A1</a:t>
@@ -49738,12 +50406,12 @@
                   <a:t>v = sqrt(52/(1.2 × 10^(−3)))</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr b="1" lang="en-GB"/>
-                  <a:t>C1</a:t>
-                </a:r>
-                <a:r>
                   <a:rPr lang="en-GB"/>
                   <a:t> </a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr b="1" lang="en-GB"/>
+                  <a:t>C1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -49758,6 +50426,10 @@
                   <a:t>= 208 m s^(−1)</a:t>
                 </a:r>
                 <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
+                </a:r>
+                <a:r>
                   <a:rPr b="1" lang="en-GB"/>
                   <a:t>C1</a:t>
                 </a:r>
@@ -49765,16 +50437,16 @@
                   <a:rPr lang="en-GB"/>
                 </a:br>
                 <a:r>
-                  <a:rPr lang="en-GB"/>
-                  <a:t> </a:t>
-                </a:r>
-                <a:r>
                   <a:rPr i="1" lang="en-GB" sz="1100">
                     <a:solidFill>
                       <a:srgbClr val="000000"/>
                     </a:solidFill>
                   </a:rPr>
                   <a:t>f = v/(2 L) = 208/1.30 = 160 Hz</a:t>
+                </a:r>
+                <a:r>
+                  <a:rPr lang="en-GB"/>
+                  <a:t> </a:t>
                 </a:r>
                 <a:r>
                   <a:rPr b="1" lang="en-GB"/>
