@@ -29,8 +29,6 @@ pub(super) struct Render<'a> {
     faces: Vec<OnceCell<Option<folio_fonts::Font>>>,
     svg: OnceCell<Option<std::sync::Arc<folio_render::fontdb::Database>>>,
     outlines: folio_render::Outlines,
-    /// The document's tick of the export cache's clock.
-    tick: u64,
     /// The boxes exported as pictures, in order, for the leak check
     /// (SPEC §6.4).
     pub(super) exported: Vec<Fragment>,
@@ -41,10 +39,9 @@ pub(super) struct Render<'a> {
 impl<'a> Render<'a> {
     pub(super) fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
         let fonts = folio_core::fonts::fonts(db, build.project(db));
-        let tick = db.layout_cache().exporting();
+        db.layout_cache().exporting();
         Self {
             db,
-            tick,
             build,
             fonts,
             faces: (0..fonts.faces().len()).map(|_| OnceCell::new()).collect(),
@@ -63,7 +60,6 @@ impl<'a> Render<'a> {
         let this = &*self;
         let image = crate::pptx::export_box(
             this.db,
-            this.tick,
             fragment,
             alt,
             &RenderFonts(this),

@@ -3983,8 +3983,6 @@ struct Render<'a> {
     faces: Vec<OnceCell<Option<folio_fonts::Font>>>,
     svg: OnceCell<Option<std::sync::Arc<folio_render::fontdb::Database>>>,
     outlines: folio_render::Outlines,
-    /// The document's tick of the export cache's clock.
-    tick: u64,
     /// The boxes exported as pictures ([`Made::exported`]).
     exported: Vec<Fragment>,
 }
@@ -3999,10 +3997,9 @@ thread_local! {
 impl<'a> Render<'a> {
     fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
         let fonts = folio_core::fonts::fonts(db, build.project(db));
-        let tick = db.layout_cache().exporting();
+        db.layout_cache().exporting();
         Self {
             db,
-            tick,
             build,
             fonts,
             faces: (0..fonts.faces().len()).map(|_| OnceCell::new()).collect(),
@@ -4027,7 +4024,6 @@ impl<'a> Render<'a> {
         let this = &*self;
         let image = export_box(
             this.db,
-            this.tick,
             fragment,
             alt,
             &RenderFonts(this),
@@ -4071,11 +4067,9 @@ impl<'a> Render<'a> {
 /// box, its description, the export's options, the faces its glyph runs
 /// name (`face`, which `fonts` draws) and, for a box with an SVG image,
 /// the fonts of text in SVG images, which the export is given only then.
-/// `now` is the document's tick ([`folio_core::layout::Cache::exporting`]).
 /// Both Office writers export through it.
 pub(crate) fn export_box(
     db: &dyn Db,
-    now: u64,
     fragment: &Fragment,
     alt: Option<&str>,
     fonts: &dyn folio_render::Fonts,
@@ -4100,7 +4094,7 @@ pub(crate) fn export_box(
             .map(|id| (id, face(id)))
             .collect(),
     };
-    let exported = db.layout_cache().export(key, now, read, || {
+    let exported = db.layout_cache().export(key, read, || {
         #[cfg(test)]
         EXPORTS.with(|n| n.set(n.get() + 1));
         // The export reads the fonts of text in SVG images it is keyed by

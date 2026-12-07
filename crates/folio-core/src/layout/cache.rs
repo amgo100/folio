@@ -771,10 +771,10 @@ impl Cache {
             .clone()
     }
 
-    /// Starts the exports of a document for an Office file, and answers
-    /// its tick of the export clock: exports not asked for in the last 64
-    /// documents are forgotten, every eighth document.
-    pub fn exporting(&self) -> u64 {
+    /// Starts the exports of a document for an Office file: exports not
+    /// asked for in the last 64 documents are forgotten, every eighth
+    /// document.
+    pub fn exporting(&self) {
         let now = self.export_clock.fetch_add(1, Ordering::Relaxed) + 1;
         let last = self.export_evicted.load(Ordering::Relaxed);
         if now >= last + 8
@@ -785,28 +785,27 @@ impl Cache {
         {
             lock(&self.exports).retain(|_, (_, used)| *used + MAX_EXPORT_AGE >= now);
         }
-        now
     }
 
     /// A box exported as a picture by `export`, once per world for
     /// everything the export reads (SPEC §9.4): the key, and, for a box
     /// with an SVG image ([`ExportKey::reads_svg_fonts`]), the fonts of
     /// text in SVG images it is exported with, `read`, which the writer
-    /// gives the export and no others. `now` is the document's tick of the
-    /// export clock ([`Cache::exporting`]).
+    /// gives the export and no others. An export is stamped with the clock
+    /// when last asked for, so that it outlives the documents that ask.
     pub fn export(
         &self,
         key: ExportKey,
-        now: u64,
         read: Option<SvgFontsRead>,
         export: impl FnOnce() -> Exported,
     ) -> Exported {
+        let now = self.export_clock.load(Ordering::Relaxed);
         if let Some((kept, used)) = lock(&self.exports).get_mut(&key)
             && let Some(at) = kept
                 .iter()
                 .position(|found| same_read(&found.svg_fonts, &read))
         {
-            *used = (*used).max(now);
+            *used = now;
             // The exports of a box are kept in the order last asked for.
             let found = kept.remove(at);
             let exported = found.exported.clone();
@@ -815,8 +814,9 @@ impl Cache {
         }
         let exported = export();
         let mut exports = lock(&self.exports);
+        let now = self.export_clock.load(Ordering::Relaxed);
         let (kept, used) = exports.entry(key).or_insert_with(|| (Vec::new(), now));
-        *used = (*used).max(now);
+        *used = now;
         kept.retain(|found| !same_read(&found.svg_fonts, &read));
         if kept.len() >= MAX_SVG_FONTS {
             kept.remove(0);
@@ -1169,8 +1169,7 @@ mod tests {
     fn exported(cache: &Cache, key: ExportKey, svg: &SvgFontsRead) -> bool {
         let mut made = false;
         let read = ExportKey::reads_svg_fonts(&key.fragment).then(|| svg.clone());
-        let now = cache.export_clock.load(Ordering::Relaxed);
-        cache.export(key, now, read, || {
+        cache.export(key, read, || {
             made = true;
             None
         });
