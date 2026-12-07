@@ -435,9 +435,9 @@ fn docx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
 }
 
 /// The text the DOCX writer is given, piece by piece: each paragraph of
-/// the blocks it writes (not those whose space `hidden` or `answer-space`
-/// keeps, whose content the text stage collects only to measure it, #1012)
-/// cut where its sources change, each piece with its node
+/// the text stage but those of the content a space of `hidden` or
+/// `answer-space` only measures, and of the footnotes anchored in it
+/// (#1012), cut where its sources change, each piece with its node
 /// and the innermost instance it is in, a paragraph ending with an empty
 /// piece; an inline formula, in its place, as the writer writes it, a
 /// quantity alone its text (D-969-1), any other the text of its Office
@@ -447,22 +447,60 @@ fn docx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
 /// Office Math is a picture, checked as a box ([`exported_boxes`]).
 fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piece> {
     use crate::pptx::Piece;
-    // The blocks the writer writes, and the paragraphs they hold: of the
-    // document and its notes, but not the blocks whose space `hidden` or
-    // `answer-space` keeps without their content, nor the content such a
-    // space measures, which is in no block of either.
+    // The content a space of `hidden` or `answer-space` measures, which
+    // the writer does not write (#1012): the paragraphs of its measured
+    // block, and the footnotes anchored in them with their continuation
+    // marks, which the text stage collects with the document's.
+    let mut measured: HashSet<usize> = HashSet::new();
+    let mut measured_notes: HashSet<usize> = HashSet::new();
+    fn measure(
+        block: &folio_core::text::TextBlock,
+        collected: &folio_core::text::Collected,
+        paragraphs: &mut HashSet<usize>,
+        notes: &mut HashSet<usize>,
+    ) {
+        for child in &block.children {
+            match child {
+                folio_core::text::TextFlow::Block(child) => {
+                    measure(child, collected, paragraphs, notes)
+                }
+                folio_core::text::TextFlow::Paragraph(index) => {
+                    paragraphs.insert(*index);
+                    let anchors = collected.paragraphs.get(*index).map(|p| &p.notes);
+                    for anchor in anchors.into_iter().flatten() {
+                        if notes.insert(anchor.note)
+                            && let Some(note) = collected.notes.get(anchor.note)
+                        {
+                            measure(note, collected, paragraphs, notes);
+                            // And the mark of its part continued on the
+                            // next page, which carries its instance.
+                            if let Some(Some(mark)) = collected.continued.get(anchor.note) {
+                                paragraphs.insert(*mark);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for space in &collected.spaces {
+        if let Some(block) = &space.measure {
+            measure(block, collected, &mut measured, &mut measured_notes);
+        }
+    }
+    // The blocks the writer writes: of the document and of the notes it
+    // writes, but not those whose space `hidden` or `answer-space` keeps
+    // without their content.
     let kept: HashSet<(Location, Option<&folio_component::Name>)> = collected
         .spaces
         .iter()
         .map(|s| (s.location, s.part.as_ref()))
         .collect();
     let mut written: HashSet<Location> = HashSet::new();
-    let mut paragraphs: HashSet<usize> = HashSet::new();
     fn walk<'a>(
         block: &'a folio_core::text::TextBlock,
         kept: &HashSet<(Location, Option<&'a folio_component::Name>)>,
         out: &mut HashSet<Location>,
-        paragraphs: &mut HashSet<usize>,
     ) {
         if kept.contains(&(block.location, block.part.as_ref())) {
             return;
@@ -471,16 +509,19 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
             out.insert(block.location);
         }
         for child in &block.children {
-            match child {
-                folio_core::text::TextFlow::Block(child) => walk(child, kept, out, paragraphs),
-                folio_core::text::TextFlow::Paragraph(index) => {
-                    paragraphs.insert(*index);
-                }
+            if let folio_core::text::TextFlow::Block(child) = child {
+                walk(child, kept, out);
             }
         }
     }
-    for root in std::iter::once(&collected.root).chain(&collected.notes) {
-        walk(root, &kept, &mut written, &mut paragraphs);
+    let notes = collected
+        .notes
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !measured_notes.contains(i))
+        .map(|(_, note)| note);
+    for root in std::iter::once(&collected.root).chain(notes) {
+        walk(root, &kept, &mut written);
     }
     let mut pieces = Vec::new();
     let end = || Piece {
@@ -491,7 +532,7 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
         text: EcoString::new(),
     };
     for (index, paragraph) in collected.paragraphs.iter().enumerate() {
-        if !paragraphs.contains(&index) {
+        if measured.contains(&index) {
             continue;
         }
         let text = paragraph.paragraph.text.as_str();

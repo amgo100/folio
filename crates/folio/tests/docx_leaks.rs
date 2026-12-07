@@ -198,15 +198,17 @@ fn spaced(main: &str) -> World {
 #[test]
 fn answer_space_with_formulas_and_quantities_does_not_leak() {
     // The text stage collects the content of a space to measure it (#1012):
-    // its paragraphs, inline formulas and quantities, and its displays,
-    // none of which the Word document holds.
+    // its paragraphs, inline formulas and quantities, its displays and its
+    // footnotes, none of which the Word document holds.
     let world = spaced(
         "#doc(title: [Forces])\n\n\
          Show that a stone thrown upwards at #qty(12, \"m s^-1\") rises about #qty(7.3, \"m\").\n\n\
          #figure(class: \"answer\")[At the top $v = 0$, so $v^2 = u^2 - 2 g s$ gives\n\
          $ s = u^2 / (2 g) = 7.3 \"m\" $\n\
          The stone rises #qty(7.3, \"m\") before it falls back to the ground.]\n\n\
-         #figure(class: \"hint\")[Hint: start from $v^2 = u^2 + 2 a s$, with $a = -g$.]\n",
+         #figure(class: \"hint\")[Hint: start from $v^2 = u^2 + 2 a s$, with $a = -g$.]\n\n\
+         #figure(class: \"answer\")[It falls as long as it rises#footnote[The motion is \
+         symmetric, with the same acceleration on the way up and down.].]\n",
     );
     assert_eq!(leaks(&world, "exam"), []);
     assert_eq!(leaks(&world, "markscheme"), []);
