@@ -9,7 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 # `folio-component` may depend on this crate (SPEC §2.2), so it depends on no
-# other workspace crate (tests/dependency_direction.rs in folio-component).
+# other workspace crate (tests/it/dependency_direction.rs in folio-component).
 # Its floating-point code calls `libm`, and `kurbo` is the copy patched to
 # call it (SPEC §2.4, D-300-1), so drawings are the same on every platform.
 [dependencies]

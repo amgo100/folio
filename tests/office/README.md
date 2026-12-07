@@ -11,7 +11,7 @@ This directory holds two things:
 python tests/office/check.py [--out DIR] [--fixtures] [--require-validator]
 ```
 
-writes every DOCX and PPTX output of every corpus build, and the minimal packages of `folio-ooxml`'s writers, through `cargo test -p folio-testkit --test golden ooxml` (which compares them with their golden files in `tests/golden/ooxml` as well), into DIR or a temporary directory. Each file must then
+writes every DOCX and PPTX output of every corpus build, and the minimal packages of `folio-ooxml`'s writers, through `cargo test -p folio-testkit --test it golden::ooxml` (which compares them with their golden files in `tests/golden/ooxml` as well), into DIR or a temporary directory. Each file must then
 
 1. read as a package: every zip entry passes its CRC check, `[Content_Types].xml` is there, and every `.xml` and `.rels` part is well-formed. LibreOffice repairs a damaged zip without a word, where Word and PowerPoint would ask, so this comes first;
 2. pass the Open XML SDK's `OpenXmlValidator` for Microsoft 365, which knows the Office 2010 and 2016 extensions Folio writes inside their markup-compatibility wrappers (`a14:m`, `asvg:svgBlip`). The validator is `validator/`, a .NET 8 console application; the script builds and runs it with `dotnet`. Without the .NET SDK on `PATH` the script skips this step with a note, or fails with `--require-validator`;

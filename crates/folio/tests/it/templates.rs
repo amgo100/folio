@@ -1271,7 +1271,7 @@ fn word_shows_a_word_in_the_language_of_the_text() {
         "{TEMPLATES}\nrender example as words {{ body: word(total-for); }}\n\
          example {{ template: words; }}\n"
     );
-    let other = crate::world(&style, &content);
+    let other = self::world(&style, &content);
     let diagnostics = folio::compile(&other, Target::Pdf, exam().as_ref())
         .unwrap()
         .diagnostics;
@@ -1316,7 +1316,7 @@ fn slot_with_an_element_places_only_its_instances() {
     assert!(at("Last words.") < at("Middle item"), "{shown:?}");
 
     let errors = |style: &str| {
-        let world = crate::world(style, content);
+        let world = self::world(style, content);
         folio::compile(&world, Target::Pdf, exam().as_ref())
             .unwrap()
             .diagnostics
@@ -1355,7 +1355,7 @@ fn slot_with_an_element_places_only_its_instances() {
     // plain `slot()` keeps the list.
     let style = "render boxed { body: slot() slot(body, list) if field(flag); }\n";
     assert!(errors(style).is_empty(), "{:?}", errors(style));
-    let world = crate::world(style, content);
+    let world = self::world(style, content);
     let shown: Vec<String> = text(&world)
         .paragraphs
         .iter()
@@ -1368,7 +1368,7 @@ fn slot_with_an_element_places_only_its_instances() {
     // Where the plain `slot()` is left out, `slot(body, list)` places
     // nothing either: no content is set twice, or kept but not shown.
     let style = "render boxed { body: slot() if field(flag) slot(body, list); }\n";
-    let world = crate::world(style, content);
+    let world = self::world(style, content);
     let shown: Vec<String> = text(&world)
         .paragraphs
         .iter()
