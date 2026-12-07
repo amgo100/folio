@@ -2053,6 +2053,16 @@ impl<'a> Cx<'a> {
         });
     }
 
+    /// The style of the element at `location` on the step being written:
+    /// its style on it where a `:step` rule restyles it or what it
+    /// inherits (SPEC §10.4), else `style`, as the text stage set it.
+    fn step_style<'s>(&'s self, location: Location, style: &'s ComputedStyle) -> &'s ComputedStyle {
+        self.step
+            .as_ref()
+            .and_then(|step| step.restyled.get(&location))
+            .unwrap_or(style)
+    }
+
     /// The family a run in `style` is written in, where Folio knows it:
     /// the master's title font for a template's part set as the title, the
     /// template's own where the run names no font of its own on a
@@ -3080,7 +3090,8 @@ impl<'a> Cx<'a> {
                             // it shows (SPEC §10.5): a no-break space whose
                             // spacing makes up the width, at the box's
                             // height where that is taller than its text.
-                            let mut style = fonts.refer(&run_style(self.props, &style.style));
+                            let computed = self.step_style(object.location, &style.style);
+                            let mut style = fonts.refer(&run_style(self.props, computed));
                             shown.apply(&mut style);
                             let mut size = style.size.map_or(18.0, |s| f64::from(s) / 100.0);
                             let height = spacer.height.to_pt();
@@ -3120,7 +3131,8 @@ impl<'a> Cx<'a> {
                             // without a warning (D-969-1).
                             if let Some(quantity) = lone_quantity(&math.formula) {
                                 let plain = fonts.refer(&run_style(self.props, &style.style));
-                                let mut style = plain.clone();
+                                let computed = self.step_style(math.location, &style.style);
+                                let mut style = fonts.refer(&run_style(self.props, computed));
                                 shown.apply(&mut style);
                                 let set = merge(&style, base);
                                 let family = self.written_family(&style, base, fonts);
@@ -3152,7 +3164,8 @@ impl<'a> Cx<'a> {
                                 }
                                 continue;
                             }
-                            let mut style = fonts.refer(&run_style(self.props, &style.style));
+                            let computed = self.step_style(math.location, &style.style);
+                            let mut style = fonts.refer(&run_style(self.props, computed));
                             shown.apply(&mut style);
                             let reading = math.formula.reading(&math.settings.number);
                             self.piece(math.span, math.location, &reading);
@@ -3276,11 +3289,7 @@ impl<'a> Cx<'a> {
                         } else {
                             self.piece(Span::detached(), location, &piece);
                         }
-                        let computed = self
-                            .step
-                            .as_ref()
-                            .and_then(|step| step.restyled.get(&location))
-                            .unwrap_or(&style.style);
+                        let computed = self.step_style(location, &style.style);
                         // As the text stage set it, where a step may
                         // set it otherwise.
                         let plain = self

@@ -1467,3 +1467,33 @@ fn a_dynamic_element_keeps_its_reserved_box() {
 fn world_plain() -> World {
     world("", "#slide[\n  Left #countdown(5min) right.\n]\n")
 }
+
+/// #1047: a `:step` rule restyles on its step a lone quantity and an
+/// inline formula, as it does text (SPEC §10.4).
+#[test]
+fn step_rules_restyle_quantities_and_formulas() {
+    let styles = format!(
+        "{MASTER}\nemph:step(2) {{ color: #c0392b; font-weight: bold; font-style: normal; }}\n"
+    );
+    let world = world(
+        &styles,
+        "#slide[\n  == Mass\n\n  First. #pause Then.\n\n  \
+         A mass of _#qty(3, \"kg\")_ and _$x^2$_.\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    let second = part(&parts, "ppt/slides/slide2.xml");
+    let red = r#"<a:srgbClr val="C0392B"/>"#;
+    assert!(!first.contains(red), "{first}");
+    // The quantity's run, in the step's colour and bold.
+    let kg = &second[..second.find("kg</a:t>").expect("the quantity")];
+    let kg = &kg[kg.rfind("<a:r>").unwrap()..];
+    assert!(kg.contains(red) && kg.contains("b=\"1\""), "{kg}");
+    // The formula, in the step's colour.
+    let math = &second[second.find("<m:oMath").expect("a formula")..];
+    assert!(
+        math[..math.find("</m:oMath>").unwrap()].contains(red),
+        "{math}"
+    );
+}
