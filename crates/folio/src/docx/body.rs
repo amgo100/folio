@@ -859,7 +859,9 @@ impl<'a> Cx<'a> {
     /// A display formula, in the style of its block (SPEC §8.3, §11.2): a
     /// paragraph of Office Math; a numbered one centred by a tab with its
     /// number flush right after another, a line numbered on its own in a
-    /// paragraph of its own; and one too large for Word's equations a
+    /// paragraph of its own, or, where its lines align, the lines one
+    /// equation array with their numbers after `#`; and one too large for
+    /// Word's equations a
     /// picture of its box with its reading as its description.
     fn display_math(&mut self, math: &'a folio_core::text::TextMath, block: &TextBlock) {
         let provenance = self.id(math.span, math.location);
@@ -911,8 +913,26 @@ impl<'a> Cx<'a> {
             items.extend(this.equation_number(target, text, provenance));
             items
         };
+        let aligned = folio_ooxml::omml::aligned(&math.formula);
         let mut paragraphs: Vec<Vec<Item>> = Vec::new();
-        if lines.iter().any(Option::is_some) {
+        if aligned && lines.iter().any(Option::is_some) {
+            // Lines that align, numbered on their own: one equation array
+            // that keeps their alignment, each number after a `#` in its
+            // line's row, as Word numbers equations (#1025). The numbers
+            // are text there, so that a later `SEQ` field restarts at its
+            // value.
+            let mut whole = omml(math, None, true, provenance);
+            whole.paragraph = true;
+            let mut run = folio_ooxml::docx::body::MathRun::new(whole);
+            run.numbers = lines
+                .iter()
+                .map(|n| {
+                    n.as_ref()
+                        .map(|n| folio_ooxml::omml::LineNumber::new(n.as_str()))
+                })
+                .collect();
+            paragraphs.push(vec![Item::Inline(Inline::Math(run))]);
+        } else if lines.iter().any(Option::is_some) {
             for (i, text) in lines.iter().enumerate() {
                 paragraphs.push(match text {
                     Some(text) => numbered(Some(i), text, self),
@@ -1476,6 +1496,7 @@ pub(super) fn finish(
                             .push(Inline::Math(folio_ooxml::docx::body::MathRun {
                                 math: *math,
                                 format,
+                                numbers: Vec::new(),
                             }));
                         continue;
                     }
