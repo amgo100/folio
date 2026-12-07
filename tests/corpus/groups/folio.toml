@@ -8,10 +8,10 @@ styles = ["styles/paper.fsty"]
 # SPEC §6.1: the paper and its mark scheme number figures, equations and
 # sections alike, though each shows what the other hides.
 [variants.exam]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 
 [variants.markscheme]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 
 [numbering-groups.paper]
 variants = ["exam", "markscheme"]
