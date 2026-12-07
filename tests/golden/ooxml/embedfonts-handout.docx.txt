@@ -1,0 +1,428 @@
+== [Content_Types].xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default ContentType="image/jpeg" Extension="jpeg"/>
+  <Default ContentType="image/png" Extension="png"/>
+  <Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/>
+  <Default ContentType="image/svg+xml" Extension="svg"/>
+  <Default ContentType="application/xml" Extension="xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" PartName="/word/document.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-package.core-properties+xml" PartName="/docProps/core.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml" PartName="/word/numbering.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml" PartName="/word/fontTable.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont" PartName="/word/fonts/font1.odttf"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont" PartName="/word/fonts/font2.odttf"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont" PartName="/word/fonts/font3.odttf"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont" PartName="/word/fonts/font4.odttf"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont" PartName="/word/fonts/font5.odttf"/>
+</Types>
+== _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="word/document.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+  <Relationship Id="rId2" Target="docProps/core.xml" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>
+</Relationships>
+== word/document.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Title"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Projectile motion</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Projectile motion</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Two independent motions</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">A projectile moves </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">horizontally</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> at a constant speed while it </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">accelerates vertically</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> under gravity: </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+          <w:bCs/>
+          <w:i/>
+          <w:iCs/>
+        </w:rPr>
+        <w:t xml:space="preserve">both at once</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Horizontal: no force, so no acceleration.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal3"/>
+        <w:numPr>
+          <w:ilvl w:val="0"/>
+          <w:numId w:val="1"/>
+        </w:numPr>
+        <w:ind w:hanging="360" w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Vertical: the weight gives an acceleration of 9.81 m s⁻² downwards.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading2"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Range</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">The range is greatest when the launch angle is 45°, ignoring air resistance. Zażółć gęślą jaźń: Polish letters need their glyphs too.</w:t>
+      </w:r>
+    </w:p>
+    <w:sectPr>
+      <w:pgSz w:h="11906" w:w="8391"/>
+      <w:pgMar w:bottom="850" w:footer="293" w:gutter="0" w:header="293" w:left="850" w:right="850" w:top="850"/>
+    </w:sectPr>
+  </w:body>
+</w:document>
+== word/_rels/document.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
+  <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
+  <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="numbering.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"/>
+  <Relationship Id="rId5" Target="fontTable.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable"/>
+</Relationships>
+== docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Projectile motion</dc:title>
+  <dc:subject>Year 12 physics</dc:subject>
+</cp:coreProperties>
+== word/styles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
+        <w:sz w:val="22"/>
+        <w:szCs w:val="22"/>
+        <w:lang w:val="en-GB"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr>
+        <w:jc w:val="both"/>
+      </w:pPr>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="110" w:before="110"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
+    <w:name w:val="Default Paragraph Font"/>
+    <w:uiPriority w:val="1"/>
+    <w:semiHidden/>
+    <w:unhideWhenUsed/>
+  </w:style>
+  <w:style w:styleId="Title" w:type="paragraph">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="352" w:before="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="35"/>
+      <w:szCs w:val="35"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading1" w:type="paragraph">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="120" w:before="370"/>
+      <w:outlineLvl w:val="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:asciiTheme="majorHAnsi" w:cstheme="majorBidi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi"/>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="31"/>
+      <w:szCs w:val="31"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading2" w:type="paragraph">
+    <w:name w:val="heading 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="120" w:before="317"/>
+      <w:outlineLvl w:val="1"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:asciiTheme="majorHAnsi" w:cstheme="majorBidi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi"/>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="26"/>
+      <w:szCs w:val="26"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="44"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="44"/>
+    </w:pPr>
+  </w:style>
+</w:styles>
+== word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:embedTrueTypeFonts/>
+  <w:saveSubsetFonts/>
+  <w:defaultTabStop w:val="720"/>
+  <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:compat>
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
+  </w:compat>
+</w:settings>
+== word/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Folio">
+  <a:themeElements>
+    <a:clrScheme name="Folio">
+      <a:dk1>
+        <a:srgbClr val="000000"/>
+      </a:dk1>
+      <a:lt1>
+        <a:srgbClr val="FFFFFF"/>
+      </a:lt1>
+      <a:dk2>
+        <a:srgbClr val="44546A"/>
+      </a:dk2>
+      <a:lt2>
+        <a:srgbClr val="E7E6E6"/>
+      </a:lt2>
+      <a:accent1>
+        <a:srgbClr val="4472C4"/>
+      </a:accent1>
+      <a:accent2>
+        <a:srgbClr val="ED7D31"/>
+      </a:accent2>
+      <a:accent3>
+        <a:srgbClr val="A5A5A5"/>
+      </a:accent3>
+      <a:accent4>
+        <a:srgbClr val="FFC000"/>
+      </a:accent4>
+      <a:accent5>
+        <a:srgbClr val="5B9BD5"/>
+      </a:accent5>
+      <a:accent6>
+        <a:srgbClr val="70AD47"/>
+      </a:accent6>
+      <a:hlink>
+        <a:srgbClr val="0563C1"/>
+      </a:hlink>
+      <a:folHlink>
+        <a:srgbClr val="954F72"/>
+      </a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Folio">
+      <a:majorFont>
+        <a:latin typeface="STIX Two Text"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:majorFont>
+      <a:minorFont>
+        <a:latin typeface="Source Sans 3"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Folio">
+      <a:fillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="12700">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="19050">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>
+== word/numbering.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="0">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Bulleted list"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="bullet"/>
+      <w:lvlText w:val="•"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:num w:numId="1">
+    <w:abstractNumId w:val="0"/>
+  </w:num>
+</w:numbering>
+== word/fontTable.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:fonts xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:font w:name="Source Sans 3">
+    <w:charset w:val="00"/>
+    <w:family w:val="auto"/>
+    <w:pitch w:val="variable"/>
+    <w:embedRegular r:id="rId1" w:fontKey="{6D2D69A3-B82E-46FA-A4AE-770D60A1638D}"/>
+    <w:embedBold r:id="rId2" w:fontKey="{1E7DD7C0-F3D3-4C05-99C9-1BC5ED5AD1B6}"/>
+    <w:embedItalic r:id="rId3" w:fontKey="{DF22A810-742F-4DC2-B758-987410FC0345}"/>
+    <w:embedBoldItalic r:id="rId4" w:fontKey="{A6FC87F3-D8BE-4A12-A02B-371558E53289}"/>
+  </w:font>
+  <w:font w:name="STIX Two Text">
+    <w:charset w:val="00"/>
+    <w:family w:val="auto"/>
+    <w:pitch w:val="variable"/>
+    <w:embedBold r:id="rId5" w:fontKey="{52705719-6937-43B9-9152-8023076EEE7A}" w:subsetted="1"/>
+  </w:font>
+</w:fonts>
+== word/_rels/fontTable.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="fonts/font1.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId2" Target="fonts/font2.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId3" Target="fonts/font3.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId4" Target="fonts/font4.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+  <Relationship Id="rId5" Target="fonts/font5.odttf" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
+</Relationships>
+== word/fonts/font1.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
+329844 bytes, sha256 2f73641f46f2537bb0ba872ca3606f6406eae1837736f8e8aa6571483453819f
+== word/fonts/font2.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
+338504 bytes, sha256 82eb54ae9fd4d5b5e01e156ba7bb2d3f4cd51d257061aa9865c311a30121d5ed
+== word/fonts/font3.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
+233960 bytes, sha256 d1b1de091cb599a570fad96f1fc9813c1fa19a6ce12131932ad50ee5e30473bf
+== word/fonts/font4.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
+238584 bytes, sha256 4464b3b04e0b98218344cf0e3df720ef2d26381acafb9252eae86d18ed5f028a
+== word/fonts/font5.odttf (Deflated, 1980-01-01 00:00:00, Unix 100644)
+5672 bytes, sha256 491dbf4a53155fae4e701460750a552eeb000ca0b2c4e6f3a37d91b7a4d57198

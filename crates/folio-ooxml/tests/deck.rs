@@ -236,6 +236,7 @@ fn deck() -> Deck {
         },
         footer: Vec::new(),
         template: None,
+        fonts: Vec::new(),
     }
 }
 

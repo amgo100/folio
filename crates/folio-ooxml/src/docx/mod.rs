@@ -105,6 +105,9 @@ pub struct Docx {
     /// The Word template the document is written on (SPEC §11.2,
     /// `docx-template`), if any.
     pub template: Option<DocxTemplate>,
+    /// The families the text uses, with the faces embedded for them
+    /// (SPEC §2.5; [`crate::fonts`]).
+    pub fonts: Vec<crate::fonts::OfficeFont>,
     /// Its footnotes, which marks in the body refer to by index (#110).
     pub footnotes: Vec<Footnote>,
     /// How Word numbers its footnotes, for the whole document; each
@@ -154,6 +157,7 @@ impl Default for Docx {
             direct: Vec::new(),
             omitted: Vec::new(),
             template: None,
+            fonts: Vec::new(),
             footnotes: Vec::new(),
             footnote_numbering: NoteNumbering::default(),
         }
@@ -241,6 +245,7 @@ impl Docx {
             settings(
                 self.mirrored,
                 self.even_and_odd,
+                &self.fonts,
                 (!self.footnotes.is_empty()).then_some(&self.footnote_numbering),
             ),
         )?;
@@ -281,6 +286,8 @@ impl Docx {
         for omitted in &self.omitted {
             report.unsupported(&omitted.property, &omitted.element, omitted.at);
         }
+        crate::fonts::add_docx(&mut pkg, document, &self.fonts)?;
+        crate::fonts::report(&self.fonts, &mut report);
         report.font(self.theme.font(FontSlot::Minor), false);
         report.font(self.theme.font(FontSlot::Major), false);
         Ok(Written {
@@ -429,9 +436,15 @@ impl Docx {
 /// `settings.xml`: mirrored margins, even headers and how footnotes are
 /// numbered where the document has them, and Word 2013 and later compatibility, as the fixtures of
 /// `tests/office` write it.
-fn settings(mirrored: bool, even_and_odd: bool, footnotes: Option<&NoteNumbering>) -> Vec<u8> {
+fn settings(
+    mirrored: bool,
+    even_and_odd: bool,
+    fonts: &[crate::fonts::OfficeFont],
+    footnotes: Option<&NoteNumbering>,
+) -> Vec<u8> {
     let mut w = XmlWriter::new();
     w.start("w:settings", &[("xmlns:w", ns::WORDML)]);
+    crate::fonts::docx_settings(&mut w, fonts);
     if mirrored {
         w.empty("w:mirrorMargins", &[]);
     }

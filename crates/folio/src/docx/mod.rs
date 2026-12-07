@@ -52,6 +52,7 @@
 mod body;
 mod dotx;
 mod drawing;
+pub(crate) mod embed;
 mod fields;
 mod notes;
 mod numbering;
@@ -230,6 +231,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         ..Docx::default()
     };
     notes::finish(&mut cx, &mut docx);
+    docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
         provenance: cx.provenance,
