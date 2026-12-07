@@ -174,9 +174,11 @@ impl Docx {
     /// The paragraphs of the body, in order, those of tables' cells and
     /// of anchored text boxes included, then those of the footnotes.
     pub fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> {
-        body::paragraphs(&self.body)
-            .into_iter()
-            .chain(self.footnotes.iter().flat_map(|n| body::paragraphs(&n.blocks)))
+        body::paragraphs(&self.body).into_iter().chain(
+            self.footnotes
+                .iter()
+                .flat_map(|n| body::paragraphs(&n.blocks)),
+        )
     }
 
     /// Writes the document: on its template, where it has one.

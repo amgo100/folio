@@ -181,7 +181,9 @@ fn a_restart_word_cannot_make_warns() {
     );
     let (parts, messages) = compile(&world);
     assert!(
-        messages.iter().any(|m| m.starts_with("Word numbers footnotes")),
+        messages
+            .iter()
+            .any(|m| m.starts_with("Word numbers footnotes")),
         "{messages:?}"
     );
     assert!(!part(&parts, "word/settings.xml").contains("numRestart"));
@@ -324,4 +326,30 @@ fn footnotes_restart_in_each_section_where_sections_restart_them() {
     let restart = r#"<w:footnotePr><w:numRestart w:val="eachSect"/>"#;
     assert_eq!(document.matches(restart).count(), 3, "{document}");
     assert!(part(&parts, "word/settings.xml").contains(restart));
+}
+
+/// Word holds no footnote in a text box: a footnote in a float's caption
+/// follows the caption in the float's text box, its mark raised text.
+#[test]
+fn a_footnote_in_a_float_follows_its_paragraph() {
+    let world = world(
+        "figure { placement: top; }\n",
+        "Some text.\n\n#figure[#image(\"wave.svg\", alt: \"A wave\")][A wave.#footnote[Drawn by hand.]]\n\n\
+         More text.#footnote[A footnote.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages.iter().any(|m| m.starts_with("Word gets this note")),
+        "{messages:?}"
+    );
+    let document = part(&parts, "word/document.xml");
+    let boxed = &document[document.find("<w:txbxContent>").expect(document)..];
+    let boxed = &boxed[..boxed.find("</w:txbxContent>").unwrap()];
+    assert!(!boxed.contains("<w:footnoteReference"), "{boxed}");
+    assert!(boxed.contains("Drawn by hand."), "{boxed}");
+    // The body's footnote is Word's first.
+    let notes = notes(part(&parts, "word/footnotes.xml"));
+    assert_eq!(notes.len(), 1);
+    assert_eq!(text(notes[0]), " A footnote.");
+    assert!(document.contains(r#"<w:footnoteReference w:id="1"/>"#));
 }

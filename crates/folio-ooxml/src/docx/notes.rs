@@ -26,7 +26,8 @@ use super::styles::{ParagraphStyle, RunFormat, VertAlign};
 pub const REFERENCE_STYLE: &str = "FootnoteReference";
 
 /// The content type of the footnotes part.
-const FOOTNOTES: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml";
+const FOOTNOTES: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml";
 /// The relationship from the document to the footnotes part.
 const FOOTNOTES_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";

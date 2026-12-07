@@ -180,7 +180,12 @@ fn note_name(cx: &Cx<'_>, note: usize) -> String {
 }
 
 /// Decides what a note becomes, where its anchor is first written.
-fn plan(cx: &mut Cx<'_>, paragraph: &CollectedParagraph, anchor: &TextAnchor, note: &TextBlock) -> Plan {
+fn plan(
+    cx: &mut Cx<'_>,
+    paragraph: &CollectedParagraph,
+    anchor: &TextAnchor,
+    note: &TextBlock,
+) -> Plan {
     // A note inside a footnote is not placed (SPEC §7.8), and a note
     // that holds a table cannot be made a footnote or text box here.
     if cx.note_style || holds_table(note) {
@@ -272,7 +277,8 @@ pub(super) fn after_paragraph<'a>(cx: &mut Cx<'a>, paragraph: &CollectedParagrap
         match plan {
             Plan::After => {
                 warn_after(cx, note.span);
-                let outer = std::mem::replace(&mut cx.note_style, is_footnote(note));
+                let inside = cx.note_style || is_footnote(note);
+                let outer = std::mem::replace(&mut cx.note_style, inside);
                 cx.block(note);
                 cx.note_style = outer;
             }
@@ -452,10 +458,7 @@ fn holds_table_drafts(made: &[(Option<usize>, Vec<Block>)], range: &Range<usize>
 
 /// The places layout gives margin notes, with the margin column of each
 /// one's page and where its page's body starts from the page's left edge.
-fn places(
-    cx: &Cx<'_>,
-    boxes: &[Note],
-) -> HashMap<Location, (super::drawing::Place, Column, Abs)> {
+fn places(cx: &Cx<'_>, boxes: &[Note]) -> HashMap<Location, (super::drawing::Place, Column, Abs)> {
     let wanted = boxes.iter().map(|n| n.location).collect();
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
@@ -611,6 +614,8 @@ pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
         .collect();
     // The marks in order, with their sections; new indices in that order.
     let mut order: Vec<(usize, usize)> = Vec::new();
+    // The footnotes whose marks are in text boxes.
+    let mut moved: Vec<usize> = Vec::new();
     let sections: Vec<usize> = docx.sections.iter().map(|s| s.from).collect();
     let body = std::mem::take(&mut docx.body);
     for (index, block) in body.into_iter().enumerate() {
@@ -620,8 +625,11 @@ pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
             .unwrap_or(0);
         // Outside text boxes, nothing is added: the body keeps its blocks.
         let mut one = vec![block];
-        renumber(&mut one, section, false, &mut notes, &mut order);
+        renumber(&mut one, section, false, &mut notes, &mut order, &mut moved);
         docx.body.extend(one);
+    }
+    if let Some(note) = moved.first().and_then(|&old| pending.get(old)) {
+        warn_after(cx, note.span);
     }
     let mut footnotes = Vec::with_capacity(order.len());
     for &(old, _) in &order {
@@ -653,6 +661,7 @@ fn renumber(
     boxed: bool,
     notes: &mut [Option<Vec<Block>>],
     order: &mut Vec<(usize, usize)>,
+    moved: &mut Vec<usize>,
 ) {
     let mut at = 0;
     while at < blocks.len() {
@@ -667,7 +676,13 @@ fn renumber(
                             };
                             if boxed {
                                 let run = raised(mark);
-                                after.extend(notes.get_mut(old).and_then(Option::take).unwrap_or_default());
+                                moved.push(old);
+                                after.extend(
+                                    notes
+                                        .get_mut(old)
+                                        .and_then(Option::take)
+                                        .unwrap_or_default(),
+                                );
                                 *inline = Inline::Run(run);
                                 continue;
                             }
@@ -678,7 +693,7 @@ fn renumber(
                         }
                         Inline::Anchored(anchored) => {
                             if let Floated::TextBox(inner) = &mut anchored.content {
-                                renumber(inner, section, true, notes, order);
+                                renumber(inner, section, true, notes, order, moved);
                             }
                         }
                         _ => {}
@@ -688,7 +703,7 @@ fn renumber(
             Block::Table(table) => {
                 for row in &mut table.rows {
                     for cell in &mut row.cells {
-                        renumber(&mut cell.content, section, boxed, notes, order);
+                        renumber(&mut cell.content, section, boxed, notes, order, moved);
                     }
                 }
             }
