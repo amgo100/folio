@@ -64,8 +64,9 @@ pub(super) struct State {
     waiting: Vec<(Location, bool)>,
     /// The lists, by their index.
     lists: Vec<List>,
-    /// The list of each counter whose items start lists of their own.
-    roots: HashMap<String, usize>,
+    /// The lists whose first level each counter's items are, in the
+    /// order they were made.
+    roots: HashMap<String, Vec<usize>>,
     /// The element instances numbered as items of a list.
     items: HashMap<Location, Item>,
     /// The numbered paragraphs, by the provisional instance their
@@ -348,128 +349,137 @@ fn plan(
     if values.contains(&0) || values.is_empty() {
         return None;
     }
-    // Where it stands: a heading by its values, another item a level
-    // below the item around it of the same list, or else the first level
-    // of its counter's list.
-    let (list, level, all) = match kind {
-        Kind::Heading => {
-            let level = values.len() - 1;
-            if level > MAX_LEVEL {
-                return None;
-            }
-            (root(&mut cx.numbers, &counter), level, values.clone())
-        }
-        _ => {
-            if values.len() != 1 {
-                // Counted within another element: Word's list has no level
-                // for that element's number.
-                return None;
-            }
-            let parent = cx
-                .enclosing
-                .iter()
-                .rev()
-                .filter(|b| b.location != location)
-                .find_map(|b| cx.numbers.items.get(&b.location))
-                .cloned();
-            match parent {
-                Some(parent)
-                    if usize::from(parent.level) < MAX_LEVEL
-                        && cx.numbers.lists[parent.list].counters
-                            [usize::from(parent.level) + 1]
-                            .as_ref()
-                            .is_none_or(|c| *c == counter) =>
-                {
-                    let mut all = parent.values.clone();
-                    all.push(values[0]);
-                    (parent.list, usize::from(parent.level) + 1, all)
-                }
-                _ => (root(&mut cx.numbers, &counter), 0, values.clone()),
-            }
-        }
-    };
-    let n = match kind {
-        Kind::Heading => values.len(),
-        _ => 1,
-    };
-    let (text, formats) = match kind {
-        Kind::Bullet => (
-            marker.trim_end_matches(NBSP).to_owned(),
-            vec![NumFormat::Bullet],
-        ),
+    if kind != Kind::Heading && values.len() != 1 {
+        // Counted within another element: Word's list has no level for
+        // that element's number.
+        return None;
+    }
+    let pattern = match kind {
+        Kind::Bullet => None,
         _ => {
             let pattern = Pattern::parse(&pattern_of(cx, block)?);
             if pattern.format(&values).as_deref() != number.as_deref() {
                 return None;
             }
-            pattern.level_text(n, level)?
+            Some(pattern)
         }
     };
-    let format = *formats.last()?;
-    let definition = Level {
-        format,
-        text,
-        start: 1,
-        style: None,
-        suffix: match kind {
-            Kind::Heading => Suffix::Space,
-            Kind::Cell => Suffix::Nothing,
-            Kind::Item | Kind::Bullet => Suffix::Tab,
-        },
-        indent: None,
-        run: label,
-    };
-    let state = &mut cx.numbers;
-    let list_def = &mut state.lists[list];
-    // The levels it shows must be formatted as their own items are.
-    let first = level + 1 - formats.len();
-    for (offset, f) in formats.iter().enumerate() {
-        if list_def.formats[first + offset].is_some_and(|known| known != *f) {
-            return None;
+    // Where it may stand: a heading at the level of its values, another
+    // item a level below the item around it, in that item's list, or
+    // else at the first level of a list of its counter's; the first
+    // whose levels its label agrees with, else a new list.
+    let mut candidates: Vec<(Option<usize>, usize, Vec<u64>)> = Vec::new();
+    let roots = cx.numbers.roots.get(&counter).cloned().unwrap_or_default();
+    match kind {
+        Kind::Heading => {
+            let level = values.len() - 1;
+            if level > MAX_LEVEL {
+                return None;
+            }
+            candidates.extend(roots.iter().map(|l| (Some(*l), level, values.clone())));
+            candidates.push((None, level, values.clone()));
+        }
+        _ => {
+            let parent = cx
+                .enclosing
+                .iter()
+                .rev()
+                .filter(|b| b.location != location)
+                .find_map(|b| cx.numbers.items.get(&b.location));
+            if let Some(parent) = parent
+                && usize::from(parent.level) < MAX_LEVEL
+            {
+                let mut all = parent.values.clone();
+                all.push(values[0]);
+                candidates.push((Some(parent.list), usize::from(parent.level) + 1, all));
+            }
+            candidates.extend(roots.iter().map(|l| (Some(*l), 0, values.clone())));
+            candidates.push((None, 0, values.clone()));
         }
     }
-    if list_def.levels[level]
-        .as_ref()
-        .is_some_and(|known| *known != definition)
-        || list_def.counters[level]
-            .as_ref()
-            .is_some_and(|c| *c != counter)
-    {
-        return None;
-    }
-    for (offset, f) in formats.iter().enumerate() {
-        list_def.formats[first + offset] = Some(*f);
-    }
-    list_def.levels[level] = Some(definition);
-    list_def.counters[level] = Some(counter);
-    let item = Item {
-        list,
-        level: level as u8,
-        values: all,
-        bullet: kind == Kind::Bullet,
-        element: block.element.to_string(),
-        provenance,
+    let n = match kind {
+        Kind::Heading => values.len(),
+        _ => 1,
     };
-    state.items.insert(location, item.clone());
-    state.pending.push(item);
-    Some(NumRef {
-        instance: (state.pending.len() - 1) as u32,
-        level: level as u8,
-    })
-}
-
-/// The list whose first level a counter's items are.
-fn root(state: &mut State, counter: &str) -> usize {
-    if let Some(list) = state.roots.get(counter) {
-        return *list;
+    let suffix = match kind {
+        Kind::Heading => Suffix::Space,
+        Kind::Cell => Suffix::Nothing,
+        Kind::Item | Kind::Bullet => Suffix::Tab,
+    };
+    for (list, level, all) in candidates {
+        let (text, formats) = match &pattern {
+            None => (
+                marker.trim_end_matches(NBSP).to_owned(),
+                vec![NumFormat::Bullet],
+            ),
+            Some(pattern) => match pattern.level_text(n, level) {
+                Some(found) => found,
+                None => continue,
+            },
+        };
+        let Some(&format) = formats.last() else {
+            continue;
+        };
+        let definition = Level {
+            format,
+            text,
+            start: 1,
+            style: None,
+            suffix,
+            indent: None,
+            run: label.clone(),
+        };
+        let state = &mut cx.numbers;
+        let list = match list {
+            Some(list) => list,
+            None => {
+                let mut fresh = List::new();
+                if level == 0 || kind == Kind::Heading {
+                    fresh.counters[0] = Some(counter.clone());
+                }
+                state.lists.push(fresh);
+                let list = state.lists.len() - 1;
+                state.roots.entry(counter.clone()).or_default().push(list);
+                list
+            }
+        };
+        let list_def = &mut state.lists[list];
+        // The levels it shows must be formatted as their own items are,
+        // and its own level be defined as its other items define it.
+        let first = level + 1 - formats.len();
+        let agrees =
+            formats.iter().enumerate().all(|(offset, f)| {
+                list_def.formats[first + offset].is_none_or(|known| known == *f)
+            }) && list_def.levels[level]
+                .as_ref()
+                .is_none_or(|known| *known == definition)
+                && list_def.counters[level]
+                    .as_ref()
+                    .is_none_or(|c| *c == counter);
+        if !agrees {
+            continue;
+        }
+        for (offset, f) in formats.iter().enumerate() {
+            list_def.formats[first + offset] = Some(*f);
+        }
+        list_def.levels[level] = Some(definition);
+        list_def.counters[level] = Some(counter.clone());
+        let item = Item {
+            list,
+            level: level as u8,
+            values: all,
+            bullet: kind == Kind::Bullet,
+            element: block.element.to_string(),
+            provenance,
+        };
+        state.items.insert(location, item.clone());
+        state.pending.push(item);
+        return Some(NumRef {
+            instance: (state.pending.len() - 1) as u32,
+            level: level as u8,
+        });
     }
-    let mut list = List::new();
-    list.counters[0] = Some(counter.to_owned());
-    state.lists.push(list);
-    state
-        .roots
-        .insert(counter.to_owned(), state.lists.len() - 1);
-    state.lists.len() - 1
+    None
 }
 
 /// The numbering pattern of an element's block: its own `numbering`, or

@@ -333,8 +333,12 @@ pub fn read_dotx(file: &[u8], limits: Limits) -> Result<Dotx, DotxError> {
     }
     if let Some(name) = related("numbering") {
         let part = archive.part(&name)?;
-        // Read to check it nests within the limits; copied as it is.
+        // Read to check it nests within the limits, and that the
+        // document's lists can be put in after its own.
         walk(&part.bytes, &part.name, limits, |_, _, _| {})?;
+        if scan_numbering(&part.bytes).is_none() {
+            return Err(TemplateError::Malformed(part.name.clone()).into());
+        }
         dotx.numbering = Some(part);
     }
 
@@ -724,7 +728,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             }
         }
         report_own(docx, &used, &mut report);
-        let placed = Placed {
+        let mut placed = Placed {
             styles: docx.styles.clone(),
             table_styles: docx.table_styles.clone(),
             default_font: true,
@@ -732,7 +736,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             ..Placed::default()
         };
         page_setup(&mut out, template);
-        shift_numbering(&mut out, template);
+        shift_numbering(&mut out, &mut placed, template);
         return (out, placed, report);
     };
     let mut placed = Placed::default();
@@ -891,7 +895,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
     out.styles = Vec::new();
     out.table_styles = Vec::new();
     page_setup(&mut out, template);
-    shift_numbering(&mut out, template);
+    shift_numbering(&mut out, &mut placed, template);
     (out, placed, report)
 }
 
@@ -1421,8 +1425,13 @@ pub(crate) fn add_numbering(
     own: &Numbering,
 ) -> Result<(), Error> {
     let part = template.dotx.numbering.as_ref();
-    let bytes = match part.and_then(|p| Some((p, scan_numbering(&p.bytes)?))) {
-        Some((part, scan)) => splice_numbering(&part.bytes, &scan, own),
+    let bytes = match part {
+        Some(part) => match scan_numbering(&part.bytes) {
+            Some(scan) => splice_numbering(&part.bytes, &scan, own),
+            // Read as a template is ([`read_dotx`]), a part always scans;
+            // one that does not is the template's as it is.
+            None => part.bytes.clone(),
+        },
         None if own.is_empty() => return Ok(()),
         None => own.to_xml(),
     };
@@ -1442,7 +1451,9 @@ struct NumberingScan {
     /// The byte offset after which the lists end: before the first
     /// instance, or before the root's end.
     lists_end: usize,
-    /// The byte offset of the root's end tag.
+    /// The byte offset the document's instances go in at: before the
+    /// root's end tag, or before `w:numIdMacAtCleanup`, which ends the
+    /// part's content.
     end: usize,
     /// Whether the root binds the prefix `w` to WordprocessingML, as the
     /// document's own lists are written.
@@ -1464,6 +1475,10 @@ fn scan_numbering(bytes: &[u8]) -> Option<NumberingScan> {
         prefixed: false,
     };
     let mut first_instance: Option<usize> = None;
+    let mut cleanup: Option<usize> = None;
+    // Ids beyond this are not a template's: they would overflow once the
+    // document's are put after them.
+    const MAX_ID: u32 = 1 << 30;
     loop {
         let before = usize::try_from(reader.buffer_position()).ok()?;
         let event = reader.read_event().ok()?;
@@ -1483,15 +1498,24 @@ fn scan_numbering(bytes: &[u8]) -> Option<NumberingScan> {
                     match local(start) {
                         "abstractNum" => {
                             if let Some(id) = number("abstractNumId") {
+                                if id > MAX_ID {
+                                    return None;
+                                }
                                 scan.max_list = Some(scan.max_list.map_or(id, |m| m.max(id)));
                             }
                         }
                         "num" => {
                             first_instance.get_or_insert(before);
                             if let Some(id) = number("numId") {
+                                if id > MAX_ID {
+                                    return None;
+                                }
                                 scan.max_instance =
                                     Some(scan.max_instance.map_or(id, |m| m.max(id)));
                             }
+                        }
+                        "numIdMacAtCleanup" => {
+                            cleanup.get_or_insert(before);
                         }
                         _ => {}
                     }
@@ -1503,8 +1527,8 @@ fn scan_numbering(bytes: &[u8]) -> Option<NumberingScan> {
             Event::End(_) => {
                 depth = depth.checked_sub(1)?;
                 if depth == 0 {
-                    scan.end = before;
-                    scan.lists_end = first_instance.unwrap_or(before);
+                    scan.end = cleanup.unwrap_or(before);
+                    scan.lists_end = first_instance.unwrap_or(scan.end);
                     return Some(scan);
                 }
             }
@@ -1552,7 +1576,7 @@ fn splice_numbering(bytes: &[u8], scan: &NumberingScan, own: &Numbering) -> Vec<
 
 /// Gives the document's lists and instances ids after the template's,
 /// and moves the references its paragraphs and styles make with them.
-fn shift_numbering(out: &mut Docx, template: &DocxTemplate) {
+fn shift_numbering(out: &mut Docx, placed: &mut Placed, template: &DocxTemplate) {
     let Some(scan) = template
         .dotx
         .numbering
@@ -1573,7 +1597,7 @@ fn shift_numbering(out: &mut Docx, template: &DocxTemplate) {
         }
     };
     super::numbering::paragraphs_mut(&mut out.body, &mut |p, _| shift(&mut p.format));
-    for style in &mut out.styles {
+    for style in out.styles.iter_mut().chain(placed.styles.iter_mut()) {
         shift(&mut style.paragraph);
     }
 }
@@ -1940,5 +1964,17 @@ mod tests {
             .unwrap();
         assert!(lists < first_num && first_num < ours, "{out}");
         assert!(out.ends_with("</w:num></w:numbering>"), "{out}");
+        // `w:numIdMacAtCleanup` stays last.
+        let cleanup = br#"<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:numIdMacAtCleanup w:val="1"/></w:numbering>"#;
+        let scan = scan_numbering(cleanup).unwrap();
+        let out = String::from_utf8(splice_numbering(cleanup, &scan, &own)).unwrap();
+        assert!(
+            out.ends_with(r#"<w:numIdMacAtCleanup w:val="1"/></w:numbering>"#),
+            "{out}"
+        );
+        assert!(out.find(r#"w:numId="8""#).unwrap() < out.find("numIdMacAtCleanup").unwrap());
+        // Ids no template has are refused.
+        let huge = br#"<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:num w:numId="4294967295"/></w:numbering>"#;
+        assert!(scan_numbering(huge).is_none());
     }
 }

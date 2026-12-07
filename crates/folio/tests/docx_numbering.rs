@@ -261,6 +261,19 @@ fn lists_restart_and_nest() {
 }
 
 #[test]
+fn a_list_numbered_otherwise_is_a_list_of_its_own() {
+    let world = world(
+        "figure enum { numbering: \"(i)\"; }\n",
+        "+ One.\n+ Two.\n\nText.\n\n#figure[\n+ First.\n+ Second.\n]\n",
+    );
+    let exam = compile(&world, "exam");
+    assert_eq!(numbered(&exam.document).len(), 4, "{}", exam.document);
+    assert_eq!(exam.numbering.matches("<w:abstractNum ").count(), 2);
+    assert!(exam.numbering.contains(r#"<w:lvlText w:val="(%1)"/>"#));
+    assert!(exam.numbering.contains(r#"<w:numFmt w:val="lowerRoman"/>"#));
+}
+
+#[test]
 fn numbers_word_cannot_show_stay_text() {
     // Folio's symbols (*, †) are no Word number format.
     let world = world("enum { numbering: \"*\"; }\n", "+ One.\n+ Two.\n");
