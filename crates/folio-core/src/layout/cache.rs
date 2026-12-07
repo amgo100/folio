@@ -34,6 +34,11 @@ use crate::text::TextDrawing;
 /// without being asked for.
 const MAX_AGE: u64 = 32;
 
+/// How many Office documents ([`Cache::exporting`]) an export is kept
+/// without being asked for: enough for the builds of a revision of a
+/// project with many variants and versions, each a document.
+const MAX_EXPORT_AGE: u64 = 256;
+
 /// Paragraphs broken into lines, memoised.
 ///
 /// The key is what decides the breaks: the paragraph's content (its text,
@@ -163,6 +168,16 @@ fn reads_svg_fonts(fragment: &Fragment) -> bool {
         FragmentItem::Text(_) | FragmentItem::Shape { .. } | FragmentItem::Object(_) => false,
         _ => true,
     })
+}
+
+/// Whether two exports read the same fonts of text in SVG images: none, or
+/// the same font database.
+fn same_read(a: &Option<SvgFontsRead>, b: &Option<SvgFontsRead>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => same_fonts(a, b),
+        _ => false,
+    }
 }
 
 /// Whether two font databases are the same one. The cache keeps the one an
@@ -737,8 +752,8 @@ impl Cache {
     }
 
     /// Starts the exports of a document for an Office file: exports not
-    /// asked for in the last [`MAX_AGE`] documents are forgotten, every
-    /// eighth document.
+    /// asked for in the last [`MAX_EXPORT_AGE`] documents are forgotten,
+    /// every eighth document.
     pub fn exporting(&self) {
         let now = self.export_clock.fetch_add(1, Ordering::Relaxed) + 1;
         let last = self.export_evicted.load(Ordering::Relaxed);
@@ -748,56 +763,40 @@ impl Cache {
                 .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
                 .is_ok()
         {
-            lock(&self.exports).retain(|_, (_, used)| *used + MAX_AGE >= now);
+            lock(&self.exports).retain(|_, (_, used)| *used + MAX_EXPORT_AGE >= now);
         }
     }
 
     /// A box exported as a picture by `export`, once per world for
-    /// everything the export reads (SPEC §9.4): the key, and the fonts of
-    /// text in SVG images where the export read them. `export` answers
-    /// the box exported and, when it asked for those fonts, the ones it
-    /// was given; `svg_fonts` answers the fonts a later export would be
-    /// given, and is asked only where a kept export of the box read them.
+    /// everything the export reads (SPEC §9.4): the key, and, for a box
+    /// with an SVG or PDF image, the fonts of text in SVG images that
+    /// `svg_fonts` answers. The writers give every image those fonts, but
+    /// a raster's export does not depend on them.
     pub fn export(
         &self,
         key: ExportKey,
         svg_fonts: impl FnOnce() -> SvgFontsRead,
-        export: impl FnOnce() -> (Exported, Option<SvgFontsRead>),
+        export: impl FnOnce() -> Exported,
     ) -> Exported {
         let now = self.export_clock.load(Ordering::Relaxed);
-        let kept = lock(&self.exports).get_mut(&key).map(|(kept, used)| {
+        let read = reads_svg_fonts(&key.fragment).then(svg_fonts);
+        if let Some((kept, used)) = lock(&self.exports).get_mut(&key)
+            && let Some(at) = kept
+                .iter()
+                .position(|found| same_read(&found.svg_fonts, &read))
+        {
             *used = now;
-            kept.clone()
-        });
-        let kept = kept.unwrap_or_default();
-        // The fonts of text in SVG images, asked for at most once.
-        let mut svg_fonts = Some(svg_fonts);
-        let mut current = None;
-        for found in &kept {
-            let same = match &found.svg_fonts {
-                None => true,
-                Some(read) => {
-                    let current =
-                        current.get_or_insert_with(|| svg_fonts.take().and_then(|fonts| fonts()));
-                    same_fonts(read, current)
-                }
-            };
-            if same {
-                return found.exported.clone();
-            }
+            // The exports of a box are kept in the order last asked for.
+            let found = kept.remove(at);
+            let exported = found.exported.clone();
+            kept.push(found);
+            return exported;
         }
-        let (exported, read) = export();
-        // Only an SVG or PDF image reads them: the writers give every image
-        // the fonts, and a raster's export does not depend on them.
-        let read = read.filter(|_| reads_svg_fonts(&key.fragment));
+        let exported = export();
         let mut exports = lock(&self.exports);
         let (kept, used) = exports.entry(key).or_insert_with(|| (Vec::new(), now));
         *used = now;
-        kept.retain(|found| match (&found.svg_fonts, &read) {
-            (None, None) => false,
-            (Some(a), Some(b)) => !same_fonts(a, b),
-            _ => true,
-        });
+        kept.retain(|found| !same_read(&found.svg_fonts, &read));
         if kept.len() >= MAX_SVG_FONTS {
             kept.remove(0);
         }
@@ -1153,14 +1152,14 @@ mod tests {
             || svg.clone(),
             || {
                 made = true;
-                (None, Some(svg.clone()))
+                None
             },
         );
         made
     }
 
     /// Exports are forgotten by documents, not by layouts: a box that no
-    /// document asks for in [`MAX_AGE`] documents is exported again.
+    /// document asks for in [`MAX_EXPORT_AGE`] documents is exported again.
     #[test]
     fn forgets_exports_by_documents() {
         let cache = Cache::new();
@@ -1170,7 +1169,7 @@ mod tests {
             cache.layout_all(&[]);
         }
         assert!(!exported(&cache, export_key(1.0), &None));
-        for _ in 0..MAX_AGE + 8 {
+        for _ in 0..MAX_EXPORT_AGE + 8 {
             cache.exporting();
         }
         assert!(exported(&cache, export_key(1.0), &None));

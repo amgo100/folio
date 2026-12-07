@@ -34,9 +34,6 @@ pub(super) struct Render<'a> {
     pub(super) exported: Vec<Fragment>,
     /// The floats of the body.
     pub(super) floats: Floats,
-    /// Whether the export being made asked for the fonts of text in SVG
-    /// images ([`RenderFonts::svg_fonts`]).
-    svg_asked: std::cell::Cell<bool>,
 }
 
 #[cfg(test)]
@@ -59,7 +56,6 @@ impl<'a> Render<'a> {
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
             floats: Floats::default(),
-            svg_asked: std::cell::Cell::new(false),
         }
     }
 
@@ -83,7 +79,6 @@ impl<'a> Render<'a> {
             || {
                 #[cfg(test)]
                 EXPORTS.with(|n| n.set(n.get() + 1));
-                this.svg_asked.set(false);
                 let exported = folio_render::export(
                     fragment,
                     alt,
@@ -91,14 +86,9 @@ impl<'a> Render<'a> {
                     &mut outlines,
                     &options,
                 );
-                let read = this
-                    .svg_asked
-                    .get()
-                    .then(|| svg_read(this.svg.get().cloned().flatten()));
-                let exported = exported
+                exported
                     .ok()
-                    .map(|exported| std::sync::Arc::new((exported.svg, exported.png)));
-                (exported, read)
+                    .map(|exported| std::sync::Arc::new((exported.svg, exported.png)))
             },
         );
         self.outlines = outlines;
@@ -236,7 +226,6 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 
     fn svg_fonts(&self) -> Option<std::sync::Arc<folio_render::fontdb::Database>> {
-        self.0.svg_asked.set(true);
         self.0
             .svg
             .get_or_init(|| {
