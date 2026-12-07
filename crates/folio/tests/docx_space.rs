@@ -225,7 +225,7 @@ fn the_baseline_grid_is_carried_by_exact_lines_and_padding() {
     // the paragraph's own space before, grown to one.
     let next = find("The next");
     let before = attr(next, "w:spacing", "w:before").unwrap_or(0);
-    assert!(before == 0 || before % step == 0, "{next}");
+    assert!(before == 0 || before.is_multiple_of(step), "{next}");
     // A heading snaps as a block: its line and the space after it are
     // whole grid lines together, the excess below it.
     let heading = find("A heading");

@@ -1186,11 +1186,11 @@ pub(super) fn finish(
             _ => None,
         };
         let gridded = index >= in_table && !off_flow(index);
-        if let Some(k) = mark {
-            if gridded {
-                in_table = cx.tables.end(k).unwrap_or(index + 1);
-                padder.table();
-            }
+        if let Some(k) = mark
+            && gridded
+        {
+            in_table = cx.tables.end(k).unwrap_or(index + 1);
+            padder.table();
         }
         let mut space_height = 0;
         let draft_style = draft.style.clone();
