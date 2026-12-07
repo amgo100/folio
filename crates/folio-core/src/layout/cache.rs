@@ -92,6 +92,13 @@ pub struct Cache {
     /// Boxes exported as pictures for Office files (SPEC §9.4), by
     /// everything the export reads, forgotten like paragraphs.
     exports: ExportMemo,
+    /// Counts the documents exports were made for ([`Cache::exporting`]),
+    /// the clock exports are forgotten by: the paragraph clock ticks for
+    /// each pass of each build, too often for a picture that one build
+    /// of several exports.
+    export_clock: AtomicU64,
+    /// The export clock when the cache last forgot exports.
+    export_evicted: AtomicU64,
 }
 
 /// A box to export as a picture for an Office file (SPEC §9.4), with what
@@ -478,7 +485,6 @@ impl Cache {
             lock(&self.math_fonts).retain(|_, (_, used)| *used + MAX_AGE >= now);
             lock(&self.measures).retain(|_, (_, used)| *used + MAX_AGE >= now);
             lock(&self.drawings).retain(|_, (_, used)| *used + MAX_AGE >= now);
-            lock(&self.exports).retain(|_, (_, used)| *used + MAX_AGE >= now);
             let mut grids = lock(&self.grids);
             for bucket in grids.values_mut() {
                 bucket.retain(|(_, _, used)| *used + MAX_AGE >= now);
@@ -730,6 +736,22 @@ impl Cache {
             .clone()
     }
 
+    /// Starts the exports of a document for an Office file: exports not
+    /// asked for in the last [`MAX_AGE`] documents are forgotten, every
+    /// eighth document.
+    pub fn exporting(&self) {
+        let now = self.export_clock.fetch_add(1, Ordering::Relaxed) + 1;
+        let last = self.export_evicted.load(Ordering::Relaxed);
+        if now >= last + 8
+            && self
+                .export_evicted
+                .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            lock(&self.exports).retain(|_, (_, used)| *used + MAX_AGE >= now);
+        }
+    }
+
     /// A box exported as a picture by `export`, once per world for
     /// everything the export reads (SPEC §9.4): the key, and the fonts of
     /// text in SVG images where the export read them. `export` answers
@@ -742,7 +764,7 @@ impl Cache {
         svg_fonts: impl FnOnce() -> SvgFontsRead,
         export: impl FnOnce() -> (Exported, Option<SvgFontsRead>),
     ) -> Exported {
-        let now = self.clock.load(Ordering::Relaxed);
+        let now = self.export_clock.load(Ordering::Relaxed);
         let kept = lock(&self.exports).get_mut(&key).map(|(kept, used)| {
             *used = now;
             kept.clone()
@@ -1110,5 +1132,72 @@ mod tests {
             cache.hyphen(&segment(()), '-');
         }
         assert_eq!(cache.hyphens(), 1);
+    }
+
+    /// A box with nothing in it, for the export cache.
+    fn export_key(width: f64) -> ExportKey {
+        ExportKey {
+            fragment: Fragment::new(folio_component::Size::new(Abs::pt(width), Abs::pt(10.0))),
+            alt: None,
+            options: (0, false),
+            fonts: Fonts::default(),
+        }
+    }
+
+    /// Exports `key` through `cache`, and answers whether it was exported
+    /// again, reading `svg` as the fonts of text in SVG images.
+    fn exported(cache: &Cache, key: ExportKey, svg: &SvgFontsRead) -> bool {
+        let mut made = false;
+        cache.export(
+            key,
+            || svg.clone(),
+            || {
+                made = true;
+                (None, Some(svg.clone()))
+            },
+        );
+        made
+    }
+
+    /// Exports are forgotten by documents, not by layouts: a box that no
+    /// document asks for in [`MAX_AGE`] documents is exported again.
+    #[test]
+    fn forgets_exports_by_documents() {
+        let cache = Cache::new();
+        cache.exporting();
+        assert!(exported(&cache, export_key(1.0), &None));
+        for _ in 0..100 {
+            cache.layout_all(&[]);
+        }
+        assert!(!exported(&cache, export_key(1.0), &None));
+        for _ in 0..MAX_AGE + 8 {
+            cache.exporting();
+        }
+        assert!(exported(&cache, export_key(1.0), &None));
+    }
+
+    /// A box without SVG or PDF images does not depend on the fonts of
+    /// text in SVG images, which the writers give every image; one with
+    /// an SVG image keeps an export per font database.
+    #[test]
+    fn exports_depend_on_svg_fonts_only_through_svg_images() {
+        use folio_component::{FragmentItem, Image, ImageBox, ImageFormat, Location, Point};
+        let cache = Cache::new();
+        let fonts = |n: u8| -> SvgFontsRead { Some(Arc::new(n)) };
+        let (a, b) = (fonts(1), fonts(2));
+        assert!(exported(&cache, export_key(1.0), &a));
+        assert!(!exported(&cache, export_key(1.0), &b));
+
+        let mut key = export_key(2.0);
+        let size = key.fragment.size;
+        let svg = Image::new(Arc::from(&b"<svg/>"[..]), ImageFormat::Svg);
+        key.fragment.items.push((
+            Point::zero(),
+            FragmentItem::Image(ImageBox::new(size, svg, Location::DETACHED)),
+        ));
+        assert!(exported(&cache, key.clone(), &a));
+        assert!(exported(&cache, key.clone(), &b));
+        assert!(!exported(&cache, key.clone(), &a));
+        assert!(!exported(&cache, key, &b));
     }
 }

@@ -3906,6 +3906,7 @@ thread_local! {
 impl<'a> Render<'a> {
     fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
         let fonts = folio_core::fonts::fonts(db, build.project(db));
+        db.layout_cache().exporting();
         Self {
             db,
             build,
