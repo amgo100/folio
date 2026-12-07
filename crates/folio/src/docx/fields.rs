@@ -108,6 +108,9 @@ struct Placed {
     /// The outline level (from 1) Word gives the paragraph of a heading's
     /// bookmark, which a `TOC \o` field collects it by.
     level: Option<u8>,
+    /// Whether its paragraph is in a text box or a note, where a `TOC`
+    /// field collects nothing.
+    boxed: bool,
 }
 
 /// What a bookmark holds.
@@ -241,6 +244,20 @@ pub(super) fn entries(cx: &Cx<'_>) -> HashSet<usize> {
     cx.fields.entries.clone()
 }
 
+/// Whether the inline element at `at` is `of` or inside it.
+fn within(cx: &Cx<'_>, mut at: Location, of: Location) -> bool {
+    for _ in 0..256 {
+        if at == of {
+            return true;
+        }
+        match cx.inline.get(&at).and_then(|node| node.parent) {
+            Some(parent) => at = parent,
+            None => return false,
+        }
+    }
+    false
+}
+
 /// The element instance a provenance id names.
 fn location_of(cx: &Cx<'_>, provenance: folio_ooxml::provenance::ProvenanceId) -> Location {
     cx.provenance
@@ -319,9 +336,10 @@ fn references(cx: &mut Cx<'_>, resolution: &Resolution, items: &mut Vec<Item>) {
             i += 1;
             continue;
         };
-        // The runs of the reference's text.
+        // The runs of the reference's text, those of elements inside it
+        // (its supplement's) included.
         let mut j = i + 1;
-        while matches!(&items.get(j), Some(Item::Styled { run, .. }) if location_of(cx, run.provenance) == location)
+        while matches!(&items.get(j), Some(Item::Styled { run, .. }) if within(cx, location_of(cx, run.provenance), location))
         {
             j += 1;
         }
@@ -556,11 +574,13 @@ fn bookmarks(
             })),
         );
         let level = cx.fields.outlined.get(&location).copied();
+        let boxed = cx.render.floats.open > 0 || cx.note_style;
         cx.fields.placed.insert(
             name,
             Placed {
                 kind: placed,
                 level,
+                boxed,
             },
         );
     }
@@ -628,7 +648,15 @@ pub(super) fn display(cx: &mut Cx<'_>, location: Location, drafts: std::ops::Ran
                     name: name.clone(),
                 })),
             );
-            cx.fields.placed.insert(name, Placed { kind, level: None });
+            let boxed = cx.render.floats.open > 0 || cx.note_style;
+            cx.fields.placed.insert(
+                name,
+                Placed {
+                    kind,
+                    level: None,
+                    boxed,
+                },
+            );
         }
     }
 }
@@ -747,6 +775,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
                     Placed {
                         kind: Holds::Paragraph,
                         level: None,
+                        boxed: false,
                     },
                 );
             }
@@ -839,8 +868,10 @@ fn collects(state: &State, what: &Contents, entries: &[Listed]) -> bool {
             return false;
         };
         match what {
-            Contents::Headings(_) => placed.level.map(u32::from) == Some(entry.level),
-            Contents::Sequence(_) => matches!(placed.kind, Holds::Seq { .. }),
+            Contents::Headings(_) => {
+                !placed.boxed && placed.level.map(u32::from) == Some(entry.level)
+            }
+            Contents::Sequence(_) => !placed.boxed && matches!(placed.kind, Holds::Seq { .. }),
         }
     });
     let listed: HashSet<Location> = entries.iter().map(|e| e.target).collect();

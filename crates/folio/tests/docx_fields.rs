@@ -320,3 +320,25 @@ fn an_outline_s_label_names_a_bookmark_before_it() {
         "{fields:?}"
     );
 }
+
+#[test]
+fn a_labelled_footnote_shows_its_mark_once() {
+    let world = world("Text.#footnote[See the table.] <fn:a>\n\nAs @fn:a says.\n");
+    let variant = Name::new("markscheme").unwrap();
+    let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut notes = String::new();
+    archive
+        .by_name("word/footnotes.xml")
+        .unwrap()
+        .read_to_string(&mut notes)
+        .unwrap();
+    let shown = text(&notes);
+    assert!(shown.contains("See the table."), "{shown}");
+    assert!(
+        !shown.contains("1 See") && !shown.contains("1\u{a0}See"),
+        "{shown}"
+    );
+    assert!(notes.contains(r#"w:name="fn_a""#), "{notes}");
+}

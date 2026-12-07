@@ -245,7 +245,11 @@ impl Docx {
             settings(
                 self.mirrored,
                 self.even_and_odd,
-                fields::need_update(&self.body),
+                fields::need_update(&self.body)
+                    || self
+                        .footnotes
+                        .iter()
+                        .any(|f| fields::need_update(&f.blocks)),
                 &self.fonts,
                 (!self.footnotes.is_empty()).then_some(&self.footnote_numbering),
             ),
