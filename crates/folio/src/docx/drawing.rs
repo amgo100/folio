@@ -29,6 +29,8 @@ pub(super) struct Render<'a> {
     faces: Vec<OnceCell<Option<folio_fonts::Font>>>,
     svg: OnceCell<Option<std::sync::Arc<folio_render::fontdb::Database>>>,
     outlines: folio_render::Outlines,
+    /// The document's tick of the export cache's clock.
+    tick: u64,
     /// The boxes exported as pictures, in order, for the leak check
     /// (SPEC §6.4).
     pub(super) exported: Vec<Fragment>,
@@ -39,9 +41,10 @@ pub(super) struct Render<'a> {
 impl<'a> Render<'a> {
     pub(super) fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
         let fonts = folio_core::fonts::fonts(db, build.project(db));
-        db.layout_cache().exporting();
+        let tick = db.layout_cache().exporting();
         Self {
             db,
+            tick,
             build,
             fonts,
             faces: (0..fonts.faces().len()).map(|_| OnceCell::new()).collect(),
@@ -60,23 +63,25 @@ impl<'a> Render<'a> {
         let this = &*self;
         let image = crate::pptx::export_box(
             this.db,
+            this.tick,
             fragment,
             alt,
             &RenderFonts(this),
-            &|id| this.face(id),
+            &|id| this.face(id).cloned(),
             &mut outlines,
         );
         self.outlines = outlines;
         image
     }
 
-    /// The face of a font id, read the first time it is asked for.
-    fn face(&self, id: folio_component::FontId) -> Option<folio_fonts::Font> {
+    /// The face of a font id, read the first time it is asked for: the
+    /// face exports draw and are keyed by.
+    fn face(&self, id: folio_component::FontId) -> Option<&folio_fonts::Font> {
         let index = usize::try_from(id.0).ok()?;
         self.faces
             .get(index)?
             .get_or_init(|| self.fonts.faces().get(index)?.font())
-            .clone()
+            .as_ref()
     }
 
     /// A box of Folio's layout as a picture of its size, with its
@@ -185,13 +190,7 @@ struct RenderFonts<'r, 'a>(&'r Render<'a>);
 
 impl folio_render::Fonts for RenderFonts<'_, '_> {
     fn font(&self, id: folio_component::FontId) -> Option<folio_render::FontBytes<'_>> {
-        let index = usize::try_from(id.0).ok()?;
-        let font = self
-            .0
-            .faces
-            .get(index)?
-            .get_or_init(|| self.0.fonts.faces().get(index)?.font());
-        let font = font.as_ref()?;
+        let font = self.0.face(id)?;
         Some(folio_render::FontBytes {
             data: font.data(),
             index: font.index(),
