@@ -77,6 +77,10 @@ pub(crate) struct Made {
     /// counts as shown where it is a shown node's text (SPEC §6.4), as it
     /// does a PDF's glyphs. A piece with no text ends a paragraph.
     pub pieces: Vec<Piece>,
+    /// The text of the runs that a step sets in another family, weight or
+    /// style than the text stage did, by a `:step` rule or an alert's
+    /// emphasis, with what it is set in: the faces it needs (#1038).
+    pub stepped: Vec<crate::docx::embed::Extra>,
 }
 
 /// A piece of a run's text and where it comes from ([`Made::pieces`]).
@@ -145,6 +149,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         owners: None,
         away: Vec::new(),
         pieces: Vec::new(),
+        stepped: Vec::new(),
         opened: HashMap::new(),
         enclosing: Vec::new(),
         title_part: None,
@@ -652,6 +657,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             provenance: &mut cx.provenance,
             exported: &mut cx.render.exported,
             pieces: &mut cx.pieces,
+            stepped: &mut cx.stepped,
         },
     );
     // The overflow check of live regions (SPEC §10.6).
@@ -682,12 +688,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             },
             footer,
             template: template.map(|(_, read)| read),
-            fonts: crate::docx::embed::deck_fonts(db, build, &slides),
+            fonts: crate::docx::embed::deck_fonts(db, build, &slides, &cx.stepped),
         },
         provenance: cx.provenance,
         groups,
         exported: cx.render.exported,
         pieces: cx.pieces,
+        stepped: cx.stepped,
     };
     // Colours of the slots the stylesheets map are the slots themselves,
     // so that a theme change in PowerPoint restyles them (SPEC §11.2).
@@ -1747,6 +1754,8 @@ struct Cx<'a> {
     away: Vec<Location>,
     /// The text of the runs made, piece by piece ([`Made::pieces`]).
     pieces: Vec<Piece>,
+    /// The text of runs a step restyles ([`Made::stepped`]).
+    stepped: Vec<crate::docx::embed::Extra>,
     /// The block each inline picture placed with the free content is in,
     /// and the block around that.
     opened: HashMap<Location, [Option<Location>; 2]>,
@@ -2041,6 +2050,30 @@ impl<'a> Cx<'a> {
             within: 0..usize::MAX,
             exact: false,
             text: text.into(),
+        });
+    }
+
+    /// Notes a run of `text` that a step sets in `style` where the text
+    /// stage set it in `plain`: another family, or bold or italic where
+    /// it was not, needs a face the text stage did not set it in
+    /// ([`Made::stepped`]).
+    fn stepped(&mut self, style: &TextStyle, plain: &TextStyle, text: &str, fonts: &ThemeFonts) {
+        let bold = style.bold == Some(true);
+        let italic = style.italic == Some(true);
+        if style.font == plain.font
+            && bold == (plain.bold == Some(true))
+            && italic == (plain.italic == Some(true))
+        {
+            return;
+        }
+        let Some(family) = fonts.family(style.font.as_ref()) else {
+            return;
+        };
+        self.stepped.push(crate::docx::embed::Extra {
+            family,
+            bold,
+            italic,
+            text: text.to_owned(),
         });
     }
 
@@ -3212,8 +3245,17 @@ impl<'a> Cx<'a> {
                             .as_ref()
                             .and_then(|step| step.restyled.get(&location))
                             .unwrap_or(&style.style);
+                        // As the text stage set it, where a step may
+                        // set it otherwise.
+                        let plain = self
+                            .step
+                            .is_some()
+                            .then(|| fonts.refer(&run_style(self.props, &style.style)));
                         let mut style = fonts.refer(&run_style(self.props, computed));
                         shown.apply(&mut style);
+                        if let Some(plain) = plain {
+                            self.stepped(&style, &plain, &piece, fonts);
+                        }
                         push_run_after(
                             &mut runs,
                             DeckRun {
@@ -4010,6 +4052,7 @@ mod samples {
         pub provenance: &'a mut Vec<(Span, Location)>,
         pub exported: &'a mut Vec<folio_component::Fragment>,
         pub pieces: &'a mut Vec<super::Piece>,
+        pub stepped: &'a mut Vec<crate::docx::embed::Extra>,
     }
 
     /// `fitted` with the sample slides of each of `slides` after the
@@ -4073,6 +4116,7 @@ mod samples {
                 joined.provenance.extend(made.provenance.iter().copied());
                 joined.exported.extend(made.exported.iter().cloned());
                 joined.pieces.extend(made.pieces.iter().cloned());
+                joined.stepped.extend(made.stepped.iter().cloned());
             }
             regrouped.push((group, start..out.len(), steps));
         }
