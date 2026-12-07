@@ -7,7 +7,7 @@ Usage:
                                  [--dotnet CMD] [--require-validator]
 
 The script writes the packages with `cargo test -p folio-testkit --test
-golden ooxml`, which also compares them with their golden files: every
+it golden::ooxml`, which also compares them with their golden files: every
 Office output of every corpus build (the builds whose manifests declare a
 `docx` or `pptx` target, once Folio writes them) and the minimal packages of
 `folio-ooxml`'s writers. They go into DIR (default: a temporary directory;
@@ -62,8 +62,8 @@ def build(out):
     """Writes the packages into `out`; their golden files are checked too."""
     env = dict(os.environ, FOLIO_OOXML_OUT=out)
     subprocess.run(
-        ["cargo", "test", "-p", "folio-testkit", "--test", "golden", "--locked",
-         "--quiet", "ooxml", "--", "--nocapture"],
+        ["cargo", "test", "-p", "folio-testkit", "--test", "it", "--locked",
+         "--quiet", "golden::ooxml", "--", "--nocapture"],
         cwd=ROOT, env=env, check=True)
 
 

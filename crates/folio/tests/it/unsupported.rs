@@ -75,7 +75,7 @@ fn lists_the_warnings_for_what_is_not_supported() {
     world
         .set_file(
             "ball.png",
-            include_bytes!("../../../tests/corpus/figures/assets/wave.png").to_vec(),
+            include_bytes!("../../../../tests/corpus/figures/assets/wave.png").to_vec(),
         )
         .unwrap();
     let compiled = compile(&world, Target::Pdf);

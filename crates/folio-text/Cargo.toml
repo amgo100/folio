@@ -9,7 +9,7 @@ license.workspace = true
 publish.workspace = true
 
 # `folio-component` may depend on this crate (SPEC §2.2), so it depends on no
-# other workspace crate: fonts come in as bytes (tests/dependency_direction.rs
+# other workspace crate: fonts come in as bytes (tests/it/dependency_direction.rs
 # in folio-component checks this once the dependency exists).
 [dependencies]
 ecow.workspace = true

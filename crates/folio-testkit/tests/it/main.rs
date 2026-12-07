@@ -1,0 +1,11 @@
+//! The integration tests of `folio-testkit`, one module per former test file,
+//! in one executable that links once and runs them side by side
+//! (#1029). Run one module with
+//! `cargo test -p folio-testkit --test it <module>::`.
+
+mod differential;
+mod fuzz;
+mod golden;
+mod leaks;
+mod refdoc;
+mod svg_text;

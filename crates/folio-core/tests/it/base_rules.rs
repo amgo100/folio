@@ -1,10 +1,10 @@
 //! The base stylesheet compiled ahead of time (#438): `base_rules.rs` is
 //! what compiling `base.fsty` gives, the sheet compiles without
 //! diagnostics, and every build's cascade starts with those rules.
-//! `FOLIO_BLESS=1 cargo test -p folio-core --test base_rules` writes
+//! `FOLIO_BLESS=1 cargo test -p folio-core --test it base_rules::` writes
 //! `base_rules.rs` again after `base.fsty` changes.
 
-mod support;
+use crate::support;
 
 use std::path::Path;
 
@@ -41,7 +41,7 @@ fn base_rules_are_compiled_from_base_fsty() {
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
         code,
-        "base_rules.rs is out of date: run `FOLIO_BLESS=1 cargo test -p folio-core --test base_rules`"
+        "base_rules.rs is out of date: run `FOLIO_BLESS=1 cargo test -p folio-core --test it base_rules::`"
     );
 
     // A build's cascade takes exactly those rules at the base origin,

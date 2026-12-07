@@ -7,14 +7,14 @@
 
 use folio::{Abs, Diagnostic, FragmentItem, Severity, Target, World};
 
-const PNG: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/wave.png");
-const JPEG: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/photo.jpg");
+const PNG: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/wave.png");
+const JPEG: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/photo.jpg");
 /// `photo.jpg` with Exif orientation 6: turned a quarter turn clockwise.
-const TURNED: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/photo-turned.jpg");
-const WEBP: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/marker.webp");
-const GIF: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/spring.gif");
-const SVG: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/circuit.svg");
-const PDF: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/field.pdf");
+const TURNED: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/photo-turned.jpg");
+const WEBP: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/marker.webp");
+const GIF: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/spring.gif");
+const SVG: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/circuit.svg");
+const PDF: &[u8] = include_bytes!("../../../../tests/corpus/figures/assets/field.pdf");
 
 /// The page is 100mm wide with 10mm margins: lines are 80mm wide.
 const PAGE: &str = "page { page-size: (100mm, 150mm); margin-inner: 10mm; margin-outer: 10mm; }\n";
@@ -395,7 +395,7 @@ fn bitmap_colour_fonts_are_left_out_of_svg_text() {
     // Fira Math with a `CBDT` entry in its table directory in the place of
     // its `FFTM` table, the records sorted again, as font readers search
     // them by tag.
-    let mut font = include_bytes!("../../folio-math/tests/fonts/FiraMath-Regular.otf").to_vec();
+    let mut font = include_bytes!("../../../folio-math/tests/fonts/FiraMath-Regular.otf").to_vec();
     let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
     let directory = 12..12 + 16 * tables;
     let mut records: Vec<[u8; 16]> = font[directory.clone()]
@@ -447,7 +447,7 @@ fn bitmap_colour_fonts_are_left_out_of_svg_text() {
 /// glyphs are drawn in colour, turned by `libm`'s trigonometry (#531).
 #[test]
 fn colr_fonts_set_svg_text() {
-    let colr = include_bytes!("../../../tests/corpus/figures/fonts/FolioColour.ttf").to_vec();
+    let colr = include_bytes!("../../../../tests/corpus/figures/fonts/FolioColour.ttf").to_vec();
     // The same font with its `COLR` table renamed, so that only its plain
     // outlines are drawn; the tag keeps the directory in order.
     let mut plain = colr.clone();
@@ -480,7 +480,7 @@ fn colr_fonts_set_svg_text() {
 /// outline, not painted in full by krilla (#745).
 #[test]
 fn pdf_svg_text_is_drawn_as_usvg_flattens_it() {
-    let font = include_bytes!("../../folio-pdf/tests/data/colr-nested.ttf").to_vec();
+    let font = include_bytes!("../../../folio-pdf/tests/data/colr-nested.ttf").to_vec();
     let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
     world.set_fonts([folio::FontFile::new(
         folio::FontOrigin::Project("fonts/colr-nested.ttf".into()),
