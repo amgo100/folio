@@ -1468,17 +1468,18 @@ fn world_plain() -> World {
     world("", "#slide[\n  Left #countdown(5min) right.\n]\n")
 }
 
-/// #1047: a `:step` rule restyles on its step a lone quantity and an
-/// inline formula, as it does text (SPEC §10.4).
+/// #1047: a `:step` rule restyles on its step a lone quantity, an
+/// inline formula and a display formula, as it does text (SPEC §10.4).
 #[test]
 fn step_rules_restyle_quantities_and_formulas() {
     let styles = format!(
-        "{MASTER}\nemph:step(2) {{ color: #c0392b; font-weight: bold; font-style: normal; }}\n"
+        "{MASTER}\nemph:step(2) {{ color: #c0392b; font-weight: bold; font-style: normal; }}\n\
+         math:step(2) {{ color: #c0392b; }}\n"
     );
     let world = world(
         &styles,
         "#slide[\n  == Mass\n\n  First. #pause Then.\n\n  \
-         A mass of _#qty(3, \"kg\")_ and _$x^2$_.\n]\n",
+         A mass of _#qty(3, \"kg\")_ and _$x^2$_.\n\n  $ E = m c^2 $\n]\n",
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");

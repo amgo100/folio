@@ -3164,6 +3164,7 @@ impl<'a> Cx<'a> {
                                 }
                                 continue;
                             }
+                            let style_of = &style.style;
                             let computed = self.step_style(math.location, &style.style);
                             let mut style = fonts.refer(&run_style(self.props, computed));
                             shown.apply(&mut style);
@@ -3194,6 +3195,11 @@ impl<'a> Cx<'a> {
                                     .into(),
                             );
                             style.italic = Some(true);
+                            if self.step.is_some() {
+                                let mut plain = fonts.refer(&run_style(self.props, style_of));
+                                plain.italic = Some(true);
+                                self.stepped(&style, &plain, base, &reading, math.span, fonts);
+                            }
                             push_run_after(
                                 &mut runs,
                                 DeckRun {
