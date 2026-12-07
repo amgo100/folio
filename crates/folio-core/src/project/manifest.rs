@@ -185,12 +185,17 @@ pub struct Output {
     /// The path of each output file. `out/{stem}-{variant}.{ext}` when not
     /// given.
     pub path: Spanned<OutputPattern>,
+    /// `embed-fonts`: whether DOCX and PPTX outputs embed subsets of the
+    /// fonts they use, where the fonts' licences allow (SPEC §2.5,
+    /// D-113-1). `false` when not given.
+    pub embed_fonts: Spanned<bool>,
 }
 
 impl Default for Output {
     fn default() -> Self {
         Self {
             path: Spanned::detached(OutputPattern::default()),
+            embed_fonts: Spanned::detached(false),
         }
     }
 }
@@ -938,15 +943,23 @@ fn read_output(
     entry: Option<&ProjectPath>,
     components: &Components,
 ) -> Output {
-    table.check_keys(cx, &["path"]);
+    table.check_keys(cx, &["embed-fonts", "path"]);
+    let embed_fonts = table
+        .get("embed-fonts")
+        .and_then(|v| v.bool(cx).map(|b| cx.spanned(b, v.span.clone())))
+        .unwrap_or_else(|| Spanned::detached(false));
+    let fallback = || Output {
+        embed_fonts,
+        ..Output::default()
+    };
     let Some(path) = table
         .get("path")
         .and_then(|v| v.parse(cx, OutputPattern::parse))
     else {
-        return Output::default();
+        return fallback();
     };
     let Some(range) = table.get("path").map(|v| v.span.clone()) else {
-        return Output::default();
+        return fallback();
     };
 
     // Two outputs must not share a file.
@@ -1005,7 +1018,7 @@ fn read_output(
             .hint("rename a variant or version, or separate them in the path with `/`");
         }
     }
-    Output { path }
+    Output { path, embed_fonts }
 }
 
 /// The file every build writes with an output pattern, with the version

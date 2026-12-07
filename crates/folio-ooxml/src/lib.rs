@@ -29,6 +29,7 @@ pub mod content;
 pub mod deck;
 pub mod docx;
 pub mod extract;
+pub mod fonts;
 pub mod media;
 pub mod omml;
 pub mod opc;
