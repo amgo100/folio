@@ -3891,15 +3891,10 @@ struct Render<'a> {
     outlines: folio_render::Outlines,
     /// The boxes exported as pictures ([`Made::exported`]).
     exported: Vec<Fragment>,
-    /// The pictures exported so far, by box and description: the slides
-    /// of a slide's steps show the same boxes, each exported once
-    /// (SPEC §9.4).
-    memo: HashMap<Fragment, Exports>,
+    /// Whether the export being made asked for the fonts of text in SVG
+    /// images ([`RenderFonts::svg_fonts`]).
+    svg_asked: std::cell::Cell<bool>,
 }
-
-/// A box exported with each description it was asked for, or `None`
-/// where it cannot be.
-type Exports = Vec<(Option<String>, Option<Image>)>;
 
 #[cfg(test)]
 thread_local! {
@@ -3919,7 +3914,7 @@ impl<'a> Render<'a> {
             svg: OnceCell::new(),
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
-            memo: HashMap::new(),
+            svg_asked: std::cell::Cell::new(false),
         }
     }
 
@@ -3934,32 +3929,45 @@ impl<'a> Render<'a> {
     /// exported the first time it is asked for: the export is a pure
     /// function of the box, the fonts and the options (SPEC §9.4).
     fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
-        if let Some(images) = self.memo.get(fragment)
-            && let Some((_, image)) = images.iter().find(|(a, _)| a.as_deref() == alt)
-        {
-            return image.clone();
-        }
-        #[cfg(test)]
-        EXPORTS.with(|n| n.set(n.get() + 1));
+        let options = folio_render::ExportOptions::default();
+        let key = folio_core::layout::ExportKey {
+            fragment: fragment.clone(),
+            alt: alt.map(Into::into),
+            options: (options.dpi.to_bits(), options.require_alt),
+            fonts: self.fonts.clone(),
+        };
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
-        let exported = folio_render::export(
-            fragment,
-            alt,
-            &RenderFonts(&*self),
-            &mut outlines,
-            &folio_render::ExportOptions::default(),
+        let this = &*self;
+        let exported = self.db.layout_cache().export(
+            key,
+            || svg_read(folio_render::Fonts::svg_fonts(&RenderFonts(this))),
+            || {
+                #[cfg(test)]
+                EXPORTS.with(|n| n.set(n.get() + 1));
+                this.svg_asked.set(false);
+                let exported = folio_render::export(
+                    fragment,
+                    alt,
+                    &RenderFonts(this),
+                    &mut outlines,
+                    &options,
+                );
+                let read = this
+                    .svg_asked
+                    .get()
+                    .then(|| svg_read(this.svg.get().cloned().flatten()));
+                let exported = exported
+                    .ok()
+                    .map(|exported| std::sync::Arc::new((exported.svg, exported.png)));
+                (exported, read)
+            },
         );
         self.outlines = outlines;
-        let image = exported.ok().map(|exported| Image::Svg {
-            svg: exported.svg,
-            fallback: exported.png,
-        });
-        self.memo
-            .entry(fragment.clone())
-            .or_default()
-            .push((alt.map(str::to_owned), image.clone()));
-        image
+        exported.map(|exported| Image::Svg {
+            svg: exported.0.clone(),
+            fallback: exported.1.clone(),
+        })
     }
 
     /// An image PowerPoint does not read as it is (WebP, GIF, SVG, PDF, or
@@ -3978,6 +3986,14 @@ impl<'a> Render<'a> {
         ));
         self.svg_of(&fragment, None)
     }
+}
+
+/// The fonts of text in SVG images, by identity, as the export cache
+/// compares them ([`folio_core::layout::Cache::export`]).
+fn svg_read(
+    fonts: Option<std::sync::Arc<folio_render::fontdb::Database>>,
+) -> folio_core::layout::SvgFontsRead {
+    fonts.map(|fonts| fonts as std::sync::Arc<dyn std::any::Any + Send + Sync>)
 }
 
 /// The fonts of a [`Render`], as `folio-render` reads them.
@@ -3999,6 +4015,7 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 
     fn svg_fonts(&self) -> Option<std::sync::Arc<folio_render::fontdb::Database>> {
+        self.0.svg_asked.set(true);
         self.0
             .svg
             .get_or_init(|| {
@@ -4166,11 +4183,12 @@ mod tests {
     use super::*;
     use crate::{Target, World};
 
-    #[test]
-    fn the_slides_of_a_slides_steps_export_each_picture_once() {
+    /// A deck of one slide of three steps: a formula, and an SVG image
+    /// whose text is set in the project's fonts.
+    fn world(font: &str) -> World {
         let mut world = World::new(
             "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-             compiler = \"0.0.0\"\nlang = \"en\"\n\n\
+             compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
              [variants.deck]\ntargets = [\"pptx\"]\n",
         )
         .unwrap();
@@ -4178,18 +4196,68 @@ mod tests {
             .set_source(
                 "main.fol",
                 "#slide[\n= Motion\n\n$ v = u + a t $\n\n\
+                 #image(\"label.svg\", alt: \"A label\")\n\n\
                  First. #pause Second. #pause Third.\n]\n",
             )
             .unwrap();
+        world
+            .set_source("main.fsty", &format!("doc {{ font: \"{font}\"; }}\n"))
+            .unwrap();
+        world
+            .set_file(
+                "label.svg",
+                b"<svg xmlns='http://www.w3.org/2000/svg' width='80' height='20'>\
+                  <text x='2' y='15'>Speed</text></svg>"
+                    .to_vec(),
+            )
+            .unwrap();
+        world
+    }
+
+    /// The deck of the world's build, and how many boxes its writer
+    /// exported to make it.
+    fn deck(world: &World) -> (Made, usize) {
         let db = world.db();
         let variant = folio_component::Name::new("deck").unwrap();
         let build = Build::new(db, world.project(), Target::Pptx, Some(variant));
         EXPORTS.with(|n| n.set(0));
-        let made = crate::pipeline::pptx_made(db, build).as_ref().unwrap();
+        let made = crate::pipeline::pptx_made(db, build).clone().unwrap();
+        (made, EXPORTS.with(|n| n.get()))
+    }
+
+    #[test]
+    fn the_slides_of_a_slides_steps_export_each_picture_once() {
+        let (made, exports) = deck(&world("Source Serif 4"));
         // The formula is on each of the slide's three step slides, and
-        // exported for the first.
+        // exported for the first; so is the image.
         assert_eq!(made.deck.slides.len(), 3);
         assert_eq!(made.exported.len(), 3);
-        assert_eq!(EXPORTS.with(|n| n.get()), 1);
+        assert_eq!(exports, 2);
+    }
+
+    #[test]
+    fn an_edit_away_from_the_pictures_exports_none_again() {
+        let mut world = world("Source Serif 4");
+        let (before, _) = deck(&world);
+        let main = "#slide[\n= Motion\n\n";
+        world
+            .edit_source("main.fol", main.len() - 2..main.len() - 2, " again")
+            .unwrap();
+        let (after, exports) = deck(&world);
+        assert_ne!(before.deck, after.deck);
+        assert_eq!(exports, 0);
+    }
+
+    #[test]
+    fn the_fonts_of_text_in_svg_images_are_part_of_its_export() {
+        let mut world = world("Source Serif 4");
+        deck(&world);
+        // The document's font is what text in SVG images falls back to
+        // first (SPEC §11.1): the image is exported again, and only it.
+        world
+            .set_source("main.fsty", "doc { font: \"Source Sans 3\"; }\n")
+            .unwrap();
+        let (_, exports) = deck(&world);
+        assert_eq!(exports, 1);
     }
 }

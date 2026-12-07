@@ -34,14 +34,10 @@ pub(super) struct Render<'a> {
     pub(super) exported: Vec<Fragment>,
     /// The floats of the body.
     pub(super) floats: Floats,
-    /// The pictures exported so far, by box and description, each
-    /// exported once (SPEC §9.4).
-    memo: HashMap<Fragment, Exports>,
+    /// Whether the export being made asked for the fonts of text in SVG
+    /// images ([`RenderFonts::svg_fonts`]).
+    svg_asked: std::cell::Cell<bool>,
 }
-
-/// A box exported with each description it was asked for, or `None`
-/// where it cannot be.
-type Exports = Vec<(Option<String>, Option<Image>)>;
 
 impl<'a> Render<'a> {
     pub(super) fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
@@ -55,7 +51,7 @@ impl<'a> Render<'a> {
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
             floats: Floats::default(),
-            memo: HashMap::new(),
+            svg_asked: std::cell::Cell::new(false),
         }
     }
 
@@ -63,30 +59,43 @@ impl<'a> Render<'a> {
     /// exported the first time it is asked for: the export is a pure
     /// function of the box, the fonts and the options (SPEC §9.4).
     fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
-        if let Some(images) = self.memo.get(fragment)
-            && let Some((_, image)) = images.iter().find(|(a, _)| a.as_deref() == alt)
-        {
-            return image.clone();
-        }
+        let options = folio_render::ExportOptions::default();
+        let key = folio_core::layout::ExportKey {
+            fragment: fragment.clone(),
+            alt: alt.map(Into::into),
+            options: (options.dpi.to_bits(), options.require_alt),
+            fonts: self.fonts.clone(),
+        };
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
-        let exported = folio_render::export(
-            fragment,
-            alt,
-            &RenderFonts(&*self),
-            &mut outlines,
-            &folio_render::ExportOptions::default(),
+        let this = &*self;
+        let exported = self.db.layout_cache().export(
+            key,
+            || svg_read(folio_render::Fonts::svg_fonts(&RenderFonts(this))),
+            || {
+                this.svg_asked.set(false);
+                let exported = folio_render::export(
+                    fragment,
+                    alt,
+                    &RenderFonts(this),
+                    &mut outlines,
+                    &options,
+                );
+                let read = this
+                    .svg_asked
+                    .get()
+                    .then(|| svg_read(this.svg.get().cloned().flatten()));
+                let exported = exported
+                    .ok()
+                    .map(|exported| std::sync::Arc::new((exported.svg, exported.png)));
+                (exported, read)
+            },
         );
         self.outlines = outlines;
-        let image = exported.ok().map(|exported| Image::Svg {
-            svg: exported.svg,
-            fallback: exported.png,
-        });
-        self.memo
-            .entry(fragment.clone())
-            .or_default()
-            .push((alt.map(str::to_owned), image.clone()));
-        image
+        exported.map(|exported| Image::Svg {
+            svg: exported.0.clone(),
+            fallback: exported.1.clone(),
+        })
     }
 
     /// A box of Folio's layout as a picture of its size, with its
@@ -190,6 +199,14 @@ fn image_size(image: &TextImage, line: folio_component::Abs) -> Size {
     capped(Size::new(width, height.max(Abs::zero())))
 }
 
+/// The fonts of text in SVG images, by identity, as the export cache
+/// compares them ([`folio_core::layout::Cache::export`]).
+fn svg_read(
+    fonts: Option<std::sync::Arc<folio_render::fontdb::Database>>,
+) -> folio_core::layout::SvgFontsRead {
+    fonts.map(|fonts| fonts as std::sync::Arc<dyn std::any::Any + Send + Sync>)
+}
+
 /// The fonts of a [`Render`], as `folio-render` reads them.
 struct RenderFonts<'r, 'a>(&'r Render<'a>);
 
@@ -209,6 +226,7 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 
     fn svg_fonts(&self) -> Option<std::sync::Arc<folio_render::fontdb::Database>> {
+        self.0.svg_asked.set(true);
         self.0
             .svg
             .get_or_init(|| {
