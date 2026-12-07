@@ -138,7 +138,7 @@
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
                             </w:r>
-                            <w:bookmarkStart w:id="0" w:name="fig_wave"/>
+                            <w:bookmarkStart w:id="1048576" w:name="fig_wave"/>
                             <w:r>
                               <w:fldChar w:fldCharType="begin"/>
                             </w:r>
@@ -154,7 +154,7 @@
                             <w:r>
                               <w:fldChar w:fldCharType="end"/>
                             </w:r>
-                            <w:bookmarkEnd w:id="0"/>
+                            <w:bookmarkEnd w:id="1048576"/>
                             <w:r>
                               <w:t xml:space="preserve">: A wave on the outer side.</w:t>
                             </w:r>

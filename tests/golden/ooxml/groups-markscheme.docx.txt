@@ -54,7 +54,13 @@
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">1. Horizontal launch, </w:t>
+        <w:t xml:space="preserve">1. </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Horizontal launch</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, </w:t>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -89,7 +95,13 @@
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">2. Worked answer, </w:t>
+        <w:t xml:space="preserve">2. </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Worked answer</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, </w:t>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -124,7 +136,13 @@
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">3. Launch at an angle, </w:t>
+        <w:t xml:space="preserve">3. </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Launch at an angle</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, </w:t>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -171,7 +189,13 @@
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure 2: Horizontal and vertical motion, </w:t>
+        <w:t xml:space="preserve">Figure 2: </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Horizontal and vertical motion</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, </w:t>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -206,7 +230,13 @@
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure 3: The path, drawn to scale, </w:t>
+        <w:t xml:space="preserve">Figure 3: </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">The path, drawn to scale</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, </w:t>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -241,7 +271,13 @@
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure 4: The launch, with the velocity resolved, </w:t>
+        <w:t xml:space="preserve">Figure 4: </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">The launch, with the velocity resolved</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, </w:t>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -269,11 +305,11 @@
       <w:pPr>
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
-      <w:bookmarkStart w:id="0" w:name="_Toc1"/>
+      <w:bookmarkStart w:id="1048576" w:name="_Toc1"/>
       <w:r>
         <w:t xml:space="preserve">Horizontal launch</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="0"/>
+      <w:bookmarkEnd w:id="1048576"/>
     </w:p>
     <w:p>
       <w:r>
@@ -316,7 +352,7 @@
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
       </w:r>
-      <w:bookmarkStart w:id="1" w:name="fig_parts"/>
+      <w:bookmarkStart w:id="1048577" w:name="fig_parts"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -332,7 +368,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
-      <w:bookmarkEnd w:id="1"/>
+      <w:bookmarkEnd w:id="1048577"/>
       <w:r>
         <w:t xml:space="preserve">: Horizontal and vertical motion.</w:t>
       </w:r>
@@ -411,7 +447,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
-      <w:bookmarkStart w:id="2" w:name="eq_fall"/>
+      <w:bookmarkStart w:id="1048578" w:name="eq_fall"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -427,7 +463,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
-      <w:bookmarkEnd w:id="2"/>
+      <w:bookmarkEnd w:id="1048578"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -436,11 +472,11 @@
       <w:pPr>
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
-      <w:bookmarkStart w:id="3" w:name="_Toc2"/>
+      <w:bookmarkStart w:id="1048579" w:name="_Toc2"/>
       <w:r>
         <w:t xml:space="preserve">Worked answer</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="3"/>
+      <w:bookmarkEnd w:id="1048579"/>
     </w:p>
     <w:p>
       <w:r>
@@ -662,7 +698,7 @@
                             <w:r>
                               <w:t xml:space="preserve">(</w:t>
                             </w:r>
-                            <w:bookmarkStart w:id="4" w:name="eq_time"/>
+                            <w:bookmarkStart w:id="1048580" w:name="eq_time"/>
                             <w:r>
                               <w:fldChar w:fldCharType="begin"/>
                             </w:r>
@@ -678,7 +714,7 @@
                             <w:r>
                               <w:fldChar w:fldCharType="end"/>
                             </w:r>
-                            <w:bookmarkEnd w:id="4"/>
+                            <w:bookmarkEnd w:id="1048580"/>
                             <w:r>
                               <w:t xml:space="preserve">)</w:t>
                             </w:r>
@@ -690,7 +726,7 @@
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
                             </w:r>
-                            <w:bookmarkStart w:id="5" w:name="_Toc4"/>
+                            <w:bookmarkStart w:id="1048581" w:name="_Toc4"/>
                             <w:r>
                               <w:fldChar w:fldCharType="begin"/>
                             </w:r>
@@ -706,7 +742,7 @@
                             <w:r>
                               <w:fldChar w:fldCharType="end"/>
                             </w:r>
-                            <w:bookmarkEnd w:id="5"/>
+                            <w:bookmarkEnd w:id="1048581"/>
                             <w:r>
                               <w:t xml:space="preserve">: The path, drawn to scale.</w:t>
                             </w:r>
@@ -724,11 +760,11 @@
           </mc:Choice>
         </mc:AlternateContent>
       </w:r>
-      <w:bookmarkStart w:id="6" w:name="_Toc3"/>
+      <w:bookmarkStart w:id="1048582" w:name="_Toc3"/>
       <w:r>
         <w:t xml:space="preserve">Launch at an angle</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="6"/>
+      <w:bookmarkEnd w:id="1048582"/>
     </w:p>
     <w:p>
       <w:r>
@@ -771,7 +807,7 @@
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
       </w:r>
-      <w:bookmarkStart w:id="7" w:name="fig_launch"/>
+      <w:bookmarkStart w:id="1048583" w:name="fig_launch"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -787,7 +823,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
-      <w:bookmarkEnd w:id="7"/>
+      <w:bookmarkEnd w:id="1048583"/>
       <w:r>
         <w:t xml:space="preserve">: The launch, with the velocity resolved.</w:t>
       </w:r>
@@ -876,7 +912,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
-      <w:bookmarkStart w:id="8" w:name="eq_range"/>
+      <w:bookmarkStart w:id="1048584" w:name="eq_range"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -892,7 +928,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
-      <w:bookmarkEnd w:id="8"/>
+      <w:bookmarkEnd w:id="1048584"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>

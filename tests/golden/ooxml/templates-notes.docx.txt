@@ -103,7 +103,7 @@
                   <w:pPr>
                     <w:pStyle w:val="Example2"/>
                   </w:pPr>
-                  <w:bookmarkStart w:id="0" w:name="ex_slope"/>
+                  <w:bookmarkStart w:id="1048576" w:name="ex_slope"/>
                   <w:r>
                     <w:rPr>
                       <w:b/>
@@ -111,7 +111,7 @@
                     </w:rPr>
                     <w:t xml:space="preserve">Example 1.1: Projectile on a slope</w:t>
                   </w:r>
-                  <w:bookmarkEnd w:id="0"/>
+                  <w:bookmarkEnd w:id="1048576"/>
                 </w:p>
               </w:tc>
               <w:tc>
