@@ -210,7 +210,10 @@ fn tables_and_formulas() {
 
 #[test]
 fn formulas_keep_the_spaces_beside_them() {
-    let world = world(MASTER, "== Speed\n\n$v$ is the speed and $a$ $b$ the rest of $c$\n");
+    let world = world(
+        MASTER,
+        "== Speed\n\n$v$ is the speed and $a$ $b$ the rest of $c$\n",
+    );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     let slide = part(&parts, "ppt/slides/slide1.xml");

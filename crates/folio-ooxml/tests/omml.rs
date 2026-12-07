@@ -46,7 +46,10 @@ fn nodes_map_to_their_elements() {
         ("\\lim_{x \\to 0} f", "<m:fName><m:sSub>"),
         ("\\sqrt{x}", "<m:degHide m:val=\"1\"/>"),
         ("\\sqrt[3]{y}", "<m:deg><m:r>"),
-        ("\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}", "<m:mcJc m:val=\"center\"/>"),
+        (
+            "\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}",
+            "<m:mcJc m:val=\"center\"/>",
+        ),
         ("{}^{235}_{92}U", "<m:sPre><m:sub>"),
         ("\\binom{n}{k}", "<m:type m:val=\"noBar\"/>"),
         ("\\cancel{x}", "<m:strikeBLTR m:val=\"1\"/>"),
@@ -57,9 +60,15 @@ fn nodes_map_to_their_elements() {
         ("\\hat{\\theta}", "<m:acc><m:accPr>"),
         ("\\mathbf{F}", "<m:sty m:val=\"b\"/>"),
         ("\\mathcal{L}", "<m:scr m:val=\"script\"/>"),
-        ("\\begin{cases} x & x > 0 \\\\ 0 & \\text{else} \\end{cases}", "<m:eqArr>"),
+        (
+            "\\begin{cases} x & x > 0 \\\\ 0 & \\text{else} \\end{cases}",
+            "<m:eqArr>",
+        ),
         ("\\text{else}", "<m:nor/>"),
-        ("\\left\\{ x \\middle| x > 0 \\right\\}", "<m:sepChr m:val=\"|\"/>"),
+        (
+            "\\left\\{ x \\middle| x > 0 \\right\\}",
+            "<m:sepChr m:val=\"|\"/>",
+        ),
         ("a &= b \\\\ c &= d", "&amp;="),
     ] {
         let xml = omml(latex);
@@ -109,15 +118,20 @@ fn middle_delimiters_other_than_the_first_stay_symbols() {
 fn too_large_a_formula_is_not_written() {
     let mut row = folio_math::Row::new([folio_math::Node::symbol('x', Span::detached())]);
     for _ in 0..20 {
-        row = folio_math::Row::new([folio_math::Node::Frac(std::sync::Arc::new(folio_math::Frac {
-            num: row.clone(),
-            den: row,
-            span: Span::detached(),
-        }))]);
+        row = folio_math::Row::new([folio_math::Node::Frac(std::sync::Arc::new(
+            folio_math::Frac {
+                num: row.clone(),
+                den: row,
+                span: Span::detached(),
+            },
+        ))]);
     }
     let formula = folio_math::Formula::row(row, Span::detached());
     assert!(!omml::fits(&formula));
     let mut w = XmlWriter::new();
-    let big = Math { formula, ..math("x") };
+    let big = Math {
+        formula,
+        ..math("x")
+    };
     assert!(omml::write(&mut w, &big, &|_, _| {}).is_none());
 }

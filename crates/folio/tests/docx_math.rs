@@ -218,7 +218,15 @@ fn lines_numbered_on_their_own_leave_the_others_centred() {
     assert!(messages.is_empty(), "{messages:?}");
     let paragraphs = paragraphs(&document);
     assert_eq!(paragraphs.len(), 3, "{document}");
-    assert!(paragraphs[0].starts_with("<m:oMathPara "), "{}", paragraphs[0]);
+    assert!(
+        paragraphs[0].starts_with("<m:oMathPara "),
+        "{}",
+        paragraphs[0]
+    );
     assert!(paragraphs[1].contains(">(1)</w:t>"), "{}", paragraphs[1]);
-    assert!(paragraphs[2].starts_with("<m:oMathPara "), "{}", paragraphs[2]);
+    assert!(
+        paragraphs[2].starts_with("<m:oMathPara "),
+        "{}",
+        paragraphs[2]
+    );
 }
