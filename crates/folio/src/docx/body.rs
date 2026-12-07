@@ -86,7 +86,9 @@ impl<'a> Cx<'a> {
     pub(super) fn block(&mut self, block: &'a TextBlock) {
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
+        super::numbering::enter(self, block);
         self.block_inner(block);
+        super::numbering::leave(self, block);
         // The body's walk ends with its root, before any furniture's.
         if self.enclosing.len() == 1 {
             self.render.floats.body.get_or_insert(self.drafts.len());
@@ -450,20 +452,25 @@ impl<'a> Cx<'a> {
         if self.depth > 0 {
             format.indent_start = Some(super::numbering::indent(self.depth));
         }
+        // A list item's marker is its numbering, a figure's number a field.
+        let start = super::numbering::start(self, paragraph, &mut format);
         let context = RunContext {
             paragraph,
             mask,
             exported: noted.is_some(),
+            start: &start,
         };
         let items = self.runs(&context, &mut format);
+        // A list item's paragraph is written, its label all it shows.
+        let written = !items.is_empty() || start.numbered;
         // Only a paragraph that is written counts towards its styles.
-        let style = match items.is_empty() {
+        let style = match !written {
             false => self.note_paragraph(noted, mask),
             true => "Normal".into(),
         };
         let provenance = self.id(paragraph.span, paragraph.location);
         // Only what is written is reported.
-        if !items.is_empty()
+        if written
             && let Some(block) = self.enclosing.last().copied()
         {
             if format.indent_start.is_some() {
@@ -485,7 +492,7 @@ impl<'a> Cx<'a> {
         }
         // The paragraph of the body a float may be anchored at.
         let next = self.render.floats.next.take();
-        if !items.is_empty() {
+        if written {
             if let Some(index) = next.filter(|_| !self.note_style) {
                 self.render
                     .floats
@@ -584,10 +591,28 @@ impl<'a> Cx<'a> {
                     if let Some(at) = paragraph.trailer.filter(|a| inside(*a)) {
                         cuts.push(at);
                     }
+                    // The marker Word draws, and the number a field shows.
+                    let start = context.start;
+                    cuts.extend([start.skip].into_iter().filter(|a| inside(*a)));
+                    if let Some((field, _)) = &start.field {
+                        cuts.extend([field.start, field.end].into_iter().filter(|a| inside(*a)));
+                    }
                     cuts.sort_unstable();
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
+                        if to <= start.skip {
+                            continue;
+                        }
+                        if let Some((field, inline)) = &start.field
+                            && from >= field.start
+                            && to <= field.end
+                        {
+                            if from == field.start {
+                                items.push(Item::Inline(inline.clone()));
+                            }
+                            continue;
+                        }
                         let mut piece: String = text[from..to]
                             .chars()
                             .filter(|c| *c != folio_text::OBJECT)
@@ -1474,6 +1499,8 @@ pub(super) struct RunContext<'p> {
     paragraph: &'p CollectedParagraph,
     mask: Mask,
     exported: bool,
+    /// What the paragraph's start becomes ([`super::numbering::start`]).
+    start: &'p super::numbering::Start,
 }
 
 /// Adds to a paragraph's direct formatting what its style lacks, where

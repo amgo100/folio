@@ -187,13 +187,16 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         note_style: false,
         tables: tables::Tables::default(),
         templates: templates::State::default(),
+        numbers: numbering::State::default(),
     };
     cx.block(&collected.root);
 
     let made = sections::make(&mut cx, styled);
-    let (mut body, exported, styles, table_styles) = body::finish(&mut cx);
+    let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
     let sections = sections::finish(&mut cx, made, &mut body, &styles);
+    let template = dotx::template(db, build, styled);
+    let numbering = numbering::finish(&mut cx, &mut body, &mut styles, template.is_some());
     let (title, subject) = crate::pipeline::doc_metadata(db, build);
     let docx = Docx {
         theme,
@@ -206,13 +209,14 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         styles,
         table_styles,
         body,
+        numbering,
         metadata: folio_ooxml::deck::Metadata {
             title: title.map(|t| t.to_string()),
             subject: subject.map(|s| s.to_string()),
         },
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
-        template: dotx::template(db, build, styled),
+        template,
     };
     Some(Made {
         docx,
@@ -531,6 +535,8 @@ struct Cx<'a> {
     tables: tables::Tables,
     /// What the export of render templates keeps track of.
     templates: templates::State,
+    /// The lists and numbers written so far ([`numbering`]).
+    numbers: numbering::State,
 }
 
 impl Cx<'_> {

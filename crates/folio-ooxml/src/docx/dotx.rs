@@ -44,6 +44,7 @@ use super::styles::{
     Align, BuiltinStyle, FontRef, ParagraphFormat, ParagraphStyle, RunFormat, StyleKind,
 };
 use super::tables::TableStyle;
+use super::numbering::Numbering;
 use super::{Block, Docx, Inline, Paragraph};
 use crate::ns;
 use crate::opc::{Error, Package, PartId, RelId};
@@ -730,6 +731,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             ..Placed::default()
         };
         page_setup(&mut out, template);
+        shift_numbering(&mut out, template);
         return (out, placed, report);
     };
     let mut placed = Placed::default();
@@ -888,6 +890,7 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
     out.styles = Vec::new();
     out.table_styles = Vec::new();
     page_setup(&mut out, template);
+    shift_numbering(&mut out, template);
     (out, placed, report)
 }
 
@@ -1396,27 +1399,174 @@ const HEADER_REL: &str =
 const FOOTER_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
 /// The relationship from a document to its numbering part.
-const NUMBERING_REL: &str =
+pub(crate) const NUMBERING_REL: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering";
 /// The content type of a header part.
 const HEADER: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml";
 /// The content type of a footer part.
 const FOOTER: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
 /// The content type of a numbering part.
-const NUMBERING: &str =
+pub(crate) const NUMBERING: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
 
-/// Adds the template's numbering part, related to the document.
+/// Adds the numbering part: the template's `numbering.xml`, which its
+/// styles and headers may name, with the document's own lists after its
+/// lists and instances, under the ids [`shift_numbering`] gave them. A
+/// template whose numbering cannot be read lends none.
 pub(crate) fn add_numbering(
     pkg: &mut Package,
     document: PartId,
     template: &DocxTemplate,
+    own: &Numbering,
 ) -> Result<(), Error> {
-    if let Some(part) = &template.dotx.numbering {
-        let id = pkg.add_part("/word/numbering.xml", NUMBERING, part.bytes.clone())?;
-        pkg.relate(document, NUMBERING_REL, id);
-    }
+    let part = template.dotx.numbering.as_ref();
+    let bytes = match part.and_then(|p| Some((p, scan_numbering(&p.bytes)?))) {
+        Some((part, scan)) => splice_numbering(&part.bytes, &scan, own),
+        None if own.is_empty() => return Ok(()),
+        None => own.to_xml(),
+    };
+    let id = pkg.add_part("/word/numbering.xml", NUMBERING, bytes)?;
+    pkg.relate(document, NUMBERING_REL, id);
     Ok(())
+}
+
+/// Where a template's lists and instances end, and the greatest ids they
+/// use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct NumberingScan {
+    /// The greatest `w:abstractNumId`, if any.
+    max_list: Option<u32>,
+    /// The greatest `w:numId`, if any.
+    max_instance: Option<u32>,
+    /// The byte offset after which the lists end: before the first
+    /// instance, or before the root's end.
+    lists_end: usize,
+    /// The byte offset of the root's end tag.
+    end: usize,
+    /// Whether the root binds the prefix `w` to WordprocessingML, as the
+    /// document's own lists are written.
+    prefixed: bool,
+}
+
+/// Reads where a template's `numbering.xml` ends its lists and instances,
+/// or `None` where it cannot be read.
+fn scan_numbering(bytes: &[u8]) -> Option<NumberingScan> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    let mut reader = quick_xml::Reader::from_str(text);
+    reader.config_mut().check_end_names = true;
+    let mut depth = 0usize;
+    let mut scan = NumberingScan {
+        max_list: None,
+        max_instance: None,
+        lists_end: 0,
+        end: 0,
+        prefixed: false,
+    };
+    let mut first_instance: Option<usize> = None;
+    loop {
+        let before = usize::try_from(reader.buffer_position()).ok()?;
+        let event = reader.read_event().ok()?;
+        match &event {
+            Event::Start(start) | Event::Empty(start) => {
+                let empty = matches!(event, Event::Empty(_));
+                if depth == 0 {
+                    if local(start) != "numbering" || empty {
+                        return None;
+                    }
+                    scan.prefixed = start.attributes().flatten().any(|a| {
+                        a.key.as_ref() == "xmlns:w" && a.value.as_ref() == ns::WORDML
+                    });
+                } else if depth == 1 {
+                    let number = |key| attr(start, key).and_then(|v| v.parse::<u32>().ok());
+                    match local(start) {
+                        "abstractNum" => {
+                            if let Some(id) = number("abstractNumId") {
+                                scan.max_list = Some(scan.max_list.map_or(id, |m| m.max(id)));
+                            }
+                        }
+                        "num" => {
+                            first_instance.get_or_insert(before);
+                            if let Some(id) = number("numId") {
+                                scan.max_instance =
+                                    Some(scan.max_instance.map_or(id, |m| m.max(id)));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if !empty {
+                    depth += 1;
+                }
+            }
+            Event::End(_) => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    scan.end = before;
+                    scan.lists_end = first_instance.unwrap_or(before);
+                    return Some(scan);
+                }
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    }
+}
+
+/// The template's numbering with the document's lists and instances put
+/// in after its own.
+fn splice_numbering(bytes: &[u8], scan: &NumberingScan, own: &Numbering) -> Vec<u8> {
+    let write = |f: &dyn Fn(&mut XmlWriter)| {
+        let mut w = XmlWriter::new();
+        f(&mut w);
+        let mut out = w.finish();
+        // Bind the prefix on each element where the root does not.
+        if !scan.prefixed {
+            let text = String::from_utf8(out).unwrap_or_default();
+            let bound = format!("xmlns:w=\"{}\" ", ns::WORDML);
+            out = text
+                .replace("<w:abstractNum ", &format!("<w:abstractNum {bound}"))
+                .replace("<w:num ", &format!("<w:num {bound}"))
+                .into_bytes();
+        }
+        out
+    };
+    let lists = write(&|w| own.write_lists(w));
+    let instances = write(&|w| own.write_instances(w));
+    let mut out = Vec::with_capacity(bytes.len() + lists.len() + instances.len());
+    out.extend_from_slice(&bytes[..scan.lists_end]);
+    out.extend_from_slice(&lists);
+    out.extend_from_slice(&bytes[scan.lists_end..scan.end]);
+    out.extend_from_slice(&instances);
+    out.extend_from_slice(&bytes[scan.end..]);
+    out
+}
+
+/// Gives the document's lists and instances ids after the template's,
+/// and moves the references its paragraphs and styles make with them.
+fn shift_numbering(out: &mut Docx, template: &DocxTemplate) {
+    let Some(scan) = template
+        .dotx
+        .numbering
+        .as_ref()
+        .and_then(|p| scan_numbering(&p.bytes))
+    else {
+        return;
+    };
+    let lists = scan.max_list.map_or(0, |m| m.saturating_add(1));
+    let instances = scan.max_instance.unwrap_or(0);
+    if lists == 0 && instances == 0 {
+        return;
+    }
+    out.numbering.shift(lists, instances);
+    let shift = |format: &mut ParagraphFormat| {
+        if let Some(numbering) = &mut format.numbering {
+            numbering.instance += instances;
+        }
+    };
+    super::numbering::paragraphs_mut(&mut out.body, &mut |p, _| shift(&mut p.format));
+    for style in &mut out.styles {
+        shift(&mut style.paragraph);
+    }
 }
 
 /// What a section takes of the template's headers and footers: the

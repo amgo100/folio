@@ -301,6 +301,9 @@ pub struct ParagraphFormat {
     pub line_exact: Option<u32>,
     /// The indent from the start, in twentieths of a point.
     pub indent_start: Option<i32>,
+    /// How far the first line hangs back from the indent, in twentieths of
+    /// a point, as a list item's does to leave room for its label.
+    pub hanging: Option<i32>,
     /// Alignment.
     pub align: Option<Align>,
     /// A line below, such as an answer line's; a frame's bottom side,
@@ -320,6 +323,9 @@ pub struct ParagraphFormat {
     /// navigation pane; 9 is body text, which a style based on a heading's
     /// says.
     pub outline_level: Option<u8>,
+    /// The list instance and level it is an item of (SPEC §11.2), which
+    /// Word numbers.
+    pub numbering: Option<super::numbering::NumRef>,
 }
 
 impl ParagraphFormat {
@@ -339,12 +345,13 @@ impl ParagraphFormat {
             (self.space_before.is_some(), "space-before"),
             (self.space_after.is_some(), "space-after"),
             (self.line_exact.is_some(), "leading"),
-            (self.indent_start.is_some(), "padding-start"),
+            (self.indent_start.is_some() || self.hanging.is_some(), "padding-start"),
             (self.align.is_some(), "align"),
             (self.border_bottom.is_some(), "border-bottom"),
             (self.borders.is_some(), "border"),
             (self.shading.is_some(), "background"),
             (self.end_tab.is_some(), "align-end"),
+            (self.numbering.is_some(), "numbering"),
         ];
         for (set, name) in flags {
             if set {
@@ -365,6 +372,9 @@ impl ParagraphFormat {
         }
         if let Some(start) = self.page_break_before {
             on_off(w, "w:pageBreakBefore", start);
+        }
+        if let Some(numbering) = self.numbering {
+            numbering.write(w);
         }
         if self.borders.is_some() || self.border_bottom.is_some() {
             let frame = self.borders.unwrap_or_default();
@@ -427,8 +437,17 @@ impl ParagraphFormat {
             }
             w.empty("w:spacing", &attrs);
         }
-        if let Some(indent) = self.indent_start {
-            w.empty("w:ind", &[("w:left", &indent.to_string())]);
+        if self.indent_start.is_some() || self.hanging.is_some() {
+            let left = self.indent_start.map(|v| v.to_string());
+            let hanging = self.hanging.map(|v| v.to_string());
+            let mut attrs: Vec<(&str, &str)> = Vec::new();
+            if let Some(left) = &left {
+                attrs.push(("w:left", left));
+            }
+            if let Some(hanging) = &hanging {
+                attrs.push(("w:hanging", hanging));
+            }
+            w.empty("w:ind", &attrs);
         }
         if let Some(align) = self.align {
             let value = match align {

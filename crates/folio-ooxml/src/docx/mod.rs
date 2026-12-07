@@ -35,6 +35,9 @@ pub mod templates;
 pub use body::{Block, Inline, Paragraph, Run};
 pub use dotx::{DocxTemplate, Dotx, DotxError, read_dotx};
 pub use fields::Field;
+pub use numbering::{
+    AbstractList, Instance, Level, NumFormat, NumRef, Numbering, Suffix, paragraphs_mut,
+};
 pub use sections::{HeaderFooter, PageSetup, Section, SectionStart};
 pub use styles::{
     Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, ParagraphBorders,
@@ -81,6 +84,8 @@ pub struct Docx {
     pub table_styles: Vec<TableStyle>,
     /// The body.
     pub body: Vec<Block>,
+    /// Its lists, which its paragraphs and styles name (SPEC §11.2).
+    pub numbering: Numbering,
     /// The core properties' title and subject.
     pub metadata: Metadata,
     /// What the caller had to format directly, for the export report
@@ -131,6 +136,7 @@ impl Default for Docx {
             styles: Vec::new(),
             table_styles: Vec::new(),
             body: Vec::new(),
+            numbering: Numbering::default(),
             metadata: Metadata::default(),
             direct: Vec::new(),
             omitted: Vec::new(),
@@ -222,8 +228,19 @@ impl Docx {
         };
         let theme = pkg.add_part("/word/theme/theme1.xml", content_type::THEME, theme_xml)?;
         pkg.relate(document, rel_type::THEME, theme);
-        if let Some((template, _)) = template {
-            dotx::add_numbering(&mut pkg, document, template)?;
+        match template {
+            Some((template, _)) => {
+                dotx::add_numbering(&mut pkg, document, template, &self.numbering)?;
+            }
+            None if !self.numbering.is_empty() => {
+                let id = pkg.add_part(
+                    "/word/numbering.xml",
+                    dotx::NUMBERING,
+                    self.numbering.to_xml(),
+                )?;
+                pkg.relate(document, dotx::NUMBERING_REL, id);
+            }
+            None => {}
         }
 
         let mut log = ProvenanceLog::new();
