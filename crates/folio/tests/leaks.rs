@@ -128,19 +128,23 @@ fn notes_that_repeat_hidden_words_are_shown_text() {
 }
 
 #[test]
-fn pdf_and_pptx_are_checked() {
+fn pdf_pptx_and_docx_are_checked() {
     let world = world(&format!(
         "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n#figure(class: \"answer\")[{ANSWER}.]\n"
     ));
     let variant = Name::new("exam").unwrap();
-    for target in [Target::Docx, Target::Live] {
+    let found = folio::check_leaks(&world, Target::Live, Some(&variant), None).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+    // The subject is in the presentation's document properties (#102),
+    // and in the Word document's (#114).
+    for (target, file) in [
+        (Target::Pptx, "PowerPoint file"),
+        (Target::Docx, "Word document"),
+    ] {
         let found = folio::check_leaks(&world, target, Some(&variant), None).unwrap();
-        assert!(found.is_empty(), "{target:?}");
+        assert_eq!(codes(&found), [LEAK_TEXT], "{target:?}: {found:?}");
+        assert!(found[0].message.contains(file), "{found:?}");
     }
-    // The subject is in the presentation's document properties (#102).
-    let found = folio::check_leaks(&world, Target::Pptx, Some(&variant), None).unwrap();
-    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
-    assert!(found[0].message.contains("PowerPoint file"), "{found:?}");
     let _ = LEAK;
 }
 
