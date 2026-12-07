@@ -146,7 +146,7 @@ fn later_parts_fall_back_with_a_warning() {
     );
     let (parts, _) = compile(&world);
     let document = part(&parts, "word/document.xml");
-    // The footnote is Word's (`tests/docx_notes.rs`, #110).
+    // The footnote is Word's (`tests/it/docx_notes.rs`, #110).
     assert!(document.contains("<w:footnoteReference"), "{document}");
     assert!(part(&parts, "word/footnotes.xml").contains("Its text."));
     // The cells, in order.

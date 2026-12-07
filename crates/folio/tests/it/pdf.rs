@@ -822,7 +822,7 @@ fn check_pdf(
         // A deck shows each slide per step, or once at its last step, with
         // what the step leaves out gone: the build's text is not what its
         // pages show, so only its PDF goes out, and the step-page tests
-        // check its text (`tests/step_pages.rs`, SPEC §10.4).
+        // check its text (`tests/it/step_pages.rs`, SPEC §10.4).
         let steps = folio::deck_pages(world, Target::Pdf, variant)
             .unwrap()
             .is_some_and(|pages| !pages.labels.is_empty());
@@ -932,7 +932,7 @@ fn a_title_that_is_not_shown_reads_as_one_that_is() {
     world
         .set_file(
             "a.png",
-            include_bytes!("../../../tests/corpus/figures/assets/wave.png").to_vec(),
+            include_bytes!("../../../../tests/corpus/figures/assets/wave.png").to_vec(),
         )
         .unwrap();
     let shown = build_variant(&world, Some(&Name::new("shown").unwrap())).0;
@@ -1184,7 +1184,7 @@ fn a_link_has_its_own_text() {
     world
         .set_file(
             "a.png",
-            include_bytes!("../../../tests/corpus/figures/assets/wave.png").to_vec(),
+            include_bytes!("../../../../tests/corpus/figures/assets/wave.png").to_vec(),
         )
         .unwrap();
     for (main, annotations, uris) in [

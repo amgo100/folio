@@ -1,6 +1,6 @@
 //! Incremental recompilation (SPEC §2.3), counted: which queries re-run
 //! after an edit, and which pages the page cache gives back. The
-//! differential test in `folio-testkit` (`tests/differential.rs`) checks
+//! differential test in `folio-testkit` (`tests/it/differential.rs`) checks
 //! that what is reused is right; this one checks that it is reused.
 
 use std::collections::BTreeMap;

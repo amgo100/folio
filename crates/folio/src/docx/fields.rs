@@ -48,6 +48,7 @@ use folio_ooxml::docx::{BuiltinStyle, Inline, ParagraphFormat, Run, RunFormat};
 use super::Cx;
 use super::body::{Draft, Item};
 use super::numbering::Start;
+use crate::leaks::bookmark_name;
 
 /// What starts the provisional instruction of a field to a bookmark,
 /// before [`finish`] knows what the bookmark holds.
@@ -57,9 +58,6 @@ const PROVISIONAL: &str = "\u{1}bookmark:";
 /// [`finish`] knows whether Word would collect its entries as Folio lists
 /// them.
 const CONTENTS: &str = "\u{1}contents:";
-
-/// The longest bookmark name Word keeps.
-const MAX_NAME: usize = 40;
 
 /// What the bookmarks and the fields that name them keep track of.
 #[derive(Debug, Default)]
@@ -198,24 +196,6 @@ impl State {
         self.pending.push(pending);
         format!("{PROVISIONAL}{}", self.pending.len() - 1)
     }
-}
-
-/// A label as a bookmark's name (SPEC §6.4): letters, digits and
-/// underscores, each other character an underscore, at most 40, starting
-/// with an underscore where the label does not start with a letter, which
-/// a Word bookmark's name must.
-fn bookmark_name(label: &str) -> String {
-    let mut name: String = label
-        .chars()
-        .map(|c| match c.is_alphanumeric() {
-            true => c,
-            false => '_',
-        })
-        .collect();
-    if !name.starts_with(char::is_alphabetic) {
-        name.insert(0, '_');
-    }
-    name.chars().take(MAX_NAME).collect()
 }
 
 /// A name no bookmark of the document has, without regard to case, as
@@ -1102,13 +1082,14 @@ fn matching_end(items: &[Item], begin: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::leaks::MAX_BOOKMARK_NAME;
 
     #[test]
     fn labels_name_bookmarks_as_the_leak_check_compares_them() {
         assert_eq!(bookmark_name("fig:parts"), "fig_parts");
         assert_eq!(bookmark_name("eq.v-2"), "eq_v_2");
         assert_eq!(bookmark_name("2nd"), "_2nd");
-        assert_eq!(bookmark_name(&"a".repeat(50)).len(), MAX_NAME);
+        assert_eq!(bookmark_name(&"a".repeat(50)).len(), MAX_BOOKMARK_NAME);
     }
 
     #[test]

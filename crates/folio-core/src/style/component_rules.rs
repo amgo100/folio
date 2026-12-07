@@ -1,7 +1,7 @@
 // The default stylesheets of the first-party components, compiled:
 // written by the test `component_rules` of `folio-core` (see `base.rs`),
-// not by hand. `FOLIO_BLESS=1 cargo test -p folio-core --test
-// component_rules` writes it again.
+// not by hand. `FOLIO_BLESS=1 cargo test -p folio-core --test it
+// component_rules::` writes it again.
 
 #![allow(clippy::all)]
 

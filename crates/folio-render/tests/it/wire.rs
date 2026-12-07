@@ -478,7 +478,7 @@ fn images_without_a_hash_decode() {
 /// `images_without_a_hash_decode` checks).
 #[test]
 fn an_image_carries_its_orientation() {
-    let photo = include_bytes!("../../../tests/corpus/figures/assets/photo-turned.jpg");
+    let photo = include_bytes!("../../../../tests/corpus/figures/assets/photo-turned.jpg");
     let mut list = with_image(b"");
     let Command::Image(item) = &mut list.items.last_mut().unwrap().command else {
         unreachable!()

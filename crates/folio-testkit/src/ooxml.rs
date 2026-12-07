@@ -13,7 +13,7 @@
 //! corpus build ([`corpus_outputs`]: the builds whose targets the
 //! manifests declare as `docx` or `pptx`, once `folio::compile` writes
 //! them) and the minimal packages of `folio-ooxml`'s own writers
-//! ([`samples`]). `tests/golden.rs` compares their normalised text with
+//! ([`samples`]). `tests/it/golden.rs` compares their normalised text with
 //! `tests/golden/ooxml/<name>.txt` and, when [`OUT`] names a directory,
 //! writes the packages there, where `tests/office/check.py` validates them
 //! with the Open XML SDK and opens them in LibreOffice.

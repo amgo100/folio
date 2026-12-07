@@ -13,7 +13,7 @@
 //! from the first at the top of a page and every fifth from the third at
 //! its foot. Their bodies are text until graphics land (M4). When graphics land, replace the stand-in in
 //! `Generator::figure` and re-tune [`CHARS_PER_PAGE`] so that the page
-//! count stays on target (`tests/refdoc.rs` checks it).
+//! count stays on target (`tests/it/refdoc.rs` checks it).
 //!
 //! Footnotes hang from sentences of the running text, spread over the
 //! pages as the other items are; one in ten is long enough that it may
@@ -76,7 +76,7 @@ impl Spec {
 /// About how many characters of running text, with the paragraph breaks
 /// and headings, fill one page of the generated document's page set-up,
 /// net of its figures, equations and tables. Tuned against the page count
-/// that `tests/refdoc.rs` checks.
+/// that `tests/it/refdoc.rs` checks.
 pub const CHARS_PER_PAGE: usize = 2785;
 
 /// The characters of running text that an item displaces from its page.

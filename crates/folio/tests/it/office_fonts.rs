@@ -627,3 +627,56 @@ fn restricted_fonts_of_footnotes_are_refused_only_where_written() {
             .any(|(family, _)| family == "XTIX Two Text")
     );
 }
+
+/// #1038: a deck's subsets and font list hold what its steps set: a
+/// family a `:step` rule gives text on its step, and the bold face an
+/// alert's `bold` emphasis sets text and a quantity in.
+#[test]
+fn pptx_embeds_the_fonts_its_steps_set() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n\n\
+                    [output]\nembed-fonts = true\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"STIX Two Text\"; }\n\
+             emph:step(2) { font: \"Source Code Pro\"; font-style: normal; }\n\
+             alert { emphasis-effect: bold; }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#slide[\n  A _Key_ word.\n\n  #alert(\"2\")[Quiet.]\n\n  \
+             #alert(\"2\")[#qty(3, \"kg\")]\n]\n",
+        )
+        .unwrap();
+    let (pptx, messages) = compile(&world, Target::Pptx);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = text(&pptx, "ppt/slides/slide2.xml");
+    assert!(
+        slide.contains("Source Code Pro") && slide.contains("b=\"1\""),
+        "{slide}"
+    );
+    let faces = embedded_faces(&pptx, Target::Pptx);
+    let names: Vec<_> = faces.iter().map(|f| &f.info().postscript_name).collect();
+    assert!(
+        faces
+            .iter()
+            .any(|f| f.info().family == "Source Code Pro" && f.has_char('K')),
+        "{names:?}"
+    );
+    assert!(
+        faces.iter().any(|f| f.info().family == "STIX Two Text"
+            && f.info().variant.weight == 700
+            && "Qkg".chars().all(|c| f.has_char(c))),
+        "{names:?}"
+    );
+    assert!(
+        reported(&world, Target::Pptx).contains(&("Source Code Pro".to_owned(), true)),
+        "{:?}",
+        reported(&world, Target::Pptx)
+    );
+}
