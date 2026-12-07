@@ -1,0 +1,290 @@
+//! Hidden content, answer space and the baseline grid in DOCX builds
+//! (SPEC §6.3, §7.3, §11.2): ruled lines as paragraphs of their height,
+//! each with its rule, kept together unless `rule-breakable`; answer
+//! space as a framed paragraph as tall as Folio's layout makes it; hidden
+//! content as empty space of its measured height; a placeholder as its
+//! text; and a master's baseline grid carried by exact line spacing and
+//! padding to whole grid lines.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.paper]\ntargets = [\"docx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!(
+                "page {{ page-size: A4; margin-inner: 25mm; margin-outer: 25mm; }}\n\
+                 doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n\
+                 figure {{ placement: here; }}\n{styles}"
+            ),
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// The document part of the compiled file, and the build's diagnostics.
+fn compile(world: &World) -> (String, Vec<String>) {
+    let variant = Name::new("paper").unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut file = archive.by_name("word/document.xml").unwrap();
+    let mut text = String::new();
+    file.read_to_string(&mut text).unwrap();
+    (text, messages)
+}
+
+/// The body's paragraphs, each its XML.
+fn paragraphs(document: &str) -> Vec<&str> {
+    document
+        .split("<w:p>")
+        .skip(1)
+        .map(|rest| &rest[..rest.find("</w:p>").unwrap_or(rest.len())])
+        .collect()
+}
+
+/// A numeric attribute of the first element named `element` in `xml`.
+fn attr(xml: &str, element: &str, name: &str) -> Option<u32> {
+    let start = xml.find(&format!("<{element} "))?;
+    let tag = &xml[start..start + xml[start..].find('>')?];
+    let at = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+    tag[at..at + tag[at..].find('"')?].parse().ok()
+}
+
+/// The paragraphs with exact lines and no text, as ruled lines and kept
+/// space are.
+fn exact_empty<'a>(paragraphs: &[&'a str]) -> Vec<&'a str> {
+    paragraphs
+        .iter()
+        .copied()
+        .filter(|p| {
+            p.contains(r#"w:lineRule="exact""#)
+                && !p.contains("<w:t>")
+                && !p.contains("<w:t ")
+                && !p.contains("<m:oMath")
+        })
+        .collect()
+}
+
+#[test]
+fn ruled_lines_each_have_their_rule_and_stay_together() {
+    let world = world(
+        "figure.space { display: answer-space; rule-lines: 3; rule-spacing: 10mm; }\n\
+         figure.loose { rule-lines: 2; rule-breakable: true; }",
+        "Find the speed.\n\n\
+         #figure(class: \"space\")[It is 4 m/s.]\n\n\
+         Sketch the graph.\n\n\
+         #figure(class: \"loose\")[]\n",
+    );
+    let (document, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(!document.contains("It is 4"), "{document}");
+    let lines = exact_empty(&paragraphs(&document));
+    assert_eq!(lines.len(), 5, "{document}");
+    for line in &lines {
+        // Word draws the borders of paragraphs that have the same ones
+        // once around them all: the rule between them says each.
+        assert!(line.contains("<w:bottom "), "{line}");
+        assert!(line.contains("<w:between "), "{line}");
+    }
+    // 10 mm is 567 twentieths of a point.
+    for line in &lines[..3] {
+        assert_eq!(attr(line, "w:spacing", "w:line"), Some(567), "{line}");
+    }
+    // Kept together: each with the next but the last.
+    assert!(lines[0].contains("<w:keepNext/>"));
+    assert!(lines[1].contains("<w:keepNext/>"));
+    assert!(!lines[2].contains("<w:keepNext/>"));
+    // A sized block's lines may break with `rule-breakable`.
+    assert!(!lines[3].contains("<w:keepNext/>"), "{}", lines[3]);
+    // 8 mm by default.
+    assert_eq!(attr(lines[4], "w:spacing", "w:line"), Some(454));
+}
+
+#[test]
+fn answer_space_is_a_framed_space_as_tall_as_layout_makes_it() {
+    let world = world(
+        "figure.box { display: answer-space; answer-height: 25mm; \
+         border: 0.5pt solid #808080; padding: 4pt; }",
+        "Sketch the graph.\n\n#figure(class: \"box\")[A straight line.]\n",
+    );
+    let (document, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(!document.contains("straight"), "{document}");
+    let spaces = exact_empty(&paragraphs(&document));
+    assert_eq!(spaces.len(), 1, "{document}");
+    let space = spaces[0];
+    // 25 mm is 1,417 twentieths of a point.
+    assert_eq!(attr(space, "w:spacing", "w:line"), Some(1417), "{space}");
+    for side in ["w:top", "w:left", "w:bottom", "w:right"] {
+        let tag = format!("<{side} w:val=\"single\"");
+        assert!(space.contains(&tag), "{side}: {space}");
+    }
+    assert_eq!(attr(space, "w:top", "w:space"), Some(4));
+    assert!(space.contains(r#"w:color="808080""#), "{space}");
+    // Kept on one page.
+    assert!(space.contains("<w:keepLines/>"), "{space}");
+}
+
+#[test]
+fn hidden_content_is_empty_space_and_placeholders_their_text() {
+    let world = world(
+        "figure.hint { display: hidden; }\n\
+         emph.note { display: placeholder(\"(See the mark scheme.)\"); }",
+        "Before.\n\n\
+         #figure(class: \"hint\")[Start from the equation of motion, with the \
+         acceleration of free fall downwards.]\n\n\
+         After. #emph(class: \"note\")[Use energy.]\n",
+    );
+    let (document, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(!document.contains("equation of motion"), "{document}");
+    assert!(!document.contains("Use energy"), "{document}");
+    assert!(document.contains("(See the mark scheme.)"), "{document}");
+    let spaces = exact_empty(&paragraphs(&document));
+    assert_eq!(spaces.len(), 1, "{document}");
+    // As tall as the content's lines, and nothing drawn.
+    let height = attr(spaces[0], "w:spacing", "w:line").unwrap();
+    assert!((200..=900).contains(&height), "{height}");
+    assert!(!spaces[0].contains("<w:pBdr>"), "{}", spaces[0]);
+    assert!(!spaces[0].contains("<w:keepLines/>"), "{}", spaces[0]);
+}
+
+#[test]
+fn an_empty_block_with_a_minimum_height_is_a_framed_box() {
+    let world = world(
+        "figure.working { min-height: 30mm; border: 0.5pt solid; padding: 4pt; }",
+        "Sketch the graph in the box.\n\n#figure(class: \"working\")[]\n",
+    );
+    let (document, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let boxes = exact_empty(&paragraphs(&document));
+    assert_eq!(boxes.len(), 1, "{document}");
+    // 30 mm is 1,701 twentieths of a point.
+    assert_eq!(attr(boxes[0], "w:spacing", "w:line"), Some(1701));
+    assert!(boxes[0].contains("<w:pBdr>"), "{}", boxes[0]);
+}
+
+#[test]
+fn tables_side_by_side_are_parted_by_a_paragraph_one_point_high() {
+    let world = world(
+        "",
+        "#grid(column-tracks: (1fr, 1fr))[\n| a | b |\n]\n\
+         #grid(column-tracks: (1fr, 1fr))[\n| c | d |\n]\n",
+    );
+    let (document, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let between = &document[document.find("</w:tbl>").unwrap()..document.rfind("<w:tbl>").unwrap()];
+    assert_eq!(attr(between, "w:spacing", "w:line"), Some(20), "{between}");
+}
+
+#[test]
+fn the_baseline_grid_is_carried_by_exact_lines_and_padding() {
+    let world = world(
+        "page { baseline-grid: 14pt; }\n\
+         doc { font-size: 10pt; leading: 3pt; }\n\
+         heading { font-size: 13pt; space-before: 0pt; space-after: 4pt; }\n\
+         heading.above { grid-snap-align: above; }\n\
+         paragraph { space-before: 5pt; space-after: 0pt; }\n\
+         figure.space { rule-lines: 2; rule-spacing: 8mm; space-before: 0pt; space-after: 0pt; }",
+        "= A heading\n\n\
+         Every line of this paragraph stands on the grid of the page, one grid \
+         line below the line before it, whatever its leading.\n\n\
+         #figure(class: \"space\")[]\n\n\
+         The next paragraph.\n\n\
+         $ x = (a + b) / 2 $\n\n\
+         #heading(class: \"above\")[Another heading]\n\n\
+         The last paragraph.\n",
+    );
+    let (document, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The section records the grid's pitch, without Word's snapping.
+    assert!(
+        document.contains(r#"<w:docGrid w:linePitch="280"/>"#),
+        "{document}"
+    );
+    let all = paragraphs(&document);
+    let find = |text: &str| *all.iter().find(|p| p.contains(text)).unwrap();
+    let step = 280;
+    // Body lines are one grid line each, and a paragraph's first line
+    // starts on the grid: its 5pt before grows to a whole grid line.
+    for text in ["Every line", "The next", "The last"] {
+        let p = find(text);
+        assert_eq!(attr(p, "w:spacing", "w:line"), Some(step), "{p}");
+    }
+    // Word sets the larger of two spaces that meet: the ruled lines'
+    // padded space after, a whole number of grid lines with them, or
+    // the paragraph's own space before, grown to one.
+    let next = find("The next");
+    let before = attr(next, "w:spacing", "w:before").unwrap_or(0);
+    assert!(before == 0 || before.is_multiple_of(step), "{next}");
+    // A heading snaps as a block: its line and the space after it are
+    // whole grid lines together, the excess below it.
+    let heading = find("A heading");
+    let line = attr(heading, "w:spacing", "w:line").unwrap();
+    let after = attr(heading, "w:spacing", "w:after").unwrap();
+    assert_ne!(line % step, 0, "{heading}");
+    assert_eq!((line + after) % step, 0, "{heading}");
+    // With `grid-snap-align: above`, the excess stands before it.
+    let above = find("Another heading");
+    let line = attr(above, "w:spacing", "w:line").unwrap();
+    let before = attr(above, "w:spacing", "w:before").unwrap_or(0);
+    let after = attr(above, "w:spacing", "w:after").unwrap_or(0);
+    assert_eq!((before + line) % step, 0, "{above}");
+    assert_eq!(after % step, 0, "{above}");
+    // A display formula in Office Math has a line of whole grid lines
+    // that holds its box.
+    let display = *all.iter().find(|p| p.contains("<m:oMath")).unwrap();
+    let line = attr(display, "w:spacing", "w:line").unwrap();
+    assert_eq!(line % step, 0, "{display}");
+    // A built-up fraction at 10pt is taller than one 14pt line.
+    assert!(line >= 2 * step, "{display}");
+    // Ruled lines 8 mm apart are padded to whole grid lines as a block:
+    // the last line's space after takes the excess.
+    let rules = exact_empty(&all);
+    assert_eq!(rules.len(), 2, "{document}");
+    let after = attr(rules[1], "w:spacing", "w:after").unwrap_or(0);
+    assert_eq!((2 * 454 + after) % step, 0, "{}", rules[1]);
+}
+
+#[test]
+fn without_a_grid_nothing_is_padded() {
+    let world = world(
+        "heading { space-after: 4pt; }",
+        "= A heading\n\nA paragraph.\n",
+    );
+    let (document, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(!document.contains("<w:docGrid"), "{document}");
+    assert!(!document.contains(r#"w:lineRule="exact""#), "{document}");
+}
+
+#[test]
+fn answer_breakable_lets_an_answer_s_ruled_lines_break() {
+    // As layout lets them (SPEC §6.3): an answer space's lines break with
+    // `answer-breakable` as with `rule-breakable`.
+    let world = world(
+        "figure.space { display: answer-space; rule-lines: 3; answer-breakable: true; }",
+        "Find the speed.\n\n#figure(class: \"space\")[It is 4 m/s.]\n",
+    );
+    let (document, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let lines = exact_empty(&paragraphs(&document));
+    assert_eq!(lines.len(), 3, "{document}");
+    assert!(
+        lines.iter().all(|l| !l.contains("<w:keepNext/>")),
+        "{document}"
+    );
+}

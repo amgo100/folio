@@ -28,9 +28,7 @@ use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
     CellBorders, CellFormat, Line, LineStyle, Margins, TableBorders, TableStyle,
 };
-use folio_ooxml::docx::{
-    Block, BuiltinStyle, Cell, Paragraph, ParagraphStyle, Row, RowMerge, Table,
-};
+use folio_ooxml::docx::{Block, BuiltinStyle, Cell, ParagraphStyle, Row, RowMerge, Table};
 use folio_ooxml::report::DirectReason;
 use folio_ooxml::theme::Rgb;
 
@@ -47,6 +45,14 @@ pub(super) struct Tables {
     /// The grids as the last layout pass lays them out, by instance,
     /// read when the first grid is met.
     grids: Option<HashMap<Location, GridLayout>>,
+}
+
+impl Tables {
+    /// The index of the draft after the last cell's of table `k`, by its
+    /// index in the drafts.
+    pub(super) fn end(&self, k: usize) -> Option<usize> {
+        self.drafts.get(k)?.as_ref().map(|t| t.end)
+    }
 }
 
 /// A table before its cells' blocks are made: each cell names the drafts
@@ -705,14 +711,15 @@ fn blocks(
         };
         // The paragraph that starts a page before the table, if any,
         // which also parts it from a table before it; else an empty one
-        // that does.
+        // that does, as low as Word sets one, so that it adds no line
+        // Folio's layout does not have.
         // Only in the body: Word ignores a page break in a cell.
         let breaks = made[i]
             .take()
             .filter(|_| placed.table.is_none())
             .unwrap_or_default();
         if breaks.is_empty() && matches!(out.last(), Some(Block::Table(_))) {
-            out.push(Block::Paragraph(Paragraph::default()));
+            out.push(Block::Paragraph(super::body::low(false)));
         }
         let first = placed.table.unwrap_or(out.len());
         out.extend(breaks);
