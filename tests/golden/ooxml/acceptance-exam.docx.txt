@@ -12,6 +12,7 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml" PartName="/word/numbering.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml" PartName="/word/footnotes.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -114,27 +115,9 @@
       </w:r>
       <w:r>
         <w:rPr>
-          <w:sz w:val="15"/>
-          <w:szCs w:val="15"/>
-          <w:vertAlign w:val="superscript"/>
+          <w:rStyle w:val="FootnoteReference"/>
         </w:rPr>
-        <w:t xml:space="preserve">1</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="FootnoteText"/>
-      </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:sz w:val="15"/>
-          <w:szCs w:val="15"/>
-          <w:vertAlign w:val="superscript"/>
-        </w:rPr>
-        <w:t xml:space="preserve">1 </w:t>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">A calculator that can store text or formulae may not be used.</w:t>
+        <w:footnoteReference w:id="1"/>
       </w:r>
     </w:p>
     <w:p>
@@ -203,11 +186,9 @@
             </w:r>
             <w:r>
               <w:rPr>
-                <w:sz w:val="15"/>
-                <w:szCs w:val="15"/>
-                <w:vertAlign w:val="superscript"/>
+                <w:rStyle w:val="FootnoteReference"/>
               </w:rPr>
-              <w:t xml:space="preserve">2</w:t>
+              <w:footnoteReference w:id="2"/>
             </w:r>
             <w:r>
               <w:t xml:space="preserve"> at </w:t>
@@ -229,22 +210,6 @@
             </w:r>
             <w:r>
               <w:t xml:space="preserve">.</w:t>
-            </w:r>
-          </w:p>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="FootnoteText"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:sz w:val="15"/>
-                <w:szCs w:val="15"/>
-                <w:vertAlign w:val="superscript"/>
-              </w:rPr>
-              <w:t xml:space="preserve">2 </w:t>
-            </w:r>
-            <w:r>
-              <w:t xml:space="preserve">Her acceleration is the same in size and direction throughout.</w:t>
             </w:r>
           </w:p>
           <w:tbl>
@@ -290,32 +255,14 @@
                   </w:r>
                   <w:r>
                     <w:rPr>
-                      <w:sz w:val="15"/>
-                      <w:szCs w:val="15"/>
-                      <w:vertAlign w:val="superscript"/>
+                      <w:rStyle w:val="FootnoteReference"/>
                     </w:rPr>
-                    <w:t xml:space="preserve">3</w:t>
+                    <w:footnoteReference w:id="3"/>
                   </w:r>
                   <w:r>
                     <w:t xml:space="preserve"> </w:t>
                     <w:tab/>
                     <w:t xml:space="preserve">[2]</w:t>
-                  </w:r>
-                </w:p>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="FootnoteText"/>
-                  </w:pPr>
-                  <w:r>
-                    <w:rPr>
-                      <w:sz w:val="15"/>
-                      <w:szCs w:val="15"/>
-                      <w:vertAlign w:val="superscript"/>
-                    </w:rPr>
-                    <w:t xml:space="preserve">3 </w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve">Give your answer to two significant figures.</w:t>
                   </w:r>
                 </w:p>
                 <w:p>
@@ -3996,27 +3943,9 @@
       </w:r>
       <w:r>
         <w:rPr>
-          <w:sz w:val="15"/>
-          <w:szCs w:val="15"/>
-          <w:vertAlign w:val="superscript"/>
+          <w:rStyle w:val="FootnoteReference"/>
         </w:rPr>
-        <w:t xml:space="preserve">4</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="FootnoteText"/>
-      </w:pPr>
-      <w:r>
-        <w:rPr>
-          <w:sz w:val="15"/>
-          <w:szCs w:val="15"/>
-          <w:vertAlign w:val="superscript"/>
-        </w:rPr>
-        <w:t xml:space="preserve">4 </w:t>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">Values are given to three significant figures, which is enough for every question in this paper.</w:t>
+        <w:footnoteReference w:id="4"/>
       </w:r>
     </w:p>
     <w:p>
@@ -4954,6 +4883,7 @@
   <Relationship Id="rId5" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId6" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId7" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="footnotes.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -5168,6 +5098,14 @@
       <w:szCs w:val="26"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="FootnoteReference" w:type="character">
+    <w:name w:val="footnote reference"/>
+    <w:basedOn w:val="DefaultParagraphFont"/>
+    <w:qFormat/>
+    <w:rPr>
+      <w:vertAlign w:val="superscript"/>
+    </w:rPr>
+  </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">
     <w:name w:val="Folio Table"/>
     <w:uiPriority w:val="59"/>
@@ -5282,6 +5220,10 @@
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:footnotePr>
+    <w:footnote w:id="-1"/>
+    <w:footnote w:id="0"/>
+  </w:footnotePr>
   <w:compat>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>
@@ -5449,3 +5391,103 @@
 27056 bytes, sha256 7717b423c457cdb118923150f12e35462cdcf7533eb9487b97d4630e9605a232
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 7221 bytes, sha256 2ecafa6c543c7ac6ee31ed86dd450834d9dcc5581cd9407a362c4e322c9ddd39
+== word/footnotes.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:footnotes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:footnote w:id="-1" w:type="separator">
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+      </w:pPr>
+      <w:r>
+        <w:separator/>
+      </w:r>
+    </w:p>
+  </w:footnote>
+  <w:footnote w:id="0" w:type="continuationSeparator">
+    <w:p>
+      <w:pPr>
+        <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+      </w:pPr>
+      <w:r>
+        <w:continuationSeparator/>
+      </w:r>
+    </w:p>
+  </w:footnote>
+  <w:footnote w:id="1">
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rStyle w:val="FootnoteReference"/>
+        </w:rPr>
+        <w:footnoteRef/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">A calculator that can store text or formulae may not be used.</w:t>
+      </w:r>
+    </w:p>
+  </w:footnote>
+  <w:footnote w:id="2">
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rStyle w:val="FootnoteReference"/>
+        </w:rPr>
+        <w:footnoteRef/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Her acceleration is the same in size and direction throughout.</w:t>
+      </w:r>
+    </w:p>
+  </w:footnote>
+  <w:footnote w:id="3">
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rStyle w:val="FootnoteReference"/>
+        </w:rPr>
+        <w:footnoteRef/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Give your answer to two significant figures.</w:t>
+      </w:r>
+    </w:p>
+  </w:footnote>
+  <w:footnote w:id="4">
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="FootnoteText"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:rStyle w:val="FootnoteReference"/>
+        </w:rPr>
+        <w:footnoteRef/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Values are given to three significant figures, which is enough for every question in this paper.</w:t>
+      </w:r>
+    </w:p>
+  </w:footnote>
+</w:footnotes>

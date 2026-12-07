@@ -236,8 +236,6 @@
                             </w:r>
                             <w:r>
                               <w:rPr>
-                                <w:sz w:val="13"/>
-                                <w:szCs w:val="13"/>
                                 <w:vertAlign w:val="superscript"/>
                               </w:rPr>
                               <w:t xml:space="preserve">1</w:t>
@@ -249,11 +247,12 @@
                             </w:pPr>
                             <w:r>
                               <w:rPr>
-                                <w:sz w:val="13"/>
-                                <w:szCs w:val="13"/>
-                                <w:vertAlign w:val="superscript"/>
+                                <w:rStyle w:val="FootnoteReference"/>
                               </w:rPr>
-                              <w:t xml:space="preserve">1 </w:t>
+                              <w:t xml:space="preserve">1</w:t>
+                            </w:r>
+                            <w:r>
+                              <w:t xml:space="preserve"> </w:t>
                             </w:r>
                             <w:r>
                               <w:t xml:space="preserve">A footnote in a float goes with it to the page it is placed on.</w:t>

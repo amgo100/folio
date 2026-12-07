@@ -1220,6 +1220,16 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Paint,
     );
+    // SPEC §11.2, D-110-1: what a note (a footnote, sidenote or margin
+    // figure) becomes in Word: a text box in the margin beside its
+    // anchor, or a Word footnote. The base stylesheet makes footnotes
+    // footnotes; classes let a document have both.
+    prop(
+        "docx-note",
+        kw(&["text-box", "footnote"]),
+        Value::Keyword(n("text-box")),
+        Paint,
+    );
 
     // Math (SPEC §8.1): inherited, like text properties, so that a
     // section or the whole document can set them.
