@@ -7,19 +7,24 @@
 #
 # Usage, on Windows with Word and PowerPoint (Microsoft 365) installed:
 #   python tests/office/check.py --out <packages>      # on any machine
-#   powershell -File tests/office/probe-outputs.ps1 -In <packages> -Out <directory> [-SkipVideo]
+#   powershell -File tests/office/probe-outputs.ps1 -In <packages> -Out <directory> [-SkipVideo] [-SkipRestyle]
 # then send back <directory>\outputs.json, and the PDFs, PNGs and videos of
 # any file it lists under "failures".
 #
 # A file that needs a repair fails to open: with alerts off and
 # OpenAndRepair off, Word and PowerPoint raise an error instead of the
-# "found unreadable content" prompt. Exits with 1 if any file fails.
+# "found unreadable content" prompt. Each DOCX also goes through the restyle
+# check of probe-restyle.ps1 (every main style changed in turn restyles its
+# instances and nothing else), recorded under `restyle`, unless -SkipRestyle
+# is given. Exits with 1 if any file fails.
 param(
   [Parameter(Mandatory)][string]$In,
   [Parameter(Mandatory)][string]$Out,
-  [switch]$SkipVideo
+  [switch]$SkipVideo,
+  [switch]$SkipRestyle
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "probe-restyle.ps1")
 $In = (Resolve-Path $In).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
@@ -75,6 +80,13 @@ if ($docs.Count -gt 0) {
     $doc.Close(0)
     if (($info.read | ConvertTo-Json -Depth 4) -ne ($info.roundtrip | ConvertTo-Json -Depth 4)) {
       Fail $f.Name "Word reads it differently after a save"
+    }
+    if (-not $SkipRestyle) {
+      try { $info.restyle = Test-Restyle $word $f.FullName } catch {
+        $info.restyle = [ordered]@{ error = "$($_.Exception.Message)"; failures = @() }
+        Fail $f.Name "the restyle check stopped: $($info.restyle.error)"
+      }
+      foreach ($x in $info.restyle.failures) { Fail $f.Name "restyle: $x" }
     }
     $results.files[$f.Name] = $info
     if ($results.failures.Count -eq $before) { "ok   $($f.Name)" }
