@@ -41,13 +41,41 @@ const MAX_LEVEL: usize = 8;
 const PROVISIONAL: char = '\u{1}';
 
 /// Whether a block is a list item's own block, which nests what it holds
-/// a level deeper.
-pub(super) fn is_item(block: &TextBlock) -> bool {
-    block.element.namespace.is_none()
-        && matches!(
+/// a level deeper: a list's item, or the element of a component that maps
+/// it to DOCX itself (an exam's part in Word) whose marker starts its
+/// first paragraph, which [`start`] makes an item of a list.
+pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
+    match &block.element.namespace {
+        None => matches!(
             block.element.name.as_str(),
             "list-item" | "enum-item" | "terms-item"
-        )
+        ),
+        Some(_) => {
+            if block.part.is_some() || !cx.fallbacks.contains_key(&block.location) {
+                return false;
+            }
+            let Some(marker) = folio_core::pipeline::resolution(cx.db, cx.build)
+                .and_then(|r| r.marker(block.location))
+                .filter(|m| m.part.is_none())
+            else {
+                return false;
+            };
+            // Its first paragraph, in a block of its own or not.
+            let mut children = &block.children;
+            loop {
+                match children.first() {
+                    Some(folio_core::text::TextFlow::Paragraph(index)) => {
+                        break cx.collected.paragraphs[*index]
+                            .paragraph
+                            .text
+                            .starts_with(marker.text.as_str());
+                    }
+                    Some(folio_core::text::TextFlow::Block(inner)) => children = &inner.children,
+                    None => break false,
+                }
+            }
+        }
+    }
 }
 
 /// The indent of the paragraphs of a list item `depth` levels deep, at

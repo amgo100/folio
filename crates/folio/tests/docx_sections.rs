@@ -386,11 +386,12 @@ fn a_named_masters_trailers_stand_at_its_own_margin() {
     );
     let (parts, _) = compile(&world);
     let document = part(&parts, "word/document.xml");
-    // The question and its part are tables (their templates place a
-    // `grid`, SPEC §5.3), so the part's marks stand at the end of its
-    // cell, whose columns layout sizes in the landscape master's body.
+    // The question is a table (its template places a `grid`, SPEC §5.3)
+    // and its part a numbered paragraph in its body's cell (SPEC §13.1),
+    // so the part's marks stand at the end of that cell, whose columns
+    // layout sizes in the landscape master's body.
     assert!(
-        document.contains(r#"<w:tab w:val="right" w:pos="8674"/>"#),
+        document.contains(r#"<w:tab w:val="right" w:pos="9184"/>"#),
         "{document}"
     );
 }

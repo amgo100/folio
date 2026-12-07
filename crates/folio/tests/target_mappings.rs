@@ -152,10 +152,9 @@ fn mapped_targets_and_laid_out_targets_do_not_fall_back() {
     assert_eq!(mapping_warnings(&world, Target::Pdf), Vec::<String>::new());
 }
 
-/// The exam component maps nothing to Office yet, and builds for PPTX with
-/// its elements exported as their templates or their text: its aggregate
-/// as its value's text, and answers that the paper shows as answer space
-/// as that space, with no fallback.
+/// The exam component maps its elements to PowerPoint and Word itself
+/// (SPEC §13.1): its aggregate as its value's text, and answers that the
+/// paper shows as answer space as that space, with no fallback.
 #[test]
 fn the_exam_component_maps_itself_on_pptx() {
     let manifest = MANIFEST.replace("widgets = { version = \"0.0.0\" }", "");
@@ -171,12 +170,10 @@ fn the_exam_component_maps_itself_on_pptx() {
     let warnings = mapping_warnings(&world, Target::Pptx);
     let exam: Vec<_> = warnings.iter().filter(|w| w.contains("`exam.")).collect();
     assert_eq!(exam, Vec::<&String>::new(), "{warnings:?}");
-    // Word: none of its own yet, so a question exports as its template does.
+    // Word: its own too, through its `@target docx` rules.
     let warnings = mapping_warnings(&world, Target::Docx);
-    assert!(
-        warnings.iter().any(|w| w.contains("`exam.question`")),
-        "{warnings:?}"
-    );
+    let exam: Vec<_> = warnings.iter().filter(|w| w.contains("`exam.")).collect();
+    assert_eq!(exam, Vec::<&String>::new(), "{warnings:?}");
 }
 
 /// A project's own elements have no mapping of their own, and fall back
@@ -222,13 +219,13 @@ fn generated_drawings_map_as_drawings() {
     assert!(slide.contains("<p:pic>"), "{slide}");
     assert!(slide.contains("descr=\"A parabola.\""), "{slide}");
 
-    // The exam component maps nothing to Word: its aggregate inside the
-    // plot still falls back there, with its warning.
+    // The exam's aggregate inside the plot takes its own chain, which on
+    // Word is the exam's own mapping (SPEC §13.1): nothing falls back.
     let inside = plot.replace("\n]\n", "\n  #exam.total-marks()\n]\n");
     world.set_source("main.fol", &inside).unwrap();
     let warnings = mapping_warnings(&world, Target::Docx);
     assert!(
-        warnings.iter().any(|w| w.contains("`exam.total-marks`")),
+        !warnings.iter().any(|w| w.contains("`exam.")),
         "{warnings:?}"
     );
     assert!(
