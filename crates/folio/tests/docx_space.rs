@@ -249,7 +249,8 @@ fn the_baseline_grid_is_carried_by_exact_lines_and_padding() {
     let display = *all.iter().find(|p| p.contains("<m:oMath")).unwrap();
     let line = attr(display, "w:spacing", "w:line").unwrap();
     assert_eq!(line % step, 0, "{display}");
-    assert!(line >= step, "{display}");
+    // A built-up fraction at 10pt is taller than one 14pt line.
+    assert!(line >= 2 * step, "{display}");
     // Ruled lines 8 mm apart are padded to whole grid lines as a block:
     // the last line's space after takes the excess.
     let rules = exact_empty(&all);

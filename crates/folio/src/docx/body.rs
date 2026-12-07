@@ -1369,6 +1369,9 @@ pub(super) fn finish(
             ..Paragraph::new(style)
         };
         let mut empty_space = false;
+        // For a space split into pieces, the space before and page break
+        // its draft says, which its first piece takes.
+        let mut split = None;
         let only_space = draft.items.len() == 1;
         for item in draft.items {
             match item {
@@ -1449,6 +1452,12 @@ pub(super) fn finish(
                         empty_space = true;
                         continue;
                     }
+                    if left > MAX_LINE {
+                        split = Some((
+                            paragraph.format.space_before,
+                            paragraph.format.page_break_before,
+                        ));
+                    }
                     while left > MAX_LINE {
                         // A line of the space alone: what the paragraph
                         // holds besides is on its last line.
@@ -1472,8 +1481,16 @@ pub(super) fn finish(
         if empty_space && only_space {
             carried |= made.starts_page(&draft_style);
         } else if mark.is_none() {
-            if std::mem::take(&mut carried) {
-                paragraph.format.page_break_before = Some(true);
+            // The page break carried to it; a split space's on its first
+            // piece, with the space before its draft says.
+            let carried = std::mem::take(&mut carried);
+            let mut first = paragraph.clone();
+            if let Some((before, page)) = split {
+                first.format.space_before = before;
+                first.format.page_break_before = page;
+            }
+            if carried {
+                first.format.page_break_before = Some(true);
             }
             // Reported with the paragraph's text ([`Cx::paragraph`]), or as
             // the ruled lines and kept space it is.
@@ -1481,10 +1498,18 @@ pub(super) fn finish(
                 padder.pad(
                     &grid,
                     index,
-                    &mut paragraph,
+                    &mut first,
                     made.own_paragraph(&draft_style),
                     space_height,
                 );
+            }
+            match (split, body.first_mut()) {
+                (Some(_), Some(Block::Paragraph(piece))) => {
+                    piece.format.space_before = first.format.space_before;
+                    piece.format.page_break_before = first.format.page_break_before;
+                    paragraph.format.space_after = first.format.space_after;
+                }
+                _ => paragraph = first,
             }
             body.push(Block::Paragraph(paragraph));
         }

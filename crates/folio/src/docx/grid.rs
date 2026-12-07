@@ -292,9 +292,19 @@ impl Padder {
         let snap = match grid.snaps.get(&index) {
             // A display formula's paragraph: its line exactly as tall as
             // whole grid lines that hold its share of the formula's box.
+            // One of several lines, whose own heights layout does not
+            // give, or one without a box, is Word's to set: taken to end on
+            // the grid.
+            Some(snap) if snap.display.is_some_and(|(_, n)| n > 1 || extra == 0) => {
+                *self = Self {
+                    bottom: 0,
+                    after,
+                    last: Some(index),
+                };
+                return false;
+            }
             Some(snap) if snap.display.is_some() => {
-                let height = extra;
-                let line = whole_lines(height, step);
+                let line = whole_lines(extra, step);
                 paragraph.format.line_exact = Some(line);
                 changed = true;
                 Snap::new(snap.kind, line)
