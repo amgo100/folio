@@ -83,7 +83,7 @@ and `neon`, hayro-jpeg2000's `simd`; the patched `hayro-interpret` and
 `hayro-syntax` manifests no longer ask for them), and moxcms computes
 pxfm's functions with `libm`. `crates/folio-pdf/tests/data/colour.pdf`,
 written by `colour.py` beside it, runs every 8-bit level through these
-paths, and `cargo test -p folio-pdf --test colour` compares a digest of
+paths, and `cargo test -p folio-pdf --test it colour::` compares a digest of
 its conversion with the one recorded on x86-64. It passes unchanged under
 QEMU on aarch64 and on x86-64 CPUs without AVX2 (`Nehalem`) or SSE 4.1
 (`qemu64`); before the patch, each of the three gave its own digest.
@@ -123,11 +123,11 @@ changes, and every changed file carries a comment that starts with
 
 `crates.txt` lists them with the SHA-256 of each release's `.crate` file,
 the checksum `Cargo.lock` recorded for it before the patch.
-`cargo test -p folio-pdf --test third_party` fails when a copy calls one of
+`cargo test -p folio-pdf --test it third_party::` fails when a copy calls one of
 the float functions `clippy.toml` disallows outside comments and tests,
 when either workspace stops using a copy, and when an arrowhead's rotation
 or a calculator function's colour in `spectrum.pdf` is not the one `libm`
-gives; `cargo test -p folio-pdf --test colour` fails when moxcms or
+gives; `cargo test -p folio-pdf --test it colour::` fails when moxcms or
 hayro-jpeg2000 converts `colour.pdf` otherwise than recorded.
 
 `polycool`, which kurbo uses to find polynomial roots, is not patched: its
@@ -163,25 +163,25 @@ scripts/patch-third-party.sh           # rebuild every copy from crates.io
    look for new calls of the disallowed functions.
 3. Run `scripts/patch-third-party.sh --diff <crate>` to write the patch
    again, update the crate's `FOLIO.md` and the table above, and run
-   `cargo test -p folio-pdf --test third_party` and `scripts/check.sh`.
+   `cargo test -p folio-pdf --test it third_party::` and `scripts/check.sh`.
 4. Rebuild the corpus on aarch64 as `tests/README.md` describes, to check
    that the digests still match x86-64, and run
-   `cargo test -p folio-pdf --test colour` there and on x86-64 without
+   `cargo test -p folio-pdf --test it colour::` there and on x86-64 without
    AVX2 (below).
 
 ### Checking on other CPUs
 
-`cargo test -p folio-pdf --test colour` must pass unchanged on aarch64 and
+`cargo test -p folio-pdf --test it colour::` must pass unchanged on aarch64 and
 on x86-64 CPUs without AVX2. On x86-64 Linux, QEMU's user-mode emulation
 runs it on both (the packages and target of `tests/README.md`'s aarch64
 check):
 
 ```bash
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
-cargo test -p folio-pdf --test colour --no-run --target aarch64-unknown-linux-gnu
+cargo test -p folio-pdf --test it colour:: --no-run --target aarch64-unknown-linux-gnu
 QEMU_LD_PREFIX=/usr/aarch64-linux-gnu qemu-aarch64 \
     target/aarch64-unknown-linux-gnu/debug/deps/colour-<hash>
-cargo test -p folio-pdf --test colour --no-run
+cargo test -p folio-pdf --test it colour:: --no-run
 for cpu in qemu64 Nehalem Haswell; do
     qemu-x86_64 -cpu $cpu target/debug/deps/colour-<hash>
 done

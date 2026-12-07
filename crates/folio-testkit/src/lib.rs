@@ -13,7 +13,7 @@
 //!   page images compared with a perceptual threshold.
 //! - [`fuzz`] holds the bodies of the `cargo fuzz` targets in `fuzz/`, so
 //!   that the inputs that once failed are replayed on stable Rust by
-//!   `cargo test` (`tests/fuzz.rs`).
+//!   `cargo test` (`tests/it/fuzz.rs`).
 //! - [`fuzz_image`] holds the body of the `image` fuzz target (image files
 //!   read, written to PDF and rendered), which [`fuzz`] registers.
 //! - [`fuzz_template`] holds the body of the `template` fuzz target (Word

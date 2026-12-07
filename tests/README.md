@@ -19,6 +19,41 @@ from the scripts in `scripts/`.
 | `tests/golden/ooxml/` | OOXML golden files: `<name>.<docx or pptx>.txt`, the normalised text of each Office output of the corpus and of `folio-ooxml`'s minimal packages (below, Office checks). |
 | `tests/pdf/`, `tests/office/` | The prototypes that verified the PDF and Office assumptions of SPEC §16.2, with their own READMEs; `tests/office` also holds the Office check (`check.py`, the Open XML SDK validator in `validator/`, the Windows probe `probe-outputs.ps1`). |
 
+## Integration tests: one executable per crate
+
+Each crate with more than one integration-test file builds them into one
+executable, `tests/it/main.rs`, with each former file a module of it
+(`tests/it/<name>.rs`), so a crate's integration tests link once and run
+side by side in one harness (#1029). Cargo still finds the binary by
+itself (`autotests` is on), and the executable is called `it` in every
+crate:
+
+```bash
+cargo test -p folio --test it                 # all of folio's integration tests
+cargo test -p folio --test it incremental::   # one former file, by its module
+cargo test -p folio --test it incremental::a_one_character_edit_in_a_paragraph_does_not_rerun_the_cascade   # one test
+```
+
+Data a test reads stays where it was (`tests/check/`, `tests/promote/`,
+`tests/golden/`, …), found through `CARGO_MANIFEST_DIR`; paths written
+relative to the file (`include_bytes!`, `#[path]`) have one more `../`.
+A proptest's `<name>.proptest-regressions` file sits beside its module in
+`tests/it/`.
+
+These stay executables of their own, each for the reason its crate's
+`tests/it/main.rs` gives: `folio`'s `determinism` and `cancellation`,
+`folio-core`'s `memory` and `folio-text`'s `shaping_thread`. Crates with
+one test file (`folio-lsp`, `folio-preview`, `folio-release`) keep it as
+it is.
+
+**Adding a test file.** Put it in `tests/it/<name>.rs` and add `mod
+<name>;` to `tests/it/main.rs`, in alphabetical order. A file left at
+`tests/<name>.rs` still builds and runs, as an executable of its own,
+which costs a link of the whole dependency tree, about 130 MB of disk and
+a run on its own: keep it there only when it needs a process of its own,
+and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
+`tests/<name>.rs` moves it with `git mv` after merging main.
+
 ## What runs when
 
 | When | Command | What it checks |
@@ -32,7 +67,7 @@ from the scripts in `scripts/`.
 | After changes to PDF output | `python tests/pdf/corpus.py` | veraPDF's PDF/UA-1 profile and text extraction (`tests/pdf/README.md`). |
 | After changes to `folio-ooxml` or to what the DOCX and PPTX writers write | `python tests/office/check.py` | Every Office output of the corpus and `folio-ooxml`'s minimal packages: read as packages, the Open XML SDK validator (needs the .NET SDK; skipped with a note without it) and LibreOffice headless (below, Office checks). |
 | When an epic or a milestone closes, on Windows with Microsoft 365 | `tests/office/probe-outputs.ps1` | Word and PowerPoint open the same packages without a repair and read them the same after a save; decks play their animations into a video (`tests/office/README.md`). |
-| At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the digests of `digests.txt` on aarch64 as on x86-64, and `cargo test -p folio-pdf --test colour` passes there and on x86-64 without AVX2 (SPEC §2.4). |
+| At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the digests of `digests.txt` on aarch64 as on x86-64, and `cargo test -p folio-pdf --test it colour::` passes there and on x86-64 without AVX2 (SPEC §2.4). |
 
 ### Per-PR and full tests
 
@@ -43,7 +78,7 @@ their own artifacts. After the build it removes the test and binary
 executables in `target/debug/deps` that the build did not report: those of
 earlier builds, whose hashes edits and merges changed, which would
 otherwise pile up at about 130 MB each from gate to gate. Every test runs
-per PR. `cargo test -p folio --test check`, `--test sources_read`
+per PR. `cargo test -p folio --test it check::`, `sources_read::`
 and the corpus builds and leak checks of `folio-cli`'s `cli` and `leaks`
 tests take the corpus projects side by side, one per core. Two tests run
 lighter per PR than in full, where `FOLIO_TEST_FULL=1` (which `--full`
@@ -52,7 +87,7 @@ sets) runs them as before:
 | Test | Per PR | In full |
 | --- | --- | --- |
 | `cargo test -p folio --test determinism` | One child process with the varied threads, time zone, locale, `SOURCE_DATE_EPOCH`, working directory and hash seeds builds every build of each project in parallel on one world, once; its outputs are compared with `digests.txt`. | Two child processes, at the same time: each build in a fresh world, one thread, in reverse order; and every build of a project in parallel on one world after an edit and its revert, with the varied environment. Their outputs and diagnostics are compared byte for byte, then with `digests.txt`. |
-| `cargo test -p folio-testkit --test differential` | 4 random sequences of edits, side by side. | 12 sequences. `FOLIO_DIFFERENTIAL_CASES` overrides both. |
+| `cargo test -p folio-testkit --test it differential::` | 4 random sequences of edits, side by side. | 12 sequences. `FOLIO_DIFFERENTIAL_CASES` overrides both. |
 
 Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p <crate>
 --test <name>`.
@@ -129,7 +164,7 @@ There is no hosted CI and no Windows runner (SPEC §14.2, decision
 D-88-1), so the Office checks run in three places:
 
 - **Golden files**, in the normal test suite: `cargo test -p folio-testkit
-  --test golden ooxml` normalises every DOCX and PPTX output of every
+  --test it golden::ooxml` normalises every DOCX and PPTX output of every
   corpus build, and the minimal packages of `folio-ooxml`'s writers, with
   `folio_testkit::ooxml::normalise` and compares the text with
   `tests/golden/ooxml/<name>.<ext>.txt`. The text lists every zip entry in
@@ -172,7 +207,7 @@ aarch64. The colour conversion and JPEG 2000 decoding of those figures
 (`moxcms`, `hayro-jpeg2000`) also fused multiply-adds on some targets
 only and picked SIMD paths by CPU at run time, so the same figure could
 convert to other colours even on two x86-64 machines (#312); their
-patched copies compute the same everywhere. `cargo test -p folio-pdf --test colour`
+patched copies compute the same everywhere. `cargo test -p folio-pdf --test it colour::`
 converts `crates/folio-pdf/tests/data/colour.pdf` and compares a digest
 recorded on x86-64 with AVX2; `third_party/README.md` says how to run it
 under QEMU on aarch64 and on x86-64 CPUs without AVX2 or SSE 4.1.
@@ -235,7 +270,7 @@ period 4 and amplitude 2.5 divisions on a 10 × 8 grid).
 
 It is checked as every corpus document is (layout dumps and page images,
 PDF/UA-1, determinism, the command line), and by `folio check --leaks`
-(`crates/folio-cli/tests/leaks.rs`); its golden page images are reviewed
+(`crates/folio-cli/tests/it/leaks.rs`); its golden page images are reviewed
 by hand, and a change to them is reviewed as a change to what a teacher
 sees. The M1 exit check of `scripts/bench.sh --wall` (`watch-edit`)
 previews its `exam` variant.
@@ -267,7 +302,7 @@ deck, and `handout` as a PDF of one page per slide in its final state
   it shrunk to fit (SPEC §11.3), and the PDF continues it on a second page
   of its master with a `page-overflow` warning (§7.1);
 - the worked answers as ruled answer space in the handout, which the leak
-  check keeps the answers out of (`crates/folio-cli/tests/leaks.rs`).
+  check keeps the answers out of (`crates/folio-cli/tests/it/leaks.rs`).
 
 It is checked as every corpus document is (layout dumps and page images,
 normalised PPTX, PDF/UA-1, determinism, the command line), and its PPTX
@@ -351,19 +386,19 @@ is skipped. Committed inputs are pinned to the changes they make
 `Change::describe` writes them.
 
 The `differential` harness also runs as a property test on stable:
-`cargo test -p folio-testkit --test differential` checks 4 random
+`cargo test -p folio-testkit --test it differential::` checks 4 random
 sequences of 6 edits beyond the seed corpus per PR, 12 in full
 (`FOLIO_TEST_FULL=1`). `FOLIO_DIFFERENTIAL_CASES=<n>`
 runs more, and a failure names its seed, which
 `FOLIO_DIFFERENTIAL_SEED=<seed> FOLIO_DIFFERENTIAL_CASES=1` reruns alone.
-`crates/folio/tests/incremental.rs` checks that results are reused: a
+`crates/folio/tests/it/incremental.rs` checks that results are reused: a
 one-character edit in a paragraph does not re-run the cascade, and a
 reflow confined to one page takes the other pages from the page cache.
 
 When a target fails, libFuzzer writes the input to `fuzz/artifacts/<target>/`.
 Reproduce it with `cargo +nightly fuzz run <target> <file>`, fix the bug,
 and commit the input to `fuzz/regressions/<target>/` with the fix;
-`cargo test -p folio-testkit --test fuzz` replays it from then on.
+`cargo test -p folio-testkit --test it fuzz::` replays it from then on.
 
 ## Benchmarks and the reference document
 
@@ -381,7 +416,7 @@ Their bodies are text, stand-ins of about their size until graphics (M4)
 land; replace the stand-in when they do. Sixty footnotes hang from
 sentences of the running text, one in ten long enough that it may split
 across pages. Re-tune `refdoc::CHARS_PER_PAGE` if `cargo test -p
-folio-testkit --test refdoc` says the page count is off; the reference
+folio-testkit --test it refdoc::` says the page count is off; the reference
 document itself, which that test does not build, had 100 pages when it
 was last tuned (#85).
 

@@ -405,7 +405,7 @@ pub fn rust_of_rules(rules: &[Rule], props: &Properties) -> String {
     out.push_str(
         "// The base stylesheet's rules (`base.fsty`), compiled: written by the\n\
          // test `base_rules` of `folio-core` (see `base.rs`), not by hand.\n\
-         // `FOLIO_BLESS=1 cargo test -p folio-core --test base_rules` writes it\n\
+         // `FOLIO_BLESS=1 cargo test -p folio-core --test it base_rules::` writes it\n\
          // again.\n\n\
          #![allow(clippy::all)]\n\n\
          use super::*;\n\n",

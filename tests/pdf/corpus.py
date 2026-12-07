@@ -5,7 +5,7 @@ text that `pdftotext` extracts from it must be the document's text.
 Usage:
     python tests/pdf/corpus.py [--verapdf CMD] [--pdftotext CMD] [--out DIR]
 
-The script builds the corpus with `cargo test -p folio --test pdf`, which
+The script builds the corpus with `cargo test -p folio --test it pdf::`, which
 writes each document's PDF and the text a reader should extract (its
 paragraphs, one per line) into DIR (default: a temporary directory). CMD is
 the veraPDF command line (default: `verapdf` on PATH) and the `pdftotext`

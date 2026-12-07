@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes colour.pdf, the PDF figure whose colours go through `moxcms` and
 `hayro-jpeg2000` when Folio converts a PDF figure to SVG (SPEC §11.1, §2.4,
-#312). `crates/folio-pdf/tests/colour.rs` converts it and compares a digest
+#312). `crates/folio-pdf/tests/it/colour.rs` converts it and compares a digest
 of the SVG with the one recorded there, which must be the same on x86-64
 with and without AVX2 and FMA and on aarch64.
 

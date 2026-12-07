@@ -642,7 +642,7 @@ fn spot_fill(t: f32) -> String {
 /// use up its memory (SPEC §14.3, #531).
 #[test]
 fn nested_colr_layers_stop() {
-    let font = include_bytes!("data/colr-nested.ttf").to_vec();
+    let font = include_bytes!("../data/colr-nested.ttf").to_vec();
     let mut options = usvg::Options::default();
     options.fontdb_mut().load_font_data(font);
     let nodes = |text: &str| {
@@ -667,7 +667,7 @@ fn nested_colr_layers_stop() {
 /// does not (`data/colr-nested.py`).
 #[test]
 fn many_colours_stop_painting() {
-    let font = include_bytes!("data/colr-nested.ttf").to_vec();
+    let font = include_bytes!("../data/colr-nested.ttf").to_vec();
     let mut options = usvg::Options::default();
     options.fontdb_mut().load_font_data(font);
     let tree = |glyph: &str, colours: u32| {
@@ -696,7 +696,7 @@ fn many_colours_stop_painting() {
 /// holds it (SPEC §14.3, #531).
 #[test]
 fn nested_drawings_draw_no_colr() {
-    let font = include_bytes!("data/colr-nested.ttf").to_vec();
+    let font = include_bytes!("../data/colr-nested.ttf").to_vec();
     let mut options = usvg::Options::default();
     options.fontdb_mut().load_font_data(font);
     let inner = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="40">D</text></svg>"#;
@@ -747,7 +747,7 @@ fn count(group: &usvg::Group) -> usize {
 /// their own (`data/colr-foreground.py`, #730).
 #[test]
 fn colr_foreground_is_the_fill() {
-    let font = include_bytes!("data/colr-foreground.ttf").to_vec();
+    let font = include_bytes!("../data/colr-foreground.ttf").to_vec();
     let mut options = usvg::Options::default();
     options.fontdb_mut().load_font_data(font);
     let fills = |text: &str| {

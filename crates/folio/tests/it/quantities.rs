@@ -4,7 +4,7 @@
 //! in: the decimal marker of its language, or of `decimal-marker`.
 //!
 //! How the nodes are set in that format is tested in
-//! `crates/folio-math/tests/quantity.rs`.
+//! `crates/folio-math/tests/it/quantity.rs`.
 
 use folio::eval::{Content, Node, Value};
 use folio::style::{NodeName, Styled, StyledNode};
