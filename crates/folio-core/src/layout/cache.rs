@@ -91,9 +91,7 @@ pub struct Cache {
     drawing_misses: AtomicU64,
     /// Boxes exported as pictures for Office files (SPEC §9.4), by
     /// everything the export reads, forgotten like paragraphs.
-    exports: Mutex<HashMap<ExportKey, (CachedExport, u64), BuildHasherDefault<Fx>>>,
-    export_hits: AtomicU64,
-    export_misses: AtomicU64,
+    exports: ExportMemo,
 }
 
 /// A box to export as a picture for an Office file (SPEC §9.4), with what
@@ -120,6 +118,15 @@ pub type Exported = Option<Arc<(Vec<u8>, Vec<u8>)>>;
 /// font database the writer was given, or `None` for none.
 pub type SvgFontsRead = Option<Arc<dyn Any + Send + Sync>>;
 
+/// Boxes exported, by everything their export reads but the fonts of text
+/// in SVG images: each export kept, with the clock when it was last asked
+/// for.
+type ExportMemo = Mutex<HashMap<ExportKey, (Vec<CachedExport>, u64), BuildHasherDefault<Fx>>>;
+
+/// How many exports of one box, each with other fonts of text in SVG
+/// images, the cache keeps: as many as a project's builds could give it.
+const MAX_SVG_FONTS: usize = 4;
+
 /// An export kept, with the fonts of text in SVG images it read, if it read
 /// any: it is the export of a later build only where that build has the
 /// same font database.
@@ -135,6 +142,20 @@ struct CachedExport {
 struct DrawingKey {
     drawing: TextDrawing,
     labels: Vec<(usize, Option<Alone>)>,
+}
+
+/// Whether exporting a box may read the fonts of text in SVG images: it
+/// has an SVG or PDF image, or an item of a kind this does not know.
+fn reads_svg_fonts(fragment: &Fragment) -> bool {
+    use folio_component::{FragmentItem, ImageFormat};
+    fragment.items.iter().any(|(_, item)| match item {
+        FragmentItem::Group(group) => reads_svg_fonts(group),
+        FragmentItem::Image(image) => {
+            matches!(image.image.format(), ImageFormat::Svg | ImageFormat::Pdf)
+        }
+        FragmentItem::Text(_) | FragmentItem::Shape { .. } | FragmentItem::Object(_) => false,
+        _ => true,
+    })
 }
 
 /// Whether two font databases are the same one. The cache keeps the one an
@@ -714,7 +735,7 @@ impl Cache {
     /// text in SVG images where the export read them. `export` answers
     /// the box exported and, when it asked for those fonts, the ones it
     /// was given; `svg_fonts` answers the fonts a later export would be
-    /// given, and is asked only of an export that read them.
+    /// given, and is asked only where a kept export of the box read them.
     pub fn export(
         &self,
         key: ExportKey,
@@ -722,42 +743,47 @@ impl Cache {
         export: impl FnOnce() -> (Exported, Option<SvgFontsRead>),
     ) -> Exported {
         let now = self.clock.load(Ordering::Relaxed);
-        let found = lock(&self.exports).get_mut(&key).map(|(found, used)| {
+        let kept = lock(&self.exports).get_mut(&key).map(|(kept, used)| {
             *used = now;
-            found.clone()
+            kept.clone()
         });
-        if let Some(found) = found {
+        let kept = kept.unwrap_or_default();
+        // The fonts of text in SVG images, asked for at most once.
+        let mut svg_fonts = Some(svg_fonts);
+        let mut current = None;
+        for found in &kept {
             let same = match &found.svg_fonts {
                 None => true,
-                Some(read) => same_fonts(read, &svg_fonts()),
+                Some(read) => {
+                    let current =
+                        current.get_or_insert_with(|| svg_fonts.take().and_then(|fonts| fonts()));
+                    same_fonts(read, current)
+                }
             };
             if same {
-                self.export_hits.fetch_add(1, Ordering::Relaxed);
-                return found.exported;
+                return found.exported.clone();
             }
         }
-        self.export_misses.fetch_add(1, Ordering::Relaxed);
-        let (exported, svg_fonts) = export();
-        lock(&self.exports).insert(
-            key,
-            (
-                CachedExport {
-                    exported: exported.clone(),
-                    svg_fonts,
-                },
-                now,
-            ),
-        );
-        exported
-    }
-
-    /// How often the cache had a box exported since it was made: `hits`
-    /// the exports it had, `misses` those it made.
-    pub fn export_stats(&self) -> Stats {
-        Stats {
-            hits: self.export_hits.load(Ordering::Relaxed),
-            misses: self.export_misses.load(Ordering::Relaxed),
+        let (exported, read) = export();
+        // Only an SVG or PDF image reads them: the writers give every image
+        // the fonts, and a raster's export does not depend on them.
+        let read = read.filter(|_| reads_svg_fonts(&key.fragment));
+        let mut exports = lock(&self.exports);
+        let (kept, used) = exports.entry(key).or_insert_with(|| (Vec::new(), now));
+        *used = now;
+        kept.retain(|found| match (&found.svg_fonts, &read) {
+            (None, None) => false,
+            (Some(a), Some(b)) => !same_fonts(a, b),
+            _ => true,
+        });
+        if kept.len() >= MAX_SVG_FONTS {
+            kept.remove(0);
         }
+        kept.push(CachedExport {
+            exported: exported.clone(),
+            svg_fonts: read,
+        });
+        exported
     }
 
     /// How often the cache had a drawing laid out since it was made:

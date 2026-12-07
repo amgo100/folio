@@ -39,6 +39,13 @@ pub(super) struct Render<'a> {
     svg_asked: std::cell::Cell<bool>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many boxes [`Render::svg_of`] has exported on this thread, for
+    /// the tests.
+    static EXPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl<'a> Render<'a> {
     pub(super) fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
         let fonts = folio_core::fonts::fonts(db, build.project(db));
@@ -73,6 +80,8 @@ impl<'a> Render<'a> {
             key,
             || svg_read(folio_render::Fonts::svg_fonts(&RenderFonts(this))),
             || {
+                #[cfg(test)]
+                EXPORTS.with(|n| n.set(n.get() + 1));
                 this.svg_asked.set(false);
                 let exported = folio_render::export(
                     fragment,
@@ -552,4 +561,39 @@ pub(super) fn starts(pages: &folio_core::layout::Pages) -> HashMap<usize, usize>
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Target, World};
+
+    /// How many boxes the writer exported to make the document of the
+    /// world's build.
+    fn exports(world: &World) -> usize {
+        let db = world.db();
+        let variant = folio_component::Name::new("paper").unwrap();
+        let build = Build::new(db, world.project(), Target::Docx, Some(variant));
+        EXPORTS.with(|n| n.set(0));
+        assert!(crate::pipeline::docx_made(db, build).is_some());
+        EXPORTS.with(|n| n.get())
+    }
+
+    #[test]
+    fn an_edit_away_from_the_pictures_exports_none_again() {
+        let mut world = World::new(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+             compiler = \"0.0.0\"\nlang = \"en\"\n\n\
+             [variants.paper]\ntargets = [\"docx\"]\n",
+        )
+        .unwrap();
+        let main = "= Motion\n\nA ball falls.\n\n\
+                    #draw(alt: \"Two crossed lines.\")[\n#path((0, 0), (1, 1))\n#path((0, 1), (1, 0))\n]\n";
+        world.set_source("main.fol", main).unwrap();
+        let first = exports(&world);
+        assert_eq!(first, 1, "the drawing is exported");
+        let at = main.find("falls").unwrap();
+        world.edit_source("main.fol", at..at, "slowly ").unwrap();
+        assert_eq!(exports(&world), 0);
+    }
 }
