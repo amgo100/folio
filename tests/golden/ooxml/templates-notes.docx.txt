@@ -103,6 +103,7 @@
                   <w:pPr>
                     <w:pStyle w:val="Example2"/>
                   </w:pPr>
+                  <w:bookmarkStart w:id="1048576" w:name="ex_slope"/>
                   <w:r>
                     <w:rPr>
                       <w:b/>
@@ -110,6 +111,7 @@
                     </w:rPr>
                     <w:t xml:space="preserve">Example 1.1: Projectile on a slope</w:t>
                   </w:r>
+                  <w:bookmarkEnd w:id="1048576"/>
                 </w:p>
               </w:tc>
               <w:tc>
@@ -576,7 +578,19 @@
         <w:t xml:space="preserve">The method of </w:t>
       </w:r>
       <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;ex_slope&quot; </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
         <w:t xml:space="preserve">Example 1.1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> works for any inclined plane.</w:t>
