@@ -89,7 +89,9 @@ fn paragraphs(document: &str) -> Vec<&str> {
     document
         .match_indices("<w:p>")
         .map(|(at, _)| {
-            let end = document[at..].find("</w:p>").map_or(document.len(), |e| e + at);
+            let end = document[at..]
+                .find("</w:p>")
+                .map_or(document.len(), |e| e + at);
             &document[at..end]
         })
         .collect()
@@ -115,9 +117,9 @@ fn item(paragraph: &str, styles: &str) -> Option<(u32, u32)> {
             value(numbered, "numId")?.parse().ok()?,
         ))
     };
-    let ppr = paragraph
-        .find("<w:pPr>")
-        .map_or("", |at| &paragraph[at..at + paragraph[at..].find("</w:pPr>").unwrap_or(0)]);
+    let ppr = paragraph.find("<w:pPr>").map_or("", |at| {
+        &paragraph[at..at + paragraph[at..].find("</w:pPr>").unwrap_or(0)]
+    });
     if let Some(found) = numbering(ppr) {
         return Some(found);
     }
@@ -157,7 +159,11 @@ fn the_exam_maps_its_elements_to_word_itself() {
                 ) && message.contains("exam.")
             })
             .collect();
-        assert_eq!(fallbacks, Vec::<&(Option<String>, String)>::new(), "{variant}");
+        assert_eq!(
+            fallbacks,
+            Vec::<&(Option<String>, String)>::new(),
+            "{variant}"
+        );
     }
 }
 
@@ -178,8 +184,14 @@ fn questions_and_parts_are_items_of_one_multi_level_list() {
                 .find(&format!("<w:lvl w:ilvl=\"{level}\">"))
                 .unwrap_or_else(|| panic!("no level {level}"));
             let lvl = &list[at..at + list[at..].find("</w:lvl>").unwrap()];
-            assert!(lvl.contains(&format!("<w:numFmt w:val=\"{format}\"/>")), "{lvl}");
-            assert!(lvl.contains(&format!("<w:lvlText w:val=\"{text}\"/>")), "{lvl}");
+            assert!(
+                lvl.contains(&format!("<w:numFmt w:val=\"{format}\"/>")),
+                "{lvl}"
+            );
+            assert!(
+                lvl.contains(&format!("<w:lvlText w:val=\"{text}\"/>")),
+                "{lvl}"
+            );
         }
         let document = built.document();
         let styles = built.part("word/styles.xml");
@@ -223,7 +235,10 @@ fn the_paper_and_each_question_keep_their_totals() {
     let world = project("acceptance");
     for variant in ["exam", "markscheme"] {
         let text = build(&world, variant).text();
-        assert!(text.contains("Total for this paper: 50 marks."), "{variant}");
+        assert!(
+            text.contains("Total for this paper: 50 marks."),
+            "{variant}"
+        );
         for (n, marks) in [(1, 6), (2, 8), (3, 7), (4, 7), (5, 8), (6, 6), (7, 8)] {
             let total = format!("(Total for Question {n}: {marks} marks)");
             assert!(text.contains(&total), "{variant}: {total}");
@@ -290,9 +305,7 @@ fn the_mark_scheme_table_is_a_word_table() {
         .count();
     assert!(codes >= 2, "{} tables", tables.len());
     assert!(
-        tables
-            .iter()
-            .any(|t| t.matches("<w:gridCol ").count() == 4),
+        tables.iter().any(|t| t.matches("<w:gridCol ").count() == 4),
         "a table of four columns"
     );
 }

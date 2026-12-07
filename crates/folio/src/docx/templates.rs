@@ -340,10 +340,7 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
             break;
         }
         if block.part.is_none()
-            && matches!(
-                cx.mapping(&block.location),
-                Some(Mapping::Template(_))
-            )
+            && matches!(cx.mapping(&block.location), Some(Mapping::Template(_)))
             && !framed_as_block(cx, block)
         {
             break;
