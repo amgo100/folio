@@ -124,7 +124,7 @@ impl<'a> Cx<'a> {
             super::templates::export_blocks(self, blocks, block);
             return;
         }
-        match self.mappings.and_then(|m| m.get(&block.location)) {
+        match self.mapping(&block.location) {
             Some(Mapping::Picture) if own => {
                 super::templates::picture(self, block);
                 return;
@@ -172,7 +172,7 @@ impl<'a> Cx<'a> {
         if own && exported.is_none() && float.is_none() && super::fields::contents(self, block) {
             return;
         }
-        let item = own && exported.is_none() && super::numbering::is_item(block);
+        let item = own && exported.is_none() && super::numbering::is_item(self, block);
         if item {
             self.depth = self.depth.saturating_add(1);
         }
@@ -760,10 +760,11 @@ impl<'a> Cx<'a> {
                         // The trailer is set flush with the end of the
                         // line, after a tab to a stop there.
                         if paragraph.trailer == Some(from) {
-                            // In a table's cell, the cell's width.
+                            // In a table's cell, the cell's width. Word
+                            // measures tab stops from the margin, whatever
+                            // the paragraph's indent.
                             let text = self.page.text_width().min(twips(self.width));
-                            let indent = format.indent_start.unwrap_or(0).max(0) as u32;
-                            format.end_tab = Some(text.saturating_sub(indent).max(1));
+                            format.end_tab = Some(text.max(1));
                             piece = format!("\t{}", piece.trim_start());
                         }
                         if piece.is_empty() {
@@ -858,7 +859,9 @@ impl<'a> Cx<'a> {
     /// A display formula, in the style of its block (SPEC §8.3, §11.2): a
     /// paragraph of Office Math; a numbered one centred by a tab with its
     /// number flush right after another, a line numbered on its own in a
-    /// paragraph of its own; and one too large for Word's equations a
+    /// paragraph of its own, or, where its lines align, the lines one
+    /// equation array with their numbers after `#`; and one too large for
+    /// Word's equations a
     /// picture of its box with its reading as its description.
     fn display_math(&mut self, math: &'a folio_core::text::TextMath, block: &TextBlock) {
         let provenance = self.id(math.span, math.location);
@@ -910,8 +913,23 @@ impl<'a> Cx<'a> {
             items.extend(this.equation_number(target, text, provenance));
             items
         };
+        let aligned = folio_ooxml::omml::aligned(&math.formula);
         let mut paragraphs: Vec<Vec<Item>> = Vec::new();
-        if lines.iter().any(Option::is_some) {
+        if aligned && lines.iter().any(Option::is_some) {
+            // Lines that align, numbered on their own: one equation array
+            // that keeps their alignment, each number after a `#` in its
+            // line's row, as Word numbers equations (#1025). The numbers
+            // are text there, so that a later `SEQ` field restarts at its
+            // value.
+            let mut whole = omml(math, None, true, provenance);
+            whole.paragraph = true;
+            let mut run = folio_ooxml::docx::body::MathRun::new(whole);
+            run.numbers = lines
+                .iter()
+                .map(|n| n.as_ref().map(|n| n.to_string()))
+                .collect();
+            paragraphs.push(vec![Item::Inline(Inline::Math(run))]);
+        } else if lines.iter().any(Option::is_some) {
             for (i, text) in lines.iter().enumerate() {
                 paragraphs.push(match text {
                     Some(text) => numbered(Some(i), text, self),
@@ -1475,6 +1493,7 @@ pub(super) fn finish(
                             .push(Inline::Math(folio_ooxml::docx::body::MathRun {
                                 math: *math,
                                 format,
+                                numbers: Vec::new(),
                             }));
                         continue;
                     }
