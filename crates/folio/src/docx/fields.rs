@@ -10,7 +10,10 @@
 //!   digits and underscores, at most 40, other characters `_`); a heading
 //!   an outline lists without a label takes a hidden `_Toc` bookmark. A
 //!   captioned figure's bookmark holds its caption's `SEQ` field, so that
-//!   a `REF` to it shows the number; any other holds its first paragraph.
+//!   a `REF` to it shows the number, as a display equation's and its
+//!   numbered lines' hold theirs; a line of a numbered equation array
+//!   has its bookmark around its number in its row (#1040); any other
+//!   holds its first paragraph.
 //! - **References**: a reference to a number is its text with the number
 //!   a `REF` field: of the bookmark around a `SEQ` field (`REF fig_a \h`),
 //!   or of a list item's paragraph (`REF q_ball \n \h`), where Word's
