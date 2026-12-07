@@ -1,0 +1,37 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 1 page(s)
+page 1 419.53 × 595.28, 10 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 21.18..286.85
+    box (0.00, 0.00) 334.49 × 290.44 main.fol:1:2 baselines 21.18..286.85
+      box (0.00, 0.00) 334.49 × 30.49 main.fol:1:2 baselines 21.18..21.18 keep penalty 10000
+        text (0.00, 21.18) SourceSans3-Bold 17.60 w 134.24 17 glyph(s) "Projectile motion"
+      box (0.00, 48.97) 334.49 × 241.47 main.fol:3:1 baselines 15.31..237.89
+        box (0.00, 0.00) 334.49 × 22.55 main.fol:3:1 baselines 15.31..15.31 keep penalty 10000
+          text (0.00, 15.31) STIXTwoText-Bold 15.40 w 125.45 17 glyph(s) "Projectile motion"
+        box (0.00, 38.39) 334.49 × 120.99 main.fol:5:1 baselines 13.63..113.83
+          box (0.00, 0.00) 334.49 × 20.35 main.fol:5:1 baselines 13.63..13.63 keep penalty 10000
+            text (0.00, 13.63) STIXTwoText-Bold 13.20 w 162.02 23 glyph(s) "Two independent motions"
+          box (0.00, 26.35) 334.49 × 43.47 main.fol:7:1 baselines 14.58..36.31
+            text (0.00, 14.58) SourceSans3-Regular 11.00 w 89.02 19 glyph(s) "A projectile moves "
+            text (89.02, 14.58) SourceSans3-Bold 11.00 w 58.96 12 glyph(s) "horizontally"
+            text (147.98, 14.58) SourceSans3-Regular 11.00 w 135.29 30 glyph(s) " at a constant speed while it "
+            text (283.27, 14.58) SourceSans3-It 11.00 w 51.22 11 glyph(s) "accelerates"
+            text (0.00, 36.31) SourceSans3-It 11.00 w 41.05 10 glyph(s) "vertically"
+            text (41.05, 36.31) SourceSans3-Regular 11.00 w 68.06 16 glyph(s) " under gravity: "
+            text (109.11, 36.31) SourceSans3-BoldIt 11.00 w 58.58 12 glyph(s) "both at once"
+            text (167.68, 36.31) SourceSans3-Regular 11.00 w 2.74 1 glyph(s) "."
+          box (0.00, 75.32) 334.49 × 45.67 main.fol:10:1 baselines 14.58..38.51
+            box (16.50, 0.00) 317.99 × 21.74 main.fol:10:1 baselines 14.58..14.58
+              box (0.00, 0.00) 317.99 × 21.74 main.fol:10:3 baselines 14.58..14.58
+                text (0.00, 14.58) SourceSans3-Regular 11.00 w 5.54 2 glyph(s) "•\u{a0}"
+                text (5.54, 14.58) SourceSans3-Regular 11.00 w 180.97 41 glyph(s) "Horizontal: no force, so no acceleration."
+            box (16.50, 23.94) 317.99 × 21.74 main.fol:11:1 baselines 14.57..14.57
+              box (0.00, 0.00) 317.99 × 21.74 main.fol:11:3 baselines 14.57..14.57
+                text (0.00, 14.57) SourceSans3-Regular 11.00 w 5.54 2 glyph(s) "•\u{a0}"
+                text (5.54, 14.57) SourceSans3-Regular 11.00 w 303.34 67 glyph(s) "Vertical: the weight gives an acceleration of 9.81 m s⁻² downwards."
+        box (0.00, 175.22) 334.49 × 66.25 main.fol:13:1 baselines 13.63..62.66
+          box (0.00, 0.00) 334.49 × 20.35 main.fol:13:1 baselines 13.63..13.63 keep penalty 10000
+            text (0.00, 13.63) STIXTwoText-Bold 13.20 w 38.98 5 glyph(s) "Range"
+          box (0.00, 26.35) 334.49 × 39.90 main.fol:15:1 baselines 14.58..36.31
+            text (0.00, 14.58) SourceSans3-Regular 11.00 w 334.49 76 glyph(s) "The range is greatest when the launch angle is 45°, ignoring air resistance."
+            text (0.00, 36.31) SourceSans3-Regular 11.00 w 243.31 56 glyph(s) "Zażółć gęślą jaźń: Polish letters need their glyphs too."
