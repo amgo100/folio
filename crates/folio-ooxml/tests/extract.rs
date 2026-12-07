@@ -83,3 +83,89 @@ fn a_word_split_across_svg_spans_stays_whole() {
     let extracted = extract_text(&bytes).unwrap();
     assert_eq!(extracted.strings, ["nineteen point six\nNext\n"]);
 }
+
+/// A Word document's text, wherever the package holds it (SPEC §6.4,
+/// #114): runs Word hides and text boxes in the body, comments, footnotes,
+/// headers and footers as pages; alternate descriptions, field
+/// instructions, bookmarks and document properties as strings.
+#[test]
+fn a_word_documents_text_is_read_wherever_it_is() {
+    let w = r#"xmlns:w="w" xmlns:wp="wp" xmlns:a="a" xmlns:wps="wps""#;
+    let document = format!(
+        r#"<w:document {w}><w:body>
+        <w:p><w:r><w:t xml:space="preserve">Shown </w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>hidden run</w:t></w:r></w:p>
+        <w:p><w:bookmarkStart w:id="0" w:name="the_answer_label"/><w:r><w:t>See </w:t></w:r>
+        <w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF the_answer_label \h </w:instrText></w:r>
+        <w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>cached result</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>
+        <w:r><w:t xml:space="preserve"> here</w:t></w:r><w:bookmarkEnd w:id="0"/></w:p>
+        <w:p><w:fldSimple w:instr=" DOCPROPERTY Secret "><w:r><w:t>simple result</w:t></w:r></w:fldSimple></w:p>
+        <w:p><w:del w:id="1"><w:r><w:delText>deleted words</w:delText></w:r></w:del></w:p>
+        <w:p><w:r><w:drawing><wp:anchor><wp:docPr id="1" name="Box" descr="Alt of a box" title="Box title"/>
+        <a:graphic><a:graphicData><wps:wsp><wps:txbx><w:txbxContent><w:p><w:r><w:t>Text box words</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic>
+        </wp:anchor></w:drawing></w:r></w:p>
+        <w:sdt><w:sdtPr><w:alias w:val="Control alias"/><w:tag w:val="control-tag"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>In a control</w:t></w:r></w:p></w:sdtContent></w:sdt>
+        </w:body></w:document>"#
+    );
+    let comments = format!(
+        r#"<w:comments {w}><w:comment w:id="0" w:author="A"><w:p><w:r><w:t>A comment</w:t></w:r></w:p></w:comment></w:comments>"#
+    );
+    let footnotes = format!(
+        r#"<w:footnotes {w}><w:footnote w:id="1"><w:p><w:r><w:t>A footnote</w:t></w:r></w:p></w:footnote></w:footnotes>"#
+    );
+    let header = format!(r#"<w:hdr {w}><w:p><w:r><w:t>A header</w:t></w:r></w:p></w:hdr>"#);
+    let footer = format!(r#"<w:ftr {w}><w:p><w:r><w:t>A footer</w:t></w:r></w:p></w:ftr>"#);
+    let settings = format!(
+        r#"<w:settings {w}><w:docVars><w:docVar w:name="Variable name" w:val="Variable value"/></w:docVars></w:settings>"#
+    );
+    let app = r#"<Properties xmlns="p"><Company>A school</Company></Properties>"#;
+    let custom = r#"<Properties xmlns="p" xmlns:vt="vt"><property fmtid="{D5CDD505-2E9C-101B-9397-08002B2CF9AE}" pid="2" name="Property name"><vt:lpwstr>Property value</vt:lpwstr></property></Properties>"#;
+    let rels = r#"<Relationships xmlns="r"><Relationship Id="rId1" Type="t" Target="styles.xml"/><Relationship Id="rId2" Type="h" Target="https://example.org/answer" TargetMode="External"/></Relationships>"#;
+    let bytes = package(&[
+        ("word/document.xml", &document),
+        ("word/comments.xml", &comments),
+        ("word/footnotes.xml", &footnotes),
+        ("word/header1.xml", &header),
+        ("word/footer1.xml", &footer),
+        ("word/settings.xml", &settings),
+        ("docProps/app.xml", app),
+        ("docProps/custom.xml", custom),
+        ("word/_rels/document.xml.rels", rels),
+    ]);
+    let extracted = extract_text(&bytes).unwrap();
+    assert_eq!(extracted.unread, 0);
+    let pages: Vec<&str> = extracted.pages.iter().map(String::as_str).collect();
+    // The runs of a paragraph joined, a field's result among them, and
+    // its instruction apart.
+    assert!(pages[0].starts_with("Shown hidden run\nSee cached result here\n"), "{pages:?}");
+    for text in ["simple result", "deleted words", "Text box words", "In a control"] {
+        assert!(pages[0].contains(text), "{text}: {pages:?}");
+    }
+    assert_eq!(
+        &pages[1..],
+        ["A comment\n", "A footnote\n", "A header\n", "A footer\n"]
+    );
+    for text in [
+        "the_answer_label",
+        " REF the_answer_label \\h ",
+        " DOCPROPERTY Secret ",
+        "Alt of a box",
+        "Box title",
+        "Control alias",
+        "control-tag",
+        "Variable name",
+        "Variable value",
+        "A school\n",
+        "Property name",
+        "Property value\n",
+        "https://example.org/answer",
+    ] {
+        assert!(
+            extracted.strings.iter().any(|s| s == text),
+            "{text:?}: {:?}",
+            extracted.strings
+        );
+    }
+    // An internal relationship's target is no text.
+    assert!(!extracted.strings.iter().any(|s| s == "styles.xml"));
+    assert_eq!(extracted.bookmarks, ["the_answer_label"]);
+}

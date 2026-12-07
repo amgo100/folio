@@ -8,7 +8,15 @@
 //! and every SVG picture is a string of its own, the text of each element
 //! on a line. So are the alternate descriptions and titles of shapes and
 //! pictures (`descr`, `title`), which a reader's assistive technology
-//! reads.
+//! reads, and the other text a reader can come upon outside the runs: the
+//! instructions of fields (`w:instrText`, `w:fldSimple`'s `instr`), the
+//! names of bookmarks, the tooltips of links, the values of document
+//! variables, content controls and form fields, the names of custom
+//! document properties, and the addresses of external links.
+//!
+//! Text a Word run hides (`w:vanish`) and text a tracked deletion holds
+//! (`w:delText`) are a run's text like any other: hidden from view, they
+//! are still in the file.
 
 use std::io::{Cursor, Read};
 
@@ -27,6 +35,11 @@ pub struct Extracted {
     pub strings: Vec<String>,
     /// How many text parts could not be read, and so are not in the text.
     pub unread: usize,
+    /// The names of the bookmarks of a Word document (`w:bookmarkStart`),
+    /// in the package's order, which the leak check also checks against
+    /// the labels a variant does not show (D-606-1). They are among
+    /// [`Extracted::strings`] too.
+    pub bookmarks: Vec<String>,
 }
 
 /// Extracts the text of an Office package, or `None` when it is not a zip
@@ -46,7 +59,8 @@ pub fn extract_text(package: &[u8]) -> Option<Extracted> {
             continue;
         };
         let page = is_page(&name);
-        if !(name.ends_with(".xml") || name.ends_with(".svg")) {
+        let rels = name.ends_with(".rels");
+        if !(name.ends_with(".xml") || name.ends_with(".svg") || rels) {
             continue;
         }
         let mut data = Vec::new();
@@ -55,10 +69,16 @@ pub fn extract_text(package: &[u8]) -> Option<Extracted> {
             .ok()
             .and_then(|_| std::str::from_utf8(&data).ok())
             .and_then(|text| part_text(text, name.ends_with(".svg")));
-        let Some((body, attributes)) = read else {
+        let Some(Part {
+            body,
+            attributes,
+            bookmarks,
+        }) = read
+        else {
             extracted.unread += 1;
             continue;
         };
+        extracted.bookmarks.extend(bookmarks);
         if page {
             extracted.pages.push(body);
         } else if !body.trim().is_empty() {
@@ -86,42 +106,66 @@ fn is_page(name: &str) -> bool {
             && name.ends_with(".xml")
 }
 
-/// The text of a part, and its alternate descriptions and titles: the
-/// runs of a paragraph joined, each paragraph ending a line, and elsewhere
-/// each element's text a line. An entity the part does not define stays as
-/// it is written.
-fn part_text(text: &str, svg: bool) -> Option<(String, Vec<String>)> {
+/// The text of a part.
+struct Part {
+    /// Its body: the runs of a paragraph joined, each paragraph ending a
+    /// line, and elsewhere each element's text a line.
+    body: String,
+    /// The text outside the body: alternate descriptions and titles, field
+    /// instructions and the other attributes [`described`] reads.
+    attributes: Vec<String>,
+    /// The names of its bookmarks, which are among `attributes` too.
+    bookmarks: Vec<String>,
+}
+
+/// The text of a part ([`Part`]). An entity the part does not define stays
+/// as it is written.
+fn part_text(text: &str, svg: bool) -> Option<Part> {
     let mut reader = quick_xml::Reader::from_str(text);
     reader.config_mut().check_end_names = true;
     // How many elements are open: none at the end of a well-formed part.
     let mut open = 0usize;
     let mut body = String::new();
     let mut attributes = Vec::new();
-    // Whether the text being read is that of a run (`a:t`, `w:t`).
+    let mut bookmarks = Vec::new();
+    // Whether the text being read is that of a run (`a:t`, `w:t`, and a
+    // tracked deletion's `w:delText`).
     let mut in_run = false;
+    // A field's instruction being read (`w:instrText`), which is a string
+    // of its own: it stands between the words of the text around it.
+    let mut instruction: Option<String> = None;
     // Whether text outside a run was read since the last line ended.
     let mut loose = false;
     loop {
         match reader.read_event().ok()? {
             Event::Start(start) => {
                 open += 1;
-                in_run = local(&start) == "t";
+                in_run = matches!(local(&start), "t" | "delText");
+                if !svg && matches!(local(&start), "instrText" | "delInstrText") {
+                    instruction = Some(String::new());
+                }
                 // A line break with its run properties, as PowerPoint
                 // writes one, parts words as an empty one does.
                 if matches!(local(&start), "br" | "tab") {
                     body.push(' ');
                 }
-                described(&start, &mut attributes)?;
+                described(&start, &mut attributes, &mut bookmarks)?;
             }
             Event::Empty(start) => {
                 if matches!(local(&start), "br" | "tab") {
                     body.push(' ');
                 }
-                described(&start, &mut attributes)?;
+                described(&start, &mut attributes, &mut bookmarks)?;
             }
             Event::End(end) => {
                 open = open.checked_sub(1)?;
                 in_run = false;
+                if let Some(text) = instruction.take() {
+                    if !text.trim().is_empty() {
+                        attributes.push(text);
+                    }
+                    continue;
+                }
                 let name = end.name();
                 let local = name.local_name();
                 let local = local.as_ref();
@@ -138,6 +182,10 @@ fn part_text(text: &str, svg: bool) -> Option<(String, Vec<String>)> {
             }
             Event::Text(t) => {
                 let t = t.xml10_content();
+                if let Some(text) = &mut instruction {
+                    text.push_str(&t);
+                    continue;
+                }
                 // Spaces between elements are no text; between references
                 // in one, they are.
                 if t.trim().is_empty() && !in_run && !loose {
@@ -147,7 +195,11 @@ fn part_text(text: &str, svg: bool) -> Option<(String, Vec<String>)> {
                 loose |= !in_run;
             }
             Event::CData(t) => {
-                body.push_str(&t.into_inner());
+                let t = t.into_inner();
+                match &mut instruction {
+                    Some(text) => text.push_str(&t),
+                    None => body.push_str(&t),
+                }
             }
             Event::GeneralRef(r) => {
                 let resolved = match r.resolve_char_ref().ok()? {
@@ -157,15 +209,24 @@ fn part_text(text: &str, svg: bool) -> Option<(String, Vec<String>)> {
                         None => format!("&{};", &*r),
                     },
                 };
-                body.push_str(&resolved);
-                loose |= !in_run;
+                match &mut instruction {
+                    Some(text) => text.push_str(&resolved),
+                    None => {
+                        body.push_str(&resolved);
+                        loose |= !in_run;
+                    }
+                }
             }
             Event::Eof if open == 0 => break,
             Event::Eof => return None,
             _ => {}
         }
     }
-    Some((body, attributes))
+    Some(Part {
+        body,
+        attributes,
+        bookmarks,
+    })
 }
 
 /// An element's local name, without its prefix.
@@ -174,19 +235,67 @@ fn local<'a>(start: &'a BytesStart<'_>) -> &'a str {
     name.rsplit(':').next().unwrap_or(name)
 }
 
-/// Adds the alternate description and title an element carries.
-fn described(start: &BytesStart<'_>, out: &mut Vec<String>) -> Option<()> {
+/// Adds the text an element carries in its attributes that a reader can
+/// come upon: an alternate description or title (`descr`, `title`), a
+/// field's instruction (`w:fldSimple`'s `instr`), a link's tooltip, a
+/// bookmark's name (also to `bookmarks`), the value of a document
+/// variable, a content control's alias or tag, or a form field's text, the
+/// name of a custom document property, and the address of an external
+/// link (a relationship's `Target` with `TargetMode="External"`).
+fn described(
+    start: &BytesStart<'_>,
+    out: &mut Vec<String>,
+    bookmarks: &mut Vec<String>,
+) -> Option<()> {
+    let element = local(start);
+    let mut external = false;
+    let mut target = None;
     for attribute in start.attributes() {
         let attribute = attribute.ok()?;
-        if matches!(attribute.key.local_name().as_ref(), "descr" | "title") {
-            let value = attribute
-                .normalized_value(XmlVersion::Implicit1_0)
-                .ok()?
-                .into_owned();
-            if !value.trim().is_empty() {
-                out.push(value);
+        let key = attribute.key.local_name();
+        let key: &str = key.as_ref();
+        let read = match (element, key) {
+            (_, "descr" | "title" | "tooltip") => true,
+            ("fldSimple", "instr") => true,
+            ("bookmarkStart" | "property", "name") => true,
+            (
+                "docVar" | "alias" | "tag" | "helpText" | "statusText" | "default" | "listEntry"
+                | "name",
+                "val",
+            ) => true,
+            ("docVar", "name") => true,
+            ("Relationship", "TargetMode") => {
+                external = &*attribute.value == "External";
+                false
             }
+            ("Relationship", "Target") => {
+                target = Some(
+                    attribute
+                        .normalized_value(XmlVersion::Implicit1_0)
+                        .ok()?
+                        .into_owned(),
+                );
+                false
+            }
+            _ => false,
+        };
+        if !read {
+            continue;
         }
+        let value = attribute
+            .normalized_value(XmlVersion::Implicit1_0)
+            .ok()?
+            .into_owned();
+        if value.trim().is_empty() {
+            continue;
+        }
+        if element == "bookmarkStart" {
+            bookmarks.push(value.clone());
+        }
+        out.push(value);
+    }
+    if let Some(target) = target.filter(|t| external && !t.trim().is_empty()) {
+        out.push(target);
     }
     Some(())
 }

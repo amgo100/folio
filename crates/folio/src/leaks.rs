@@ -35,8 +35,16 @@
 //! its source node and instance (the deck's provenance), the boxes drawn as
 //! pictures are checked as a PDF's pages are, and the text searched is the
 //! written file's, from the OOXML text model with runs joined
-//! ([`folio_ooxml::extract::extract_text`]). DOCX and live clients have no
-//! writer yet, and their checks come with them (SPEC §15).
+//! ([`folio_ooxml::extract::extract_text`]). DOCX is checked as PPTX is
+//! (#114): every run, field result and picture the writer logs names its
+//! source node and instance, the text it shows is the text stage's
+//! paragraphs piece by piece, the boxes drawn as pictures are checked as
+//! pages, and the written file's text is searched wherever the package
+//! holds it (runs Word hides, comments, alternate descriptions, field
+//! instructions and results, bookmarks, document properties, headers,
+//! footers, notes, text boxes and SVG pictures); a bookmark named for a
+//! label the variant does not show is a leak by its name (D-606-1). Live
+//! clients have no writer yet, and their check comes with it (SPEC §15).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -76,15 +84,16 @@ pub const WORDS: usize = 6;
 pub const CHARS: usize = 30;
 
 /// Checks a build for leaks (SPEC §6.4): its diagnostics, each an error
-/// with the code [`LEAK`] or [`LEAK_TEXT`] at the hidden node: PDF and
-/// PPTX builds. A build that could not be styled or written has nothing
-/// to check.
+/// with the code [`LEAK`] or [`LEAK_TEXT`] at the hidden node: PDF, PPTX
+/// and DOCX builds. A build that could not be styled or written has
+/// nothing to check.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn leaks(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
     match build.target(db) {
         Target::Pdf => pdf_leaks(db, build).unwrap_or_default(),
         Target::Pptx => pptx_leaks(db, build).unwrap_or_default(),
-        Target::Live | Target::Docx => EcoVec::new(),
+        Target::Docx => docx_leaks(db, build).unwrap_or_default(),
+        Target::Live => EcoVec::new(),
     }
 }
 
@@ -203,49 +212,8 @@ fn check_deck(
             found.provenance(leak, "the text, a picture or a shape of a slide");
         }
     }
-    // The text the variant shows, piece by piece as the runs hold it: a
-    // piece of a text node it shows, where it is that node's text, and a
-    // piece of another node it shows, which is text it generates (a
-    // reference, a marker, a template's words), standing among the rest
-    // (#570). A piece of a hidden node is a leak by provenance.
-    for piece in &made.pieces {
-        // A space or a mark holds no letter or digit of anything hidden,
-        // as [`shows`] has it for a glyph.
-        if !piece.text.chars().any(char::is_alphanumeric) {
-            let space = piece.text.is_empty() || piece.text.chars().all(char::is_whitespace);
-            if space {
-                found.drawn.push(' ');
-            }
-            continue;
-        }
-        let source = source_ref(piece.source);
-        if let Some(leak) = instance(piece.location).or_else(|| node(source)) {
-            found.provenance(leak, "the text of a slide");
-            found.drawn.push(GAP);
-            continue;
-        }
-        let shown = !source.is_detached()
-            && !hidden.common.contains(&source)
-            && match hidden.shown_texts.get(&source) {
-                // The bytes of one of the node's texts that the piece
-                // names; where it names the node as a whole, the text of a
-                // node with one text that holds it.
-                Some(texts) => {
-                    let drawn = fold(&piece.text);
-                    texts.iter().any(|t| match t.get(piece.within.clone()) {
-                        Some(part) if piece.exact => fold(part) == drawn,
-                        Some(part) => fold(part).contains(&drawn),
-                        None => fold(t).contains(&drawn),
-                    })
-                }
-                None => hidden.shown_sources.contains(&source),
-            };
-        match shown {
-            true => found.drawn.push_str(&piece.text),
-            // What is not shown splits the shown text around it.
-            false => found.drawn.push(GAP),
-        }
-    }
+    // The text the variant shows, piece by piece as the runs hold it.
+    shown_pieces(hidden, &made.pieces, &instance, &node, "the text of a slide", found);
     // The alternate descriptions of pictures, and the text that stands
     // for a picture that could not be drawn, of what the variant shows.
     let shown_id = |id: folio_ooxml::provenance::ProvenanceId| {
@@ -285,6 +253,76 @@ fn check_deck(
         }
     }
     // The boxes drawn as pictures, as a PDF's pages are checked.
+    exported_boxes(hidden, &made.exported, &instance, &node, found);
+    let extracted = written.and_then(folio_ooxml::extract::extract_text)?;
+    search_in(hidden, &extracted.pages, &extracted.strings, allow, found);
+    Some(extracted.unread)
+}
+
+/// Checks the text pieces the runs of an Office file hold
+/// ([`crate::pptx::Piece`]): a piece of a hidden node is a leak by
+/// provenance, in `what`, and the text of the variant shows is added to
+/// [`Found::drawn`]: a piece of a text node it shows, where it is that
+/// node's text, and a piece of another node it shows, which is text it
+/// generates (a reference, a marker, a template's words), standing among
+/// the rest (#570).
+fn shown_pieces(
+    hidden: &Hidden,
+    pieces: &[crate::pptx::Piece],
+    instance: &dyn Fn(Location) -> Option<Span>,
+    node: &dyn Fn(SourceRef) -> Option<Span>,
+    what: &'static str,
+    found: &mut Found<'_>,
+) {
+    for piece in pieces {
+        // A space or a mark holds no letter or digit of anything hidden,
+        // as [`shows`] has it for a glyph.
+        if !piece.text.chars().any(char::is_alphanumeric) {
+            let space = piece.text.is_empty() || piece.text.chars().all(char::is_whitespace);
+            if space {
+                found.drawn.push(' ');
+            }
+            continue;
+        }
+        let source = source_ref(piece.source);
+        if let Some(leak) = instance(piece.location).or_else(|| node(source)) {
+            found.provenance(leak, what);
+            found.drawn.push(GAP);
+            continue;
+        }
+        let shown = !source.is_detached()
+            && !hidden.common.contains(&source)
+            && match hidden.shown_texts.get(&source) {
+                // The bytes of one of the node's texts that the piece
+                // names; where it names the node as a whole, the text of a
+                // node with one text that holds it.
+                Some(texts) => {
+                    let drawn = fold(&piece.text);
+                    texts.iter().any(|t| match t.get(piece.within.clone()) {
+                        Some(part) if piece.exact => fold(part) == drawn,
+                        Some(part) => fold(part).contains(&drawn),
+                        None => fold(t).contains(&drawn),
+                    })
+                }
+                None => hidden.shown_sources.contains(&source),
+            };
+        match shown {
+            true => found.drawn.push_str(&piece.text),
+            // What is not shown splits the shown text around it.
+            false => found.drawn.push(GAP),
+        }
+    }
+}
+
+/// Checks the boxes of Folio's layout that an Office file draws as
+/// pictures, as a PDF's pages are checked.
+fn exported_boxes(
+    hidden: &Hidden,
+    exported: &[folio_component::Fragment],
+    instance: &dyn Fn(Location) -> Option<Span>,
+    node: &dyn Fn(SourceRef) -> Option<Span>,
+    found: &mut Found<'_>,
+) {
     let shown = |source: SourceRef| hidden.shown_sources.contains(&source);
     let emptied = |location: Location| -> Option<Span> {
         (location != Location::DETACHED && hidden.emptied.contains(&location))
@@ -297,17 +335,294 @@ fn check_deck(
     let check = Check {
         shown: &shown,
         shows: &shows,
-        instance: &instance,
-        node: &node,
+        instance,
+        node,
         emptied: &emptied,
     };
-    for exported in &made.exported {
+    for exported in exported {
         fragment(exported, &check, None, false, found);
         found.drawn.push(GAP);
     }
-    let extracted = written.and_then(folio_ooxml::extract::extract_text)?;
+}
+
+/// The leak check of a DOCX build (#114): the provenance of every run,
+/// field result and picture the writer logs and of the boxes it draws as
+/// pictures, the names of the file's bookmarks, and the text of the
+/// written file, read from the OOXML text model with runs joined
+/// ([`folio_ooxml::extract::extract_text`]) wherever the package holds it.
+fn docx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
+    let hidden = Hidden::of(db, build)?;
+    if hidden.is_empty() {
+        return Some(EcoVec::new());
+    }
+    let variant = build.variant(db).clone();
+    let mut found = Found::of(variant.as_ref().map(|v| v.as_str()), "Word document");
+    let made = crate::pipeline::docx_made(db, build).as_ref()?;
+    let collected = folio_core::text::collect_text(db, build).as_ref()?;
+    let pieces = docx_pieces(collected);
+    let allow: Vec<String> = build
+        .project(db)
+        .manifest(db)
+        .leaks
+        .allow
+        .iter()
+        .map(|phrase| normalise(&phrase.v))
+        .collect();
+    found.files = Some((db, build.project(db)));
+    let written = crate::pipeline::docx_written(db, build)
+        .as_ref()
+        .map(|(bytes, log)| (&bytes[..], log));
+    let labels = || hidden_labels(db, build, &hidden);
+    let searched = check_docx(&hidden, made, &pieces, written, &allow, &labels, &mut found);
+    let why = match searched {
+        None => Some("not searched for leaked text, as it could not be written or read"),
+        Some(0) => None,
+        Some(_) => Some("not all searched for leaked text, as parts of it could not be read"),
+    };
+    if let Some(why) = why {
+        let at = folio_core::pipeline::step_styled(db, build)
+            .map_or(DiagSpan::from(Span::detached()), |s| s.root.span.into());
+        found.diagnostics.push(
+            Diagnostic::warning(
+                at,
+                eco_format!("the Word document of {} was {why}", found.variant),
+            )
+            .with_code(LEAK_UNSEARCHED),
+        );
+    }
+    Some(found.diagnostics)
+}
+
+/// The text the DOCX writer is given, piece by piece: each paragraph of
+/// the text stage cut where its sources change, each piece with its node
+/// and the innermost instance it is in, a paragraph ending with an empty
+/// piece; and the readings of inline formulas, which Word gets as text.
+fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piece> {
+    use crate::pptx::Piece;
+    let mut pieces = Vec::new();
+    let end = || Piece {
+        source: Span::detached(),
+        location: Location::DETACHED,
+        within: 0..0,
+        exact: false,
+        text: EcoString::new(),
+    };
+    for paragraph in &collected.paragraphs {
+        let text = paragraph.paragraph.text.as_str();
+        let mut cuts: Vec<usize> = vec![0, text.len()];
+        for source in &paragraph.sources {
+            cuts.extend([source.range.start, source.range.end]);
+        }
+        cuts.retain(|&at| at <= text.len() && text.is_char_boundary(at));
+        cuts.sort_unstable();
+        cuts.dedup();
+        for cut in cuts.windows(2) {
+            let (from, to) = (cut[0], cut[1]);
+            let piece: String = text[from..to]
+                .chars()
+                .filter(|c| *c != folio_text::OBJECT)
+                .collect();
+            if piece.is_empty() {
+                continue;
+            }
+            let source = paragraph
+                .sources
+                .iter()
+                .find(|s| s.range.start <= from && from < s.range.end);
+            let location = source
+                .map(|s| s.location)
+                .filter(|l| *l != Location::DETACHED)
+                .unwrap_or(paragraph.location);
+            pieces.push(match source {
+                Some(source) => {
+                    let exact = source.within.len() == source.range.len();
+                    let within = match exact {
+                        true => {
+                            let at = source.within.start + (from - source.range.start);
+                            at..at + (to - from)
+                        }
+                        false => source.within.clone(),
+                    };
+                    Piece {
+                        source: source.span,
+                        location,
+                        within,
+                        exact,
+                        text: piece.into(),
+                    }
+                }
+                // Text that names no node, which is not counted as shown.
+                None => Piece {
+                    source: Span::detached(),
+                    location,
+                    within: 0..usize::MAX,
+                    exact: false,
+                    text: piece.into(),
+                },
+            });
+        }
+        pieces.push(end());
+    }
+    for math in &collected.maths {
+        let reading = math.formula.reading(&math.settings.number).to_string();
+        pieces.push(Piece {
+            source: math.span,
+            location: math.location,
+            within: 0..usize::MAX,
+            exact: false,
+            text: reading.into(),
+        });
+        pieces.push(end());
+    }
+    pieces
+}
+
+/// Checks a Word document and the file written from it (`written`, its
+/// bytes and the writer's provenance log, `None` where it could not be
+/// written) for what `hidden` holds; `allow` as for [`search`], and
+/// `labels` the labels of the instances the variant does not show or
+/// replaces, by name, with where each is, read only where the file has
+/// bookmarks. How many of the file's text parts could not be read, or
+/// `None` where its text was not searched at all.
+fn check_docx(
+    hidden: &Hidden,
+    made: &crate::docx::Made,
+    pieces: &[crate::pptx::Piece],
+    written: Option<(&[u8], &folio_ooxml::provenance::ProvenanceLog)>,
+    allow: &[String],
+    labels: &dyn Fn() -> HashMap<EcoString, Span>,
+    found: &mut Found<'_>,
+) -> Option<usize> {
+    let instance = |location: Location| -> Option<Span> {
+        (location != Location::DETACHED && hidden.locations.contains(&location))
+            .then(|| span(location.source))
+    };
+    let node = |source: SourceRef| -> Option<Span> {
+        (!source.is_detached() && hidden.sources.contains(&source)).then(|| span(source))
+    };
+    // What each run, field result and picture names: its paragraph's or
+    // its own node and the innermost instance it is in. The ids the file
+    // holds, where it was written, else every id the document made.
+    let named = |id: folio_ooxml::provenance::ProvenanceId| made.provenance.get(id.0 as usize);
+    let check = |(at, location): &(Span, Location), found: &mut Found<'_>| {
+        if let Some(leak) = instance(*location).or_else(|| node(source_ref(*at))) {
+            found.provenance(leak, "the text, a field or a picture of the document");
+        }
+    };
+    match written {
+        Some((_, log)) => {
+            for entry in log.entries() {
+                if let Some(named) = named(entry.provenance) {
+                    check(named, found);
+                }
+            }
+        }
+        None => {
+            for named in &made.provenance {
+                check(named, found);
+            }
+        }
+    }
+    shown_pieces(hidden, pieces, &instance, &node, "the text of the document", found);
+    // The alternate descriptions of pictures of what the variant shows.
+    let shown_id = |id: folio_ooxml::provenance::ProvenanceId| {
+        named(id).is_some_and(|(at, location)| {
+            let source = source_ref(*at);
+            instance(*location).is_none()
+                && !hidden.common.contains(&source)
+                && hidden.shown_sources.contains(&source)
+        })
+    };
+    if let Some((_, log)) = written {
+        for entry in log.entries() {
+            if let folio_ooxml::provenance::Emitted::Picture { alt } = &entry.emitted
+                && shown_id(entry.provenance)
+            {
+                found.drawn.push_str(alt);
+                found.drawn.push(GAP);
+            }
+        }
+    }
+    // The boxes drawn as pictures, as a PDF's pages are checked.
+    exported_boxes(hidden, &made.exported, &instance, &node, found);
+    let extracted = written.and_then(|(bytes, _)| folio_ooxml::extract::extract_text(bytes))?;
+    // A bookmark named for a label the variant does not show, or of
+    // content it replaces, which the name may tell (D-606-1).
+    if !extracted.bookmarks.is_empty() {
+        let labels = labels();
+        for name in &extracted.bookmarks {
+            if let Some(&at) = labels.get(name.as_str()) {
+                found.provenance(at, "the name of a bookmark");
+            }
+        }
+    }
     search_in(hidden, &extracted.pages, &extracted.strings, allow, found);
     Some(extracted.unread)
+}
+
+/// The labels of the instances a build's variant does not show or
+/// replaces, and of everything inside them, an equation's lines included,
+/// by name, each with the span of its element: from the variant's own
+/// document tree and the other variants' selected trees, as
+/// [`Hidden::of`] reads them.
+fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<EcoString, Span> {
+    fn walk(element: &Element, hidden: &Hidden, inside: bool, out: &mut HashMap<EcoString, Span>) {
+        let inside = inside
+            || hidden.locations.contains(&element.location)
+            || hidden.replaced.contains(&element.location);
+        if inside {
+            if let Some(label) = &element.label {
+                out.entry(label.clone()).or_insert(element.span);
+            }
+            if let Some(Value::Math(formula)) = element.field("tree") {
+                for line in formula.lines() {
+                    if let Some(label) = &line.label {
+                        out.entry(label.name.clone()).or_insert(element.span);
+                    }
+                }
+            }
+        }
+        for content in contents(element) {
+            for node in content.nodes() {
+                match node {
+                    Node::Element(child) => walk(child, hidden, inside, out),
+                    Node::Slot(slot) => {
+                        for node in slot.body.nodes() {
+                            if let Node::Element(child) = node {
+                                walk(child, hidden, inside, out);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    let build = build.base(db);
+    let project = build.project(db);
+    let version = build.version(db).clone();
+    if let Some(doc) = document(db, project, build.variant(db).clone(), version.clone()).as_ref() {
+        walk(&doc.root, hidden, false, &mut out);
+    }
+    for other in &project.manifest(db).variants {
+        let name = &other.name.v;
+        if Some(name) == build.variant(db).as_ref() {
+            continue;
+        }
+        let target = other
+            .targets
+            .iter()
+            .map(|t| t.v)
+            .find(|&t| t == build.target(db))
+            .or_else(|| other.targets.first().map(|t| t.v))
+            .unwrap_or(build.target(db));
+        let theirs = Build::versioned(db, project, target, Some(name.clone()), version.clone());
+        if let Some(root) = selected_root(db, theirs) {
+            walk(root, hidden, false, &mut out);
+        }
+    }
+    out
 }
 
 /// What a variant does not show: the element instances and text nodes,
@@ -1056,9 +1371,13 @@ impl<'a> Found<'a> {
             return;
         }
         // A PowerPoint file's boxes and text of a page are pictures on
-        // its slides.
+        // its slides, a Word document's pictures in it.
         let what: EcoString = match self.file {
             "PDF" => what.into(),
+            "Word document" => what
+                .replace("on a page", "in a picture in the document")
+                .replace("of a page", "of a picture in the document")
+                .into(),
             _ => what
                 .replace("on a page", "in a picture on a slide")
                 .replace("of a page", "of a picture on a slide")
