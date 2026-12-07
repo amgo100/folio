@@ -66,6 +66,7 @@ fn builds_the_corpus() {
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
     copy_dir(&corpus(), dir.path());
+    build_projects_in_parallel(dir.path(), &digests);
     let mut checked = 0;
     for line in digests.lines() {
         let (digest, name) = line.split_once("  ").unwrap();
@@ -92,6 +93,51 @@ fn builds_the_corpus() {
         checked += 1;
     }
     assert_eq!(checked, 68);
+}
+
+/// Runs `folio build` in each project the digests name, a few at a time,
+/// and checks that each build succeeds and writes the outputs named after
+/// it, as `builds_the_corpus` would one project after another; the
+/// projects are independent copies.
+fn build_projects_in_parallel(root: &Path, digests: &str) {
+    let mut projects: Vec<(&str, Vec<String>)> = Vec::new();
+    for line in digests.lines() {
+        let (_, name) = line.split_once("  ").unwrap();
+        let (project, rest) = name.split_once(['-', '.']).unwrap();
+        let built = match name[project.len()..].starts_with('-') {
+            true => format!("out/main-{rest}"),
+            false => format!("out/main.{rest}"),
+        };
+        match projects.iter_mut().find(|(p, _)| *p == project) {
+            Some((_, outputs)) => outputs.push(built),
+            None => projects.push((project, vec![built])),
+        }
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    for chunk in projects.chunks(threads) {
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|(project, outputs)| {
+                    scope.spawn(move || {
+                        let output = folio(&root.join(project), &["build"]);
+                        assert!(output.status.success(), "{project}: {}", stderr(&output));
+                        for built in outputs {
+                            assert!(
+                                stderr(&output).contains(&format!("wrote {built}")),
+                                "{project}: {built}"
+                            );
+                        }
+                    })
+                })
+                .collect();
+            for handle in handles {
+                if let Err(panic) = handle.join() {
+                    std::panic::resume_unwind(panic);
+                }
+            }
+        });
+    }
 }
 
 #[test]

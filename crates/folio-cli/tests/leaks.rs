@@ -141,15 +141,30 @@ fn ci_builds_are_checked_for_leaks() {
 #[test]
 fn the_corpus_passes_the_leak_check() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus");
-    for project in [
+    let projects = [
         "variants",
         "groups",
         "versions",
         "acceptance",
         "strict",
         "lesson",
-    ] {
-        let output = folio(&corpus.join(project), &["check", "--leaks"]);
-        assert!(output.status.success(), "{project}: {}", stderr(&output));
-    }
+    ];
+    // The projects are checked at the same time, each by a process of its
+    // own, and reported in order.
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = projects
+            .into_iter()
+            .map(|project| {
+                let dir = corpus.join(project);
+                (
+                    project,
+                    scope.spawn(move || folio(&dir, &["check", "--leaks"])),
+                )
+            })
+            .collect();
+        for (project, handle) in handles {
+            let output = handle.join().unwrap();
+            assert!(output.status.success(), "{project}: {}", stderr(&output));
+        }
+    });
 }

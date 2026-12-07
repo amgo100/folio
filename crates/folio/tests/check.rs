@@ -74,12 +74,12 @@ fn checks_report_what_builds_report() {
     projects.sort();
     assert!(!projects.is_empty());
     each_project(&projects, |dir| {
-        let world = project(&dir);
+        let world = project(dir);
         for (variant, target) in world.builds() {
             // Checked first in one world, compiled first in another, so
             // neither reuses what the other found.
             let checked = folio::check(&world, target, variant.as_ref()).unwrap();
-            let compiled = folio::compile(&project(&dir), target, variant.as_ref()).unwrap();
+            let compiled = folio::compile(&project(dir), target, variant.as_ref()).unwrap();
             assert_eq!(
                 checked.diagnostics,
                 compiled.diagnostics,

@@ -72,7 +72,7 @@ fn every_corpus_build_reads_the_sources_its_check_reads() {
     projects.sort();
     assert!(!projects.is_empty());
     each_project(&projects, |dir| {
-        let world = project(&dir);
+        let world = project(dir);
         let overrides = world
             .manifest()
             .formatting
