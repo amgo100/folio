@@ -705,8 +705,9 @@ fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity>
 /// written) for what `hidden` holds; `allow` as for [`search`], and
 /// `labels` the labels of the instances the variant does not show or
 /// replaces, by [`bookmark_key`], with where each is ([`hidden_labels`]),
-/// read only where the file has bookmarks or links to them. How many of the file's text parts could not be read, or
-/// `None` where its text was not searched at all.
+/// read only where the file has bookmarks or links to them. How many of
+/// the file's text parts could not be read, or `None` where its text was
+/// not searched at all.
 fn check_docx(
     hidden: &Hidden,
     made: &crate::docx::Made,
@@ -818,9 +819,9 @@ fn check_docx(
     }
     // A bookmark named for a label the variant does not show, or of
     // content it replaces, which the name may tell, and a link or field
-    // that names one (D-606-1): by name, as Word may write it
-    // ([`bookmark_name`], [`bookmark_key`]). A Word template's own bookmarks are the
-    // school's, not the document's.
+    // that names one (D-606-1): by name, as the writer names it and Word
+    // may write it ([`bookmark_name`], [`bookmark_key`]). A Word
+    // template's own bookmarks are the school's, not the document's.
     let template = |part: &str| {
         part.starts_with("word/templateHeader") || part.starts_with("word/templateFooter")
     };
@@ -870,19 +871,29 @@ pub(crate) fn bookmark_name(label: &str) -> String {
 }
 
 /// What a bookmark's name, as a file has it or as [`bookmark_name`] makes
-/// it, is compared by: Word compares bookmark names without regard to
-/// case.
+/// it, is compared by: as Word may write it, of letters, digits and
+/// underscores, each other character an underscore, at most 40, without
+/// regard to case. A name [`bookmark_name`] made is kept as it is but for
+/// its case; one a file has that someone wrote otherwise is read as Word
+/// would keep it.
 fn bookmark_key(name: &str) -> String {
-    name.to_lowercase()
+    name.chars()
+        .take(MAX_BOOKMARK_NAME)
+        .map(|c| match c.is_alphanumeric() {
+            true => c,
+            false => '_',
+        })
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// The labels of the instances a build's variant does not show or
 /// replaces, and of everything inside them, an equation's lines included,
-/// by the [`bookmark_key`] of their [`bookmark_name`], each with the span of its element, the first in
-/// the order of the trees: from the variant's own document tree and the
-/// other variants' selected trees, as [`Hidden::of`] reads them, less the
-/// names of those its own selected tree shows: a label is unique in a
-/// variant, not across them.
+/// by the [`bookmark_key`] of their [`bookmark_name`], each with the
+/// span of its element, the first in the order of the trees: from the
+/// variant's own document tree and the other variants' selected trees, as
+/// [`Hidden::of`] reads them, less the names of those its own selected
+/// tree shows: a label is unique in a variant, not across them.
 fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<String, Span> {
     /// The names of an element's own label and of its formula's lines.
     fn names(element: &Element) -> Vec<&EcoString> {
@@ -3079,6 +3090,10 @@ mod tests {
         // the writer names them (#1039).
         assert_eq!(key("2nd"), "_2nd");
         assert_eq!(bookmark_key("_2ND"), key("2nd"));
+        // A name a file has that someone wrote otherwise, as Word keeps it.
+        assert_eq!(bookmark_key("Ans-1"), key("ans-1"));
+        let long = format!("q{}", "a".repeat(50));
+        assert_eq!(bookmark_key(&format!("{long}-more")), key(&long));
         assert_eq!(
             key(&format!("9{}", "a".repeat(50))).len(),
             MAX_BOOKMARK_NAME
