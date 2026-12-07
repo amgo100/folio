@@ -147,17 +147,23 @@ fn numbered_displays_set_their_number_flush_right() {
     assert!(first.starts_with(&tab("center")), "{first}");
     assert!(first.contains("</m:oMath>"), "{first}");
     assert!(!first.contains("oMathPara"), "{first}");
+    // The number a `SEQ` field between its pattern's text (SPEC §11.2).
+    let number = |value: &str| {
+        format!(
+            "<w:r><w:t xml:space=\"preserve\">(</w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
+             <w:r><w:instrText xml:space=\"preserve\"> SEQ Equation \\* ARABIC </w:instrText></w:r>\
+             <w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t xml:space=\"preserve\">{value}</w:t></w:r>\
+             <w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:r><w:t xml:space=\"preserve\">)</w:t></w:r>"
+        )
+    };
     assert!(
-        first.ends_with(&format!(
-            "{}<w:r><w:t xml:space=\"preserve\">(1)</w:t></w:r>",
-            tab("right")
-        )),
+        first.ends_with(&format!("{}{}", tab("right"), number("1"))),
         "{first}"
     );
     // Each line numbered on its own is a paragraph of its own.
     assert_eq!(paragraphs.len(), 3, "{document}");
-    assert!(paragraphs[1].contains(">(2)</w:t>"), "{}", paragraphs[1]);
-    assert!(paragraphs[2].contains(">(3)</w:t>"), "{}", paragraphs[2]);
+    assert!(paragraphs[1].ends_with(&number("2")), "{}", paragraphs[1]);
+    assert!(paragraphs[2].ends_with(&number("3")), "{}", paragraphs[2]);
     // A display shows the limits of a sum below and above it.
     let world = world_display("$ sum_(i=1)^n i $");
     let (document, _, _) = compile(&world);
@@ -223,7 +229,11 @@ fn lines_numbered_on_their_own_leave_the_others_centred() {
         "{}",
         paragraphs[0]
     );
-    assert!(paragraphs[1].contains(">(1)</w:t>"), "{}", paragraphs[1]);
+    assert!(
+        paragraphs[1].contains("> SEQ Equation "),
+        "{}",
+        paragraphs[1]
+    );
     assert!(
         paragraphs[2].starts_with("<m:oMathPara "),
         "{}",

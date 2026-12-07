@@ -731,7 +731,11 @@ impl<'a> Cx<'a> {
                 Item::Inline(Inline::Math(omml(math, line, true, provenance))),
                 Item::Inline(Inline::PositionTab(PositionTab::End)),
             ];
-            items.extend(this.equation_number(text, provenance));
+            let target = folio_core::resolve::Target {
+                location: math.location,
+                line: line.and_then(|l| u32::try_from(l).ok()),
+            };
+            items.extend(this.equation_number(target, text, provenance));
             items
         };
         let mut paragraphs: Vec<Vec<Item>> = Vec::new();
@@ -762,10 +766,33 @@ impl<'a> Cx<'a> {
         }
     }
 
-    /// A display's equation number, as the text Folio resolved it, after
-    /// the tab that sets it flush right.
-    fn equation_number(&mut self, text: &str, provenance: ProvenanceId) -> Vec<Item> {
-        vec![Item::Inline(Inline::Run(Run::new(text, provenance)))]
+    /// A display's equation number, after the tab that sets it flush
+    /// right: its value a `SEQ` field (SPEC §11.2) between the text of its
+    /// pattern, or the text Folio resolved where it has no field.
+    fn equation_number(
+        &mut self,
+        target: folio_core::resolve::Target,
+        text: &str,
+        provenance: ProvenanceId,
+    ) -> Vec<Item> {
+        let run = |text: &str| Item::Inline(Inline::Run(Run::new(text, provenance)));
+        match super::numbering::seq_field(self, target, provenance) {
+            // Its text is the number Folio resolved, as `text` is.
+            Some((shown, field)) => {
+                let full = shown.full.as_str();
+                let end = shown.prefix + shown.value.len();
+                let mut items = Vec::new();
+                if shown.prefix > 0 {
+                    items.push(run(&full[..shown.prefix]));
+                }
+                items.push(Item::Inline(field));
+                if end < full.len() {
+                    items.push(run(&full[end..]));
+                }
+                items
+            }
+            None => vec![run(text)],
+        }
     }
 
     /// Adds a run of a paragraph's text with its formatting `run`, in the
