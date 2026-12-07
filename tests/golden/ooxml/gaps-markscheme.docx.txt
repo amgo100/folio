@@ -56,7 +56,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Question"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="2"/>
@@ -69,119 +69,54 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question2"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A car accelerates uniformly from rest.</w:t>
             </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Normal2"/>
-                    <w:numPr>
-                      <w:ilvl w:val="1"/>
-                      <w:numId w:val="2"/>
-                    </w:numPr>
-                  </w:pPr>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">State what is meant by uniform acceleration.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:keepNext w:val="0"/>
-              <w:keepLines w:val="0"/>
-              <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+              <w:pStyle w:val="Part"/>
+              <w:tabs>
+                <w:tab w:pos="8824" w:val="right"/>
+              </w:tabs>
+              <w:ind w:hanging="360" w:left="360"/>
             </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">State what is meant by uniform acceleration.</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve"> </w:t>
+              <w:tab/>
+              <w:t xml:space="preserve">[1]</w:t>
+            </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Normal2"/>
-                    <w:numPr>
-                      <w:ilvl w:val="1"/>
-                      <w:numId w:val="2"/>
-                    </w:numPr>
-                  </w:pPr>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Sketch its velocity–time graph.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Part"/>
+              <w:tabs>
+                <w:tab w:pos="8824" w:val="right"/>
+              </w:tabs>
+              <w:ind w:hanging="360" w:left="360"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">Sketch its velocity–time graph.</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve"> </w:t>
+              <w:tab/>
+              <w:t xml:space="preserve">[1]</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Question3"/>
+        <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -208,7 +143,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Question"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="2"/>
@@ -221,64 +156,37 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question2"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A ball is dropped from a height of 5 m.</w:t>
             </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Normal2"/>
-                    <w:numPr>
-                      <w:ilvl w:val="1"/>
-                      <w:numId w:val="2"/>
-                    </w:numPr>
-                  </w:pPr>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the time it takes to fall.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Part"/>
+              <w:tabs>
+                <w:tab w:pos="8824" w:val="right"/>
+              </w:tabs>
+              <w:ind w:hanging="360" w:left="360"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">Calculate the time it takes to fall.</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve"> </w:t>
+              <w:tab/>
+              <w:t xml:space="preserve">[1]</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Question3"/>
+        <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -305,7 +213,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Question"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="2"/>
@@ -318,64 +226,37 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question2"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A worked example for the marker.</w:t>
             </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Normal2"/>
-                    <w:numPr>
-                      <w:ilvl w:val="1"/>
-                      <w:numId w:val="2"/>
-                    </w:numPr>
-                  </w:pPr>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Show the working.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Part"/>
+              <w:tabs>
+                <w:tab w:pos="8824" w:val="right"/>
+              </w:tabs>
+              <w:ind w:hanging="360" w:left="360"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">Show the working.</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve"> </w:t>
+              <w:tab/>
+              <w:t xml:space="preserve">[1]</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Question3"/>
+        <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -402,7 +283,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Question"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="2"/>
@@ -415,174 +296,71 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question2"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A stone is thrown upwards.</w:t>
             </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Normal2"/>
-                    <w:numPr>
-                      <w:ilvl w:val="1"/>
-                      <w:numId w:val="2"/>
-                    </w:numPr>
-                  </w:pPr>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate its greatest height.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:keepNext w:val="0"/>
-              <w:keepLines w:val="0"/>
-              <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+              <w:pStyle w:val="Part"/>
+              <w:tabs>
+                <w:tab w:pos="8824" w:val="right"/>
+              </w:tabs>
+              <w:ind w:hanging="360" w:left="360"/>
             </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">Calculate its greatest height.</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve"> </w:t>
+              <w:tab/>
+              <w:t xml:space="preserve">[1]</w:t>
+            </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Normal2"/>
-                    <w:numPr>
-                      <w:ilvl w:val="1"/>
-                      <w:numId w:val="2"/>
-                    </w:numPr>
-                  </w:pPr>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Give the time to the top.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
           <w:p>
             <w:pPr>
-              <w:keepNext w:val="0"/>
-              <w:keepLines w:val="0"/>
-              <w:pageBreakBefore w:val="0"/>
-              <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+              <w:pStyle w:val="Part"/>
+              <w:tabs>
+                <w:tab w:pos="8824" w:val="right"/>
+              </w:tabs>
+              <w:ind w:hanging="360" w:left="360"/>
             </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">Give the time to the top.</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve"> </w:t>
+              <w:tab/>
+              <w:t xml:space="preserve">[1]</w:t>
+            </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Normal2"/>
-                    <w:numPr>
-                      <w:ilvl w:val="1"/>
-                      <w:numId w:val="2"/>
-                    </w:numPr>
-                  </w:pPr>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Calculate the time of flight.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Part"/>
+              <w:tabs>
+                <w:tab w:pos="8824" w:val="right"/>
+              </w:tabs>
+              <w:ind w:hanging="360" w:left="360"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">Calculate the time of flight.</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve"> </w:t>
+              <w:tab/>
+              <w:t xml:space="preserve">[1]</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Question3"/>
+        <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -609,7 +387,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Question"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="2"/>
@@ -622,64 +400,37 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question2"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A trolley runs down a ramp.</w:t>
             </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Normal2"/>
-                    <w:numPr>
-                      <w:ilvl w:val="1"/>
-                      <w:numId w:val="2"/>
-                    </w:numPr>
-                  </w:pPr>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Name the forces on it.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Part"/>
+              <w:tabs>
+                <w:tab w:pos="8824" w:val="right"/>
+              </w:tabs>
+              <w:ind w:hanging="360" w:left="360"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">Name the forces on it.</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve"> </w:t>
+              <w:tab/>
+              <w:t xml:space="preserve">[1]</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Question3"/>
+        <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -706,7 +457,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Question"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="2"/>
@@ -719,64 +470,37 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question2"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A second worked example.</w:t>
             </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Normal2"/>
-                    <w:numPr>
-                      <w:ilvl w:val="1"/>
-                      <w:numId w:val="2"/>
-                    </w:numPr>
-                  </w:pPr>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">Show the working.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Part"/>
+              <w:tabs>
+                <w:tab w:pos="8824" w:val="right"/>
+              </w:tabs>
+              <w:ind w:hanging="360" w:left="360"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">Show the working.</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve"> </w:t>
+              <w:tab/>
+              <w:t xml:space="preserve">[1]</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Question3"/>
+        <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -803,7 +527,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal2"/>
+              <w:pStyle w:val="Question"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="2"/>
@@ -816,64 +540,37 @@
             <w:tcW w:type="dxa" w:w="9184"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Question2"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A pendulum swings.</w:t>
             </w:r>
           </w:p>
-          <w:tbl>
-            <w:tblPr>
-              <w:tblStyle w:val="part"/>
-              <w:tblW w:type="dxa" w:w="9184"/>
-              <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
-            </w:tblPr>
-            <w:tblGrid>
-              <w:gridCol w:w="510"/>
-              <w:gridCol w:w="8674"/>
-            </w:tblGrid>
-            <w:tr>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="510"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:pStyle w:val="Normal2"/>
-                    <w:numPr>
-                      <w:ilvl w:val="1"/>
-                      <w:numId w:val="2"/>
-                    </w:numPr>
-                  </w:pPr>
-                </w:p>
-              </w:tc>
-              <w:tc>
-                <w:tcPr>
-                  <w:tcW w:type="dxa" w:w="8674"/>
-                </w:tcPr>
-                <w:p>
-                  <w:pPr>
-                    <w:tabs>
-                      <w:tab w:pos="8674" w:val="right"/>
-                    </w:tabs>
-                  </w:pPr>
-                  <w:r>
-                    <w:t xml:space="preserve">State the energy changes.</w:t>
-                  </w:r>
-                  <w:r>
-                    <w:t xml:space="preserve"> </w:t>
-                    <w:tab/>
-                    <w:t xml:space="preserve">[1]</w:t>
-                  </w:r>
-                </w:p>
-              </w:tc>
-            </w:tr>
-          </w:tbl>
-          <w:p/>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Part"/>
+              <w:tabs>
+                <w:tab w:pos="8824" w:val="right"/>
+              </w:tabs>
+              <w:ind w:hanging="360" w:left="360"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">State the energy changes.</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve"> </w:t>
+              <w:tab/>
+              <w:t xml:space="preserve">[1]</w:t>
+            </w:r>
+          </w:p>
         </w:tc>
       </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
+        <w:pStyle w:val="Question4"/>
+        <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -884,16 +581,13 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal5"/>
-      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The line rises from the origin.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal2"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
@@ -918,16 +612,13 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal5"/>
-      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A parabola.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal2"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
@@ -952,16 +643,13 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal5"/>
-      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A sketch.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal2"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
@@ -986,16 +674,13 @@
       </w:r>
     </w:p>
     <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Normal5"/>
-      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Weight, normal contact force and friction.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal2"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
@@ -1029,7 +714,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal3"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="3"/>
@@ -1042,7 +727,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal4"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="3"/>
@@ -1055,7 +740,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal3"/>
         <w:numPr>
           <w:ilvl w:val="1"/>
           <w:numId w:val="3"/>
@@ -1068,7 +753,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal5"/>
         <w:numPr>
           <w:ilvl w:val="1"/>
           <w:numId w:val="3"/>
@@ -1104,7 +789,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal5"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="3"/>
@@ -1132,6 +817,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Energy is conserved.</w:t>
       </w:r>
@@ -1178,7 +866,10 @@
     <w:name w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="110" w:before="110"/>
+      <w:keepNext/>
+      <w:keepLines/>
+      <w:spacing w:after="110" w:before="220"/>
+      <w:jc w:val="center"/>
     </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
@@ -1193,8 +884,9 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepNext/>
+      <w:keepLines w:val="0"/>
       <w:spacing w:after="352" w:before="0"/>
+      <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
       <w:b/>
@@ -1218,12 +910,13 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepNext/>
+      <w:keepLines w:val="0"/>
       <w:numPr>
         <w:ilvl w:val="0"/>
         <w:numId w:val="1"/>
       </w:numPr>
       <w:spacing w:after="154" w:before="370"/>
+      <w:jc w:val="both"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
@@ -1233,13 +926,68 @@
       <w:szCs w:val="31"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Question" w:type="paragraph">
+    <w:name w:val="Question"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext w:val="0"/>
+      <w:keepLines w:val="0"/>
+      <w:spacing w:after="0" w:before="0"/>
+      <w:jc w:val="both"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Question2" w:type="paragraph">
+    <w:name w:val="Question 2"/>
+    <w:basedOn w:val="Question"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="110" w:before="110"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Question3" w:type="paragraph">
+    <w:name w:val="Question 3"/>
+    <w:basedOn w:val="Question"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="330"/>
+      <w:jc w:val="right"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Question4" w:type="paragraph">
+    <w:name w:val="Question 4"/>
+    <w:basedOn w:val="Question"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="110"/>
+      <w:jc w:val="right"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Part" w:type="paragraph">
+    <w:name w:val="Part"/>
+    <w:basedOn w:val="Question"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:numPr>
+        <w:ilvl w:val="1"/>
+        <w:numId w:val="2"/>
+      </w:numPr>
+      <w:spacing w:after="110" w:before="110"/>
+    </w:pPr>
+  </w:style>
   <w:style w:styleId="Normal2" w:type="paragraph">
     <w:name w:val="Normal 2"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0"/>
+      <w:keepNext w:val="0"/>
+      <w:spacing w:after="220" w:before="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal3" w:type="paragraph">
@@ -1248,8 +996,10 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="330" w:before="0"/>
-      <w:jc w:val="right"/>
+      <w:keepNext w:val="0"/>
+      <w:keepLines w:val="0"/>
+      <w:spacing w:after="44" w:before="110"/>
+      <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal4" w:type="paragraph">
@@ -1258,8 +1008,10 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="0"/>
-      <w:jc w:val="right"/>
+      <w:keepNext w:val="0"/>
+      <w:keepLines w:val="0"/>
+      <w:spacing w:after="44" w:before="44"/>
+      <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal5" w:type="paragraph">
@@ -1268,10 +1020,10 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepNext/>
-      <w:keepLines/>
-      <w:spacing w:before="220"/>
-      <w:jc w:val="center"/>
+      <w:keepNext w:val="0"/>
+      <w:keepLines w:val="0"/>
+      <w:spacing w:before="44"/>
+      <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
@@ -1280,36 +1032,10 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepLines/>
-      <w:spacing w:after="220" w:before="0"/>
-      <w:jc w:val="center"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Normal7" w:type="paragraph">
-    <w:name w:val="Normal 7"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="44"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Normal8" w:type="paragraph">
-    <w:name w:val="Normal 8"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="44" w:before="44"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Normal9" w:type="paragraph">
-    <w:name w:val="Normal 9"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:before="44"/>
+      <w:keepNext w:val="0"/>
+      <w:keepLines w:val="0"/>
+      <w:spacing w:before="110"/>
+      <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">
@@ -1341,33 +1067,6 @@
   </w:style>
   <w:style w:styleId="question" w:type="table">
     <w:name w:val="question"/>
-    <w:uiPriority w:val="59"/>
-    <w:tblPr>
-      <w:tblBorders>
-        <w:top w:val="nil"/>
-        <w:left w:val="nil"/>
-        <w:bottom w:val="nil"/>
-        <w:right w:val="nil"/>
-        <w:insideH w:val="nil"/>
-        <w:insideV w:val="nil"/>
-      </w:tblBorders>
-      <w:tblCellMar>
-        <w:top w:type="dxa" w:w="0"/>
-        <w:left w:type="dxa" w:w="0"/>
-        <w:bottom w:type="dxa" w:w="0"/>
-        <w:right w:type="dxa" w:w="0"/>
-      </w:tblCellMar>
-    </w:tblPr>
-    <w:tblStylePr w:type="firstRow">
-      <w:tcPr>
-        <w:tcBorders>
-          <w:bottom w:color="000000" w:space="0" w:sz="3" w:val="single"/>
-        </w:tcBorders>
-      </w:tcPr>
-    </w:tblStylePr>
-  </w:style>
-  <w:style w:styleId="part" w:type="table">
-    <w:name w:val="part"/>
     <w:uiPriority w:val="59"/>
     <w:tblPr>
       <w:tblBorders>
@@ -1543,7 +1242,7 @@
     <w:lvl w:ilvl="1">
       <w:start w:val="1"/>
       <w:numFmt w:val="lowerLetter"/>
-      <w:suff w:val="nothing"/>
+      <w:pStyle w:val="Part"/>
       <w:lvlText w:val="(%2)"/>
       <w:lvlJc w:val="left"/>
     </w:lvl>
