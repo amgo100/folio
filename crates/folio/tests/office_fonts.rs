@@ -596,3 +596,34 @@ fn pptx_embeds_the_letters_of_live_samples() {
             .collect::<Vec<_>>()
     );
 }
+
+/// #1034: a deck writes no footnotes, so a face whose licence forbids
+/// embedding, set only in a footnote's text, is not refused there; a Word
+/// document, which writes them, refuses it.
+#[test]
+fn restricted_fonts_of_footnotes_are_refused_only_where_written() {
+    let mut world = restricted_world(true);
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"STIX Two Text\"; }\n\
+             footnote paragraph { font: \"XTIX Two Text\"; }\n",
+        )
+        .unwrap();
+    world
+        .set_source("main.fol", "= Forces\n\nA force.#footnote[Newtons.]\n")
+        .unwrap();
+    let refused = |target| {
+        compile(&world, target)
+            .1
+            .iter()
+            .any(|m| m.starts_with("embed-fonts"))
+    };
+    assert!(refused(Target::Docx));
+    assert!(!refused(Target::Pptx));
+    assert!(
+        !reported(&world, Target::Pptx)
+            .iter()
+            .any(|(family, _)| family == "XTIX Two Text")
+    );
+}

@@ -31,7 +31,9 @@ use folio_component::Value;
 use folio_core::db::{Build, Db};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::style::{ComputedStyle, Properties};
-use folio_core::text::{Collected, CollectedParagraph, TextBlock, TextFlow, collect_text};
+use folio_core::text::{CollectedParagraph, TextBlock, TextFlow, collect_text};
+
+use crate::leaks::Measured;
 use folio_fonts::{EmbedError, OfficeStyle, office_face};
 use folio_ooxml::fonts::{EmbeddedFace, FaceSlot, OfficeFont};
 use folio_syntax::Span;
@@ -39,59 +41,6 @@ use folio_text::SegmentKind;
 
 /// The diagnostic code of a face that cannot be embedded.
 pub(crate) const CODE: &str = "embed-fonts";
-
-/// What the text stage collects that no writer writes: the content a
-/// space of `hidden` or `answer-space` measures (`TextSpace::measure`),
-/// whose height layout needs but whose text no output holds (#1012,
-/// #1034). The leak check and the fonts of Office files both leave it
-/// out.
-#[derive(Debug, Default)]
-pub(crate) struct Measured {
-    /// The paragraphs of the measured blocks, as indices into
-    /// [`Collected::paragraphs`], with those of the footnotes anchored in
-    /// them and the marks of their parts continued on a next page.
-    pub paragraphs: HashSet<usize>,
-    /// The footnotes anchored in measured paragraphs, as indices into
-    /// [`Collected::notes`].
-    pub notes: HashSet<usize>,
-}
-
-impl Measured {
-    /// What `collected` holds only for measuring.
-    pub(crate) fn of(collected: &Collected) -> Self {
-        let mut out = Self::default();
-        for space in &collected.spaces {
-            if let Some(block) = &space.measure {
-                out.block(block, collected);
-            }
-        }
-        out
-    }
-
-    fn block(&mut self, block: &TextBlock, collected: &Collected) {
-        for child in &block.children {
-            match child {
-                TextFlow::Block(child) => self.block(child, collected),
-                TextFlow::Paragraph(index) => {
-                    self.paragraphs.insert(*index);
-                    let anchors = collected.paragraphs.get(*index).map(|p| &p.notes);
-                    for anchor in anchors.into_iter().flatten() {
-                        if self.notes.insert(anchor.note)
-                            && let Some(note) = collected.notes.get(anchor.note)
-                        {
-                            self.block(note, collected);
-                            // And the mark of its part continued on the
-                            // next page, which carries its instance.
-                            if let Some(Some(mark)) = collected.continued.get(anchor.note) {
-                                self.paragraphs.insert(*mark);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /// The first family of the `font` chain of a computed style.
 fn first_family(props: &Properties, style: &ComputedStyle) -> Option<String> {
@@ -183,7 +132,7 @@ pub(crate) fn furniture(docx: &folio_ooxml::docx::Docx) -> Vec<Extra> {
 /// has for it.
 pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Vec<OfficeFont> {
     let mut gathered = Gathered::new(db, build);
-    gathered.build(db, build, None);
+    gathered.build(db, build, Scope::All);
     for extra in extra {
         gathered.extra(extra);
     }
@@ -191,7 +140,8 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Ve
 }
 
 /// The families of a PowerPoint deck's text, as [`office_fonts`] gives
-/// them: those of the build's text but what it only measures, and of the
+/// them: those of the build's document but what it only measures (a deck
+/// writes no footnotes), and of the
 /// slides of the samples of its live regions (SPEC §10.6), which the deck
 /// writes after their slides from builds of their own. A sample's deck
 /// is made only for its slides, and has no fonts.
@@ -204,7 +154,7 @@ pub(crate) fn deck_fonts(
         return Vec::new();
     }
     let mut gathered = Gathered::new(db, build);
-    gathered.build(db, build, None);
+    gathered.build(db, build, Scope::Document);
     let mut samples: Vec<(u32, HashSet<folio_component::Location>)> = Vec::new();
     for slide in &slides.slides {
         for page in folio_core::live::sample_pages(db, build, slide) {
@@ -221,9 +171,20 @@ pub(crate) fn deck_fonts(
         }
     }
     for (sample, blocks) in &samples {
-        gathered.build(db, build.with_sample(db, *sample), Some(blocks));
+        gathered.build(db, build.with_sample(db, *sample), Scope::Blocks(blocks));
     }
     gathered.finish(db, build)
+}
+
+/// Which paragraphs of a build's text [`Gathered::build`] reads, of
+/// those it does not only measure.
+enum Scope<'a> {
+    /// Every one: the document's and its footnotes'.
+    All,
+    /// The document's, without its footnotes.
+    Document,
+    /// Those of the document's blocks at these locations.
+    Blocks(&'a HashSet<folio_component::Location>),
 }
 
 /// The faces of the families of a build's text, gathered.
@@ -263,14 +224,8 @@ impl<'a> Gathered<'a> {
         }
     }
 
-    /// The text of a build but what it only measures; with `blocks`, only
-    /// that of those blocks.
-    fn build(
-        &mut self,
-        db: &dyn Db,
-        build: Build<'_>,
-        blocks: Option<&HashSet<folio_component::Location>>,
-    ) {
+    /// The text of a build in `scope`, but what it only measures.
+    fn build(&mut self, db: &dyn Db, build: Build<'_>, scope: Scope<'_>) {
         let (Some(styled), Some(text)) = (
             folio_core::pipeline::step_styled(db, build),
             collect_text(db, build),
@@ -279,11 +234,19 @@ impl<'a> Gathered<'a> {
         };
         let props = &*styled.properties;
         let measured = Measured::of(text);
-        let within = blocks.map(|blocks| {
-            let mut out = HashSet::new();
-            within(&text.root, blocks, false, &mut out);
-            out
-        });
+        let within = match scope {
+            Scope::All => None,
+            Scope::Document => {
+                let mut out = HashSet::new();
+                within(&text.root, &HashSet::new(), true, &mut out);
+                Some(out)
+            }
+            Scope::Blocks(blocks) => {
+                let mut out = HashSet::new();
+                within(&text.root, blocks, false, &mut out);
+                Some(out)
+            }
+        };
         let written = text.paragraphs.iter().enumerate().filter(|(index, _)| {
             !measured.paragraphs.contains(index)
                 && within.as_ref().is_none_or(|w| w.contains(index))

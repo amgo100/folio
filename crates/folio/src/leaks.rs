@@ -434,6 +434,63 @@ fn docx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
     Some(found.diagnostics)
 }
 
+/// What the text stage collects that no writer writes: the content a
+/// space of `hidden` or `answer-space` measures (`TextSpace::measure`),
+/// whose height layout needs but whose text no output holds (#1012,
+/// #1034). The leak check and the fonts of Office files both leave it
+/// out.
+#[derive(Debug, Default)]
+pub(crate) struct Measured {
+    /// The paragraphs of the measured blocks, as indices into
+    /// [`Collected::paragraphs`](folio_core::text::Collected::paragraphs), with those of the footnotes anchored in
+    /// them and the marks of their parts continued on a next page.
+    pub paragraphs: HashSet<usize>,
+    /// The footnotes anchored in measured paragraphs, as indices into
+    /// [`Collected::notes`](folio_core::text::Collected::notes).
+    pub notes: HashSet<usize>,
+}
+
+impl Measured {
+    /// What `collected` holds only for measuring.
+    pub(crate) fn of(collected: &folio_core::text::Collected) -> Self {
+        let mut out = Self::default();
+        for space in &collected.spaces {
+            if let Some(block) = &space.measure {
+                out.block(block, collected);
+            }
+        }
+        out
+    }
+
+    fn block(
+        &mut self,
+        block: &folio_core::text::TextBlock,
+        collected: &folio_core::text::Collected,
+    ) {
+        for child in &block.children {
+            match child {
+                folio_core::text::TextFlow::Block(child) => self.block(child, collected),
+                folio_core::text::TextFlow::Paragraph(index) => {
+                    self.paragraphs.insert(*index);
+                    let anchors = collected.paragraphs.get(*index).map(|p| &p.notes);
+                    for anchor in anchors.into_iter().flatten() {
+                        if self.notes.insert(anchor.note)
+                            && let Some(note) = collected.notes.get(anchor.note)
+                        {
+                            self.block(note, collected);
+                            // And the mark of its part continued on the
+                            // next page, which carries its instance.
+                            if let Some(Some(mark)) = collected.continued.get(anchor.note) {
+                                self.paragraphs.insert(*mark);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The text the DOCX writer is given, piece by piece: each paragraph of
 /// the text stage but those of the content a space of `hidden` or
 /// `answer-space` only measures, and of the footnotes anchored in it
@@ -449,10 +506,10 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
     use crate::pptx::Piece;
     // The content a space of `hidden` or `answer-space` measures, which
     // the writer does not write (#1012).
-    let crate::docx::embed::Measured {
+    let Measured {
         paragraphs: measured,
         notes: measured_notes,
-    } = crate::docx::embed::Measured::of(collected);
+    } = Measured::of(collected);
     // The blocks the writer writes: of the document and of the notes it
     // writes, but not those whose space `hidden` or `answer-space` keeps
     // without their content.
