@@ -3,10 +3,12 @@
 //! Folio computed cached in it, so the document shows Folio's numbers
 //! until Word updates its fields.
 //!
-//! The numbering of figures, tables and equations (#107) and
-//! cross-references and contents (#108) are written with [`Field`] and
-//! [`write_field`]; [`seq`] and [`chapter_number`] give the instructions
-//! of numbers.
+//! The numbering of figures, tables and equations (#107) is written with
+//! [`Field`] and [`write_field`]; [`seq`] and [`chapter_number`] give the
+//! instructions of numbers. Cross-references and contents (#108) are
+//! written as [`Mark`]s around result runs of their own, beside the
+//! bookmarks they name: [`reference()`], [`page_reference`], [`link`] and
+//! [`contents`] give their instructions.
 
 use crate::provenance::ProvenanceId;
 use crate::xml::XmlWriter;
@@ -30,17 +32,94 @@ pub struct Field {
     pub provenance: ProvenanceId,
 }
 
-/// Writes a complex field: a run that begins it, a run of its
-/// instruction, a run that separates it, its result's runs and a run that
-/// ends it, each in `format`.
-pub fn write_field(w: &mut XmlWriter, instruction: &str, result: &str, format: &RunFormat) {
-    let char_run = |w: &mut XmlWriter, kind: &str| {
-        w.start("w:r", &[]);
-        format.write(w, None);
-        w.empty("w:fldChar", &[("w:fldCharType", kind)]);
-        w.end("w:r");
+/// A mark in a paragraph's content that is not text (SPEC §11.2): where a
+/// bookmark starts or ends, or where a complex field begins and ends
+/// around result runs of its own. A field so written may hold other
+/// fields in its result (a `TOC` field's `PAGEREF`s), and may begin in one
+/// paragraph and end in another, as a `TOC` field's result is paragraphs.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Mark {
+    /// Where a bookmark starts: its id, unique in the document, and its
+    /// name, which fields and links name it by.
+    BookmarkStart {
+        /// The id that its end names.
+        id: u32,
+        /// The name: letters, digits and underscores, at most 40, starting
+        /// with a letter, or with an underscore for one Word hides.
+        name: String,
+    },
+    /// Where a bookmark ends.
+    BookmarkEnd {
+        /// The id of its start.
+        id: u32,
+    },
+    /// Where a field begins: a run that begins it, a run of its
+    /// instruction and a run that separates it from the result that
+    /// follows, each in `format`.
+    FieldBegin {
+        /// The instruction, without the spaces Word puts around it.
+        instruction: String,
+        /// The formatting of its runs beyond their paragraph's style,
+        /// which a field without `\* MERGEFORMAT` gives its result when
+        /// Word updates it.
+        format: RunFormat,
+    },
+    /// Where a field ends: a run that ends it, in `format`.
+    FieldEnd {
+        /// The formatting of the run beyond its paragraph's style.
+        format: RunFormat,
+    },
+}
+
+/// Writes a mark.
+pub(crate) fn write_mark(w: &mut XmlWriter, mark: &Mark) {
+    match mark {
+        Mark::BookmarkStart { id, name } => w.empty(
+            "w:bookmarkStart",
+            &[("w:id", &id.to_string()), ("w:name", name)],
+        ),
+        Mark::BookmarkEnd { id } => w.empty("w:bookmarkEnd", &[("w:id", &id.to_string())]),
+        Mark::FieldBegin {
+            instruction,
+            format,
+        } => {
+            char_run(w, "begin", format);
+            instruction_run(w, instruction, format);
+            char_run(w, "separate", format);
+        }
+        Mark::FieldEnd { format } => char_run(w, "end", format),
+    }
+}
+
+/// Whether blocks hold fields whose results depend on the pages Word
+/// lays out or on other fields (`REF`, `PAGEREF`, `TOC`), which Word
+/// should offer to update on opening (`w:updateFields`).
+pub(crate) fn need_update(blocks: &[super::Block]) -> bool {
+    let updated = |instruction: &str| {
+        let word = instruction.split_whitespace().next().unwrap_or("");
+        ["REF", "PAGEREF", "TOC"]
+            .iter()
+            .any(|f| word.eq_ignore_ascii_case(f))
     };
-    char_run(w, "begin");
+    super::body::paragraphs(blocks).iter().any(|p| {
+        p.content.iter().any(|inline| match inline {
+            super::Inline::Mark(Mark::FieldBegin { instruction, .. }) => updated(instruction),
+            super::Inline::Field(field) => updated(&field.instruction),
+            _ => false,
+        })
+    })
+}
+
+/// A run of a field character: `begin`, `separate` or `end`.
+fn char_run(w: &mut XmlWriter, kind: &str, format: &RunFormat) {
+    w.start("w:r", &[]);
+    format.write(w, None);
+    w.empty("w:fldChar", &[("w:fldCharType", kind)]);
+    w.end("w:r");
+}
+
+/// A run of a field's instruction.
+fn instruction_run(w: &mut XmlWriter, instruction: &str, format: &RunFormat) {
     w.start("w:r", &[]);
     format.write(w, None);
     w.text_element(
@@ -49,11 +128,63 @@ pub fn write_field(w: &mut XmlWriter, instruction: &str, result: &str, format: &
         &format!(" {} ", instruction.trim()),
     );
     w.end("w:r");
-    char_run(w, "separate");
+}
+
+/// The instruction of a `REF` field to a bookmark, a hyperlink to it
+/// (`\h`), showing what the bookmark holds or, with `number`, the number
+/// of the list item it is in without the context of the levels above
+/// (`\n`); the result keeps the formatting it has (`\* MERGEFORMAT`).
+pub fn reference(bookmark: &str, number: bool) -> String {
+    match number {
+        true => format!("REF {bookmark} \\n \\h \\* MERGEFORMAT"),
+        false => format!("REF {bookmark} \\h \\* MERGEFORMAT"),
+    }
+}
+
+/// The instruction of a `PAGEREF` field: the number of the page a bookmark
+/// is on, as a hyperlink to it.
+pub fn page_reference(bookmark: &str) -> String {
+    format!("PAGEREF {bookmark} \\h \\* MERGEFORMAT")
+}
+
+/// The instruction of a `HYPERLINK` field to a bookmark in the document.
+pub fn link(bookmark: &str) -> String {
+    format!("HYPERLINK \\l \"{bookmark}\"")
+}
+
+/// What a `TOC` field collects.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Contents {
+    /// Headings of the outline levels 1 to the given one (`\o "1-3"`), in
+    /// the styles `TOC 1` … `TOC 9`.
+    Headings(u8),
+    /// The paragraphs that hold a `SEQ` field of a sequence (`\c
+    /// "Figure"`), in the style `Table of Figures`.
+    Sequence(String),
+}
+
+/// The instruction of a `TOC` field: its entries hyperlinks (`\h`),
+/// without page numbers' tab leaders in web view (`\z`), each entry's
+/// page number after `separator` (`\p ", "`, D-65-1).
+pub fn contents(what: &Contents, separator: &str) -> String {
+    let collect = match what {
+        Contents::Headings(level) => format!("\\o \"1-{}\" \\u", (*level).clamp(1, 9)),
+        Contents::Sequence(identifier) => format!("\\c \"{identifier}\""),
+    };
+    format!("TOC {collect} \\h \\z \\p \"{separator}\"")
+}
+
+/// Writes a complex field: a run that begins it, a run of its
+/// instruction, a run that separates it, its result's runs and a run that
+/// ends it, each in `format`.
+pub fn write_field(w: &mut XmlWriter, instruction: &str, result: &str, format: &RunFormat) {
+    char_run(w, "begin", format);
+    instruction_run(w, instruction, format);
+    char_run(w, "separate", format);
     if !result.is_empty() {
         write_run(w, result, format);
     }
-    char_run(w, "end");
+    char_run(w, "end", format);
 }
 
 /// The instruction of a `SEQ` field (SPEC §11.2): the sequence

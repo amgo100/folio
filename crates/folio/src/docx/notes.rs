@@ -577,10 +577,11 @@ fn start_note(blocks: &mut Vec<Block>, note: &Note) {
 }
 
 /// Takes `prefix` off the text of the runs a paragraph starts with, where
-/// they start with it.
+/// they start with it, past the bookmarks among them (#108).
 fn strip(content: &mut Vec<Inline>, prefix: &str) {
     let text: String = content
         .iter()
+        .filter(|inline| !matches!(inline, Inline::Mark(_)))
         .map_while(|inline| match inline {
             Inline::Run(run) => Some(run.text.as_str()),
             _ => None,
@@ -590,16 +591,19 @@ fn strip(content: &mut Vec<Inline>, prefix: &str) {
         return;
     }
     let mut left = prefix.len();
+    let mut at = 0;
     while left > 0 {
-        let Some(Inline::Run(run)) = content.first_mut() else {
-            return;
-        };
-        if run.text.len() <= left {
-            left -= run.text.len();
-            content.remove(0);
-        } else {
-            run.text.replace_range(..left, "");
-            left = 0;
+        match content.get_mut(at) {
+            Some(Inline::Mark(_)) => at += 1,
+            Some(Inline::Run(run)) if run.text.len() <= left => {
+                left -= run.text.len();
+                content.remove(at);
+            }
+            Some(Inline::Run(run)) => {
+                run.text.replace_range(..left, "");
+                left = 0;
+            }
+            _ => return,
         }
     }
 }

@@ -133,7 +133,22 @@
         <w:t xml:space="preserve">Data and formulae that you may need are given at the end of the paper, on </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">page 7</w:t>
+        <w:t xml:space="preserve">page </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> PAGEREF sec_data \h \* MERGEFORMAT </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">7</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">.</w:t>
@@ -162,6 +177,8 @@
                 <w:numId w:val="2"/>
               </w:numPr>
             </w:pPr>
+            <w:bookmarkStart w:id="1048576" w:name="q_cyclist"/>
+            <w:bookmarkEnd w:id="1048576"/>
           </w:p>
         </w:tc>
         <w:tc>
@@ -672,6 +689,8 @@
                 <w:numId w:val="2"/>
               </w:numPr>
             </w:pPr>
+            <w:bookmarkStart w:id="1048577" w:name="q_ball"/>
+            <w:bookmarkEnd w:id="1048577"/>
           </w:p>
         </w:tc>
         <w:tc>
@@ -701,19 +720,58 @@
               <w:t xml:space="preserve"> to the horizontal. Treat the ball as a particle, and ignore air resistance in parts (a) to (c). Use the equations of motion, (</w:t>
             </w:r>
             <w:r>
+              <w:fldChar w:fldCharType="begin"/>
+            </w:r>
+            <w:r>
+              <w:instrText xml:space="preserve"> REF eq_v \h \* MERGEFORMAT </w:instrText>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="separate"/>
+            </w:r>
+            <w:r>
               <w:t xml:space="preserve">1</w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="end"/>
             </w:r>
             <w:r>
               <w:t xml:space="preserve">) to (</w:t>
             </w:r>
             <w:r>
+              <w:fldChar w:fldCharType="begin"/>
+            </w:r>
+            <w:r>
+              <w:instrText xml:space="preserve"> REF eq_s2 \h \* MERGEFORMAT </w:instrText>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="separate"/>
+            </w:r>
+            <w:r>
               <w:t xml:space="preserve">4</w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="end"/>
             </w:r>
             <w:r>
               <w:t xml:space="preserve">) on </w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve">page 7</w:t>
+              <w:t xml:space="preserve">page </w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="begin"/>
+            </w:r>
+            <w:r>
+              <w:instrText xml:space="preserve"> PAGEREF eq_v \h \* MERGEFORMAT </w:instrText>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="separate"/>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">7</w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="end"/>
             </w:r>
             <w:r>
               <w:t xml:space="preserve">.</w:t>
@@ -1127,6 +1185,8 @@
                 <w:numId w:val="2"/>
               </w:numPr>
             </w:pPr>
+            <w:bookmarkStart w:id="1048578" w:name="q_sledge"/>
+            <w:bookmarkEnd w:id="1048578"/>
           </w:p>
         </w:tc>
         <w:tc>
@@ -1138,7 +1198,22 @@
               <w:t xml:space="preserve">A child pulls a sledge across level snow with a rope, as shown in </w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve">Figure 1</w:t>
+              <w:t xml:space="preserve">Figure </w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="begin"/>
+            </w:r>
+            <w:r>
+              <w:instrText xml:space="preserve"> REF fig_sledge \h \* MERGEFORMAT </w:instrText>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="separate"/>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">1</w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="end"/>
             </w:r>
             <w:r>
               <w:t xml:space="preserve">. The tension </w:t>
@@ -1239,6 +1314,7 @@
             <w:r>
               <w:t xml:space="preserve">Figure </w:t>
             </w:r>
+            <w:bookmarkStart w:id="1048579" w:name="fig_sledge"/>
             <w:r>
               <w:fldChar w:fldCharType="begin"/>
             </w:r>
@@ -1254,6 +1330,7 @@
             <w:r>
               <w:fldChar w:fldCharType="end"/>
             </w:r>
+            <w:bookmarkEnd w:id="1048579"/>
             <w:r>
               <w:t xml:space="preserve">: The forces on the sledge: the tension </w:t>
             </w:r>
@@ -1710,6 +1787,8 @@
                 <w:numId w:val="2"/>
               </w:numPr>
             </w:pPr>
+            <w:bookmarkStart w:id="1048580" w:name="q_wire"/>
+            <w:bookmarkEnd w:id="1048580"/>
           </w:p>
         </w:tc>
         <w:tc>
@@ -2236,6 +2315,8 @@
                 <w:numId w:val="2"/>
               </w:numPr>
             </w:pPr>
+            <w:bookmarkStart w:id="1048581" w:name="q_scope"/>
+            <w:bookmarkEnd w:id="1048581"/>
           </w:p>
         </w:tc>
         <w:tc>
@@ -2247,7 +2328,22 @@
               <w:t xml:space="preserve">A microphone connected to an oscilloscope detects the sound from a loudspeaker. </w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve">Figure 2</w:t>
+              <w:t xml:space="preserve">Figure </w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="begin"/>
+            </w:r>
+            <w:r>
+              <w:instrText xml:space="preserve"> REF fig_trace \h \* MERGEFORMAT </w:instrText>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="separate"/>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">2</w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="end"/>
             </w:r>
             <w:r>
               <w:t xml:space="preserve"> shows the trace on the screen. The time-base is set to </w:t>
@@ -2314,6 +2410,7 @@
             <w:r>
               <w:t xml:space="preserve">Figure </w:t>
             </w:r>
+            <w:bookmarkStart w:id="1048582" w:name="fig_trace"/>
             <w:r>
               <w:fldChar w:fldCharType="begin"/>
             </w:r>
@@ -2329,6 +2426,7 @@
             <w:r>
               <w:fldChar w:fldCharType="end"/>
             </w:r>
+            <w:bookmarkEnd w:id="1048582"/>
             <w:r>
               <w:t xml:space="preserve">: The trace on the oscilloscope screen.</w:t>
             </w:r>
@@ -2747,6 +2845,8 @@
                 <w:numId w:val="2"/>
               </w:numPr>
             </w:pPr>
+            <w:bookmarkStart w:id="1048583" w:name="q_slits"/>
+            <w:bookmarkEnd w:id="1048583"/>
           </w:p>
         </w:tc>
         <w:tc>
@@ -2958,7 +3058,19 @@
                     <w:t xml:space="preserve">, using equation (</w:t>
                   </w:r>
                   <w:r>
+                    <w:fldChar w:fldCharType="begin"/>
+                  </w:r>
+                  <w:r>
+                    <w:instrText xml:space="preserve"> REF eq_young \h \* MERGEFORMAT </w:instrText>
+                  </w:r>
+                  <w:r>
+                    <w:fldChar w:fldCharType="separate"/>
+                  </w:r>
+                  <w:r>
                     <w:t xml:space="preserve">11</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:fldChar w:fldCharType="end"/>
                   </w:r>
                   <w:r>
                     <w:t xml:space="preserve">).</w:t>
@@ -3245,6 +3357,8 @@
                 <w:numId w:val="2"/>
               </w:numPr>
             </w:pPr>
+            <w:bookmarkStart w:id="1048584" w:name="q_string"/>
+            <w:bookmarkEnd w:id="1048584"/>
           </w:p>
         </w:tc>
         <w:tc>
@@ -3345,7 +3459,19 @@
               <w:t xml:space="preserve">. The frequency of its first harmonic is given by equation (</w:t>
             </w:r>
             <w:r>
+              <w:fldChar w:fldCharType="begin"/>
+            </w:r>
+            <w:r>
+              <w:instrText xml:space="preserve"> REF eq_string \h \* MERGEFORMAT </w:instrText>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="separate"/>
+            </w:r>
+            <w:r>
               <w:t xml:space="preserve">12</w:t>
+            </w:r>
+            <w:r>
+              <w:fldChar w:fldCharType="end"/>
             </w:r>
             <w:r>
               <w:t xml:space="preserve">), which is </w:t>
@@ -3762,13 +3888,43 @@
                     </w:tabs>
                   </w:pPr>
                   <w:r>
-                    <w:t xml:space="preserve">Question 2</w:t>
+                    <w:t xml:space="preserve">Question </w:t>
+                  </w:r>
+                  <w:r>
+                    <w:fldChar w:fldCharType="begin"/>
+                  </w:r>
+                  <w:r>
+                    <w:instrText xml:space="preserve"> REF q_ball \n \h \* MERGEFORMAT </w:instrText>
+                  </w:r>
+                  <w:r>
+                    <w:fldChar w:fldCharType="separate"/>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">2</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:fldChar w:fldCharType="end"/>
                   </w:r>
                   <w:r>
                     <w:t xml:space="preserve">, on </w:t>
                   </w:r>
                   <w:r>
-                    <w:t xml:space="preserve">page 2</w:t>
+                    <w:t xml:space="preserve">page </w:t>
+                  </w:r>
+                  <w:r>
+                    <w:fldChar w:fldCharType="begin"/>
+                  </w:r>
+                  <w:r>
+                    <w:instrText xml:space="preserve"> PAGEREF q_ball \h \* MERGEFORMAT </w:instrText>
+                  </w:r>
+                  <w:r>
+                    <w:fldChar w:fldCharType="separate"/>
+                  </w:r>
+                  <w:r>
+                    <w:t xml:space="preserve">2</w:t>
+                  </w:r>
+                  <w:r>
+                    <w:fldChar w:fldCharType="end"/>
                   </w:r>
                   <w:r>
                     <w:t xml:space="preserve">, assumed no air resistance. Suggest why a similar assumption is reasonable for the string in this question.</w:t>
@@ -3823,9 +3979,11 @@
       <w:pPr>
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
+      <w:bookmarkStart w:id="1048585" w:name="sec_data"/>
       <w:r>
         <w:t xml:space="preserve">Data and formulae</w:t>
       </w:r>
+      <w:bookmarkEnd w:id="1048585"/>
     </w:p>
     <w:p>
       <w:r>
@@ -4002,6 +4160,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048586" w:name="eq_v"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4017,6 +4176,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048586"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4102,6 +4262,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048587" w:name="eq_s"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4117,6 +4278,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048587"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4190,6 +4352,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048588" w:name="eq_v2"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4205,6 +4368,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048588"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4282,6 +4446,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048589" w:name="eq_s2"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4297,6 +4462,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048589"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4355,6 +4521,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048590" w:name="eq_newton"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4370,6 +4537,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048590"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4428,6 +4596,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048591" w:name="eq_work"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4443,6 +4612,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048591"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4501,6 +4671,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048592" w:name="eq_rho"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4516,6 +4687,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048592"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4575,6 +4747,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048593" w:name="eq_emf"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4590,6 +4763,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048593"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4627,6 +4801,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048594" w:name="eq_charge"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4642,6 +4817,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048594"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4688,6 +4864,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048595" w:name="eq_wave"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4703,6 +4880,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048595"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4752,6 +4930,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048596" w:name="eq_young"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4767,6 +4946,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048596"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -4848,6 +5028,7 @@
       <w:r>
         <w:t xml:space="preserve">(</w:t>
       </w:r>
+      <w:bookmarkStart w:id="1048597" w:name="eq_string"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -4863,6 +5044,7 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
+      <w:bookmarkEnd w:id="1048597"/>
       <w:r>
         <w:t xml:space="preserve">)</w:t>
       </w:r>
@@ -5220,6 +5402,7 @@
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:updateFields w:val="true"/>
   <w:footnotePr>
     <w:footnote w:id="-1"/>
     <w:footnote w:id="0"/>
