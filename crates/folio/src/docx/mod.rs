@@ -203,7 +203,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let template = dotx::template(db, build, styled);
     let numbering = numbering::finish(&mut cx, &mut body, &mut styles, template.is_some());
     let (title, subject) = crate::pipeline::doc_metadata(db, build);
-    let docx = Docx {
+    let mut docx = Docx {
         theme,
         language: language(db, build, styled),
         page,
@@ -222,8 +222,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
         template,
-        fonts: embed::office_fonts(db, build),
+        fonts: Vec::new(),
     };
+    docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
         provenance: cx.provenance,

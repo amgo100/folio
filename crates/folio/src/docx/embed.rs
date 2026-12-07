@@ -10,6 +10,10 @@
 //! of its own weight and style, and where two share one, the face nearer
 //! the slot's weight is embedded with the characters of both.
 //!
+//! Text beside the body's paragraphs, such as headers and footers, is set
+//! in the face its family has for its weight and style. Every subset has
+//! the digits, since Office computes the numbers of fields itself.
+//!
 //! A face whose licence forbids embedding is an error at the first text
 //! set in it (`embed-fonts`), naming the family and what to do; one that
 //! cannot be read for embedding is a warning, and the file names it
@@ -70,10 +74,55 @@ fn slot(style: OfficeStyle) -> FaceSlot {
     }
 }
 
+/// Text the file holds beside the body's paragraphs, such as that of
+/// headers and footers: its family, whether it is bold and italic, and
+/// the text.
+pub(crate) struct Extra {
+    pub family: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub text: String,
+}
+
+/// The text of a Word document's headers and footers, by the family its
+/// runs and fields name, the theme's body font where they name none.
+pub(crate) fn furniture(docx: &folio_ooxml::docx::Docx) -> Vec<Extra> {
+    use folio_ooxml::docx::{FontRef, Inline, RunFormat};
+    use folio_ooxml::theme::FontSlot;
+    let family = |format: &RunFormat| match &format.font {
+        Some(FontRef::Major) => docx.theme.font(FontSlot::Major).to_owned(),
+        Some(FontRef::Family(family)) => family.clone(),
+        Some(FontRef::Minor) | None => docx.theme.font(FontSlot::Minor).to_owned(),
+    };
+    let mut out = Vec::new();
+    for section in &docx.sections {
+        for parts in [&section.headers, &section.footers] {
+            for paragraph in parts.default.iter().chain(&parts.first).chain(&parts.even) {
+                for inline in &paragraph.content {
+                    let (format, text) = match inline {
+                        Inline::Run(run) => (&run.format, &run.text),
+                        Inline::Field(field) => (&field.format, &field.result),
+                        _ => continue,
+                    };
+                    out.push(Extra {
+                        family: family(format),
+                        bold: format.bold == Some(true),
+                        italic: format.italic == Some(true),
+                        text: text.clone(),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The families a DOCX or PPTX build's text names, in the order the text
 /// first names them, each with the faces embedded for it where the
-/// manifest asks for embedding.
-pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>) -> Vec<OfficeFont> {
+/// manifest asks for embedding. `extra` is text the file holds beside the
+/// body's paragraphs, such as headers and footers, set in the face its
+/// family has for it.
+pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Vec<OfficeFont> {
     let project = build.project(db);
     let embed = project.manifest(db).output.embed_fonts.v;
     let (Some(styled), Some(text)) = (
@@ -131,6 +180,41 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>) -> Vec<OfficeFont> {
         }
     }
 
+    for extra in extra {
+        let index = match families
+            .iter()
+            .position(|f| f.name.eq_ignore_ascii_case(&extra.family))
+        {
+            Some(i) => i,
+            None => {
+                families.push(Family {
+                    name: extra.family.clone(),
+                    ..Family::default()
+                });
+                families.len() - 1
+            }
+        };
+        let variant = folio_fonts::FontVariant {
+            weight: if extra.bold { 700 } else { 400 },
+            style: if extra.italic {
+                folio_fonts::FontStyle::Italic
+            } else {
+                folio_fonts::FontStyle::Normal
+            },
+            ..folio_fonts::FontVariant::NORMAL
+        };
+        let Some(face) = fonts.select(&extra.family, variant) else {
+            continue;
+        };
+        let family = &mut families[index];
+        match family.faces.iter_mut().find(|(f, ..)| *f == face) {
+            Some((_, set, _)) => set.extend(extra.text.chars()),
+            None => family
+                .faces
+                .push((face, extra.text.chars().collect(), styled.root.span)),
+        }
+    }
+
     families
         .into_iter()
         .map(|family| {
@@ -153,7 +237,9 @@ fn embedded(db: &dyn Db, fonts: &folio_core::fonts::Fonts, family: &Family) -> V
     let mut out = Vec::new();
     for style in OfficeStyle::ALL {
         let mut chosen: Option<(u16, usize, Span)> = None;
-        let mut chars: BTreeSet<char> = BTreeSet::new();
+        // The digits, which Word and PowerPoint compute for page and slide
+        // numbers, references and sequence fields after Folio has.
+        let mut chars: BTreeSet<char> = ('0'..='9').collect();
         for (face, set, span) in &family.faces {
             let Some(font) = fonts.faces()[*face].font() else {
                 continue;

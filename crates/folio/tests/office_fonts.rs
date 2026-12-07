@@ -346,3 +346,44 @@ fn preview_and_print_fonts_are_embedded() {
         );
     }
 }
+
+/// The letters of headers and footers are in the subset too, with the
+/// digits Word computes page numbers in. The writer sets footers in
+/// Word's `Footer` style, in the document's font.
+#[test]
+fn docx_embeds_the_fonts_of_headers_and_footers() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.handout]\ntargets = [\"docx\"]\n\n[output]\nembed-fonts = true\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"STIX Two Text\"; }\n\
+             page footer { content: \"Page \" page-number(); }\n",
+        )
+        .unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    assert!(text(&compile(&world, Target::Docx).0, "word/footer1.xml").contains("Page "));
+    let (docx, messages) = compile(&world, Target::Docx);
+    assert!(messages.is_empty(), "{messages:?}");
+    let table = text(&docx, "word/fontTable.xml");
+    let stix = &table[table.find("STIX Two Text").expect("STIX embedded")..];
+    assert!(stix.contains("embedRegular"), "{table}");
+    let key = &stix[stix.find("w:fontKey=\"").unwrap() + 11..];
+    let key = &key[..key.find('"').unwrap()];
+    let rels = text(&docx, "word/_rels/fontTable.xml.rels");
+    let id = &stix[stix.find("r:id=\"").unwrap() + 6..];
+    let id = &id[..id.find('"').unwrap()];
+    let target = &rels[rels.find(&format!("Id=\"{id}\"")).unwrap()..];
+    let target = &target[target.find("Target=\"").unwrap() + 8..];
+    let target = &target[..target.find('"').unwrap()];
+    let regular = face(deobfuscate(
+        entry(&docx, &format!("word/{target}")).unwrap(),
+        key,
+    ));
+    for c in "Page 0123456789".chars().filter(|c| *c != ' ') {
+        assert!(regular.has_char(c), "{c}");
+    }
+    assert!(reported(&world, Target::Docx).contains(&("STIX Two Text".to_owned(), true)));
+}

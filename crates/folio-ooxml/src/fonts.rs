@@ -245,7 +245,7 @@ pub fn add_pptx(
             let part = pkg.add_part(
                 &format!("/ppt/fonts/font{n}.fntdata"),
                 FONT_DATA,
-                eot(&face.data, &font.family, face.slot),
+                eot(&face.data, &font.family, face.slot, face.subset),
             )?;
             rels.push((face.slot, pkg.relate(presentation, FONT_REL, part)));
         }
@@ -293,11 +293,34 @@ fn table<'a>(font: &'a [u8], tag: &[u8; 4]) -> Option<&'a [u8]> {
     })
 }
 
+/// The Windows (Unicode) string of name `id` of a font's `name` table.
+fn name_string(font: &[u8], id: u16) -> Option<String> {
+    let name = table(font, b"name")?;
+    let be16 = |at: usize| Some(u16::from_be_bytes(name.get(at..at + 2)?.try_into().ok()?));
+    let count = usize::from(be16(2)?);
+    let storage = usize::from(be16(4)?);
+    (0..count).find_map(|i| {
+        let record = 6 + 12 * i;
+        if be16(record)? != 3 || be16(record + 6)? != id {
+            return None;
+        }
+        let len = usize::from(be16(record + 8)?);
+        let start = storage + usize::from(be16(record + 10)?);
+        let bytes = name.get(start..start + len)?;
+        let units: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|p| u16::from_be_bytes([p[0], p[1]]))
+            .collect();
+        String::from_utf16(&units).ok()
+    })
+}
+
 /// A font in the Embedded OpenType form, version 2.1 without compression
 /// or root strings (W3C Member Submission, EOT), as PowerPoint stores
 /// embedded fonts: a header of the font's names and classification, in
-/// little-endian order, then the font.
-pub fn eot(font: &[u8], family: &str, slot: FaceSlot) -> Vec<u8> {
+/// little-endian order, then the font. A subset carries the
+/// `TTEMBED_SUBSET` flag.
+pub fn eot(font: &[u8], family: &str, slot: FaceSlot, subset: bool) -> Vec<u8> {
     let os2 = table(font, b"OS/2").unwrap_or_default();
     let head = table(font, b"head").unwrap_or_default();
     let be16 = |data: &[u8], at: usize| {
@@ -325,7 +348,8 @@ pub fn eot(font: &[u8], family: &str, slot: FaceSlot) -> Vec<u8> {
     h.extend_from_slice(&[0; 4]); // EOTSize, set below.
     h.extend_from_slice(&u32::try_from(font.len()).unwrap_or(0).to_le_bytes());
     h.extend_from_slice(&0x0002_0001u32.to_le_bytes());
-    h.extend_from_slice(&0u32.to_le_bytes()); // Flags: no compression.
+    // Flags: `TTEMBED_SUBSET` for a subset, and no compression.
+    h.extend_from_slice(&u32::from(subset).to_le_bytes());
     let mut panose = [0u8; 10];
     if let Some(p) = os2.get(32..42) {
         panose.copy_from_slice(p);
@@ -347,7 +371,8 @@ pub fn eot(font: &[u8], family: &str, slot: FaceSlot) -> Vec<u8> {
     }
     h.extend_from_slice(&be32(head, 8).to_le_bytes());
     h.extend_from_slice(&[0; 16]); // Reserved1–4.
-    for name in [family, style, "Version 1.0", &full] {
+    let version = name_string(font, 5).unwrap_or_else(|| "Version 1.0".to_owned());
+    for name in [family, style, &version, &full] {
         h.extend_from_slice(&0u16.to_le_bytes()); // Padding.
         let bytes = utf16(name);
         h.extend_from_slice(&u16::try_from(bytes.len()).unwrap_or(0).to_le_bytes());
@@ -396,7 +421,8 @@ mod tests {
     #[test]
     fn wraps_eot() {
         let font = b"\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00".to_vec();
-        let out = eot(&font, "Fam", FaceSlot::Bold);
+        let out = eot(&font, "Fam", FaceSlot::Bold, true);
+        assert_eq!(&out[12..16], &1u32.to_le_bytes());
         assert_eq!(
             u32::from_le_bytes(out[..4].try_into().unwrap()) as usize,
             out.len()
