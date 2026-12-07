@@ -343,15 +343,22 @@ fn aligned_lines_numbered_on_their_own_stay_aligned() {
     assert_eq!(rows.matches(">#</m:t>").count(), 1, "{rows}");
     let middle = &rows[rows.match_indices("&amp;=").nth(1).unwrap().0
         ..rows.match_indices("&amp;=").nth(2).unwrap().0];
+    // The line's bookmark stands between them (#1040).
+    let number = middle
+        .split("<m:t xml:space=\"preserve\">#</m:t></m:r>")
+        .nth(1)
+        .unwrap_or_else(|| panic!("a `#`: {middle}"));
+    assert!(number.starts_with("<w:bookmarkStart "), "{number}");
     assert!(
-        middle.contains(
-            "<m:t xml:space=\"preserve\">#</m:t></m:r><m:r><m:rPr><m:nor/></m:rPr>\
-             <w:rPr><w:rFonts w:ascii=\"Cambria Math\" w:hAnsi=\"Cambria Math\" \
-             w:eastAsia=\"Cambria Math\" w:cs=\"Cambria Math\"/></w:rPr>\
-             <m:t xml:space=\"preserve\">(2)</m:t></m:r></m:e><m:e>"
+        number.contains(
+            "<m:r><m:rPr><m:nor/></m:rPr><w:rPr><w:rFonts w:ascii=\"Cambria Math\" \
+             w:hAnsi=\"Cambria Math\" w:eastAsia=\"Cambria Math\" w:cs=\"Cambria Math\"/>\
+             </w:rPr><m:t xml:space=\"preserve\">(2)</m:t></m:r><w:bookmarkEnd "
         ),
-        "{middle}"
+        "{number}"
     );
+    // And end its row.
+    assert!(number.contains("\"/></m:e><m:e>"), "{number}");
     assert!(!display.contains("w:ptab"), "{display}");
     // Its number is text, so the next display's `SEQ` field restarts at
     // its own value.
@@ -359,6 +366,47 @@ fn aligned_lines_numbered_on_their_own_stay_aligned() {
         paragraphs[2].contains("> SEQ Equation \\* ARABIC \\r 3 </w:instrText>"),
         "{}",
         paragraphs[2]
+    );
+}
+
+#[test]
+fn a_reference_to_a_line_of_a_numbered_array_links_to_its_number() {
+    // An aligned display numbered line by line is one equation array; a
+    // labelled line's bookmark stands around its number in its row, and
+    // a reference to the line links to it (#1040).
+    let world = world(
+        "math { numbering: \"(1)\"; }\n",
+        "$ s &= u t + 1/2 a t^2 \\\n  v &= u + a t <eq:v> \\\n  v^2 &= u^2 + 2 a s $\n\n\
+         See @eq:v.\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraphs = paragraphs(&document);
+    let display = paragraphs[0];
+    let start = display
+        .find(r#"<w:bookmarkStart w:id=""#)
+        .unwrap_or_else(|| panic!("a bookmark: {display}"));
+    let id = &display[start..]
+        .split('"')
+        .nth(1)
+        .unwrap_or_else(|| panic!("an id: {display}"));
+    let bookmark = format!(r#"<w:bookmarkStart w:id="{id}" w:name="eq_v"/>"#);
+    assert!(
+        display.contains(&format!(
+            ">#</m:t></m:r>{bookmark}<m:r><m:rPr><m:nor/></m:rPr>"
+        )),
+        "{display}"
+    );
+    let end = format!(r#"<w:bookmarkEnd w:id="{id}"/>"#);
+    assert!(
+        display.contains(&format!(">(1)</m:t></m:r>{end}</m:e>")),
+        "{display}"
+    );
+    assert_eq!(display.matches("<w:bookmarkStart ").count(), 1, "{display}");
+    assert!(
+        paragraphs[1].contains(r#"> HYPERLINK \l &quot;eq_v&quot; <"#),
+        "{}",
+        paragraphs[1]
     );
 }
 
