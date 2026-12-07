@@ -164,6 +164,15 @@ fn write_paragraph(
                     picture.provenance,
                 );
             }
+            Inline::Note(mark) => {
+                mark.write(w);
+                out.log.record(
+                    out.part,
+                    index,
+                    Emitted::Run(mark.text.clone()),
+                    mark.provenance,
+                );
+            }
             Inline::Anchored(anchored) => super::drawing::write_anchored(
                 w,
                 anchored,
@@ -231,6 +240,9 @@ pub enum Inline {
     Anchored(Box<Anchored>),
     /// A field, with its result as Folio computed it.
     Field(Field),
+    /// A footnote's mark: its reference in the text, or the mark that
+    /// starts the note (SPEC §11.2, [`super::notes`]).
+    Note(super::notes::NoteMark),
 }
 
 /// A paragraph.

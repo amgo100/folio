@@ -130,6 +130,8 @@ pub struct Section {
     pub headers: HeaderFooter,
     /// Its footers.
     pub footers: HeaderFooter,
+    /// How Word numbers its footnotes ([`super::notes`]).
+    pub footnotes: super::notes::NoteNumbering,
 }
 
 impl Section {
@@ -259,7 +261,7 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut Provenanc
                 }
                 // Furniture is text and fields: a picture would need the
                 // part's own relationships.
-                Inline::Picture(_) | Inline::Anchored(_) => {}
+                Inline::Picture(_) | Inline::Anchored(_) | Inline::Note(_) => {}
             }
         }
         w.end("w:p");
@@ -287,6 +289,8 @@ pub(crate) fn write_section(
         };
         w.empty(element, &[("w:type", kind), ("r:id", id.as_str())]);
     }
+    // How Word numbers its footnotes (#110).
+    section.footnotes.write_section(w);
     if index > 0 {
         w.empty("w:type", &[("w:val", section.start.value())]);
     }

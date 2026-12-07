@@ -569,6 +569,16 @@ fn write_boxed_paragraph(
                 );
             }
             Inline::Picture(picture) => parts.inline_picture(w, picture)?,
+            // Word takes no footnote in a text box: the mark is its text.
+            Inline::Note(mark) => {
+                write_run(w, &mark.text, &mark.format);
+                parts.log.record(
+                    parts.part_name,
+                    parts.paragraph,
+                    Emitted::Run(mark.text.clone()),
+                    mark.provenance,
+                );
+            }
             Inline::Anchored(_) => {}
         }
     }

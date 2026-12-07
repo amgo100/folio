@@ -1,6 +1,285 @@
-//! Notes (SPEC §11.2): footnotes in `footnotes.xml`, and margin notes as
-//! anchored text boxes or footnotes as the stylesheet chooses (D-110-1;
-//! #110).
+//! Notes (SPEC §11.2): footnotes in `footnotes.xml`, each referred to
+//! from the text by a footnote reference, and the numbering Word gives
+//! them (`w:footnotePr`, in the settings and in each section).
 //!
-//! Not written yet: the caller sets a footnote's text as paragraphs in
-//! the built-in `FootnoteText` style after the paragraph of its anchor.
+//! Margin notes that the stylesheet keeps in the margin (`docx-note:
+//! text-box`, D-110-1) are anchored text boxes ([`super::drawing`]),
+//! which need nothing of their own here.
+//!
+//! The generic export of render templates (SPEC §5.3, §11.2, #983) needs
+//! no writer of its own either: the DOCX target writes a template's text
+//! in a paragraph style framed and filled by its borders and shading
+//! ([`super::ParagraphBorders`]), a header and a body as a one-cell table
+//! and grids and rows as tables ([`super::tables`]), and graphic
+//! primitives as pictures ([`super::drawing`]).
+
+use crate::media::Media;
+use crate::ns;
+use crate::opc::{Error, Package, PartId, rel_type};
+use crate::provenance::{ProvenanceId, ProvenanceLog};
+use crate::xml::XmlWriter;
+
+use super::body::{self, Block};
+use super::styles::{ParagraphStyle, RunFormat, VertAlign};
+
+/// The id of Word's footnote reference character style, which marks take.
+pub const REFERENCE_STYLE: &str = "FootnoteReference";
+
+/// The content type of the footnotes part.
+const FOOTNOTES: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml";
+/// The relationship from the document to the footnotes part.
+const FOOTNOTES_REL: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes";
+/// The footnotes part's name.
+pub(crate) const PART: &str = "/word/footnotes.xml";
+
+/// A footnote: its blocks, the first paragraph starting with the note's
+/// own mark ([`NoteMark`] with no [`NoteMark::note`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Footnote {
+    /// What it holds.
+    pub blocks: Vec<Block>,
+}
+
+/// A footnote's mark: in the text, the reference to the note; in the
+/// note, the mark that starts it. Word numbers it, or shows its custom
+/// mark.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct NoteMark {
+    /// The note it refers to, as an index into [`super::Docx::footnotes`];
+    /// `None` for the mark that starts a note.
+    pub note: Option<usize>,
+    /// The mark it shows in place of Word's number (`customMarkFollows`).
+    pub custom: Option<String>,
+    /// The text Folio shows for it, for the provenance log.
+    pub text: String,
+    /// Its formatting beyond its paragraph's style: the footnote
+    /// reference style, by default.
+    pub format: RunFormat,
+    /// Where it comes from (SPEC §6.4).
+    pub provenance: ProvenanceId,
+}
+
+impl NoteMark {
+    /// A mark in the footnote reference style.
+    pub fn new(note: Option<usize>, provenance: ProvenanceId) -> Self {
+        Self {
+            note,
+            custom: None,
+            text: String::new(),
+            format: RunFormat {
+                style: Some(REFERENCE_STYLE.to_owned()),
+                ..RunFormat::default()
+            },
+            provenance,
+        }
+    }
+
+    /// Writes the mark as a run: a footnote reference, or the note's own
+    /// mark, followed by its custom mark where it has one.
+    pub(crate) fn write(&self, w: &mut XmlWriter) {
+        w.start("w:r", &[]);
+        self.format.write(w, None);
+        match (self.note, &self.custom) {
+            (Some(note), custom) => {
+                let id = note_id(note).to_string();
+                let mut attrs = Vec::new();
+                if custom.is_some() {
+                    attrs.push(("w:customMarkFollows", "1"));
+                }
+                attrs.push(("w:id", id.as_str()));
+                w.empty("w:footnoteReference", &attrs);
+            }
+            (None, None) => w.empty("w:footnoteRef", &[]),
+            (None, Some(_)) => {}
+        }
+        if let Some(custom) = &self.custom {
+            w.text_element("w:t", &[("xml:space", "preserve")], custom);
+        }
+        w.end("w:r");
+    }
+}
+
+/// The id of footnote `index` in `footnotes.xml`: after the separators'.
+fn note_id(index: usize) -> u32 {
+    u32::try_from(index).map_or(u32::MAX, |i| i.saturating_add(1))
+}
+
+/// When Word starts its footnote numbers again (`w:numRestart`).
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub enum Restart {
+    /// Never: numbered through the document.
+    #[default]
+    Continuous,
+    /// At each section.
+    EachSection,
+    /// On each page.
+    EachPage,
+}
+
+impl Restart {
+    fn value(self) -> &'static str {
+        match self {
+            Self::Continuous => "continuous",
+            Self::EachSection => "eachSect",
+            Self::EachPage => "eachPage",
+        }
+    }
+}
+
+/// How Word writes footnote numbers (`w:numFmt`).
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub enum NoteFormat {
+    /// 1, 2, 3.
+    #[default]
+    Decimal,
+    /// a, b, c.
+    LowerLetter,
+    /// A, B, C.
+    UpperLetter,
+    /// i, ii, iii.
+    LowerRoman,
+    /// I, II, III.
+    UpperRoman,
+    /// *, †, ‡, §, then doubled.
+    Symbols,
+}
+
+impl NoteFormat {
+    fn value(self) -> &'static str {
+        match self {
+            Self::Decimal => "decimal",
+            Self::LowerLetter => "lowerLetter",
+            Self::UpperLetter => "upperLetter",
+            Self::LowerRoman => "lowerRoman",
+            Self::UpperRoman => "upperRoman",
+            Self::Symbols => "chicago",
+        }
+    }
+}
+
+/// How Word numbers footnotes: in the settings for the document, and in
+/// each section.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+pub struct NoteNumbering {
+    /// When the numbers start again.
+    pub restart: Restart,
+    /// How they are written.
+    pub format: NoteFormat,
+}
+
+impl NoteNumbering {
+    /// Whether it is Word's default, which needs no properties.
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Writes its properties inside `w:footnotePr` (`CT_FtnProps` order).
+    fn write_inner(&self, w: &mut XmlWriter) {
+        if self.format != NoteFormat::Decimal {
+            w.empty("w:numFmt", &[("w:val", self.format.value())]);
+        }
+        if self.restart != Restart::Continuous {
+            w.empty("w:numRestart", &[("w:val", self.restart.value())]);
+        }
+    }
+
+    /// Writes a section's `w:footnotePr`, where it is not the default.
+    pub(crate) fn write_section(&self, w: &mut XmlWriter) {
+        if self.is_default() {
+            return;
+        }
+        w.start("w:footnotePr", &[]);
+        self.write_inner(w);
+        w.end("w:footnotePr");
+    }
+
+    /// Writes the settings' `w:footnotePr`: the numbering and the
+    /// separators' ids, as Word writes them.
+    pub(crate) fn write_settings(&self, w: &mut XmlWriter) {
+        w.start("w:footnotePr", &[]);
+        self.write_inner(w);
+        w.empty("w:footnote", &[("w:id", "-1")]);
+        w.empty("w:footnote", &[("w:id", "0")]);
+        w.end("w:footnotePr");
+    }
+}
+
+/// Word's footnote reference character style: raised, as Word defines it.
+pub fn reference_style() -> ParagraphStyle {
+    let mut style = ParagraphStyle::character(REFERENCE_STYLE, "footnote reference");
+    style.run.vert = Some(VertAlign::Superscript);
+    style
+}
+
+/// Adds the footnotes part and its relationship from the document, its
+/// pictures to `media` and what it holds to the provenance log. Nothing
+/// where there are no footnotes.
+pub(crate) fn add_part(
+    pkg: &mut Package,
+    document: PartId,
+    footnotes: &[Footnote],
+    media: &mut Media,
+    drawing_id: &mut u32,
+    log: &mut ProvenanceLog,
+) -> Result<(), Error> {
+    if footnotes.is_empty() {
+        return Ok(());
+    }
+    let part = pkg.add_part(PART, FOOTNOTES, Vec::new())?;
+    pkg.relate(document, FOOTNOTES_REL, part);
+    let mut w = XmlWriter::new();
+    w.start(
+        "w:footnotes",
+        &[
+            ("xmlns:w", ns::WORDML),
+            ("xmlns:r", rel_type::NAMESPACE),
+            ("xmlns:wp", ns::WORD_DRAWING),
+            ("xmlns:a", ns::DRAWINGML),
+            ("xmlns:pic", ns::PICTURE),
+            ("xmlns:wps", super::drawing::WORD_SHAPE),
+            ("xmlns:mc", super::drawing::COMPATIBILITY),
+        ],
+    );
+    for (kind, id, mark) in [
+        ("separator", "-1", "w:separator"),
+        ("continuationSeparator", "0", "w:continuationSeparator"),
+    ] {
+        w.start("w:footnote", &[("w:type", kind), ("w:id", id)]);
+        w.start("w:p", &[]);
+        w.start("w:pPr", &[]);
+        w.empty(
+            "w:spacing",
+            &[("w:after", "0"), ("w:line", "240"), ("w:lineRule", "auto")],
+        );
+        w.end("w:pPr");
+        w.start("w:r", &[]);
+        w.empty(mark, &[]);
+        w.end("w:r");
+        w.end("w:p");
+        w.end("w:footnote");
+    }
+    let mut out = body::Out {
+        pkg,
+        document: part,
+        part: PART,
+        media,
+        drawing_id,
+        log,
+        paragraph: 0,
+        ends: &|_| None,
+        ending: &|_, _, _| {},
+    };
+    for (index, note) in footnotes.iter().enumerate() {
+        let id = note_id(index).to_string();
+        w.start("w:footnote", &[("w:id", &id)]);
+        if note.blocks.is_empty() {
+            w.empty("w:p", &[]);
+        }
+        body::write_blocks(&mut w, &note.blocks, &mut out)?;
+        w.end("w:footnote");
+    }
+    w.end("w:footnotes");
+    out.pkg.set_data(part, w.finish());
+    Ok(())
+}
