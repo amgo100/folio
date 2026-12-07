@@ -630,7 +630,7 @@ fn restricted_fonts_of_footnotes_are_refused_only_where_written() {
 
 /// #1038: a deck's subsets and font list hold what its steps set: a
 /// family a `:step` rule gives text on its step, and the bold face an
-/// alert's `bold` emphasis sets text in.
+/// alert's `bold` emphasis sets text and a quantity in.
 #[test]
 fn pptx_embeds_the_fonts_its_steps_set() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -649,7 +649,8 @@ fn pptx_embeds_the_fonts_its_steps_set() {
     world
         .set_source(
             "main.fol",
-            "#slide[\n  A _Key_ word.\n\n  #alert(\"2\")[Quiet.]\n]\n",
+            "#slide[\n  A _Key_ word.\n\n  #alert(\"2\")[Quiet.]\n\n  \
+             #alert(\"2\")[#qty(3, \"kg\")]\n]\n",
         )
         .unwrap();
     let (pptx, messages) = compile(&world, Target::Pptx);
@@ -670,7 +671,7 @@ fn pptx_embeds_the_fonts_its_steps_set() {
     assert!(
         faces.iter().any(|f| f.info().family == "STIX Two Text"
             && f.info().variant.weight == 700
-            && f.has_char('Q')),
+            && "Qkg".chars().all(|c| f.has_char(c))),
         "{names:?}"
     );
     assert!(

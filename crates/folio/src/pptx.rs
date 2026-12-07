@@ -2053,28 +2053,71 @@ impl<'a> Cx<'a> {
         });
     }
 
+    /// The family a run in `style` is written in, where Folio knows it:
+    /// the master's title font for a template's part set as the title, the
+    /// template's own where the run names no font of its own on a
+    /// template, else the run's font or the one it takes from `base`.
+    fn written_family(
+        &self,
+        style: &TextStyle,
+        base: &TextStyle,
+        fonts: &ThemeFonts,
+    ) -> Option<String> {
+        match &self.title_font {
+            Some(family) => family.clone(),
+            None if self.on_template && diff(style, base).font.is_none() => None,
+            None => fonts.family(merge(style, base).font.as_ref()),
+        }
+    }
+
     /// Notes a run of `text` that a step sets in `style` where the text
-    /// stage set it in `plain`: another family, or bold or italic where
-    /// it was not, needs a face the text stage did not set it in
-    /// ([`Made::stepped`]).
-    fn stepped(&mut self, style: &TextStyle, plain: &TextStyle, text: &str, fonts: &ThemeFonts) {
-        let bold = style.bold == Some(true);
-        let italic = style.italic == Some(true);
-        if style.font == plain.font
-            && bold == (plain.bold == Some(true))
-            && italic == (plain.italic == Some(true))
+    /// stage set it in `plain`, which needs a face the text stage did not
+    /// set it in: another family, or bold or italic where it was not
+    /// ([`Made::stepped`]). Runs of the same family, weight and style
+    /// share one entry.
+    fn stepped(
+        &mut self,
+        style: &TextStyle,
+        plain: &TextStyle,
+        base: &TextStyle,
+        text: &str,
+        at: Span,
+        fonts: &ThemeFonts,
+    ) {
+        let bold = merge(style, base).bold == Some(true);
+        let italic = merge(style, base).italic == Some(true);
+        // A title part's run is written in the master's title font,
+        // whatever font a step gives it.
+        let font = self.title_font.is_none() && style.font != plain.font;
+        if !font
+            && bold == (merge(plain, base).bold == Some(true))
+            && italic == (merge(plain, base).italic == Some(true))
         {
             return;
         }
-        let Some(family) = fonts.family(style.font.as_ref()) else {
+        let Some(family) = self.written_family(style, base, fonts) else {
             return;
         };
-        self.stepped.push(crate::docx::embed::Extra {
-            family,
-            bold,
-            italic,
-            text: text.to_owned(),
-        });
+        match self
+            .stepped
+            .iter_mut()
+            .find(|e| e.family == family && e.bold == bold && e.italic == italic)
+        {
+            Some(extra) => {
+                for c in text.chars() {
+                    if !extra.text.contains(c) {
+                        extra.text.push(c);
+                    }
+                }
+            }
+            None => self.stepped.push(crate::docx::embed::Extra {
+                family,
+                bold,
+                italic,
+                text: text.to_owned(),
+                span: Some(at),
+            }),
+        }
     }
 
     /// What the step being written shows of the element at `location`:
@@ -3076,21 +3119,11 @@ impl<'a> Cx<'a> {
                             // value) is text, as it reads, upright and
                             // without a warning (D-969-1).
                             if let Some(quantity) = lone_quantity(&math.formula) {
-                                let mut style = fonts.refer(&run_style(self.props, &style.style));
+                                let plain = fonts.refer(&run_style(self.props, &style.style));
+                                let mut style = plain.clone();
                                 shown.apply(&mut style);
-                                // The face the run is set in: its own
-                                // font, or the one it takes from `base`,
-                                // which on a template is the template's.
                                 let set = merge(&style, base);
-                                let family = match &self.title_font {
-                                    Some(family) => family.clone(),
-                                    None if self.on_template
-                                        && diff(&style, base).font.is_none() =>
-                                    {
-                                        None
-                                    }
-                                    None => fonts.family(set.font.as_ref()),
-                                };
+                                let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
                                     quantity,
                                     &math.settings.number,
@@ -3098,6 +3131,9 @@ impl<'a> Cx<'a> {
                                     &set,
                                 );
                                 let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
+                                if self.step.is_some() {
+                                    self.stepped(&style, &plain, base, &text, math.span, fonts);
+                                }
                                 self.piece(math.span, math.location, &text);
                                 for (text, raised) in pieces {
                                     let mut style = style.clone();
@@ -3254,7 +3290,8 @@ impl<'a> Cx<'a> {
                         let mut style = fonts.refer(&run_style(self.props, computed));
                         shown.apply(&mut style);
                         if let Some(plain) = plain {
-                            self.stepped(&style, &plain, &piece, fonts);
+                            let at = source.map_or(paragraph.span, |s| s.span);
+                            self.stepped(&style, &plain, base, &piece, at, fonts);
                         }
                         push_run_after(
                             &mut runs,

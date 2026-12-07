@@ -82,15 +82,18 @@ fn slot(style: OfficeStyle) -> FaceSlot {
     }
 }
 
-/// Text the file holds beside the body's paragraphs, such as that of
-/// headers and footers: its family, whether it is bold and italic, and
-/// the text.
+/// Text the file holds that the text stage did not set as it is written:
+/// that of headers and footers beside the body's paragraphs, and a deck's
+/// runs that a step restyles or emphasises (#1038). Its family, whether
+/// it is bold and italic, the text, and where it comes from, if known.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Extra {
     pub family: String,
     pub bold: bool,
     pub italic: bool,
     pub text: String,
+    /// Where a face it needs is reported; the document's root if `None`.
+    pub span: Option<Span>,
 }
 
 /// The text of a Word document's headers and footers, by the family its
@@ -118,6 +121,7 @@ pub(crate) fn furniture(docx: &folio_ooxml::docx::Docx) -> Vec<Extra> {
                         bold: format.bold == Some(true),
                         italic: format.italic == Some(true),
                         text: text.clone(),
+                        span: None,
                     });
                 }
             }
@@ -315,9 +319,11 @@ impl<'a> Gathered<'a> {
         let family = &mut self.families[index];
         match family.faces.iter_mut().find(|(f, ..)| *f == face) {
             Some((_, set, _)) => set.extend(extra.text.chars()),
-            None => family
-                .faces
-                .push((face, extra.text.chars().collect(), self.root)),
+            None => family.faces.push((
+                face,
+                extra.text.chars().collect(),
+                extra.span.unwrap_or(self.root),
+            )),
         }
     }
 
