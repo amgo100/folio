@@ -114,6 +114,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "omml"
+path = "fuzz_targets/omml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "image"
 path = "fuzz_targets/image.rs"
 test = false
