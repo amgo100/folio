@@ -56,19 +56,7 @@
         <w:t xml:space="preserve"> stays where it is written when it fits there, between the paragraphs around it (</w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_fits&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">Figure 1</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">).</w:t>
@@ -78,7 +66,6 @@
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
       </w:pPr>
-      <w:bookmarkStart w:id="1048576" w:name="fig_fits"/>
       <w:r>
         <w:drawing>
           <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -122,7 +109,6 @@
           </wp:inline>
         </w:drawing>
       </w:r>
-      <w:bookmarkEnd w:id="1048576"/>
     </w:p>
     <w:p>
       <w:pPr>
@@ -150,19 +136,7 @@
         <w:t xml:space="preserve">This figure (</w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_moves&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">Figure 2</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">) is too tall for what is left of the page, so it moves to the top of the next one, and the text after it fills the space it would have left empty.</w:t>
@@ -209,7 +183,6 @@
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
                             </w:pPr>
-                            <w:bookmarkStart w:id="1048577" w:name="fig_moves"/>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -253,7 +226,6 @@
                                 </wp:inline>
                               </w:drawing>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048577"/>
                           </w:p>
                           <w:p>
                             <w:pPr>
@@ -328,19 +300,7 @@
         <w:t xml:space="preserve"> goes to the top of its anchor’s page when it fits there (</w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_top&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">Figure 3</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">), and one with </w:t>
@@ -357,19 +317,7 @@
         <w:t xml:space="preserve"> to its foot (</w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_bottom&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">Figure 4</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">).</w:t>
@@ -416,7 +364,6 @@
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
                             </w:pPr>
-                            <w:bookmarkStart w:id="1048578" w:name="fig_top"/>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -460,7 +407,6 @@
                                 </wp:inline>
                               </w:drawing>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048578"/>
                           </w:p>
                           <w:p>
                             <w:pPr>
@@ -523,7 +469,6 @@
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
                             </w:pPr>
-                            <w:bookmarkStart w:id="1048579" w:name="fig_bottom"/>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -567,7 +512,6 @@
                                 </wp:inline>
                               </w:drawing>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048579"/>
                           </w:p>
                           <w:p>
                             <w:pPr>
@@ -607,19 +551,7 @@
         <w:t xml:space="preserve">Floats of one class keep their order: a table in a figure (</w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_table&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">Figure 7</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">) has a class of its own, </w:t>
@@ -659,11 +591,9 @@
             <w:pPr>
               <w:pStyle w:val="Normal4"/>
             </w:pPr>
-            <w:bookmarkStart w:id="1048582" w:name="fig_table"/>
             <w:r>
               <w:t xml:space="preserve">Quantity</w:t>
             </w:r>
-            <w:bookmarkEnd w:id="1048582"/>
           </w:p>
         </w:tc>
         <w:tc>
@@ -787,7 +717,6 @@
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
                             </w:pPr>
-                            <w:bookmarkStart w:id="1048580" w:name="fig_first"/>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -831,7 +760,6 @@
                                 </wp:inline>
                               </w:drawing>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048580"/>
                           </w:p>
                           <w:p>
                             <w:pPr>
@@ -907,7 +835,6 @@
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
                             </w:pPr>
-                            <w:bookmarkStart w:id="1048581" w:name="fig_second"/>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -951,7 +878,6 @@
                                 </wp:inline>
                               </w:drawing>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048581"/>
                           </w:p>
                           <w:p>
                             <w:pPr>
@@ -994,19 +920,7 @@
         <w:t xml:space="preserve"> waits for a page of floats alone, which comes before the next page of text (</w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_page&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">Figure 8</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">). A figure too tall for the top of any page waits </w:t>
@@ -1023,19 +937,7 @@
         <w:t xml:space="preserve"> pages, and then a page of floats is made for it (</w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;fig_tall&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">Figure 9</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">).</w:t>
@@ -1093,7 +995,6 @@
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
                             </w:pPr>
-                            <w:bookmarkStart w:id="1048583" w:name="fig_page"/>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -1137,7 +1038,6 @@
                                 </wp:inline>
                               </w:drawing>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048583"/>
                           </w:p>
                           <w:p>
                             <w:pPr>
@@ -1208,7 +1108,6 @@
                             <w:pPr>
                               <w:pStyle w:val="Normal2"/>
                             </w:pPr>
-                            <w:bookmarkStart w:id="1048584" w:name="fig_tall"/>
                             <w:r>
                               <w:drawing>
                                 <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -1252,7 +1151,6 @@
                                 </wp:inline>
                               </w:drawing>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048584"/>
                           </w:p>
                           <w:p>
                             <w:pPr>
@@ -1288,7 +1186,6 @@
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
       </w:pPr>
-      <w:bookmarkStart w:id="1048585" w:name="fig_here"/>
       <w:r>
         <w:drawing>
           <wp:inline distB="0" distL="0" distR="0" distT="0">
@@ -1332,7 +1229,6 @@
           </wp:inline>
         </w:drawing>
       </w:r>
-      <w:bookmarkEnd w:id="1048585"/>
     </w:p>
     <w:p>
       <w:pPr>

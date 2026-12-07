@@ -20,6 +20,9 @@
 //!   itself are written once and never changed, so they are the only files
 //!   that are memory-mapped (SPEC §2.5, §14.2); a file copied into the
 //!   cache by hand is read into memory.
+//! - **Embedding in Office files** ([`office_face`]): subsets of faces,
+//!   made with `subsetter`, as fonts Word and PowerPoint install for a
+//!   document, where the licence allows.
 //! - **Lookup** ([`FontBook`]): faces by family name and the variant
 //!   closest to a requested weight, style and stretch.
 //!
@@ -35,6 +38,7 @@ mod discover;
 mod file;
 mod font;
 mod hash;
+mod office;
 
 pub use self::book::{FaceKey, FontBook};
 pub use self::bundled::{BUNDLED_FAMILIES, bundled};
@@ -48,3 +52,4 @@ pub use self::font::{
     Coverage, Embedding, Font, FontInfo, FontStyle, FontVariant, Metrics, Permission,
 };
 pub use self::hash::FontHash;
+pub use self::office::{EmbedError, OfficeFace, OfficeStyle, office_face};

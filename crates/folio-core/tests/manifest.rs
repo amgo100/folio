@@ -6,7 +6,7 @@ use std::num::NonZeroU16;
 
 use folio_core::diag::Severity;
 use folio_core::project::{
-    ComponentSource, FormattingMode, Lockfile, Manifest, Name, ProjectError, Target,
+    ComponentSource, FormattingMode, Lockfile, Manifest, Name, Output, ProjectError, Target,
 };
 use folio_syntax::{DiagSpanKind, FileId};
 
@@ -970,4 +970,22 @@ fn writes_the_lockfile_canonically() {
         Some("circuits")
     );
     assert_eq!(Lockfile::default().to_text(), "version = 1\n");
+}
+
+/// `[output] embed-fonts` embeds fonts in DOCX and PPTX outputs (SPEC §2.5,
+/// §4.1, D-113-1): off when not given, a boolean when given, and read
+/// beside `path` or without it.
+#[test]
+fn reads_embed_fonts() {
+    assert!(!parse(PROJECT).output.embed_fonts.v);
+    let m = parse(&format!("{PROJECT}\n[output]\nembed-fonts = true\n"));
+    assert!(m.output.embed_fonts.v);
+    assert_eq!(m.output.path.v.as_str(), Output::default().path.v.as_str());
+    let m = parse(&format!(
+        "{PROJECT}\n[output]\npath = \"build/{{stem}}.{{ext}}\"\nembed-fonts = true\n"
+    ));
+    assert!(m.output.embed_fonts.v);
+    assert_eq!(m.output.path.v.as_str(), "build/{stem}.{ext}");
+    let text = format!("{PROJECT}\n[output]\nembed-fonts = \"yes\"\n");
+    assert!(errors(&text).contains("embed-fonts"), "{}", errors(&text));
 }

@@ -44,22 +44,7 @@
         <w:t xml:space="preserve">A transverse wave on a string is drawn below as a graph of displacement against distance (</w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure </w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> REF fig_wave \h \* MERGEFORMAT </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">1</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
+        <w:t xml:space="preserve">Figure 1</w:t>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">). Its amplitude is the height of a crest above the axis.</w:t>
@@ -114,7 +99,6 @@
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
       </w:r>
-      <w:bookmarkStart w:id="1048576" w:name="fig_wave"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -130,7 +114,6 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
-      <w:bookmarkEnd w:id="1048576"/>
       <w:r>
         <w:t xml:space="preserve">: A displacement–distance graph</w:t>
       </w:r>
@@ -140,43 +123,13 @@
         <w:t xml:space="preserve">The circuit in </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure </w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> REF fig_circuit \h \* MERGEFORMAT </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">2</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
+        <w:t xml:space="preserve">Figure 2</w:t>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> is drawn as an SVG file, so it stays sharp at any zoom; the field in </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure </w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> REF fig_field \h \* MERGEFORMAT </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">5</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
+        <w:t xml:space="preserve">Figure 5</w:t>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> comes from a PDF file.</w:t>
@@ -237,7 +190,6 @@
       <w:r>
         <w:t xml:space="preserve">Figure </w:t>
       </w:r>
-      <w:bookmarkStart w:id="1048577" w:name="fig_circuit"/>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
@@ -253,7 +205,6 @@
       <w:r>
         <w:fldChar w:fldCharType="end"/>
       </w:r>
-      <w:bookmarkEnd w:id="1048577"/>
       <w:r>
         <w:t xml:space="preserve">: A series circuit</w:t>
       </w:r>
@@ -263,22 +214,7 @@
         <w:t xml:space="preserve">The forces on a block on a ramp are drawn in </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure </w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> REF fig_ramp \h \* MERGEFORMAT </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">3</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
+        <w:t xml:space="preserve">Figure 3</w:t>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">, with a shadow under the block and arrowheads that follow their lines.</w:t>
@@ -289,22 +225,7 @@
         <w:t xml:space="preserve">The label in </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure </w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> REF fig_label \h \* MERGEFORMAT </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">4</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
+        <w:t xml:space="preserve">Figure 4</w:t>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> is set in a colour font that the project keeps in its </w:t>
@@ -326,22 +247,7 @@
         <w:t xml:space="preserve">Colour swatches from a printer’s PDF keep their calibrated colours, spot colours and blends (</w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure </w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> REF fig_spectrum \h \* MERGEFORMAT </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">6</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
+        <w:t xml:space="preserve">Figure 6</w:t>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">).</w:t>
@@ -442,7 +348,6 @@
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
                             </w:r>
-                            <w:bookmarkStart w:id="1048578" w:name="fig_ramp"/>
                             <w:r>
                               <w:fldChar w:fldCharType="begin"/>
                             </w:r>
@@ -458,7 +363,6 @@
                             <w:r>
                               <w:fldChar w:fldCharType="end"/>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048578"/>
                             <w:r>
                               <w:t xml:space="preserve">: Forces on a ramp</w:t>
                             </w:r>
@@ -567,7 +471,6 @@
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
                             </w:r>
-                            <w:bookmarkStart w:id="1048579" w:name="fig_label"/>
                             <w:r>
                               <w:fldChar w:fldCharType="begin"/>
                             </w:r>
@@ -583,7 +486,6 @@
                             <w:r>
                               <w:fldChar w:fldCharType="end"/>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048579"/>
                             <w:r>
                               <w:t xml:space="preserve">: A label in a colour font</w:t>
                             </w:r>
@@ -731,11 +633,9 @@
         </w:numPr>
         <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
-      <w:bookmarkStart w:id="1048582" w:name="part_band"/>
       <w:r>
         <w:t xml:space="preserve">Find the brightest band of the spectrum.</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="1048582"/>
     </w:p>
     <w:p>
       <w:pPr>
@@ -759,11 +659,9 @@
         </w:numPr>
         <w:ind w:hanging="360" w:left="720"/>
       </w:pPr>
-      <w:bookmarkStart w:id="1048583" w:name="part_match"/>
       <w:r>
         <w:t xml:space="preserve">match the band against each swatch in turn;</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="1048583"/>
     </w:p>
     <w:p>
       <w:pPr>
@@ -774,11 +672,9 @@
         </w:numPr>
         <w:ind w:hanging="360" w:left="720"/>
       </w:pPr>
-      <w:bookmarkStart w:id="1048584" w:name="part_note"/>
       <w:r>
         <w:t xml:space="preserve">note the swatch that matches it best.</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="1048584"/>
     </w:p>
     <w:p>
       <w:pPr>
@@ -789,11 +685,9 @@
         </w:numPr>
         <w:ind w:hanging="360" w:left="360"/>
       </w:pPr>
-      <w:bookmarkStart w:id="1048585" w:name="part_record"/>
       <w:r>
         <w:t xml:space="preserve">Record the colour in the table.</w:t>
       </w:r>
-      <w:bookmarkEnd w:id="1048585"/>
     </w:p>
     <w:p>
       <w:r>
@@ -887,7 +781,6 @@
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
                             </w:r>
-                            <w:bookmarkStart w:id="1048580" w:name="fig_field"/>
                             <w:r>
                               <w:fldChar w:fldCharType="begin"/>
                             </w:r>
@@ -903,7 +796,6 @@
                             <w:r>
                               <w:fldChar w:fldCharType="end"/>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048580"/>
                             <w:r>
                               <w:t xml:space="preserve">: The field between two charges</w:t>
                             </w:r>
@@ -1012,7 +904,6 @@
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
                             </w:r>
-                            <w:bookmarkStart w:id="1048581" w:name="fig_spectrum"/>
                             <w:r>
                               <w:fldChar w:fldCharType="begin"/>
                             </w:r>
@@ -1028,7 +919,6 @@
                             <w:r>
                               <w:fldChar w:fldCharType="end"/>
                             </w:r>
-                            <w:bookmarkEnd w:id="1048581"/>
                             <w:r>
                               <w:t xml:space="preserve">: Colour swatches and blends</w:t>
                             </w:r>
@@ -1050,73 +940,25 @@
         <w:t xml:space="preserve">If no swatch matches in part (</w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;part_note&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">ii</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">), repeat part (</w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;part_band&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">a</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">) with the next band. The bands are matched as described in </w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;part_match&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">part i</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve">, and the table of </w:t>
       </w:r>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> HYPERLINK \l &quot;part_record&quot; </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
         <w:t xml:space="preserve">part c</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> lists the colours.</w:t>
@@ -1657,7 +1499,6 @@
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
-  <w:updateFields w:val="true"/>
   <w:compat>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>

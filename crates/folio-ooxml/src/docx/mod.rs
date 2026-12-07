@@ -103,6 +103,9 @@ pub struct Docx {
     /// The Word template the document is written on (SPEC §11.2,
     /// `docx-template`), if any.
     pub template: Option<DocxTemplate>,
+    /// The families the text uses, with the faces embedded for them
+    /// (SPEC §2.5; [`crate::fonts`]).
+    pub fonts: Vec<crate::fonts::OfficeFont>,
 }
 
 /// A property the caller left out of the document, for the export report.
@@ -147,6 +150,7 @@ impl Default for Docx {
             direct: Vec::new(),
             omitted: Vec::new(),
             template: None,
+            fonts: Vec::new(),
         }
     }
 }
@@ -229,6 +233,7 @@ impl Docx {
                 self.mirrored,
                 self.even_and_odd,
                 fields::need_update(&self.body),
+                &self.fonts,
             ),
         )?;
         pkg.relate(document, rel_type::SETTINGS, settings);
@@ -268,6 +273,8 @@ impl Docx {
         for omitted in &self.omitted {
             report.unsupported(&omitted.property, &omitted.element, omitted.at);
         }
+        crate::fonts::add_docx(&mut pkg, document, &self.fonts)?;
+        crate::fonts::report(&self.fonts, &mut report);
         report.font(self.theme.font(FontSlot::Minor), false);
         report.font(self.theme.font(FontSlot::Major), false);
         Ok(Written {
@@ -406,15 +413,20 @@ impl Docx {
 
 /// `settings.xml`: mirrored margins and even headers where the document
 /// has them, `w:updateFields` where it has fields of references or
-/// contents ([`fields::need_update`]), and Word 2013 and later compatibility, as the fixtures of
-/// `tests/office` write it.
-fn settings(mirrored: bool, even_and_odd: bool, update_fields: bool) -> Vec<u8> {
+/// contents ([`fields::need_update`]), and Word 2013 and later
+/// compatibility, as the fixtures of `tests/office` write it.
+fn settings(
+    mirrored: bool,
+    even_and_odd: bool,
+    update_fields: bool,
+    fonts: &[crate::fonts::OfficeFont],
+) -> Vec<u8> {
     let mut w = XmlWriter::new();
     w.start("w:settings", &[("xmlns:w", ns::WORDML)]);
+    crate::fonts::docx_settings(&mut w, fonts);
     if mirrored {
         w.empty("w:mirrorMargins", &[]);
     }
-
     w.empty("w:defaultTabStop", &[("w:val", "720")]);
     if even_and_odd {
         w.empty("w:evenAndOddHeaders", &[]);
