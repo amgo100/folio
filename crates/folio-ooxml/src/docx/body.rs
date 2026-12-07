@@ -256,9 +256,9 @@ pub enum Inline {
 pub struct MathRun {
     /// The formula.
     pub math: Math,
-    /// What its runs' format says beyond the paragraph's style. Its font
-    /// and italic are the math's own: Cambria Math, and the formula's
-    /// letters as OMML sets them.
+    /// What its runs' format says beyond the paragraph's style. Its font,
+    /// italic and vertical alignment are the math's own: Cambria Math, and
+    /// the formula's letters and scripts as OMML sets them.
     pub format: RunFormat,
 }
 
@@ -300,6 +300,7 @@ pub(crate) fn write_math(w: &mut XmlWriter, math: &MathRun) -> Option<String> {
     let format = RunFormat {
         font: Some(FontRef::Family(MATH_FONT.into())),
         italic: None,
+        vert: None,
         ..math.format.clone()
     };
     crate::omml::write(w, &math.math, &|w, _| format.write(w, None))

@@ -1012,7 +1012,9 @@ impl<'a> Cx<'a> {
             .filter_map(|l| self.masks.get(l))
             .fold(context.mask, |m, f| m | f);
         let exported_at = chain.iter().position(|l| self.inline[l].export.is_some());
-        let character = exported_at.map(|i| {
+        // A formula names no character style: a Word template remaps the
+        // styles of text runs only, so it takes the style's look directly.
+        let character = exported_at.filter(|_| math.is_none()).map(|i| {
             let node = &self.inline[&chain[i]];
             let outer = node
                 .parent
@@ -1041,10 +1043,11 @@ impl<'a> Cx<'a> {
             Some(i) => i > 0,
             None => !chain.is_empty(),
         };
-        let otherwise = match !context.exported || unexported {
-            true => DirectReason::NoExportName,
-            false => DirectReason::NoStyleEquivalent,
-        };
+        let otherwise =
+            match (!context.exported || unexported) && !(math.is_some() && exported_at.is_some()) {
+                true => DirectReason::NoExportName,
+                false => DirectReason::NoStyleEquivalent,
+            };
         let element = chain
             .first()
             .map(|l| self.inline[l].name.clone())
@@ -1415,13 +1418,21 @@ pub(super) fn finish(
                     otherwise,
                     element,
                 } => {
-                    // A formula takes what a character style would give it
-                    // as direct formatting: a Word template's styles are
-                    // remapped on text runs only.
-                    let character = character.filter(|_| math.is_none());
-                    let (format, reasons) =
+                    let (mut format, reasons) =
                         made.run(&run.format, para_run.as_ref(), character, mask, otherwise);
-                    for (property, reason) in reasons {
+                    // A formula's font, letter slant and position are the
+                    // math's own (Cambria Math, OMML's styles and scripts):
+                    // it neither writes nor reports the text's.
+                    let math_own = ["font", "font-style", "baseline-shift"];
+                    if math.is_some() {
+                        format.font = None;
+                        format.italic = None;
+                        format.vert = None;
+                    }
+                    for (property, reason) in reasons
+                        .into_iter()
+                        .filter(|(p, _)| math.is_none() || !math_own.contains(p))
+                    {
                         cx.direct.push(folio_ooxml::docx::Direct {
                             property: property.to_owned(),
                             element: element.clone(),
