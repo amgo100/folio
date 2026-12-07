@@ -144,20 +144,11 @@ fn later_parts_fall_back_with_a_warning() {
         "",
         "A note.#footnote[Its text.]\n\n#grid(column-tracks: (auto, auto))[\n| a | b |\n| c | d |\n]\n",
     );
-    let (parts, messages) = compile(&world);
-    assert!(
-        messages
-            .iter()
-            .any(|m| m.starts_with("Word gets footnotes as paragraphs")),
-        "{messages:?}"
-    );
+    let (parts, _) = compile(&world);
     let document = part(&parts, "word/document.xml");
-    // The footnote after its paragraph, in Word's footnote style.
-    let note = document
-        .find(r#"<w:pStyle w:val="FootnoteText"/>"#)
-        .expect(document);
-    assert!(document.find("A note.").unwrap() < note);
-    assert!(document[note..].contains("Its text."));
+    // The footnote is Word's (`tests/docx_notes.rs`, #110).
+    assert!(document.contains("<w:footnoteReference"), "{document}");
+    assert!(part(&parts, "word/footnotes.xml").contains("Its text."));
     // The cells, in order.
     let cells: Vec<usize> = ["a", "b", "c", "d"]
         .iter()
