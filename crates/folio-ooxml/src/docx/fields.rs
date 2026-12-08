@@ -94,13 +94,14 @@ pub(crate) fn write_mark(w: &mut XmlWriter, mark: &Mark) {
     }
 }
 
-/// Whether a field is flagged as stale (`w:dirty`), for Word to update
-/// it on opening: a `TOC` field, whose entries and pages Word collects
-/// again from its own pages (#1103). No other field is: Word refreshes
-/// a `PAGEREF` in the body itself when it paginates the document, and
-/// gives one it updates before it has paginated, as `w:updateFields`
-/// makes it update every field on opening, the page 1; the numbers of
-/// `REF` and `SEQ` fields are Folio's, which Word's match.
+/// Whether a field is flagged as stale (`w:dirty`), for Word to offer
+/// to update it on opening: a `TOC` field, whose entries and pages Word
+/// collects again from its own pages. No other field is (#1103):
+/// `w:updateFields`, which makes Word update every field on opening,
+/// was seen to give a `PAGEREF` page 1, as if Word updated it before it
+/// had paginated the document. A page reference keeps Folio's page until
+/// Word refreshes it, and the numbers of `REF` and `SEQ` fields are
+/// Folio's, which Word's match.
 fn stale(instruction: &str) -> bool {
     instruction
         .split_whitespace()

@@ -171,7 +171,7 @@ When Word asks "This document contains fields that may refer to other files. Upd
 ### `groups-exam.docx` and `groups-markscheme.docx` (contents and references)
 
 - [ ] On open, Word offers to update fields (the contents' `TOC` fields are flagged as stale, #1103). Answer **No** first: the contents and the list of figures show Folio's entries, each as `Title, 4` (title, comma, page), and references read "Figure N", "Question N", "page N". — *2026-12-08: the entries read `Title,1`, #1063.*
-- [ ] Close, open again, answer **Yes**: the entries are still Folio's titles; page numbers follow Word's pages; a figure entry may keep its caption's full stop (D-65-2).
+- [ ] Close, open again, answer **Yes**: the entries are still Folio's titles; page numbers follow Word's pages, not all page 1 (#1103: the contents are updated on opening through `w:dirty`); the references in the text, "page N" included, keep their numbers; a figure entry may keep its caption's full stop (D-65-2).
 - [ ] A reference to a numbered item (`REF \n`) gives its number without a full stop (`1`, not `1.`).
 - [ ] A page break before the contents is still there after the update.
 - [ ] Ctrl+click an entry and a reference: Word jumps to the target. — *2026-12-08: not done.*
