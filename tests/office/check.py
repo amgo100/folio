@@ -433,8 +433,13 @@ def restyle_check(desktop, path):
                                 sets(paras, s, i) for s in
                                 between(chains[pstyle], pstyle, name))
                         else:
-                            over = any(sets(chars, s, i) for c in fam
-                                       for s in between(cchains[c], c, name))
+                            # A character style between, or another of
+                            # the portion's character styles, sets it.
+                            over = any(
+                                sets(chars, s, i) for c in fam
+                                for s in between(cchains[c], c, name)
+                            ) or char_sets([c for c in cstyles
+                                            if c not in fam], i)
                         want = values[i] if over else value
                         if new[i] != want:
                             failures.append(

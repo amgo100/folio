@@ -18,10 +18,13 @@
 #   paragraph holding a formula is listed under `notes` instead, since Word
 #   formats math runs apart.
 # - Such a paragraph must also take the colour, unless a style between it
-#   and the changed one sets a colour of its own (its colour differs from
-#   its base style's), or the paragraph's colour differed from its style's
-#   before the change (a run's own colour, from a content override, a
-#   character style or a formula, which is counted as partly coloured).
+#   and the changed one sets a colour of its own, or the paragraph's colour
+#   differed from its style's before the change (a run's own colour, from a
+#   content override, a character style or a formula, which is counted as
+#   partly coloured). Which styles set a colour or an underline is read
+#   from the package's styles.xml.
+# - Each style based on the changed one, as Word resolves it, must take
+#   each new value unless it or a style between them sets that property.
 # - The same holds for the runs of a character style and of the character
 #   styles based on it.
 # - Every other paragraph must read as before. A paragraph holding a run of
@@ -105,9 +108,12 @@ function Get-RestyleRuns($doc, $name) {
     for ($i = 0; $i -lt 10000 -and $f.Execute(); $i += 1) {
       if ($r.Start -le $last -or $r.End -le $r.Start) { break }
       $last = $r.Start
+      $keys = @()
+      foreach ($p in $r.Paragraphs) { $keys += "$($s[0])@$($p.Range.Start)" }
       [void]$out.Add([ordered]@{
         where = "story $($s[0]), offset $($r.Start)"
-        key = "$($s[0])@$($r.Paragraphs.Item(1).Range.Start)"
+        keys = $keys
+        pstyle = "$($r.Paragraphs.Item(1).Style.NameLocal)"
         style = $name
         text = Get-RestyleText $r
         underline = [int]$r.Font.Underline
@@ -118,6 +124,35 @@ function Get-RestyleRuns($doc, $name) {
     }
   }
   ,$out
+}
+
+# What each style of the package's styles.xml sets itself, by name (keys
+# compare without regard to case, as Word compares style names): whether
+# its run properties hold a colour and an underline. Word's object model
+# gives only resolved values, so this is read from the file.
+function Get-RestyleXml($path) {
+  $out = @{}
+  try {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($path)
+    try {
+      $entry = $zip.GetEntry("word/styles.xml")
+      if ($entry -eq $null) { return $out }
+      $reader = New-Object System.IO.StreamReader($entry.Open())
+      try { $x = [xml]$reader.ReadToEnd() } finally { $reader.Close() }
+    } finally { $zip.Dispose() }
+  } catch { return $out }
+  $ns = New-Object System.Xml.XmlNamespaceManager($x.NameTable)
+  $ns.AddNamespace("w", "http://schemas.openxmlformats.org/wordprocessingml/2006/main")
+  foreach ($st in $x.SelectNodes("//w:style", $ns)) {
+    $n = $st.SelectSingleNode("w:name/@w:val", $ns)
+    if ($n -eq $null) { continue }
+    $out[$n.Value] = @{
+      Color = $st.SelectSingleNode("w:rPr/w:color", $ns) -ne $null
+      Underline = $st.SelectSingleNode("w:rPr/w:u", $ns) -ne $null
+    }
+  }
+  $out
 }
 
 function Get-BaseName($style) {
@@ -166,8 +201,10 @@ function Open-RestyleDoc($word, $path) {
 
 # Compares one paragraph or run `b` (before) and `a` (after) of a style in
 # the changed style's family. `between` is whether a style between them
-# sets a colour of its own; `own` its style's colour before the change.
-function Test-RestyleItem($rec, $b, $a, $isOwn, $between, $own) {
+# sets a colour of its own, `ubetween` an underline; `own` the colour its
+# styles gave it before the change, which it had unless a run of it has a
+# colour of its own.
+function Test-RestyleItem($rec, $b, $a, $isOwn, $between, $ubetween, $own) {
   $what = "$($b.where) ($($b.style)): '$($b.text)'"
   if ($isOwn) { $rec.own += 1 } else { $rec.based_on_it += 1 }
   if ($a.colour -eq $script:RestyleColour) { $rec.coloured += 1 }
@@ -176,7 +213,7 @@ function Test-RestyleItem($rec, $b, $a, $isOwn, $between, $own) {
     if ($a.underline -ne 1) { $rec.notes += "formula not underlined throughout: $what" }
     return
   }
-  if ($a.underline -ne 1) {
+  if ($a.underline -ne 1 -and -not $ubetween) {
     if ($isOwn) { $rec.failures += "not underlined throughout: $what" }
     else { $rec.failures += "not underlined throughout, though its style is based on it: $what" }
   }
@@ -195,23 +232,35 @@ function Test-Restyle($word, $path) {
     $chains = Get-RestyleChains $doc ($before | ForEach-Object { $_.style } | Sort-Object -Unique)
     # Character styles with runs, Word's own default left out.
     $runs = @{}
+    $dpf = "Default Paragraph Font"
+    try { $dpf = "$($doc.Styles.Item(-66).NameLocal)" } catch { }  # wdStyleDefaultParagraphFont
     foreach ($st in $doc.Styles) {
-      if ($st.Type -ne 2 -or $st.NameLocal -eq "Default Paragraph Font") { continue }  # wdStyleTypeCharacter
+      if ($st.Type -ne 2 -or $st.NameLocal -eq $dpf) { continue }  # wdStyleTypeCharacter
       $found = Get-RestyleRuns $doc $st.NameLocal
       if ($found.Count -gt 0) { $runs[$st.NameLocal] = $found }
     }
     $cchains = Get-RestyleChains $doc @($runs.Keys | Sort-Object)
-    # Each style's colour, and whether it sets one of its own.
-    $colour = @{}; $sets = @{}
+    # Each style's resolved colour and underline, and whether it sets a
+    # colour or an underline itself: from styles.xml, or, for a style whose
+    # name Word gives in another language, from whether its colour
+    # differs from its base style's.
+    $xml = Get-RestyleXml $path
+    $colour = @{}; $uline = @{}; $sets = @{}; $usets = @{}
     foreach ($c in @($chains.Values) + @($cchains.Values)) {
       foreach ($name in $c) {
-        if (-not $colour.ContainsKey($name)) { $colour[$name] = [int]$doc.Styles.Item($name).Font.Color }
+        if (-not $colour.ContainsKey($name)) {
+          $font = $doc.Styles.Item($name).Font
+          $colour[$name] = [int]$font.Color
+          $uline[$name] = [int]$font.Underline
+        }
       }
     }
     foreach ($c in @($chains.Values) + @($cchains.Values)) {
       for ($i = 0; $i -lt $c.Count; $i += 1) {
-        if ($i + 1 -lt $c.Count) { $sets[$c[$i]] = $colour[$c[$i]] -ne $colour[$c[$i + 1]] }
-        elseif (-not $sets.ContainsKey($c[$i])) { $sets[$c[$i]] = $colour[$c[$i]] -ne -16777216 }  # wdColorAutomatic
+        $name = $c[$i]
+        if ($xml.ContainsKey($name)) { $sets[$name] = $xml[$name].Color; $usets[$name] = $xml[$name].Underline }
+        elseif ($i + 1 -lt $c.Count) { $sets[$name] = $colour[$name] -ne $colour[$c[$i + 1]]; $usets[$name] = $uline[$name] -ne $uline[$c[$i + 1]] }
+        elseif (-not $sets.ContainsKey($name)) { $sets[$name] = $colour[$name] -ne -16777216; $usets[$name] = $uline[$name] -ne 0 }  # wdColorAutomatic
       }
     }
     $main = Get-RestyleMain $chains
@@ -228,14 +277,22 @@ function Test-Restyle($word, $path) {
     }
   } finally { $doc.Close(0) }
 
-  # Whether a style strictly between `chain`'s first style and `style`
-  # sets a colour of its own; the first style itself counts.
-  function Test-Between($chain, $style) {
+  # Whether a style between `chain`'s first style and `style` sets the
+  # property `table` records; the first style counts, `style` does not.
+  function Test-Between($chain, $style, $table) {
     foreach ($s in $chain) {
       if ($s -eq $style) { return $false }
-      if ($sets[$s]) { return $true }
+      if ($table[$s]) { return $true }
     }
     $false
+  }
+
+  # The colour a run's styles give it: its character style's, where one
+  # in its chain sets a colour, else its paragraph style's.
+  function Get-RunColour($run) {
+    foreach ($s in $cchains[$run.style]) { if ($sets[$s]) { return $colour[$run.style] } }
+    if ($colour.ContainsKey($run.pstyle)) { return $colour[$run.pstyle] }
+    $script:Mixed
   }
 
   foreach ($kind in "paragraph", "character") {
@@ -247,6 +304,15 @@ function Test-Restyle($word, $path) {
         $st.Font.Underline = 1  # wdUnderlineSingle
         $st.Font.Color = $script:RestyleColour
         $after = Get-RestyleParagraphs $doc
+        # The resolved font of each style in use whose chain holds it.
+        $family = if ($kind -eq "paragraph") { $chains } else { $cchains }
+        $safter = @{}
+        foreach ($name in $family.Keys) {
+          if ($family[$name] -contains $style) {
+            $font = $doc.Styles.Item($name).Font
+            $safter[$name] = @([int]$font.Color, [int]$font.Underline)
+          }
+        }
         $arun = @{}
         if ($kind -eq "character") {
           foreach ($name in $runs.Keys) {
@@ -255,18 +321,26 @@ function Test-Restyle($word, $path) {
         }
       } finally { $doc.Close(0) }
       $rec = [ordered]@{ own = 0; based_on_it = 0; coloured = 0; partly_coloured = 0; notes = @(); failures = @() }
+      # Each style based on the changed one takes each new value it does
+      # not set itself, or a style between them sets.
+      foreach ($name in ($safter.Keys | Sort-Object)) {
+        $wantC = if (Test-Between $family[$name] $style $sets) { $colour[$name] } else { $script:RestyleColour }
+        $wantU = if (Test-Between $family[$name] $style $usets) { $uline[$name] } else { 1 }
+        if ($safter[$name][0] -ne $wantC) { $rec.failures += "style $name has colour $($safter[$name][0]), expected $wantC" }
+        if ($safter[$name][1] -ne $wantU) { $rec.failures += "style $name has underline $($safter[$name][1]), expected $wantU" }
+      }
       # Paragraphs holding a run of the family of a changed character style.
       $holding = @{}
       if ($kind -eq "character") {
         foreach ($name in $arun.Keys) {
           $b = $runs[$name]; $a = $arun[$name]
+          foreach ($run in $b) { foreach ($k in $run.keys) { $holding[$k] = $true } }
           if ($a.Count -ne $b.Count) {
             $rec.failures += "$($a.Count) runs in $name after the change, $($b.Count) before"
             continue
           }
           for ($i = 0; $i -lt $b.Count; $i += 1) {
-            $holding[$b[$i].key] = $true
-            Test-RestyleItem $rec $b[$i] $a[$i] ($name -eq $style) (Test-Between $cchains[$name] $style) $colour[$name]
+            Test-RestyleItem $rec $b[$i] $a[$i] ($name -eq $style) (Test-Between $cchains[$name] $style $sets) (Test-Between $cchains[$name] $style $usets) (Get-RunColour $b[$i])
           }
         }
       }
@@ -276,7 +350,7 @@ function Test-Restyle($word, $path) {
         for ($i = 0; $i -lt $before.Count; $i += 1) {
           $b = $before[$i]; $a = $after[$i]
           if ($kind -eq "paragraph" -and $chains[$b.style] -contains $style) {
-            Test-RestyleItem $rec $b $a ($b.style -eq $style) (Test-Between $chains[$b.style] $style) $colour[$b.style]
+            Test-RestyleItem $rec $b $a ($b.style -eq $style) (Test-Between $chains[$b.style] $style $sets) (Test-Between $chains[$b.style] $style $usets) $colour[$b.style]
           } elseif ($holding.ContainsKey($b.key)) {
             continue
           } elseif ($a.underline -ne $b.underline -or $a.colour -ne $b.colour) {
