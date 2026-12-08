@@ -72,6 +72,8 @@ struct Note {
     /// in a box of its own: not one of several paragraphs of an element,
     /// which share its location and box.
     anchor: Option<Location>,
+    /// The paragraph that anchors it, as an index into the text stage's.
+    paragraph: Option<usize>,
     span: Span,
     provenance: ProvenanceId,
     /// For a footnote, the marker Folio sets before its text, which Word's
@@ -215,6 +217,11 @@ fn plan(
     let mut made = Note {
         drafts: 0..0,
         location: note.location,
+        paragraph: cx
+            .collected
+            .paragraphs
+            .iter()
+            .position(|p| std::ptr::eq(p, paragraph)),
         anchor: {
             let mut same = cx
                 .collected
@@ -378,7 +385,11 @@ fn column(cx: &Cx<'_>) -> Column {
 /// [`finish`], with Word's mark in place of Folio's marker, and a margin
 /// note's into its text box at its anchor. A note whose drafts hold a
 /// table stays in the body, its mark raised text.
-pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
+pub(super) fn take(
+    cx: &mut Cx<'_>,
+    made: &mut [(Option<usize>, Vec<Block>)],
+    floats: &super::drawing::Floats,
+) {
     let footnotes = std::mem::take(&mut cx.notes.footnotes);
     let boxes = std::mem::take(&mut cx.notes.boxes);
     let mut taken = Vec::with_capacity(footnotes.len());
@@ -405,6 +416,7 @@ pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
         });
     }
     cx.notes.taken = taken;
+    let footnotes_kept: Vec<Range<usize>> = footnotes.iter().map(|n| n.drafts.clone()).collect();
     // Kept for the numbering ([`finish`]).
     cx.notes.footnotes = footnotes;
     if boxes.is_empty() {
@@ -413,6 +425,28 @@ pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
     let (places, paragraphs) = places(cx, &boxes);
     let mirrored = mirrored(cx);
     let fallback = column(cx);
+    // The first draft of each paragraph of the body, as written, that is
+    // no note's or float's own.
+    let own = |draft: usize| {
+        boxes.iter().any(|n| n.drafts.contains(&draft))
+            || footnotes_kept.iter().any(|d| d.contains(&draft))
+            || floats.list.iter().any(|f| f.drafts.contains(&draft))
+    };
+    // The drafts of tables' cells, where a note would stand in its cell.
+    let tables: Vec<Range<usize>> = made
+        .iter()
+        .enumerate()
+        .filter_map(|(at, (mark, _))| Some(at..cx.tables.end((*mark)?)?))
+        .collect();
+    let mut first_draft: HashMap<usize, usize> = HashMap::new();
+    let mut written: Vec<(usize, usize)> =
+        floats.paragraphs.iter().map(|(d, p)| (*d, *p)).collect();
+    written.sort_unstable();
+    for (draft, paragraph) in written {
+        if !own(draft) {
+            first_draft.entry(paragraph).or_insert(draft);
+        }
+    }
     for note in &boxes {
         let kept = holds_table_drafts(made, &note.drafts);
         let blocks: Vec<Block> = match kept {
@@ -430,23 +464,50 @@ pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
         // Where layout sets it, and as large; else in its column, a line
         // high, growing to fit its text.
         // A footnote's place is at the page's foot, not in the margin.
-        let place = places.get(&note.location).filter(|_| note.margin);
-        let column = place.map_or(fallback, |(_, column, _)| *column);
-        let width = place.map_or(column.width, |(place, _, _)| place.size.width);
-        let height = place.map_or(Abs::pt(12.0), |(place, _, _)| place.size.height);
-        let horizontal = horizontal(cx.width, mirrored, column, place.map(|(p, _, b)| (p, *b)));
+        let set = places.get(&note.location).filter(|_| note.margin);
+        let place = set.map(|set| &set.place);
+        let column = set.map_or(fallback, |set| set.column);
+        let width = place.map_or(column.width, |place| place.size.width);
+        let height = place.map_or(Abs::pt(12.0), |place| place.size.height);
+        let horizontal = horizontal(
+            cx.width,
+            mirrored,
+            column,
+            set.map(|s| (&s.place, s.enters)),
+        );
         // Down the page: as far below the top of its anchor's paragraph
         // as layout sets it, where both are on one page, so that notes
         // Folio stacks stay stacked; else level with its anchor's line.
-        let vertical = place
+        let mut vertical = place
             .zip(note.anchor.and_then(|anchor| paragraphs.get(&anchor)))
-            .filter(|((place, _, _), paragraph)| place.page == paragraph.page)
-            .map_or(
-                Position::Offset(Relative::Line, 0),
-                |((place, _, _), paragraph)| {
-                    Position::Offset(Relative::Paragraph, emu(place.at.y - paragraph.at.y))
-                },
-            );
+            .filter(|(place, paragraph)| place.page == paragraph.page)
+            .map_or(Position::Offset(Relative::Line, 0), |(place, paragraph)| {
+                Position::Offset(Relative::Paragraph, emu(place.at.y - paragraph.at.y))
+            });
+        // A note layout sets on a page its anchor's paragraph has no line
+        // on, moved on from a full column (SPEC §7.6), goes to the first
+        // paragraph that starts on that page, where layout sets it from
+        // the margins' top, as floats are (#1076); with none, it stays by
+        // its anchor, which the export report lists.
+        let mut moved = None;
+        if let Some(set) = set.filter(|set| !set.beside && !kept) {
+            moved = set
+                .starting
+                .iter()
+                .filter_map(|p| first_draft.get(p).copied())
+                .find(|&draft| anchorable(made, &tables, draft));
+            match moved {
+                Some(_) => vertical = Position::Offset(Relative::Margin, emu(set.place.at.y)),
+                None => {
+                    let element = note_element(cx, note);
+                    cx.omitted.push(folio_ooxml::docx::Omitted {
+                        property: "margin-column".into(),
+                        element,
+                        at: Some(note.provenance),
+                    });
+                }
+            }
+        }
         fill(made, note.provenance, |anchored| {
             if kept {
                 return false;
@@ -458,6 +519,9 @@ pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
             anchored.vertical = vertical;
             true
         });
+        if let Some(draft) = moved {
+            relocate(made, note.provenance, draft);
+        }
     }
 }
 
@@ -529,12 +593,22 @@ fn emu(abs: Abs) -> i64 {
     (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64
 }
 
-/// A margin note's place, with its page's margin column and whether it
-/// reaches into its page's body.
-type NotePlace = (Place, Column, bool);
+/// Where layout sets a margin note.
+#[derive(Debug, Clone)]
+struct NotePlace {
+    place: Place,
+    /// Its page's margin column.
+    column: Column,
+    /// Whether it reaches into its page's body.
+    enters: bool,
+    /// Whether the paragraph that anchors it has a line on its page.
+    beside: bool,
+    /// The paragraphs of the text stage that start on its page, in order.
+    starting: Vec<usize>,
+}
 
-/// The places layout gives margin notes, with the margin column of each
-/// one's page and whether it reaches into its page's body, and the places of the paragraphs that anchor them.
+/// The places layout gives margin notes, and the places of the
+/// paragraphs that anchor them.
 fn places(cx: &Cx<'_>, boxes: &[Note]) -> (HashMap<Location, NotePlace>, HashMap<Location, Place>) {
     let mut wanted: HashSet<Location> = boxes.iter().map(|n| n.location).collect();
     wanted.extend(boxes.iter().filter_map(|n| n.anchor));
@@ -553,14 +627,34 @@ fn places(cx: &Cx<'_>, boxes: &[Note]) -> (HashMap<Location, NotePlace>, HashMap
         .iter()
         .filter_map(|n| {
             let place = *found.get(&n.location)?;
-            let master = &pages.pages.get(place.page)?.master;
+            let page = pages.pages.get(place.page)?;
+            let master = &page.master;
             master.margin_column.as_ref()?;
             // A note `bleed` lets into the body, by its box, not by its
             // column's declared width, which layout may cut at the page.
             let body = master.body.size.width;
             let enters =
                 place.at.x < body - Abs::pt(0.5) && place.at.x + place.size.width > Abs::pt(0.5);
-            Some((n.location, (place, Column::of(master), enters)))
+            let beside = n
+                .paragraph
+                .is_none_or(|p| page.lines.iter().any(|line| line.paragraph == p));
+            let starting = page
+                .lines
+                .iter()
+                .filter(|line| line.line == 0)
+                .map(|line| line.paragraph)
+                .collect();
+            let column = Column::of(master);
+            Some((
+                n.location,
+                NotePlace {
+                    place,
+                    column,
+                    enters,
+                    beside,
+                    starting,
+                },
+            ))
         })
         .collect();
     (notes, paragraphs)
@@ -607,6 +701,53 @@ fn fill(
             }
         }
     }
+}
+
+/// Whether draft `draft` can anchor a moved note: a paragraph of the
+/// body, not in a table's cell (`tables`).
+fn anchorable(made: &[(Option<usize>, Vec<Block>)], tables: &[Range<usize>], draft: usize) -> bool {
+    if tables.iter().any(|t| t.contains(&draft)) {
+        return false;
+    }
+    matches!(made.get(draft), Some((None, blocks)) if matches!(blocks.first(), Some(Block::Paragraph(_))))
+}
+
+/// Moves the text box of the margin note `provenance` names to the start
+/// of the first paragraph of draft `draft`.
+fn relocate(made: &mut [(Option<usize>, Vec<Block>)], provenance: ProvenanceId, draft: usize) {
+    let mut taken = None;
+    'find: for (_, blocks) in made.iter_mut() {
+        for block in blocks.iter_mut() {
+            let Block::Paragraph(paragraph) = block else {
+                continue;
+            };
+            let found = paragraph.content.iter().position(
+                |inline| matches!(inline, Inline::Anchored(a) if a.provenance == provenance),
+            );
+            if let Some(at) = found {
+                taken = Some(paragraph.content.remove(at));
+                break 'find;
+            }
+        }
+    }
+    let Some(inline) = taken else {
+        return;
+    };
+    if let Some((_, blocks)) = made.get_mut(draft)
+        && let Some(Block::Paragraph(paragraph)) = blocks.first_mut()
+    {
+        paragraph.content.insert(0, inline);
+    }
+}
+
+/// The name of a note's element, as the export report gives it.
+fn note_element(cx: &Cx<'_>, note: &Note) -> String {
+    cx.collected
+        .notes
+        .iter()
+        .find(|n| n.location == note.location)
+        .map(|n| n.element.to_string())
+        .unwrap_or_default()
 }
 
 /// Makes the reference to footnote `index` raised text, where the note

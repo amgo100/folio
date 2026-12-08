@@ -683,3 +683,99 @@ fn a_note_in_a_later_paragraph_of_an_element_stands_by_that_paragraph() {
     assert_eq!(note.vertical.0, "paragraph", "{document}");
     assert!(note.vertical.1 < 12 * 12_700, "{document}");
 }
+
+#[test]
+fn a_note_moved_to_the_next_page_stands_on_that_page() {
+    // Small pages whose margin column holds one of these notes: the second
+    // and the third move on to the second page (SPEC §7.6).
+    let note = format!(
+        "A note long enough to fill a good part of the margin column of this small page, {}done.",
+        "line after line after line after line after line after line after line, ".repeat(4)
+    );
+    let filler = "Text that fills the page, line after line, so that the first page ends soon \
+                  after the notes and the next paragraphs start on the second page.";
+    let text = format!(
+        "{filler}#sidenote[{note}] {filler}#sidenote[{note}] {filler}#sidenote[The third note, \
+         moved on.]\n\n{}",
+        (0..8)
+            .map(|i| format!("Paragraph {i}. {filler}\n\n"))
+            .collect::<String>()
+    );
+    let world = world(
+        "page { page-size: 105mm 148mm; margin-top: 10mm; margin-bottom: 10mm; margin-inner: 10mm; \
+         margin-outer: 40mm; margin-column: outer, width 32mm, gap 4mm; }\n\
+         doc { font-size: 9pt; }\n",
+        &text,
+    );
+    let (parts, _) = compile(&world);
+    let document = part(&parts, "word/document.xml");
+    // The body with each anchored box a marker of the note it holds.
+    let mut body = String::new();
+    let mut rest = document;
+    let mut third = None;
+    while let Some(at) = rest.find("<wp:anchor ") {
+        body.push_str(&rest[..at]);
+        let end = rest[at..].find("</wp:anchor>").unwrap() + at;
+        let anchor = &rest[at..end];
+        if anchor.contains("The third note, moved on.") {
+            third = Some((body.len(), anchor.to_owned()));
+        }
+        body.push_str("[note]");
+        rest = &rest[end..];
+    }
+    body.push_str(rest);
+    let (at, anchor) = third.expect(document);
+    // In a paragraph of the second page, from the margins' top.
+    let start = body[..at].rfind("<w:p>").unwrap();
+    let end = body[at..].find("</w:p>").unwrap() + at;
+    assert!(
+        body[start..end].contains("Paragraph "),
+        "{}",
+        &body[start..end]
+    );
+    assert!(
+        anchor.contains(r#"<wp:positionV relativeFrom="margin">"#),
+        "{anchor}"
+    );
+}
+
+/// A note moved on to a page where no paragraph of the body starts, here
+/// one a table fills, stays by its anchor in Word, which the export report
+/// lists (#1076).
+#[test]
+fn a_moved_note_with_no_paragraph_on_its_page_is_reported() {
+    let note = format!(
+        "A note long enough to fill a good part of the margin column of this small page, {}done.",
+        "line after line after line after line after line after line after line, ".repeat(4)
+    );
+    let filler = "Text that fills the page, line after line, so that the first page ends soon \
+                  after the notes.";
+    let rows: String = (0..60)
+        .map(|i| format!("| Row {i} | value {i} |\n"))
+        .collect();
+    let text = format!(
+        "{filler}#sidenote[{note}] {filler}#sidenote[{note}] {filler}#sidenote[The third note, \
+         moved on.]\n\n#grid[\n{rows}]\n\nAfter the table.\n"
+    );
+    let world = world(
+        "page { page-size: 105mm 148mm; margin-top: 10mm; margin-bottom: 10mm; \
+         margin-inner: 10mm; margin-outer: 40mm; margin-column: outer, width 32mm, gap 4mm; }\n\
+         doc { font-size: 9pt; }\n",
+        &text,
+    );
+    let key = folio::BuildKey {
+        variant: Some(Name::new("notes").unwrap()),
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    assert!(
+        reports[0].items.iter().any(|item| matches!(
+            &item.item,
+            folio::ReportItem::Unsupported { property, element, .. }
+                if property == "margin-column" && element == "sidenote"
+        )),
+        "{:#?}",
+        reports[0].items
+    );
+}
