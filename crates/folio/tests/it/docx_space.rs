@@ -288,3 +288,66 @@ fn answer_breakable_lets_an_answer_s_ruled_lines_break() {
         "{document}"
     );
 }
+
+/// The paragraph of the body whose text contains `text`.
+fn paragraph_with<'a>(document: &'a str, text: &str) -> &'a str {
+    paragraphs(document)
+        .into_iter()
+        .find(|p| p.contains(text))
+        .unwrap_or_else(|| panic!("no paragraph holds {text:?}: {document}"))
+}
+
+/// The text before an answer space keeps with it, past a hidden block
+/// between them; a second answer space right after the first does not
+/// tie the first's lines to it (#1072).
+#[test]
+fn the_text_before_an_answer_space_keeps_with_it() {
+    let world = world(
+        "figure.box { display: answer-space; rule-lines: 2; }\n\
+         figure.hint { display: hidden; }",
+        "Before.\n\n\
+         Calculate the speed.\n\n\
+         #figure(class: \"hint\")[Use the equation of motion.]\n\n\
+         #figure(class: \"box\")[Nine metres per second.]\n\n\
+         #figure(class: \"box\")[A second answer.]\n\n\
+         After.\n",
+    );
+    let (document, _) = compile(&world);
+    assert!(
+        paragraph_with(&document, "Calculate the speed.").contains("<w:keepNext/>"),
+        "{document}"
+    );
+    assert!(!paragraph_with(&document, "Before.").contains("<w:keepNext/>"));
+    assert!(!paragraph_with(&document, "After.").contains("<w:keepNext/>"));
+    // Of the four ruled lines, the first of each answer keeps with the
+    // second, and neither answer's last line keeps with the next.
+    let lines: Vec<&str> = paragraphs(&document)
+        .into_iter()
+        .filter(|p| p.contains("w:lineRule=\"exact\"") && p.contains("<w:pBdr>"))
+        .collect();
+    assert_eq!(lines.len(), 4, "{document}");
+    let kept: Vec<bool> = lines.iter().map(|p| p.contains("<w:keepNext/>")).collect();
+    assert_eq!(kept, [true, false, true, false], "{document}");
+}
+
+/// Answer space in a table's cell keeps the text before it in that cell
+/// with it, and nothing outside the cell: the paragraph kept is never the
+/// cell's last, so no row is kept with the next.
+#[test]
+fn answer_space_in_a_cell_keeps_only_within_its_cell() {
+    let world = world(
+        "figure.box { display: answer-space; rule-lines: 1; }",
+        "Before the table.\n\n\
+         #grid(column-tracks: (1fr, 1fr))[\n| b | #figure(class: \"box\")[Nine.] |\n\
+         | Calculate the speed. #figure(class: \"box\")[Nine.] | c |\n]\n",
+    );
+    let (document, _) = compile(&world);
+    let cell = paragraph_with(&document, "Calculate the speed.");
+    assert!(cell.contains("<w:keepNext/>"), "{document}");
+    // An answer first in its cell keeps nothing before the cell with it.
+    assert!(
+        !paragraph_with(&document, ">b<").contains("<w:keepNext/>"),
+        "{document}"
+    );
+    assert!(!paragraph_with(&document, "Before the table.").contains("<w:keepNext/>"));
+}

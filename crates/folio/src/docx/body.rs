@@ -83,7 +83,6 @@ impl<'a> Cx<'a> {
     pub(super) fn block(&mut self, block: &'a TextBlock) {
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
-        self.render.starts.push(self.drafts.len());
         super::numbering::enter(self, block);
         self.block_inner(block);
         super::numbering::leave(self, block);
@@ -92,7 +91,6 @@ impl<'a> Cx<'a> {
             self.render.floats.body.get_or_insert(self.drafts.len());
         }
         self.enclosing.pop();
-        self.render.starts.pop();
         super::sections::leave(self, block, entered);
     }
 
@@ -245,8 +243,17 @@ impl<'a> Cx<'a> {
     /// kept on one page unless `answer-breakable` lets it break. A
     /// `hidden` block draws nothing.
     fn space(&mut self, block: &TextBlock, kind: SpaceKind) {
-        if kind == SpaceKind::Answer {
-            self.keep_before_answer();
+        match kind {
+            SpaceKind::Answer => {
+                let at = self.drafts.len();
+                let floor = self.render.cells.last().copied().unwrap_or(0);
+                let provenance = self.id(block.span, block.location);
+                self.render.answers.push((at, floor, provenance));
+            }
+            SpaceKind::Hidden => {
+                self.render.hidden.insert(self.drafts.len());
+            }
+            _ => {}
         }
         let provenance = self.id(block.span, block.location);
         if kind == SpaceKind::Answer && self.ruled_lines(block, true) {
@@ -292,37 +299,6 @@ impl<'a> Cx<'a> {
             DirectReason::NoStyleEquivalent,
             provenance,
         );
-    }
-
-    /// Keeps the paragraph written last before an answer space with it, as
-    /// its keep says (`w:keepNext`), where its block's parent wrote it, so
-    /// that Word sets a part's text on the page of its answer space, as
-    /// Folio's pages do (#1072). Answer space keeps its lines together
-    /// already; this keeps them with the text they answer.
-    fn keep_before_answer(&mut self) {
-        // The parent's first draft: the answer space is the last block
-        // entered, its parent the one before.
-        let Some(&from) = self.render.starts.iter().rev().nth(1) else {
-            return;
-        };
-        // The last that stays in the body: not a note's, which goes to a
-        // footnote or text box.
-        let Some(last) = (from..self.drafts.len())
-            .rev()
-            .find(|&d| !super::notes::taken_out(self, d))
-        else {
-            return;
-        };
-        let draft = &mut self.drafts[last];
-        // Text, not a table's mark nor another space.
-        if draft
-            .items
-            .iter()
-            .any(|item| matches!(item, Item::Table(_) | Item::Space { .. }))
-        {
-            return;
-        }
-        draft.format.keep_next = Some(true);
     }
 
     /// Writes the ruled lines of a block with `rule-lines` (SPEC §6.3): a
@@ -558,11 +534,13 @@ impl<'a> Cx<'a> {
     /// from now on, and returns the cell it is in, for [`Self::leave_cell`].
     pub(super) fn enter_cell(&mut self) -> (usize, usize) {
         self.cells += 1;
+        self.render.cells.push(self.drafts.len());
         std::mem::replace(&mut self.cell, (self.enclosing.len(), self.cells))
     }
 
     /// Ends a Word table cell, back in the cell `around`.
     pub(super) fn leave_cell(&mut self, around: (usize, usize)) {
+        self.render.cells.pop();
         self.cell = around;
     }
 
@@ -1674,6 +1652,7 @@ pub(super) fn finish(
     }
     // Footnotes and margin notes out of the body (#110).
     super::notes::take(cx, &mut blocks, &floats);
+    keep_with_answers(cx, &mut blocks, &off_flow);
     let (mut body, table_styles) = super::tables::assemble(cx, blocks, &made.styles);
     if let Some(pages) = pages {
         anchor_floats(cx, &floats, pages, &made.styles, &mut body);
@@ -1684,6 +1663,72 @@ pub(super) fn finish(
         made.styles,
         table_styles,
     )
+}
+
+/// Keeps the text before each answer space of the body with it (#1072):
+/// the last paragraph of text the body has before the space keeps with the
+/// next (`w:keepNext`), so that Word sets a part's text on the page of its
+/// answer lines, as Folio's pages do. Back from the space, it passes what
+/// leaves the body (notes taken out, floats set out of the flow, which
+/// `off_flow` names), the entries of a table of contents and the spaces
+/// `hidden` keeps; it stops at anything else that is not text, such as
+/// another answer's lines or a table, which the space then follows alone,
+/// and at the start of the Word table cell or text box the space is in.
+/// So the paragraph kept is never a cell's last, which would keep its row
+/// with the next.
+fn keep_with_answers(
+    cx: &mut Cx<'_>,
+    blocks: &mut [(Option<usize>, Vec<Block>)],
+    off_flow: &dyn Fn(usize) -> bool,
+) {
+    let answers = std::mem::take(&mut cx.render.answers);
+    if answers.is_empty() {
+        return;
+    }
+    let entries = super::fields::entries(cx);
+    // The drafts of tables' cells.
+    let tables: Vec<std::ops::Range<usize>> = blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(at, (mark, _))| Some(at..cx.tables.end((*mark)?)?))
+        .collect();
+    let is_text = |b: &Block| matches!(b, Block::Paragraph(p) if !p.content.is_empty());
+    for (answer, floor, provenance) in answers {
+        let mut kept = None;
+        for draft in (floor..answer).rev() {
+            let Some((mark, written)) = blocks.get(draft) else {
+                break;
+            };
+            if written.is_empty()
+                || off_flow(draft)
+                || entries.contains(&draft)
+                || cx.render.hidden.contains(&draft)
+            {
+                continue;
+            }
+            if mark.is_none()
+                && !tables
+                    .iter()
+                    .any(|t| t.start >= floor && t.contains(&draft))
+                && written.last().is_some_and(is_text)
+            {
+                kept = Some(draft);
+            }
+            break;
+        }
+        let Some(draft) = kept else {
+            continue;
+        };
+        if let Some(Block::Paragraph(paragraph)) = blocks[draft].1.last_mut() {
+            paragraph.format.keep_next = Some(true);
+        }
+        cx.direct.push(folio_ooxml::docx::Direct {
+            property: "keep-with-next".to_owned(),
+            element: "answer".to_owned(),
+            reason: DirectReason::NoStyleEquivalent,
+            at: provenance,
+        });
+    }
 }
 
 /// A float anchored where layout places it.
