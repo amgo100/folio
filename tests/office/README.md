@@ -36,6 +36,17 @@ powershell -File tests/office/probe-outputs.ps1 -In <packages> -Out <results> [-
 
 The packages can be written on any machine and copied over (`python tests/office/check.py --out <packages>` writes the same and checks them). For each DOCX the probe records the paragraph styles Word reads and whether they exist, page, picture and equation counts, exports a PDF, saves a copy and reads it again, and then runs the restyle check of `probe-restyle.ps1`: for each main paragraph and character style (as above), it opens the document afresh, underlines the style and colours it #123456 through COM, as Modify Style in the style pane does, and reads every paragraph of every story again, and each run of each character style (through Word's Find). Every paragraph or run in the style or a style based on it must be underlined throughout (Folio writes no underline, so nothing overrides it; one holding a formula, whose math runs Word formats apart, is listed under `notes`), and must take the colour unless a style between them sets a colour of its own or its colour differed from its styles' before (a run's own colour). Each style based on the changed one must, as Word resolves it, take each new value it does not set itself and no style between them sets. Which styles set a colour or an underline is read from the package's `styles.xml`, as Word's object model gives only resolved values. Every other paragraph must read as before, except those holding a run of a changed character style. A style named like a variant of an existing style but not based on it fails. For each PPTX it records every slide's layout, shapes and main-sequence effects, exports the slides as PNG, plays a deck with effects into a video (every step, 2 s a slide), saves a copy and reads it again. A file fails when Word or PowerPoint will not open it without a repair (with alerts and `OpenAndRepair` off they raise an error instead of the "unreadable content" prompt), when Word or PowerPoint cannot export, save or re-open it (recorded under `save_error`; the file's other checks still run), when it reads differently after a save, when a restyle reaches a paragraph it should not or misses one it should, or when its animations do not play into a video. `<results>\outputs.json` holds everything, with the failures listed under `failures`; the probe exits with 1 if there are any. `powershell -File tests/office/probe-restyle.ps1 -In <packages> -Out <results>` runs the restyle check alone, into `restyle.json`.
 
+### Results: M5 (#116), December 2026
+
+Word and PowerPoint (Microsoft 365) on Windows 11, through `probe-outputs.ps1` on branch `claude/116-docx-acceptance` at 6676f0a, and the checks by eye of `m5-checklist.md`, whose "Results" section gives each item's outcome.
+
+- **Packages:** all 33 open without a repair and read the same after a save and reopen.
+- **Restyle check:** passes for every main paragraph and character style of all 26 documents. This is M5's exit criterion (SPEC §15): changing a main style restyles all its instances and nothing else.
+- **Word's Save As** keeps every exam's marks at the right margin after #1059.
+- **PowerPoint:** the decks take the master's text styles after #1058, and a master restyle reaches every slide. Every deck plays to the end.
+- **Failures** of the checks by eye are #1063 to #1069. The items the corpus could not test are #1070.
+- **Not tested:** Keynote, which still leaves §16.2's row open.
+
 ## Fixture files
 
 | File | Tests | Section |

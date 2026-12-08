@@ -46,6 +46,27 @@ Before you start: close Word and PowerPoint, and check that Source Sans 3 and ST
    - the whole `C:\m5\fixtures` folder (`word.json`, `extended-block.pdf` and the other PDFs);
    - this checklist with part B ticked, and a line for each item that failed.
 
+## Results, 2026-12-08
+
+Two sessions on Windows 11 with Microsoft 365. The second ran on `claude/116-docx-acceptance` at 6676f0a.
+
+- **Part A:** all 33 packages open in Word and PowerPoint without a repair and read the same after a save. `outputs.json` lists no failures and no `save_error`. Every restyle check passes, character styles included. **M5's exit criterion is met.**
+- **Re-checks of #1058 and #1059:** all pass. Word's Save As keeps every mark at the right margin. `deck-slides` is 32/20/20/12 pt with the footer centred. A master restyle reaches every slide and survives a save and reopen.
+- **Slide shows:** every deck plays to the end, the guide's two decks and the starter included.
+- **Part B failures, filed under #985:**
+  - #1063: a justified line before a line break, Mark Code not bold, the document grid's type, Insert Table's style, the next style after Part, and contents entries as `Title,1`;
+  - #1064: margin notes over the text;
+  - #1065: a float's caption on the next page;
+  - #1066: clearing below wrap floats;
+  - #1067: no slide-number placeholder;
+  - #1068: formulas in PowerPoint table cells as plain text;
+  - #1069: CFF faces ignored when embedded.
+- **Not covered by the corpus (#1070):** paper-table's repeated header row, framed answer lines, a running header in DOCX, a template's own contents styles, and a formula in coloured caption text.
+- **Not done:** Ctrl+click, and editing an equation by hand.
+- **Not run:** Part C (Keynote).
+
+The notes after the items below give each one's result where it is not a plain pass.
+
 ## B. By eye
 
 Open each file from `C:\m5\packages` by double-clicking. A file that asks to repair itself fails A already; say so here too. Tick an item when what it says is true.
@@ -56,25 +77,25 @@ When Word asks "This document contains fields that may refer to other files. Upd
 
 - [ ] **Fields, before the update.** Open it and answer **No** to the field question: references read "Figure N", "Equation N", "Question N" and "page N" with numbers, never "Error!".
 - [ ] **Fields, after the update.** Close, open again, answer **Yes**: the same references still read correctly, and page numbers follow Word's pages.
-- [ ] **Links.** Ctrl+click a reference to a question and one to an equation: Word jumps to it.
+- [ ] **Links.** Ctrl+click a reference to a question and one to an equation: Word jumps to it. — *2026-12-08: not done.*
 - [ ] **Question layout.** Each question number stands in its cell beside the question's text; parts are list paragraphs below it.
 - [ ] **Part labels.** (a), (b) and (i), (ii) hang to the left, and the lines of a part's text start at one edge.
 - [ ] **Marks.** Each part's marks, such as [2], sit flush with the right margin.
 - [ ] **Answer lines.** Every ruled answer line is drawn (count a part's lines against the PDF), and the lines of one part are on one page.
-- [ ] **Justified lines.** A line of a justified answer that ends in a line break is not stretched across the page.
+- [ ] **Justified lines.** A line of a justified answer that ends in a line break is not stretched across the page. — *2026-12-08: fails, #1063.*
 - [ ] **Restyle by hand.** In the Styles pane (Home › Styles, the small arrow), right-click **Question** › Modify › Format › Font colour red › OK: every question's text turns red, and so does every part, as **Part** is based on **Question**; the title, the instructions and the headings stay as they were. Then Modify **Part** (blue): every part turns blue and the questions stay red. Close without saving.
 - [ ] **SUVAT display (formula sheet).** The four lines' `=` signs line up; each number (1) to (4) is flush right on its own line.
-- [ ] **Equation editing.** Click into the SUVAT display: Word's equation editor opens and shows the `#(n)` numbering. Change a symbol in one line: the other lines and numbers stay.
+- [ ] **Equation editing.** Click into the SUVAT display: Word's equation editor opens and shows the `#(n)` numbering. Change a symbol in one line: the other lines and numbers stay. — *2026-12-08: not done.*
 - [ ] **Next equation number.** After updating fields (Ctrl+A, F9), the next numbered display shows (5).
-- [ ] **Equation bookmarks.** Insert › Bookmark lists `eq_v`, `eq_s`, `eq_v2` and `eq_s2`. The references to `eq_v` and `eq_s2` in the text go to those lines (Ctrl+click), and still do after you edit an equation.
+- [ ] **Equation bookmarks.** Insert › Bookmark lists `eq_v`, `eq_s`, `eq_v2` and `eq_s2`. The references to `eq_v` and `eq_s2` in the text go to those lines (Ctrl+click), and still do after you edit an equation. — *2026-12-08: bookmarks not followed by Ctrl+click or after an edit; not done.*
 - [ ] **Bold in formulas.** Bold symbols in formulas (vectors) show bold, and a formula in bold text, where there is one, is bold too.
-- [ ] **Formula colour and size.** A formula in a caption or a footnote takes that text's colour and size.
+- [ ] **Formula colour and size.** A formula in a caption or a footnote takes that text's colour and size. — *2026-12-08: not covered by the corpus, #1070.*
 - [ ] **Footnotes.** Footnotes are at the foot of their page, numbered as in the PDF.
 
 ### `acceptance-markscheme.docx`
 
 - [ ] Opens without a repair; the same two field checks as the exam: references and page numbers read correctly before and after the update.
-- [ ] **Answers.** Each part's answer stands under the part, framed as in the PDF; mark codes such as M1, A1, B1 are bold.
+- [ ] **Answers.** Each part's answer stands under the part, framed as in the PDF; mark codes such as M1, A1, B1 are bold. — *2026-12-08: mark codes not bold, #1063.*
 - [ ] **Restyle by hand.** Modify **Answer** (red) and **Mark Code** (green) as above: every answer and every mark code changes, nothing else does. Close without saving.
 
 ### `acceptance-markscheme.pptx`
@@ -84,7 +105,7 @@ When Word asks "This document contains fields that may refer to other files. Upd
 
 ### `paper-table.docx` and `paper-exam.docx`
 
-- [ ] `paper-table.docx`: each question's mark scheme is a four-column table, the marker's notes in their column, the header row repeated on each page the table continues on.
+- [ ] `paper-table.docx`: each question's mark scheme is a four-column table, the marker's notes in their column, the header row repeated on each page the table continues on. — *2026-12-08: the header row is not covered by the corpus (no table continues onto a page), #1070.*
 - [ ] `paper-table.docx`: Modify **Question**, then **Part**, then **Mark Code**, each in its own colour: each restyles all its instances and nothing else.
 - [ ] `paper-exam.docx`: questions and parts laid out as in the acceptance exam.
 
@@ -93,7 +114,7 @@ When Word asks "This document contains fields that may refer to other files. Upd
 - [ ] **Example boxes.** Each example is a framed box (border and fill) or a one-cell table with a header and a body, as in the PDF.
 - [ ] **Restyle by hand.** Modify **Example** (red): the text of every example turns red, including the examples in `Example 2`, `Example 3` and `Example 4` (in the Styles pane, *Show Preview* names a paragraph's style), unless such a variant has a colour of its own; nothing else changes.
 - [ ] **Trailer tab.** A line with text at the right margin (a trailer) is flush right even in an indented paragraph.
-- [ ] **Framed answer lines.** Ruled lines inside a framed element: each line is drawn once; consecutive lines are not merged into one rule.
+- [ ] **Framed answer lines.** Ruled lines inside a framed element: each line is drawn once; consecutive lines are not merged into one rule. — *2026-12-08: not covered by the corpus, #1070.*
 
 ### `answers-worksheet.docx`
 
@@ -105,7 +126,7 @@ When Word asks "This document contains fields that may refer to other files. Upd
 
 - [ ] Body lines are one grid line apart, also after headings, displays and ruled lines. (Turn on View › Gridlines with Layout › Align › Grid Settings set to the document's grid, or compare line positions with the PDF.)
 - [ ] The space between two paragraphs is the larger of the first's space after and the second's space before, not their sum (compare a heading's distance from the text before it with the PDF).
-- [ ] Layout › Page Setup › Document Grid shows the grid's pitch (14 pt). Note where Word puts the baseline in a line of exact height.
+- [ ] Layout › Page Setup › Document Grid shows the grid's pitch (14 pt). Note where Word puts the baseline in a line of exact height. — *2026-12-08: the grid's type is wrong, #1063.*
 - [ ] After a table, lines come back onto the grid on the next page at the latest.
 
 ### `wordnotes-handout.docx` (footnotes and notes)
@@ -117,24 +138,24 @@ When Word asks "This document contains fields that may refer to other files. Upd
 ### `margins-margins.docx` (margin notes)
 
 - [ ] Margin notes stand in the margin beside the line of their anchor, on right- and left-hand pages, and do not overlap each other.
-- [ ] The body text does not run under them.
+- [ ] The body text does not run under them. — *2026-12-08: fails, #1064.*
 
 ### `masters-booklet.docx` (sections)
 
 - [ ] Headers and footers differ for the first, odd and even pages as in the PDF; page numbers count as in the PDF.
-- [ ] A running header (the current section's title) shows the right title on each page.
+- [ ] A running header (the current section's title) shows the right title on each page. — *2026-12-08: not covered by the corpus, #1070.*
 - [ ] The first page's own top margin is not expected (Word has one set of margins per section; the export report says so).
 
 ### `floats-floats.docx` and `wrap-wrap.docx` (floats)
 
-- [ ] `floats`: each figure stands on the page the PDF puts it on, at about its place (top or foot of the page); its caption is editable text below or above it; a page of figures starts a page.
-- [ ] `wrap`: each wrapped figure sits against its side of the page, with text running beside it on the other side.
+- [ ] `floats`: each figure stands on the page the PDF puts it on, at about its place (top or foot of the page); its caption is editable text below or above it; a page of figures starts a page. — *2026-12-08: a caption lands on the next page, #1065.*
+- [ ] `wrap`: each wrapped figure sits against its side of the page, with text running beside it on the other side. — *2026-12-08: clearing below a wrap float fails, #1066.*
 
 ### `tables-results.docx` (tables)
 
 - [ ] Header rows repeat on each page a table continues on; rows are not split across pages unless the PDF splits them.
 - [ ] Column widths match the PDF's.
-- [ ] Insert › Table in an empty paragraph: the new table has Folio's light rules (the default table style **Folio Table**).
+- [ ] Insert › Table in an empty paragraph: the new table has Folio's light rules (the default table style **Folio Table**). — *2026-12-08: the new table does not take Folio Table, #1063.*
 
 ### `breaks-notes.docx` (page breaks)
 
@@ -148,24 +169,24 @@ When Word asks "This document contains fields that may refer to other files. Upd
 
 ### `groups-exam.docx` and `groups-markscheme.docx` (contents and references)
 
-- [ ] On open, Word offers to update fields. Answer **No** first: the contents and the list of figures show Folio's entries, each as `Title, 4` (title, comma, page), and references read "Figure N", "Question N", "page N".
+- [ ] On open, Word offers to update fields. Answer **No** first: the contents and the list of figures show Folio's entries, each as `Title, 4` (title, comma, page), and references read "Figure N", "Question N", "page N". — *2026-12-08: the entries read `Title,1`, #1063.*
 - [ ] Close, open again, answer **Yes**: the entries are still Folio's titles; page numbers follow Word's pages; a figure entry may keep its caption's full stop (D-65-2).
 - [ ] A reference to a numbered item (`REF \n`) gives its number without a full stop (`1`, not `1.`).
 - [ ] A page break before the contents is still there after the update.
-- [ ] Ctrl+click an entry and a reference: Word jumps to the target.
+- [ ] Ctrl+click an entry and a reference: Word jumps to the target. — *2026-12-08: not done.*
 
 ### `wordtemplate-answers.docx` and `wordtemplate-worksheet.docx` (Word templates)
 
 - [ ] Text uses the template's look (its fonts, colours and its `Normal`), and the template's header and footer appear.
 - [ ] Modify the template's **Normal** (red): all plain text turns red.
 - [ ] Modify the character style **Key Term** (in `wordtemplate-worksheet.docx`, **KEY TERM**) to green: every key term in the text changes, and nothing else.
-- [ ] Where the template has its own `TOC 1` or `Table of Figures`, the document's contents use those styles.
+- [ ] Where the template has its own `TOC 1` or `Table of Figures`, the document's contents use those styles. — *2026-12-08: not covered by the corpus, #1070.*
 
 ### `embedfonts-handout.docx` and `embedfonts-slides.pptx` (embedded fonts)
 
 Only on a machine without Source Sans 3 and STIX Two Text (see the start of A).
 
-- [ ] Word: body text in Source Sans 3, in regular, italic, bold and bold italic; headings in STIX Two Text Bold. (Click into the text: the font box names the font without substituting.)
+- [ ] Word: body text in Source Sans 3, in regular, italic, bold and bold italic; headings in STIX Two Text Bold. (Click into the text: the font box names the font without substituting.) — *2026-12-08: CFF faces are ignored when embedded, #1069 (decision D-1069-1).*
 - [ ] PowerPoint: the same in the deck.
 - [ ] Neither says the file is damaged. Save a copy (File › Save a copy), close, open the copy: the fonts are still there.
 
@@ -179,9 +200,9 @@ Only on a machine without Source Sans 3 and STIX Two Text (see the start of A).
 
 - [ ] **Theme (#904).** Design › Variants › Colours: choose another colour set. Text and fills in theme colours change with it. Design › Variants › Fonts: choose another font pair. Titles and body text change font.
 - [ ] **Grouped drawing (#905).** An element drawn with a header and a body (a box with a title bar) is one group: clicking it selects the group, and its header and body move together.
-- [ ] **Footer and slide number (#906).** Each slide's footer shows the document's title, and the slide number is right. Insert › Header & Footer lists both as on.
+- [ ] **Footer and slide number (#906).** Each slide's footer shows the document's title, and the slide number is right. Insert › Header & Footer lists both as on. — *2026-12-08: no slide-number placeholder, #1067.*
 - [ ] **Layouts (#907).** Home › Layout names a Folio layout for each slide. On a slide with a picture above its text, the text starts below the picture and does not overlap it.
-- [ ] **Notes and pictures (#907).** The speaker notes (View › Notes) hold each slide's notes. A picture in a picture placeholder stays in its frame when you change the slide's layout and back.
+- [ ] **Notes and pictures (#907).** The speaker notes (View › Notes) hold each slide's notes. A picture in a picture placeholder stays in its frame when you change the slide's layout and back. — *2026-12-08: partial: the picture keeps its placeholder after a layout change and back, but its frame takes the layout's size (432×216 becomes 432×351), which may be PowerPoint's own behaviour.*
 
 ### `lesson-slides.pptx` (the acceptance lesson, #104)
 
@@ -192,7 +213,7 @@ Only on a machine without Source Sans 3 and STIX Two Text (see the start of A).
 - [ ] Speaker notes hold the lesson's notes.
 - [ ] The plot's picture has alt text (right-click › View Alt Text): a description of the plot, not empty.
 - [ ] **Upright quantities (#969, #975).** Quantities such as 9.81 m s⁻² are upright text in the slide's font: the unit's power is a superscript in the same font (not a fallback font), and no box or odd space appears between number and unit. A slider's caption (`dynamic-slides.pptx`) shows its value as plain text, not as an equation.
-- [ ] Formulas are editable equations; inline formulas sit in their line.
+- [ ] Formulas are editable equations; inline formulas sit in their line. — *2026-12-08: formulas in table cells are plain text, #1068.*
 
 ### `slides-slides.pptx`, `dynamic-slides.pptx`, `embedfonts-slides.pptx`
 
