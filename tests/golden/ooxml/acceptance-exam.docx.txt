@@ -256,7 +256,6 @@
               <w:footnoteReference w:id="3"/>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -315,7 +314,6 @@
               <w:t xml:space="preserve"> while she accelerates.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -422,7 +420,6 @@
               <w:t xml:space="preserve">Explain why the law is written in terms of vectors.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -464,7 +461,6 @@
               <w:t xml:space="preserve">Calculate the resultant force on the cyclist while she accelerates.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -631,7 +627,6 @@
               <w:t xml:space="preserve">Calculate the horizontal and vertical components of the ball’s initial velocity.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -690,7 +685,6 @@
               <w:t xml:space="preserve">.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -743,7 +737,6 @@
               <w:t xml:space="preserve">Calculate the horizontal distance the ball travels before it lands.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -796,7 +789,6 @@
               <w:t xml:space="preserve">State and explain how the distance would change if air resistance were not negligible.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -1091,7 +1083,6 @@
               <w:t xml:space="preserve">Explain why the resultant force on the sledge is zero.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -1144,7 +1135,6 @@
               <w:t xml:space="preserve"> on the sledge.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -1208,7 +1198,6 @@
               <w:t xml:space="preserve"> on the sledge.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -1267,7 +1256,6 @@
               <w:t xml:space="preserve">.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -1409,7 +1397,6 @@
               <w:t xml:space="preserve">.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -1527,7 +1514,6 @@
               <w:t xml:space="preserve">Calculate the current in the wire.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -1580,7 +1566,6 @@
               <w:t xml:space="preserve">Calculate the potential difference across the terminals of the cell.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -1628,7 +1613,6 @@
               <w:t xml:space="preserve">.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -1834,7 +1818,6 @@
               <w:t xml:space="preserve">Determine the frequency of the sound.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -1887,7 +1870,6 @@
               <w:t xml:space="preserve">Determine the peak voltage of the signal from the microphone.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -1941,7 +1923,6 @@
               <w:t xml:space="preserve">. Calculate the wavelength of the sound.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -1994,7 +1975,6 @@
               <w:t xml:space="preserve">Explain the difference between a progressive wave and a stationary wave in terms of the phase of neighbouring points.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[3]</w:t>
             </w:r>
@@ -2308,7 +2288,6 @@
               <w:t xml:space="preserve">).</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -2361,7 +2340,6 @@
               <w:t xml:space="preserve">Explain why the two slits act as coherent sources.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -2436,7 +2414,6 @@
               <w:t xml:space="preserve"> alone gives.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -2737,7 +2714,6 @@
               <w:t xml:space="preserve">Calculate the frequency of the first harmonic.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[3]</w:t>
             </w:r>
@@ -2801,7 +2777,6 @@
               <w:t xml:space="preserve">State the positions of the nodes and the antinodes when the string vibrates at its first harmonic.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -2854,7 +2829,6 @@
               <w:t xml:space="preserve">The tension is increased to four times its value. State the new frequency of the first harmonic, and explain your answer.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -2946,7 +2920,6 @@
               <w:t xml:space="preserve">, assumed no air resistance. Suggest why a similar assumption is reasonable for the string in this question.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -4527,7 +4500,7 @@
   </w:num>
 </w:numbering>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-20537 bytes, sha256 bb662cd3b9cd5d13f3783b0142225095414c0e00bcbc56e98c82118f4076cc0b
+19275 bytes, sha256 00051b3821f4c595599295b39b3dde8344e08ab67613b3d9bf779e3c8153a0c0
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 27056 bytes, sha256 7717b423c457cdb118923150f12e35462cdcf7533eb9487b97d4630e9605a232
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)

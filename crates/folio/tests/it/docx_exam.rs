@@ -338,3 +338,54 @@ fn furniture_word_cannot_print_is_in_the_export_report() {
         assert!(left_out.contains(&function), "{left_out:?}");
     }
 }
+
+/// Whether a run's content puts a text of only whitespace directly before
+/// a tab: Word's own Save As loses the text after the tab of such a run
+/// (#1059).
+fn space_before_tab(document: &str) -> Option<&str> {
+    document
+        .split("<w:r>")
+        .skip(1)
+        .map(|run| &run[..run.find("</w:r>").unwrap_or(run.len())])
+        .find(|run| {
+            run.match_indices("<w:tab/>").any(|(at, _)| {
+                let before = &run[..at];
+                let Some(close) = before.strip_suffix("</w:t>") else {
+                    return false;
+                };
+                let open = close.rfind('>').map_or(0, |o| o + 1);
+                close[open..].chars().all(char::is_whitespace)
+            })
+        })
+}
+
+#[test]
+fn no_run_holds_a_space_only_text_before_a_tab() {
+    // The shape Word's Save As corrupts, as Folio wrote it before.
+    let corrupt = "<w:r><w:t xml:space=\"preserve\">\u{2003}</w:t><w:tab/><w:t>[2]</w:t></w:r>";
+    assert!(space_before_tab(corrupt).is_some());
+    assert_eq!(
+        space_before_tab("<w:r><w:t>a</w:t><w:tab/><w:t>[2]</w:t></w:r>"),
+        None
+    );
+    for (name, variants) in [
+        ("acceptance", &["exam", "markscheme"][..]),
+        ("gaps", &["exam", "markscheme"][..]),
+        ("paper", &["exam"][..]),
+    ] {
+        let world = project(name);
+        for variant in variants {
+            let built = build(&world, variant);
+            let document = built.document();
+            assert_eq!(space_before_tab(document), None, "{name} {variant}");
+            // The trailer still follows its tab, flush right (D-609-1).
+            assert!(document.contains("<w:tab/>"), "{name} {variant}");
+            for paragraph in paragraphs(document)
+                .iter()
+                .filter(|p| p.contains("<w:tab/>"))
+            {
+                assert!(!text_of(paragraph).contains('\u{2003}'), "{paragraph}");
+            }
+        }
+    }
+}

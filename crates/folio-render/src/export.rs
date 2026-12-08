@@ -128,7 +128,10 @@ pub fn export(
     )?;
     Ok(Exported {
         svg,
-        png: image.png()?,
+        // Balanced, not High: a fresh Office export spent most of its
+        // time compressing these fallbacks (D-1033-1); the rasters an SVG
+        // embeds are re-encoded only for WebP and GIF, at High.
+        png: image.png_at(png::Compression::Balanced)?,
         png_width: image.width,
         png_height: image.height,
         alt: alt.map(str::to_owned),

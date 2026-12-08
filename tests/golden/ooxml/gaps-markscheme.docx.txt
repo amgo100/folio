@@ -88,7 +88,6 @@
               <w:t xml:space="preserve">State what is meant by uniform acceleration.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -105,7 +104,6 @@
               <w:t xml:space="preserve">Sketch its velocity–time graph.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -174,7 +172,6 @@
               <w:t xml:space="preserve">Calculate the time it takes to fall.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -243,7 +240,6 @@
               <w:t xml:space="preserve">Show the working.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -312,7 +308,6 @@
               <w:t xml:space="preserve">Calculate its greatest height.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -329,7 +324,6 @@
               <w:t xml:space="preserve">Give the time to the top.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -346,7 +340,6 @@
               <w:t xml:space="preserve">Calculate the time of flight.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -415,7 +408,6 @@
               <w:t xml:space="preserve">Name the forces on it.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -484,7 +476,6 @@
               <w:t xml:space="preserve">Show the working.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -553,7 +544,6 @@
               <w:t xml:space="preserve">State the energy changes.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
