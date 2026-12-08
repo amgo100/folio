@@ -4632,353 +4632,1071 @@
           </p:sp>
         </mc:Fallback>
       </mc:AlternateContent>
-      <p:graphicFrame>
-        <p:nvGraphicFramePr>
-          <p:cNvPr id="4" name="Table 3"/>
-          <p:cNvGraphicFramePr>
-            <a:graphicFrameLocks noGrp="1"/>
-          </p:cNvGraphicFramePr>
-          <p:nvPr/>
-        </p:nvGraphicFramePr>
-        <p:xfrm>
-          <a:off x="609600" y="1184656"/>
-          <a:ext cx="10972800" cy="2581656"/>
-        </p:xfrm>
-        <a:graphic>
-          <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
-            <a:tbl>
-              <a:tblPr bandRow="1" firstRow="1">
-                <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
-              </a:tblPr>
-              <a:tblGrid>
-                <a:gridCol w="1812798"/>
-                <a:gridCol w="4580001"/>
-                <a:gridCol w="4580001"/>
-              </a:tblGrid>
-              <a:tr h="650494">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Quantity</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Horizontal</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Vertical</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-              </a:tr>
-              <a:tr h="640334">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Acceleration</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>0</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>−g</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-              </a:tr>
-              <a:tr h="640334">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Velocity</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>v_x = u_x</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>v_y = u_y − g t</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-              </a:tr>
-              <a:tr h="650494">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Displacement</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>x = u_x t</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>y = u_y t − 1/2 g t^2</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-              </a:tr>
-            </a:tbl>
-          </a:graphicData>
-        </a:graphic>
-      </p:graphicFrame>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:graphicFrame>
+            <p:nvGraphicFramePr>
+              <p:cNvPr id="4" name="Table 3"/>
+              <p:cNvGraphicFramePr>
+                <a:graphicFrameLocks noGrp="1"/>
+              </p:cNvGraphicFramePr>
+              <p:nvPr/>
+            </p:nvGraphicFramePr>
+            <p:xfrm>
+              <a:off x="609600" y="1184656"/>
+              <a:ext cx="10972800" cy="2581656"/>
+            </p:xfrm>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
+                <a:tbl>
+                  <a:tblPr bandRow="1" firstRow="1">
+                    <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
+                  </a:tblPr>
+                  <a:tblGrid>
+                    <a:gridCol w="1812798"/>
+                    <a:gridCol w="4580001"/>
+                    <a:gridCol w="4580001"/>
+                  </a:tblGrid>
+                  <a:tr h="650494">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Quantity</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Horizontal</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Vertical</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="640334">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Acceleration</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">0</m:t>
+                              </m:r>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">−</m:t>
+                              </m:r>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">g</m:t>
+                              </m:r>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="640334">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Velocity</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">v</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">x</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">=</m:t>
+                              </m:r>
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">u</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">x</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">v</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">y</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">=</m:t>
+                              </m:r>
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">u</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">y</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">−</m:t>
+                              </m:r>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">gt</m:t>
+                              </m:r>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="650494">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Displacement</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">x</m:t>
+                              </m:r>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">=</m:t>
+                              </m:r>
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">u</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">x</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">t</m:t>
+                              </m:r>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">y</m:t>
+                              </m:r>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">=</m:t>
+                              </m:r>
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">u</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">y</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">t</m:t>
+                              </m:r>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">−</m:t>
+                              </m:r>
+                              <m:f>
+                                <m:num>
+                                  <m:r>
+                                    <a:rPr i="0" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">1</m:t>
+                                  </m:r>
+                                </m:num>
+                                <m:den>
+                                  <m:r>
+                                    <a:rPr i="0" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">2</m:t>
+                                  </m:r>
+                                </m:den>
+                              </m:f>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">g</m:t>
+                              </m:r>
+                              <m:sSup>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">t</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sup>
+                                  <m:r>
+                                    <a:rPr i="0" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">2</m:t>
+                                  </m:r>
+                                </m:sup>
+                              </m:sSup>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                </a:tbl>
+              </a:graphicData>
+            </a:graphic>
+          </p:graphicFrame>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:graphicFrame>
+            <p:nvGraphicFramePr>
+              <p:cNvPr id="4" name="Table 3"/>
+              <p:cNvGraphicFramePr>
+                <a:graphicFrameLocks noGrp="1"/>
+              </p:cNvGraphicFramePr>
+              <p:nvPr/>
+            </p:nvGraphicFramePr>
+            <p:xfrm>
+              <a:off x="609600" y="1184656"/>
+              <a:ext cx="10972800" cy="2581656"/>
+            </p:xfrm>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
+                <a:tbl>
+                  <a:tblPr bandRow="1" firstRow="1">
+                    <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
+                  </a:tblPr>
+                  <a:tblGrid>
+                    <a:gridCol w="1812798"/>
+                    <a:gridCol w="4580001"/>
+                    <a:gridCol w="4580001"/>
+                  </a:tblGrid>
+                  <a:tr h="650494">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Quantity</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Horizontal</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Vertical</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="640334">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Acceleration</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>0</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>−g</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="640334">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Velocity</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>v_x = u_x</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>v_y = u_y − g t</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="650494">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Displacement</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>x = u_x t</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>y = u_y t − 1/2 g t^2</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                </a:tbl>
+              </a:graphicData>
+            </a:graphic>
+          </p:graphicFrame>
+        </mc:Fallback>
+      </mc:AlternateContent>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -5215,353 +5933,1071 @@
           </p:sp>
         </mc:Fallback>
       </mc:AlternateContent>
-      <p:graphicFrame>
-        <p:nvGraphicFramePr>
-          <p:cNvPr id="4" name="Table 3"/>
-          <p:cNvGraphicFramePr>
-            <a:graphicFrameLocks noGrp="1"/>
-          </p:cNvGraphicFramePr>
-          <p:nvPr/>
-        </p:nvGraphicFramePr>
-        <p:xfrm>
-          <a:off x="609600" y="1184656"/>
-          <a:ext cx="10972800" cy="2581656"/>
-        </p:xfrm>
-        <a:graphic>
-          <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
-            <a:tbl>
-              <a:tblPr bandRow="1" firstRow="1">
-                <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
-              </a:tblPr>
-              <a:tblGrid>
-                <a:gridCol w="1812798"/>
-                <a:gridCol w="4580001"/>
-                <a:gridCol w="4580001"/>
-              </a:tblGrid>
-              <a:tr h="650494">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Quantity</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Horizontal</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Vertical</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-              </a:tr>
-              <a:tr h="640334">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Acceleration</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>0</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>−g</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-              </a:tr>
-              <a:tr h="640334">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Velocity</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>v_x = u_x</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>v_y = u_y − g t</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-              </a:tr>
-              <a:tr h="650494">
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                          <a:latin typeface="+mn-lt"/>
-                          <a:ea typeface="+mn-ea"/>
-                          <a:cs typeface="+mn-cs"/>
-                        </a:rPr>
-                        <a:t>Displacement</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB" sz="2000">
-                        <a:solidFill>
-                          <a:srgbClr val="000000"/>
-                        </a:solidFill>
-                        <a:latin typeface="+mn-lt"/>
-                        <a:ea typeface="+mn-ea"/>
-                        <a:cs typeface="+mn-cs"/>
-                      </a:endParaRPr>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>x = u_x t</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-                <a:tc>
-                  <a:txBody>
-                    <a:bodyPr/>
-                    <a:lstStyle/>
-                    <a:p>
-                      <a:pPr indent="0" marL="0">
-                        <a:buNone/>
-                      </a:pPr>
-                      <a:r>
-                        <a:rPr i="1" lang="en-GB" sz="2000">
-                          <a:solidFill>
-                            <a:srgbClr val="000000"/>
-                          </a:solidFill>
-                        </a:rPr>
-                        <a:t>y = u_y t − 1/2 g t^2</a:t>
-                      </a:r>
-                      <a:endParaRPr lang="en-GB"/>
-                    </a:p>
-                  </a:txBody>
-                  <a:tcPr/>
-                </a:tc>
-              </a:tr>
-            </a:tbl>
-          </a:graphicData>
-        </a:graphic>
-      </p:graphicFrame>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:graphicFrame>
+            <p:nvGraphicFramePr>
+              <p:cNvPr id="4" name="Table 3"/>
+              <p:cNvGraphicFramePr>
+                <a:graphicFrameLocks noGrp="1"/>
+              </p:cNvGraphicFramePr>
+              <p:nvPr/>
+            </p:nvGraphicFramePr>
+            <p:xfrm>
+              <a:off x="609600" y="1184656"/>
+              <a:ext cx="10972800" cy="2581656"/>
+            </p:xfrm>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
+                <a:tbl>
+                  <a:tblPr bandRow="1" firstRow="1">
+                    <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
+                  </a:tblPr>
+                  <a:tblGrid>
+                    <a:gridCol w="1812798"/>
+                    <a:gridCol w="4580001"/>
+                    <a:gridCol w="4580001"/>
+                  </a:tblGrid>
+                  <a:tr h="650494">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Quantity</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Horizontal</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Vertical</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="640334">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Acceleration</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">0</m:t>
+                              </m:r>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">−</m:t>
+                              </m:r>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">g</m:t>
+                              </m:r>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="640334">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Velocity</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">v</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">x</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">=</m:t>
+                              </m:r>
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">u</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">x</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">v</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">y</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">=</m:t>
+                              </m:r>
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">u</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">y</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">−</m:t>
+                              </m:r>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">gt</m:t>
+                              </m:r>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="650494">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Displacement</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">x</m:t>
+                              </m:r>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">=</m:t>
+                              </m:r>
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">u</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">x</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">t</m:t>
+                              </m:r>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">y</m:t>
+                              </m:r>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">=</m:t>
+                              </m:r>
+                              <m:sSub>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">u</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sub>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">y</m:t>
+                                  </m:r>
+                                </m:sub>
+                              </m:sSub>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">t</m:t>
+                              </m:r>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">−</m:t>
+                              </m:r>
+                              <m:f>
+                                <m:num>
+                                  <m:r>
+                                    <a:rPr i="0" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">1</m:t>
+                                  </m:r>
+                                </m:num>
+                                <m:den>
+                                  <m:r>
+                                    <a:rPr i="0" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">2</m:t>
+                                  </m:r>
+                                </m:den>
+                              </m:f>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="2000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">g</m:t>
+                              </m:r>
+                              <m:sSup>
+                                <m:e>
+                                  <m:r>
+                                    <a:rPr i="1" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">t</m:t>
+                                  </m:r>
+                                </m:e>
+                                <m:sup>
+                                  <m:r>
+                                    <a:rPr i="0" lang="en-GB" sz="2000">
+                                      <a:solidFill>
+                                        <a:srgbClr val="000000"/>
+                                      </a:solidFill>
+                                      <a:latin typeface="Cambria Math"/>
+                                      <a:ea typeface="Cambria Math"/>
+                                      <a:cs typeface="Cambria Math"/>
+                                    </a:rPr>
+                                    <m:t xml:space="preserve">2</m:t>
+                                  </m:r>
+                                </m:sup>
+                              </m:sSup>
+                            </m:oMath>
+                          </a14:m>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                </a:tbl>
+              </a:graphicData>
+            </a:graphic>
+          </p:graphicFrame>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:graphicFrame>
+            <p:nvGraphicFramePr>
+              <p:cNvPr id="4" name="Table 3"/>
+              <p:cNvGraphicFramePr>
+                <a:graphicFrameLocks noGrp="1"/>
+              </p:cNvGraphicFramePr>
+              <p:nvPr/>
+            </p:nvGraphicFramePr>
+            <p:xfrm>
+              <a:off x="609600" y="1184656"/>
+              <a:ext cx="10972800" cy="2581656"/>
+            </p:xfrm>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
+                <a:tbl>
+                  <a:tblPr bandRow="1" firstRow="1">
+                    <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
+                  </a:tblPr>
+                  <a:tblGrid>
+                    <a:gridCol w="1812798"/>
+                    <a:gridCol w="4580001"/>
+                    <a:gridCol w="4580001"/>
+                  </a:tblGrid>
+                  <a:tr h="650494">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Quantity</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Horizontal</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Vertical</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="640334">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Acceleration</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>0</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>−g</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="640334">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Velocity</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>v_x = u_x</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>v_y = u_y − g t</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                  <a:tr h="650494">
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="+mn-lt"/>
+                              <a:ea typeface="+mn-ea"/>
+                              <a:cs typeface="+mn-cs"/>
+                            </a:rPr>
+                            <a:t>Displacement</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB" sz="2000">
+                            <a:solidFill>
+                              <a:srgbClr val="000000"/>
+                            </a:solidFill>
+                            <a:latin typeface="+mn-lt"/>
+                            <a:ea typeface="+mn-ea"/>
+                            <a:cs typeface="+mn-cs"/>
+                          </a:endParaRPr>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>x = u_x t</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                    <a:tc>
+                      <a:txBody>
+                        <a:bodyPr/>
+                        <a:lstStyle/>
+                        <a:p>
+                          <a:pPr indent="0" marL="0">
+                            <a:buNone/>
+                          </a:pPr>
+                          <a:r>
+                            <a:rPr i="1" lang="en-GB" sz="2000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                            </a:rPr>
+                            <a:t>y = u_y t − 1/2 g t^2</a:t>
+                          </a:r>
+                          <a:endParaRPr lang="en-GB"/>
+                        </a:p>
+                      </a:txBody>
+                      <a:tcPr/>
+                    </a:tc>
+                  </a:tr>
+                </a:tbl>
+              </a:graphicData>
+            </a:graphic>
+          </p:graphicFrame>
+        </mc:Fallback>
+      </mc:AlternateContent>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>

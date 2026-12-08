@@ -330,6 +330,36 @@ fn lowered_text_is_a_subscript() {
 }
 
 #[test]
+fn formulas_in_table_cells_are_office_math() {
+    // #1068: a table whose cells hold formulas is written twice in
+    // `mc:AlternateContent`, as a text box with formulas is: its formulas
+    // Office Math in `a14:m`, then their readings for applications that
+    // do not read it.
+    let world = world(
+        MASTER,
+        "== Motion\n\n#grid(column-tracks: (auto, 1fr))[\n  | Quantity | Formula |\n  |---|---|\n  | Velocity | $v_x = u_x$ |\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let choice = slide.find(r#"<mc:Choice xmlns:a14="#).expect(slide);
+    let fallback = slide.find("<mc:Fallback>").expect(slide);
+    let end = slide.find("</mc:AlternateContent>").expect(slide);
+    let (shown, read) = (&slide[choice..fallback], &slide[fallback..end]);
+    for table in [shown, read] {
+        assert_eq!(table.matches("<p:graphicFrame>").count(), 1, "{table}");
+        assert!(table.contains("<a:t>Velocity</a:t>"), "{table}");
+    }
+    assert!(shown.contains("<a14:m "), "{shown}");
+    assert!(shown.contains("<m:oMath "), "{shown}");
+    assert!(!shown.contains("<a:t>v_x = u_x</a:t>"), "{shown}");
+    assert!(!read.contains("<a14:m "), "{read}");
+    assert!(read.contains("<a:t>v_x = u_x</a:t>"), "{read}");
+    // The table is written nowhere else.
+    assert_eq!(slide.matches("<a:tbl>").count(), 2, "{slide}");
+}
+
+#[test]
 fn formulas_keep_the_spaces_beside_them() {
     let world = world(
         MASTER,
