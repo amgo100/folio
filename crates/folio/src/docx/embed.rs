@@ -10,10 +10,11 @@
 //! of its own weight and style, and where two share one, the face nearer
 //! the slot's weight is embedded with the characters of both.
 //!
-//! Text beside the body's paragraphs, such as headers and footers, and
-//! the runs of a deck that a step restyles or emphasises (#1038), is set
-//! in the face its family has for its weight and style. Every subset has
-//! the digits, since Office computes the numbers of fields itself.
+//! Text beside the body's paragraphs, such as headers and footers and a
+//! deck's footer (#1075), and the runs of a deck that a step restyles or
+//! emphasises (#1038), is set in the face its family has for its weight
+//! and style. Every subset has the digits, since Office computes the
+//! numbers of fields itself.
 //!
 //! Only text the file holds counts (#1034): not the content that a space
 //! of `hidden` or `answer-space` only measures ([`Measured`]), and in a
@@ -157,14 +158,15 @@ pub(crate) fn office_fonts(db: &dyn Db, build: Build<'_>, extra: &[Extra]) -> Ve
 /// writes no footnotes), and of the
 /// slides of the samples of its live regions (SPEC §10.6), which the deck
 /// writes after their slides from builds of their own, and `stepped`,
-/// the runs its steps set in another family, weight or style, as `:step`
-/// rules and alerts do (#1038). A sample's deck is made only for its
-/// slides, and has no fonts.
-pub(crate) fn deck_fonts(
+/// text the deck writes beside what the text stage set: the runs its
+/// steps set in another family, weight or style, as `:step` rules and
+/// alerts do (#1038), and the master's footer (#1075). A sample's deck is
+/// made only for its slides, and has no fonts.
+pub(crate) fn deck_fonts<'e>(
     db: &dyn Db,
     build: Build<'_>,
     slides: &folio_core::pipeline::slides::Slides,
-    stepped: &[Extra],
+    stepped: impl IntoIterator<Item = &'e Extra>,
 ) -> Vec<OfficeFont> {
     if build.sample(db).is_some() {
         return Vec::new();

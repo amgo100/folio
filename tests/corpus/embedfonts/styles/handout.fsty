@@ -1,5 +1,5 @@
-// The text in a CFF family, the headings in a TrueType one, so that both
-// kinds of outline are embedded.
+// The text in a CFF family, which Office files do not embed (D-1069-1),
+// the headings in a TrueType one, which they embed as a subset.
 doc { font: "Source Sans 3"; font-size: 11pt; }
 heading { font: "STIX Two Text"; space-after: 6pt; }
 page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
