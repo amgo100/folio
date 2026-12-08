@@ -83,7 +83,10 @@ pub(crate) fn write_mark(w: &mut XmlWriter, mark: &Mark) {
             instruction,
             format,
         } => {
-            char_run(w, "begin", format);
+            match stale(instruction) {
+                true => dirty_begin_run(w, format),
+                false => char_run(w, "begin", format),
+            }
             instruction_run(w, instruction, format);
             char_run(w, "separate", format);
         }
@@ -91,23 +94,30 @@ pub(crate) fn write_mark(w: &mut XmlWriter, mark: &Mark) {
     }
 }
 
-/// Whether blocks hold fields whose results depend on the pages Word
-/// lays out or on other fields (`REF`, `PAGEREF`, `TOC`), which Word
-/// should offer to update on opening (`w:updateFields`).
-pub(crate) fn need_update(blocks: &[super::Block]) -> bool {
-    let updated = |instruction: &str| {
-        let word = instruction.split_whitespace().next().unwrap_or("");
-        ["REF", "PAGEREF", "TOC"]
-            .iter()
-            .any(|f| word.eq_ignore_ascii_case(f))
-    };
-    super::body::paragraphs(blocks).iter().any(|p| {
-        p.content.iter().any(|inline| match inline {
-            super::Inline::Mark(Mark::FieldBegin { instruction, .. }) => updated(instruction),
-            super::Inline::Field(field) => updated(&field.instruction),
-            _ => false,
-        })
-    })
+/// Whether a field is flagged as stale (`w:dirty`), for Word to update
+/// it on opening: a `TOC` field, whose entries and pages Word collects
+/// again from its own pages (#1103). No other field is: Word refreshes
+/// a `PAGEREF` in the body itself when it paginates the document, and
+/// gives one it updates before it has paginated, as `w:updateFields`
+/// makes it update every field on opening, the page 1; the numbers of
+/// `REF` and `SEQ` fields are Folio's, which Word's match.
+fn stale(instruction: &str) -> bool {
+    instruction
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("TOC"))
+}
+
+/// A run that begins a field flagged as stale (`w:dirty`), so that Word
+/// offers to update it on opening.
+fn dirty_begin_run(w: &mut XmlWriter, format: &RunFormat) {
+    w.start("w:r", &[]);
+    format.write(w, None);
+    w.empty(
+        "w:fldChar",
+        &[("w:fldCharType", "begin"), ("w:dirty", "true")],
+    );
+    w.end("w:r");
 }
 
 /// A run of a field character: `begin`, `separate` or `end`.
