@@ -144,6 +144,11 @@ impl<'a> Cx<'a> {
         // writes first; one inside another such block is cleared with it.
         if own
             && self.render.floats.open == 0
+            && !self.note_style
+            && !self.enclosing.iter().any(|b| {
+                super::notes::is_margin_note(b)
+                    || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
+            })
             && self.clears_wraps(block)
             && !self.enclosing[..self.enclosing.len().saturating_sub(1)]
                 .iter()
@@ -1741,14 +1746,17 @@ pub(super) fn finish(
     )
 }
 
-/// Starts each block layout clears below a `wrap` float with a break that
-/// clears it in Word too (#1066): where layout sets the block's top on the
-/// float's page, at or below the float's top and no further below its
-/// foot than a line, the block met the float and was cleared below it. A
-/// paragraph starts with the break; a table, which holds no break before
-/// its first row, has a paragraph of the break alone before it, set
-/// beside the float. Elsewhere a break would add an empty line, so a block
-/// that met no float has none.
+/// Puts a paragraph of a break that clears anchored drawings before each
+/// block layout clears below a `wrap` float (#1066), so Word sets the block
+/// below the float too. Where layout sets the block on a `wrap` float's
+/// page, below the float's top, it may have met the float. The paragraph
+/// is a point high: its empty first line stands beside the float, and its
+/// second, after the break, below it, where Word sets the block after it.
+/// Where no float stands beside it, it adds two points. It keeps with the
+/// block and takes the block's page break, so that it starts the page the
+/// block starts. A paragraph of its own, not a break in the block's first
+/// paragraph: a heading's list number, a display's `m:oMathPara` and a
+/// table take none before them.
 fn clear_wraps(
     cx: &mut Cx<'_>,
     floats: &drawing::Floats,
@@ -1770,37 +1778,41 @@ fn clear_wraps(
     let mut wanted: HashSet<Location> = wraps.iter().copied().collect();
     wanted.extend(floats.clearing.iter().map(|(_, l)| *l));
     let places = drawing::places(pages, &wanted);
-    // How far below a float's foot a block it cleared may start: its space
-    // before and the float's own below it, with some to spare.
-    let reach = Abs::pt(24.0);
     for (draft, location) in &floats.clearing {
         let Some(block) = places.get(location) else {
             continue;
         };
-        let met = wraps.iter().filter_map(|w| places.get(w)).any(|float| {
-            float.page == block.page
-                && block.at.y >= float.at.y
-                && block.at.y <= float.at.y + float.size.height + reach
-        });
+        let met = wraps
+            .iter()
+            .filter_map(|w| places.get(w))
+            .any(|float| float.page == block.page && block.at.y >= float.at.y);
         if !met {
             continue;
         }
         let Some(&at) = cx.sections.block_of.get(*draft) else {
             continue;
         };
-        match body.get_mut(at) {
-            Some(Block::Paragraph(paragraph)) => paragraph.content.insert(0, Inline::ClearBreak),
-            Some(Block::Table(_)) => {
-                let mut clear = low(false);
-                clear.format.line_exact = None;
-                clear.content.push(Inline::ClearBreak);
-                body.insert(at, Block::Paragraph(clear));
-                // The blocks after it move down one.
-                for of in cx.sections.block_of.iter_mut().filter(|b| **b >= at) {
-                    *of += 1;
-                }
+        let Some(first) = body.get_mut(at) else {
+            continue;
+        };
+        let mut clear = low(false);
+        clear.format.keep_next = Some(true);
+        clear.content.push(Inline::ClearBreak);
+        // The page break the block starts with, a table's paragraph of its
+        // own for it included, is the paragraph's.
+        if let Block::Paragraph(paragraph) = first
+            && paragraph.format.page_break_before == Some(true)
+        {
+            paragraph.format.page_break_before = Some(false);
+            clear.format.page_break_before = Some(true);
+        }
+        body.insert(at, Block::Paragraph(clear));
+        // The draft's blocks start with it, and those of later drafts
+        // move down one: a range of drafts before it ends before it.
+        for (index, of) in cx.sections.block_of.iter_mut().enumerate().skip(*draft) {
+            if index != *draft && *of >= at {
+                *of += 1;
             }
-            _ => {}
         }
     }
 }
