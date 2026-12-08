@@ -72,8 +72,9 @@ struct Note {
     /// in a box of its own: not one of several paragraphs of an element,
     /// which share its location and box.
     anchor: Option<Location>,
-    /// The paragraph that anchors it, as an index into the text stage's.
-    paragraph: Option<usize>,
+    /// The paragraph that anchors it, as an index into the text stage's,
+    /// and where its anchor starts in that paragraph's text.
+    paragraph: Option<(usize, usize)>,
     span: Span,
     provenance: ProvenanceId,
     /// For a footnote, the marker Folio sets before its text, which Word's
@@ -192,6 +193,15 @@ fn note_name(cx: &Cx<'_>, note: usize) -> String {
         .unwrap_or_default()
 }
 
+/// The index of `paragraph` in `paragraphs`, which holds it.
+fn index_of(paragraphs: &[CollectedParagraph], paragraph: &CollectedParagraph) -> Option<usize> {
+    let size = size_of::<CollectedParagraph>().max(1);
+    let start = paragraphs.as_ptr() as usize;
+    let at = (paragraph as *const CollectedParagraph as usize).checked_sub(start)?;
+    let index = at / size;
+    (at % size == 0 && index < paragraphs.len()).then_some(index)
+}
+
 /// Decides what a note becomes, where its anchor is first written.
 fn plan(
     cx: &mut Cx<'_>,
@@ -217,19 +227,9 @@ fn plan(
     let mut made = Note {
         drafts: 0..0,
         location: note.location,
-        paragraph: cx
-            .collected
-            .paragraphs
-            .iter()
-            .position(|p| std::ptr::eq(p, paragraph)),
-        anchor: {
-            let mut same = cx
-                .collected
-                .paragraphs
-                .iter()
-                .filter(|p| p.location == paragraph.location);
-            (same.next().is_some() && same.next().is_none()).then_some(paragraph.location)
-        },
+        paragraph: index_of(&cx.collected.paragraphs, paragraph).map(|i| (i, anchor.range.start)),
+        // Kept by [`take`] only where no other paragraph shares it.
+        anchor: Some(paragraph.location),
         span: note.span,
         provenance,
         marker: None,
@@ -422,16 +422,32 @@ pub(super) fn take(
     if boxes.is_empty() {
         return;
     }
-    let (places, paragraphs) = places(cx, &boxes);
+    // A paragraph that shares its location with others (several
+    // paragraphs of one element) has no box of its own in layout.
+    let mut shared: HashMap<Location, usize> = HashMap::new();
+    for paragraph in cx.collected.paragraphs.iter() {
+        *shared.entry(paragraph.location).or_default() += 1;
+    }
+    let mut boxes = boxes;
+    for note in &mut boxes {
+        note.anchor = note.anchor.filter(|a| shared.get(a) == Some(&1));
+    }
+    let found = places(cx, &boxes, floats);
     let mirrored = mirrored(cx);
     let fallback = column(cx);
-    // The first draft of each paragraph of the body, as written, that is
-    // no note's or float's own.
-    let own = |draft: usize| {
-        boxes.iter().any(|n| n.drafts.contains(&draft))
-            || footnotes_kept.iter().any(|d| d.contains(&draft))
-            || floats.list.iter().any(|f| f.drafts.contains(&draft))
-    };
+    // The drafts no moved note is anchored at: notes' own, floats' set
+    // out of the flow, and the entries of a table of contents, which Word
+    // writes again (#108).
+    let mut own: HashSet<usize> = boxes.iter().flat_map(|n| n.drafts.clone()).collect();
+    own.extend(footnotes_kept.iter().flat_map(|d| d.clone()));
+    own.extend(
+        floats
+            .list
+            .iter()
+            .filter(|f| found.floated.contains(&f.location))
+            .flat_map(|f| f.drafts.clone()),
+    );
+    own.extend(super::fields::entries(cx));
     // The drafts of tables' cells, where a note would stand in its cell.
     let tables: Vec<Range<usize>> = made
         .iter()
@@ -443,10 +459,11 @@ pub(super) fn take(
         floats.paragraphs.iter().map(|(d, p)| (*d, *p)).collect();
     written.sort_unstable();
     for (draft, paragraph) in written {
-        if !own(draft) {
+        if !own.contains(&draft) {
             first_draft.entry(paragraph).or_insert(draft);
         }
     }
+    let (places, paragraphs) = (found.notes, found.paragraphs);
     for note in &boxes {
         let kept = holds_table_drafts(made, &note.drafts);
         let blocks: Vec<Block> = match kept {
@@ -484,16 +501,17 @@ pub(super) fn take(
             .map_or(Position::Offset(Relative::Line, 0), |(place, paragraph)| {
                 Position::Offset(Relative::Paragraph, emu(place.at.y - paragraph.at.y))
             });
-        // A note layout sets on a page its anchor's paragraph has no line
-        // on, moved on from a full column (SPEC §7.6), goes to the first
+        // A note layout sets on another page than its anchor's line,
+        // moved on from a full column (SPEC §7.6), goes to the first
         // paragraph that starts on that page, where layout sets it from
         // the margins' top, as floats are (#1076); with none, it stays by
         // its anchor, which the export report lists.
         let mut moved = None;
-        if let Some(set) = set.filter(|set| !set.beside && !kept) {
+        if let Some(set) = set.filter(|set| set.moved && !kept) {
             moved = set
                 .starting
                 .iter()
+                .filter(|p| Some(**p) != note.paragraph.map(|(p, _)| p))
                 .filter_map(|p| first_draft.get(p).copied())
                 .find(|&draft| anchorable(made, &tables, draft));
             match moved {
@@ -601,23 +619,84 @@ struct NotePlace {
     column: Column,
     /// Whether it reaches into its page's body.
     enters: bool,
-    /// Whether the paragraph that anchors it has a line on its page.
-    beside: bool,
+    /// Whether layout sets it on another page than its anchor's line.
+    moved: bool,
     /// The paragraphs of the text stage that start on its page, in order.
     starting: Vec<usize>,
 }
 
+/// What layout says of a build's margin notes.
+#[derive(Debug, Default)]
+struct Found {
+    /// Where it sets each margin note.
+    notes: HashMap<Location, NotePlace>,
+    /// Where it sets the paragraphs that anchor them.
+    paragraphs: HashMap<Location, Place>,
+    /// The floats it sets out of the flow, which Word gets as text boxes.
+    floated: HashSet<Location>,
+}
+
+/// The page the anchor of a note stands on: that of the line of its
+/// paragraph (`paragraph`, as an index into the text stage's) that holds
+/// `offset`, where the pages hold as many lines of the paragraph as the
+/// build's lines break it into, else that of its first line. `None` for a
+/// paragraph no page lists, as a layout container's.
+fn anchor_page(
+    pages: &folio_core::layout::Pages,
+    lines: Option<&folio_core::layout::Lines>,
+    (paragraph, offset): (usize, usize),
+) -> Option<usize> {
+    let refs: Vec<(usize, usize)> = pages
+        .pages
+        .iter()
+        .enumerate()
+        .flat_map(|(index, page)| {
+            page.lines
+                .iter()
+                .filter(move |line| line.paragraph == paragraph)
+                .map(move |line| (index, line.line))
+        })
+        .collect();
+    let first = refs.first()?.0;
+    let broken = lines.and_then(|l| l.paragraphs.get(paragraph));
+    let Some(broken) = broken.filter(|b| b.lines.len() == refs.len()) else {
+        return Some(first);
+    };
+    let line = broken
+        .lines
+        .iter()
+        .position(|l| offset < l.range.end)
+        .unwrap_or(broken.lines.len().saturating_sub(1));
+    refs.iter()
+        .find(|(_, l)| *l == line)
+        .map_or(Some(first), |(page, _)| Some(*page))
+}
+
 /// The places layout gives margin notes, and the places of the
 /// paragraphs that anchor them.
-fn places(cx: &Cx<'_>, boxes: &[Note]) -> (HashMap<Location, NotePlace>, HashMap<Location, Place>) {
+fn places(cx: &Cx<'_>, boxes: &[Note], floats: &super::drawing::Floats) -> Found {
     let mut wanted: HashSet<Location> = boxes.iter().map(|n| n.location).collect();
     wanted.extend(boxes.iter().filter_map(|n| n.anchor));
+    wanted.extend(floats.list.iter().map(|f| f.location));
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
     let Some(pages) = folio_core::layout::pages(cx.db, pass).as_ref() else {
-        return Default::default();
+        return Found::default();
     };
+    let lines = folio_core::layout::lines(cx.db, pass);
     let found = super::drawing::places(pages, &wanted);
+    // As [`super::body`] anchors floats: those layout sets out of the
+    // flow, or beside it.
+    let floated = floats
+        .list
+        .iter()
+        .filter(|f| {
+            found.get(&f.location).is_some_and(|place| {
+                !matches!(f.kind, super::drawing::FloatKind::Placed) || place.out
+            })
+        })
+        .map(|f| f.location)
+        .collect();
     let paragraphs = boxes
         .iter()
         .filter_map(|n| n.anchor)
@@ -635,9 +714,10 @@ fn places(cx: &Cx<'_>, boxes: &[Note]) -> (HashMap<Location, NotePlace>, HashMap
             let body = master.body.size.width;
             let enters =
                 place.at.x < body - Abs::pt(0.5) && place.at.x + place.size.width > Abs::pt(0.5);
-            let beside = n
+            let moved = n
                 .paragraph
-                .is_none_or(|p| page.lines.iter().any(|line| line.paragraph == p));
+                .and_then(|p| anchor_page(pages, lines.as_ref(), p))
+                .is_some_and(|anchor| anchor != place.page);
             let starting = page
                 .lines
                 .iter()
@@ -651,13 +731,17 @@ fn places(cx: &Cx<'_>, boxes: &[Note]) -> (HashMap<Location, NotePlace>, HashMap
                     place,
                     column,
                     enters,
-                    beside,
+                    moved,
                     starting,
                 },
             ))
         })
         .collect();
-    (notes, paragraphs)
+    Found {
+        notes,
+        paragraphs,
+        floated,
+    }
 }
 
 /// Whether the document's left-hand pages mirror its right-hand ones.
