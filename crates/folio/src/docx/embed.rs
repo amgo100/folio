@@ -341,14 +341,15 @@ impl<'a> Gathered<'a> {
         self.families
             .into_iter()
             .map(|family| {
-                let faces = if embed {
+                let (faces, incomplete) = if embed {
                     embedded(db, fonts, &family)
                 } else {
-                    Vec::new()
+                    (Vec::new(), false)
                 };
                 OfficeFont {
                     family: family.name,
                     faces,
+                    incomplete,
                 }
             })
             .collect()
@@ -376,9 +377,15 @@ fn within(
 }
 
 /// The faces of a family to embed, one per slot: those whose licences
-/// allow it, the others reported.
-fn embedded(db: &dyn Db, fonts: &folio_core::fonts::Fonts, family: &Family) -> Vec<EmbeddedFace> {
+/// allow it, the others reported; and whether a face was left out, so
+/// that recipients still need the family.
+fn embedded(
+    db: &dyn Db,
+    fonts: &folio_core::fonts::Fonts,
+    family: &Family,
+) -> (Vec<EmbeddedFace>, bool) {
     let mut out = Vec::new();
+    let mut incomplete = false;
     for style in OfficeStyle::ALL {
         let mut chosen: Option<(u16, usize, Span)> = None;
         // The digits, which Word and PowerPoint compute for page and slide
@@ -407,7 +414,9 @@ fn embedded(db: &dyn Db, fonts: &folio_core::fonts::Fonts, family: &Family) -> V
         };
         let chars: Vec<char> = chars.into_iter().collect();
         let postscript = &font.info().postscript_name;
-        match office_face(&font, &chars, &family.name, style) {
+        let made = office_face(&font, &chars, &family.name, style);
+        incomplete |= made.is_err();
+        match made {
             Ok(made) => out.push(EmbeddedFace {
                 slot: slot(style),
                 data: made.data,
@@ -459,5 +468,5 @@ fn embedded(db: &dyn Db, fonts: &folio_core::fonts::Fonts, family: &Family) -> V
             ),
         }
     }
-    out
+    (out, incomplete)
 }

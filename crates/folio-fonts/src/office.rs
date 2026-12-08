@@ -123,7 +123,11 @@ pub fn office_face(
     style: OfficeStyle,
 ) -> Result<OfficeFace, EmbedError> {
     let face = font.font_ref();
-    if face.table_data(Tag::new(b"glyf")).is_none() {
+    let truetype = face.table_data(Tag::new(b"glyf")).is_some();
+    let cff = [*b"CFF ", *b"CFF2"]
+        .iter()
+        .any(|tag| face.table_data(Tag::new(tag)).is_some());
+    if cff && !truetype {
         return Err(EmbedError::Cff);
     }
     let embedding = font.info().embedding;
@@ -169,7 +173,7 @@ pub fn office_face(
         restyle(&mut tables, style);
         Ok(Some(assemble(&sub[..4], tables)))
     };
-    let made = if embedding.subsetting {
+    let made = if embedding.subsetting && truetype {
         subset(name.clone())?
     } else {
         None
@@ -562,6 +566,36 @@ mod tests {
                 "{postscript}"
             );
         }
+    }
+
+    /// A TrueType face whose licence forbids subsetting goes in whole,
+    /// under the family it is given.
+    #[test]
+    fn faces_that_forbid_subsetting_go_in_whole() {
+        let stix = bundled_face("STIXTwoText-Regular");
+        let mut data = stix.data().to_vec();
+        let os2 = stix
+            .font_ref()
+            .table_directory
+            .table_records()
+            .iter()
+            .find(|r| r.tag() == Tag::new(b"OS/2"))
+            .map(|r| r.offset() as usize)
+            .expect("an OS/2 table");
+        // fsType: installable, no subsetting.
+        data[os2 + 8..os2 + 10].copy_from_slice(&0x0100u16.to_be_bytes());
+        let font = Font::new(crate::FontData::from(data), 0).expect("a font");
+        let face = office_face(&font, &['a'], "Whole", OfficeStyle::Regular).expect("embeddable");
+        assert!(!face.subset);
+        let read = FontRef::new(&face.data).expect("a font");
+        assert!(read.charmap().map('Z').is_some_and(|g| g.to_u32() != 0));
+        let family = read
+            .localized_strings(StringId::FAMILY_NAME)
+            .english_or_first()
+            .map(|s| s.to_string());
+        assert_eq!(family.as_deref(), Some("Whole"));
+        assert_eq!(checksum(&face.data), 0xB1B0_AFBA);
+        assert!(read.table_data(Tag::new(b"DSIG")).is_none());
     }
 
     /// Characters beyond the Basic Multilingual Plane get a format 12
