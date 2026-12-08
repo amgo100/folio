@@ -115,14 +115,16 @@ def sect_pr(
     space: int = 340,
     sep: bool = False,
     grid: str = "",
+    left: int = MARGIN,
+    right: int = MARGIN,
 ) -> str:
     sep_attr = ' w:sep="1"' if sep else ""
     return (
         "<w:sectPr>"
         f'<w:type w:val="{kind}"/>'
         f'<w:pgSz w:w="{PAGE_W}" w:h="{PAGE_H}"/>'
-        f'<w:pgMar w:top="{MARGIN}" w:right="{MARGIN}" w:bottom="{MARGIN}" '
-        f'w:left="{MARGIN}" w:header="709" w:footer="709" w:gutter="0"/>'
+        f'<w:pgMar w:top="{MARGIN}" w:right="{right}" w:bottom="{MARGIN}" '
+        f'w:left="{left}" w:header="709" w:footer="709" w:gutter="0"/>'
         f'<w:cols w:num="{cols}" w:space="{space}"{sep_attr}/>'
         f"{grid}"
         "</w:sectPr>"
@@ -162,7 +164,9 @@ SETTINGS = (
 )
 
 
-def docx_package(path: Path, body: str, styles: str, numbering: str | None = None) -> None:
+def docx_package(
+    path: Path, body: str, styles: str, numbering: str | None = None, namespaces: str = ""
+) -> None:
     overrides = {
         "/word/document.xml": f"{WML}.document.main+xml",
         "/word/styles.xml": f"{WML}.styles+xml",
@@ -182,7 +186,9 @@ def docx_package(path: Path, body: str, styles: str, numbering: str | None = Non
         ),
         "_rels/.rels": rels([("rId1", "officeDocument", "word/document.xml")]),
         "word/_rels/document.xml.rels": rels(doc_rels),
-        "word/document.xml": f"{XML_DECL}<w:document {W_NS}><w:body>{body}</w:body></w:document>",
+        "word/document.xml": (
+            f"{XML_DECL}<w:document {W_NS}{namespaces}><w:body>{body}</w:body></w:document>"
+        ),
         "word/styles.xml": styles,
         "word/settings.xml": SETTINGS,
     }
@@ -375,6 +381,125 @@ def baseline_grid() -> None:
         ]
     )
     docx_package(HERE / "docx" / "baseline-grid.docx", content, docx_styles(grid_styles()))
+
+
+# --- §7.1, §7.6: extended blocks and margin notes ---------------------------
+
+# A page with a margin column on the right, in twips: a 2cm left margin, an
+# 11cm body, a 0.5cm gap, a 5.5cm margin column and 2cm beyond it.
+EB_LEFT, EB_GAP, EB_NOTE = 1134, 284, 3118
+EB_RIGHT = EB_GAP + EB_NOTE + 1134
+EB_NOTE_X = PAGE_W - EB_RIGHT + EB_GAP
+EB_LINE = 280  # exact 14pt lines, in the body and in the notes
+EMU_PER_TWIP = 635
+DRAWING_NS = (
+    ' xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"'
+    ' xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    ' xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"'
+    ' xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+)
+
+
+def note_box(did: int, tag: str, lines: int, wrap: str) -> str:
+    """A margin note as an anchored text box: the margin column's width,
+    `lines` exact 14pt lines tall with one line of text each, its top level
+    with the top of the paragraph that anchors it. `wrap` is "none" (in
+    front of text) or "square" (text on its left only, kept the column's
+    gap away)."""
+    cx, cy = EB_NOTE * EMU_PER_TWIP, lines * EB_LINE * EMU_PER_TWIP
+    if wrap == "square":
+        dist_l, wrap_xml, overlap = EB_GAP * EMU_PER_TWIP, '<wp:wrapSquare wrapText="left"/>', 0
+    else:
+        dist_l, wrap_xml, overlap = 0, "<wp:wrapNone/>", 1
+    line_ppr = f'<w:spacing w:after="0" w:line="{EB_LINE}" w:lineRule="exact"/>'
+    content = "".join(para(run(f"{tag} note line {k}"), line_ppr) for k in range(1, lines + 1))
+    return (
+        "<w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing>"
+        f'<wp:anchor distT="0" distB="0" distL="{dist_l}" distR="0" simplePos="0" '
+        f'relativeHeight="{251658240 + did}" behindDoc="0" locked="0" layoutInCell="1" '
+        f'allowOverlap="{overlap}">'
+        '<wp:simplePos x="0" y="0"/>'
+        f'<wp:positionH relativeFrom="page"><wp:posOffset>{EB_NOTE_X * EMU_PER_TWIP}'
+        "</wp:posOffset></wp:positionH>"
+        '<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>'
+        f'<wp:extent cx="{cx}" cy="{cy}"/>'
+        '<wp:effectExtent l="0" t="0" r="0" b="0"/>'
+        f"{wrap_xml}"
+        f'<wp:docPr id="{did}" name="{tag}" descr="Margin note {tag}"/>'
+        "<wp:cNvGraphicFramePr/>"
+        '<a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/'
+        'wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr>'
+        f'<a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/>'
+        '<a:ln w="3175"><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a:ln>'
+        "</wps:spPr>"
+        f"<wps:txbx><w:txbxContent>{content}</w:txbxContent></wps:txbx>"
+        '<wps:bodyPr rot="0" vert="horz" wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" '
+        'anchor="t" anchorCtr="0"><a:noAutofit/></wps:bodyPr>'
+        "</wps:wsp></a:graphicData></a:graphic></wp:anchor>"
+        "</w:drawing></mc:Choice></mc:AlternateContent></w:r>"
+    )
+
+
+def extended_block() -> None:
+    """Six pages, one per case, on a page with a margin column on the
+    right. Each page has two body paragraphs (P1, P2), then an extended
+    block: a continuous section whose right margin ends at the margin
+    column's far edge (X1, X2), then a body paragraph again (P4) in a
+    continuous section with the body's margins. Margin notes are text boxes
+    in the margin column, level with the top of the paragraph that anchors
+    them: N1 at P1, clear of the block; N2 at P2, eight lines tall, so that
+    it reaches about five lines into the block; N3 at P4, below it. Cases A
+    and B set the block in one and two columns with the notes in front of
+    the text (wrapNone); AS and BS repeat them with the notes wrapped
+    square, text on their left only. AI and AIS set the one-column block
+    without a section of its own: its paragraphs stay in a section with
+    the body's margins and reach into the margin column by a negative right
+    indent."""
+    sp = f'<w:spacing w:after="140" w:line="{EB_LINE}" w:lineRule="exact"/>'
+    cases = [
+        ("A", 1, "none", False, "one column, notes in front of text (wrapNone)"),
+        ("AS", 1, "square", False, "one column, notes wrapped square"),
+        ("AI", 1, "none", True, "negative right indent, notes in front of text (wrapNone)"),
+        ("AIS", 1, "square", True, "negative right indent, notes wrapped square"),
+        ("B", 2, "none", False, "two columns, notes in front of text (wrapNone)"),
+        ("BS", 2, "square", False, "two columns, notes wrapped square"),
+    ]
+    body = []
+    did = 0
+    for i, (tag, cols, wrap, indent, title) in enumerate(cases):
+
+        def note(n: int, lines: int) -> str:
+            nonlocal did
+            did += 1
+            return note_box(did, f"{tag}N{n}", lines, wrap)
+
+        normal = {"left": EB_LEFT, "right": EB_RIGHT}
+        wide_right = PAGE_W - EB_NOTE_X - EB_NOTE
+        # Without a section of its own, the block reaches into the margin
+        # column by its paragraphs' indent.
+        wide = {"left": EB_LEFT, "right": wide_right}
+        xp = sp + (f'<w:ind w:right="{wide_right - EB_RIGHT}"/>' if indent else "")
+        body += [
+            para(run(f"CASE{tag} Extended block, {title} (SPEC §7.1, §7.6)"), style_ref("Title")),
+            para(note(1, 4) + run(f"{tag}P1 " + filler(i + 1, 70)), sp),
+            # With an indent the page is one section, which starts a page;
+            # otherwise the body before the block is a section that does,
+            # and the block and the body after it continuous sections.
+            para(note(2, 8) + run(f"{tag}P2 " + filler(i + 2, 30)),
+                 sp + ("" if indent else sect_pr(kind="nextPage", **normal))),
+            para(run(f"{tag}X1 " + filler(i + 3, 80)), xp),
+            para(run(f"{tag}X2 " + filler(i + 4, 80)),
+                 xp + ("" if indent else sect_pr(cols=cols, space=EB_GAP, **wide))),
+            para(note(3, 4) + run(f"{tag}P4 " + filler(i + 5, 60)), sp),
+        ]
+        last = sect_pr(kind="nextPage" if indent else "continuous", **normal)
+        if i + 1 < len(cases):
+            body.append(para(run(f"END{tag}"), sp + last))
+        else:
+            body += [para(run(f"END{tag}"), sp), last]
+    docx_package(HERE / "docx" / "extended-block.docx", "".join(body), docx_styles(),
+                 namespaces=DRAWING_NS)
 
 
 # --- §11.2: gapped numbering ------------------------------------------------
@@ -1339,6 +1464,7 @@ def math_a14() -> None:
 def main() -> None:
     columns_balance()
     baseline_grid()
+    extended_block()
     numbering_gaps()
     effects()
     motion_chain()
