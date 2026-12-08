@@ -25,7 +25,8 @@
 //!   headings' outline levels, and `#list-of` a `TOC \c` field over the
 //!   `SEQ` sequence of its elements' counter, each entry a hyperlink to
 //!   its target in Word's `TOC 1…9` or `Table of Figures` style, its page a
-//!   `PAGEREF` field after `, ` (D-65-1, the field's `\p` switch), where
+//!   `PAGEREF` field after a tab to a right stop with dot leaders, as Word
+//!   sets contents without a `\p` switch (D-1063-1), where
 //!   Word's field would collect the entries Folio lists: every heading
 //!   written at its level, every caption with its `SEQ` field, and no
 //!   other paragraph or field the field would collect; otherwise the
@@ -757,6 +758,13 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     };
     let provenance = cx.id(block.span, block.location);
     let last = entries.len() - 1;
+    // The page numbers' tab stop, at the end of the text: in a table's
+    // cell, the cell's width, as Word measures tab stops from the margin.
+    let tab = cx
+        .page
+        .text_width()
+        .min(super::styles::twips(cx.width))
+        .max(1);
     let first_draft = cx.drafts.len();
     // The entries' styles are Word's for them, in the outline's look, among
     // the blocks around it, which give the first and last their page
@@ -813,7 +821,8 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         }
         let run = |text: &str| Item::Inline(Inline::Run(Run::new(text, provenance)));
         // Its marker, its title with its formulas as Office Math, and the
-        // separator before its page.
+        // tab before its page, flush right after dot leaders as Word sets
+        // contents (D-1063-1), where PDF has a comma.
         let mut title = vec![run(entry.marker.as_deref().unwrap_or(""))];
         for piece in &entry.title {
             match piece {
@@ -842,7 +851,7 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
                 }
             }
         }
-        title.push(run(", "));
+        title.push(run("\t"));
         title.retain(|item| !matches!(item, Item::Inline(Inline::Run(r)) if r.text.is_empty()));
         match cx.fields.names.get(&Target::element(entry.target)).cloned() {
             Some(name) => {
@@ -872,7 +881,11 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         }
         cx.drafts.push(Draft {
             style,
-            format: ParagraphFormat::default(),
+            format: ParagraphFormat {
+                end_tab: Some(tab),
+                end_tab_dots: true,
+                ..ParagraphFormat::default()
+            },
             items,
         });
     }
@@ -957,7 +970,7 @@ fn finish_contents(cx: &mut Cx<'_>) {
                         .and_then(|n| n.parse::<usize>().ok());
                     match index.and_then(|n| state.contents.get(n).map(|c| (c, kept[n]))) {
                         Some(((what, _, _), true)) => {
-                            *instruction = field::contents(what, ", ");
+                            *instruction = field::contents(what);
                             open.push(false);
                         }
                         Some(_) => {
