@@ -185,30 +185,37 @@ fn numbered_displays_set_their_number_flush_right() {
     // are another test's.
     let document = without_bookmarks(&document);
     let paragraphs = paragraphs(&document);
-    // The whole display numbered: centred by one tab, its number after
-    // another, at the end of the line.
-    let tab = |alignment: &str| {
-        format!(
-            r#"<w:r><w:ptab w:relativeTo="margin" w:alignment="{alignment}" w:leader="none"/></w:r>"#
-        )
-    };
+    // The whole display numbered: as Word numbers an equation, one
+    // `m:oMathPara` alone in its paragraph, so that Word sets it as a
+    // display, its formula the row of an equation array with its number
+    // after `#`, which Word sets flush right (#1071).
     let first = paragraphs[0];
-    assert!(first.starts_with(&tab("center")), "{first}");
-    assert!(first.contains("</m:oMath>"), "{first}");
-    assert!(!first.contains("oMathPara"), "{first}");
-    // The number a `SEQ` field between its pattern's text (SPEC §11.2).
-    let number = |value: &str| {
-        format!(
-            "<w:r><w:t xml:space=\"preserve\">(</w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
-             <w:r><w:instrText xml:space=\"preserve\"> SEQ Equation \\* ARABIC </w:instrText></w:r>\
-             <w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t xml:space=\"preserve\">{value}</w:t></w:r>\
-             <w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:r><w:t xml:space=\"preserve\">)</w:t></w:r>"
-        )
-    };
+    assert!(!first.contains("w:ptab"), "{first}");
+    assert!(first.starts_with("<m:oMathPara "), "{first}");
+    assert!(first.ends_with("</m:oMathPara>"), "{first}");
     assert!(
-        first.ends_with(&format!("{}{}", tab("right"), number("1"))),
+        first.contains("<m:oMath><m:eqArr><m:eqArrPr><m:maxDist m:val=\"1\"/></m:eqArrPr><m:e>"),
         "{first}"
     );
+    assert_eq!(first.matches("<m:e>").count(), 1, "{first}");
+    // The number a `SEQ` field between its pattern's text (SPEC §11.2),
+    // a simple field among the row's runs, as Office Math holds no
+    // complex field.
+    let run = |text: &str| {
+        format!(
+            "<m:r><m:rPr><m:nor/></m:rPr><w:rPr><w:rFonts w:ascii=\"Cambria Math\" \
+             w:hAnsi=\"Cambria Math\" w:eastAsia=\"Cambria Math\" w:cs=\"Cambria Math\"/>\
+             </w:rPr><m:t xml:space=\"preserve\">{text}</m:t></m:r>"
+        )
+    };
+    let number = format!(
+        ">#</m:t></m:r>{}<w:fldSimple w:instr=\" SEQ Equation \\* ARABIC \">{}</w:fldSimple>{}\
+         </m:e></m:eqArr></m:oMath></m:oMathPara>",
+        run("("),
+        run("1"),
+        run(")"),
+    );
+    assert!(first.ends_with(&number), "{first}");
     // Lines that align, each numbered on its own, are one equation array
     // with their numbers after `#` (#1025).
     assert_eq!(paragraphs.len(), 2, "{document}");
@@ -282,11 +289,20 @@ fn lines_numbered_on_their_own_leave_the_others_centred() {
         "{}",
         paragraphs[0]
     );
+    // The numbered line a display of its own, numbered after `#` in its
+    // one row (#1071).
     assert!(
-        paragraphs[1].contains("> SEQ Equation "),
+        paragraphs[1].starts_with("<m:oMathPara "),
         "{}",
         paragraphs[1]
     );
+    assert!(
+        paragraphs[1].contains("<w:fldSimple w:instr=\" SEQ Equation "),
+        "{}",
+        paragraphs[1]
+    );
+    assert!(paragraphs[1].contains(">#</m:t>"), "{}", paragraphs[1]);
+    assert!(!paragraphs[1].contains("w:ptab"), "{}", paragraphs[1]);
     assert!(
         paragraphs[2].starts_with("<m:oMathPara "),
         "{}",
@@ -363,7 +379,7 @@ fn aligned_lines_numbered_on_their_own_stay_aligned() {
     // Its number is text, so the next display's `SEQ` field restarts at
     // its own value.
     assert!(
-        paragraphs[2].contains("> SEQ Equation \\* ARABIC \\r 3 </w:instrText>"),
+        paragraphs[2].contains("<w:fldSimple w:instr=\" SEQ Equation \\* ARABIC \\r 3 \">"),
         "{}",
         paragraphs[2]
     );
@@ -408,6 +424,44 @@ fn a_reference_to_a_line_of_a_numbered_array_links_to_its_number() {
         "{}",
         paragraphs[1]
     );
+}
+
+#[test]
+fn a_numbered_display_keeps_its_bookmark_around_its_field() {
+    // A labelled display numbered as a whole: its bookmark stands around
+    // its number's `SEQ` field in its row, and a reference to it is a
+    // `REF` field to the bookmark, as before the number moved into the
+    // equation (#1040, #1071).
+    let world = world(
+        "math { numbering: \"(1)\"; }\n",
+        "$ F = m a <eq:f> $\n\nSee @eq:f.\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraphs = paragraphs(&document);
+    let display = paragraphs[0];
+    assert!(display.starts_with("<m:oMathPara "), "{display}");
+    let start = display
+        .find(r#"<w:bookmarkStart w:id=""#)
+        .unwrap_or_else(|| panic!("a bookmark: {display}"));
+    let id = &display[start..]
+        .split('"')
+        .nth(1)
+        .unwrap_or_else(|| panic!("an id: {display}"));
+    let bookmark = format!(r#"<w:bookmarkStart w:id="{id}" w:name="eq_f"/>"#);
+    assert!(
+        display.contains(&format!(
+            "{bookmark}<w:fldSimple w:instr=\" SEQ Equation \\* ARABIC \">"
+        )),
+        "{display}"
+    );
+    assert!(
+        display.contains(&format!(
+            ">1</m:t></m:r></w:fldSimple><w:bookmarkEnd w:id=\"{id}\"/>"
+        )),
+        "{display}"
+    );
+    assert!(paragraphs[1].contains("> REF eq_f "), "{}", paragraphs[1]);
 }
 
 #[test]

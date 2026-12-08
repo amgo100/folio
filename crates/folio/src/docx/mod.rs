@@ -22,9 +22,9 @@
 //!   (SPEC §9.4).
 //! - **Formulas** (SPEC §8.3): Office Math that Word's equation editor
 //!   edits ([`folio_ooxml::omml`]), an inline formula in the line and a
-//!   display a paragraph of its block's style, a numbered one centred by a
-//!   position tab with its number flush right, aligned lines numbered one
-//!   by one an equation array with each number after `#`; a formula that is one
+//!   display a paragraph of its block's style, a numbered one an equation
+//!   array with each line's number after `#`, its value a `SEQ` field
+//!   where it has one ([`math`], #1071); a formula that is one
 //!   quantity alone is its text (D-969-1), and one too large for OMML a
 //!   picture of its box or its reading, with a warning.
 //! - **Dynamic content**: the tree holds its final state, static
@@ -58,6 +58,7 @@ mod drawing;
 pub(crate) mod embed;
 mod fields;
 mod grid;
+mod math;
 mod notes;
 mod numbering;
 mod sections;
@@ -244,6 +245,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         ..Docx::default()
     };
     notes::finish(&mut cx, &mut docx);
+    // Numbered displays in Word's form, once their fields are final.
+    math::fold(&mut docx);
     docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
