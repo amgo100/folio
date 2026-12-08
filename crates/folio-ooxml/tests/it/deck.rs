@@ -473,6 +473,54 @@ fn a_footer_on_every_slide() {
 }
 
 #[test]
+fn layouts_hold_the_footers_text_and_field() {
+    // #1099: PowerPoint copies a layout's footer and slide-number
+    // placeholders onto the slides when Header & Footer turns them on
+    // again, so each layout's hold the master's text and the slide-number
+    // field, with no formatting of their own.
+    let mut deck = deck();
+    deck.footer = vec![
+        FooterPiece::Text("Waves \u{b7} Slide ".into()),
+        FooterPiece::SlideNumber,
+    ];
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    let layouts: Vec<&(String, Vec<u8>)> = entries
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slideLayouts/slideLayout") && n.ends_with(".xml"))
+        .collect();
+    assert_eq!(layouts.len(), 2);
+    for (name, _) in layouts {
+        let layout = part(&entries, name);
+        let shapes = shapes(&layout);
+        let number = shapes
+            .iter()
+            .find(|s| s.contains(r#"type="sldNum""#))
+            .expect("a slide-number placeholder");
+        assert!(
+            number.contains(
+                "<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p>\
+                 <a:r><a:rPr lang=\"en-GB\"/><a:t>Slide </a:t></a:r>\
+                 <a:fld id=\"{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}\" type=\"slidenum\">\
+                 <a:rPr lang=\"en-GB\"/><a:t>\u{2039}#\u{203a}</a:t></a:fld></a:p></p:txBody>"
+            ),
+            "{name}: {number}"
+        );
+        let text = shapes
+            .iter()
+            .find(|s| s.contains(r#"type="ftr""#))
+            .expect("a footer placeholder");
+        assert!(
+            text.contains(
+                "<p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p>\
+                 <a:r><a:rPr lang=\"en-GB\"/><a:t>Waves</a:t></a:r></a:p></p:txBody>"
+            ),
+            "{name}: {text}"
+        );
+    }
+}
+
+#[test]
 fn the_footers_text_and_number_apart() {
     // #1067: the number with the words beside it, up to the nearest
     // separator, is the slide-number placeholder's, and the rest, less
@@ -615,8 +663,9 @@ fn shapes(part: &str) -> Vec<&str> {
 fn layout_placeholders_inherit_the_masters_text_styles() {
     // #1058: PowerPoint sets a slide placeholder's text in its own
     // defaults (18 pt, left-aligned) unless the layout's placeholder has
-    // a text body, so every layout placeholder, the footer's included,
-    // has an empty one that adds nothing to the master's styles.
+    // a text body, so every layout placeholder has one that adds nothing
+    // to the master's styles: empty, but for the footer's and the slide
+    // number's, which hold the master's text and field (#1099).
     let mut deck = deck();
     deck.footer = vec![
         FooterPiece::Text("Waves \u{b7} ".into()),
@@ -638,12 +687,20 @@ fn layout_placeholders_inherit_the_masters_text_styles() {
         );
         for shape in shapes {
             assert!(shape.contains("<p:ph "), "{name}: {shape}");
+            // A text body that adds nothing to the master's styles; the
+            // footer's holds the master's text and field (#1099).
             assert!(
-                shape.contains(
-                    r#"<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-GB"/></a:p></p:txBody>"#
-                ),
+                shape.contains("<p:txBody><a:bodyPr/><a:lstStyle/><a:p>"),
                 "{name}: {shape}"
             );
+            if !shape.contains(r#"type="ftr""#) && !shape.contains(r#"type="sldNum""#) {
+                assert!(
+                    shape.contains(
+                        r#"<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-GB"/></a:p></p:txBody>"#
+                    ),
+                    "{name}: {shape}"
+                );
+            }
         }
     }
 
