@@ -16,10 +16,6 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide3.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml" PartName="/ppt/tableStyles.xml"/>
   <Override ContentType="application/x-fontdata" PartName="/ppt/fonts/font1.fntdata"/>
-  <Override ContentType="application/x-fontdata" PartName="/ppt/fonts/font2.fntdata"/>
-  <Override ContentType="application/x-fontdata" PartName="/ppt/fonts/font3.fntdata"/>
-  <Override ContentType="application/x-fontdata" PartName="/ppt/fonts/font4.fntdata"/>
-  <Override ContentType="application/x-fontdata" PartName="/ppt/fonts/font5.fntdata"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -42,15 +38,8 @@
   <p:notesSz cx="6858000" cy="9144000"/>
   <p:embeddedFontLst>
     <p:embeddedFont>
-      <p:font charset="0" pitchFamily="2" typeface="Source Sans 3"/>
-      <p:regular r:id="rId7"/>
-      <p:bold r:id="rId8"/>
-      <p:italic r:id="rId9"/>
-      <p:boldItalic r:id="rId10"/>
-    </p:embeddedFont>
-    <p:embeddedFont>
       <p:font charset="0" pitchFamily="2" typeface="STIX Two Text"/>
-      <p:bold r:id="rId11"/>
+      <p:bold r:id="rId7"/>
     </p:embeddedFont>
   </p:embeddedFontLst>
 </p:presentation>
@@ -64,10 +53,6 @@
   <Relationship Id="rId5" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
   <Relationship Id="rId6" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
   <Relationship Id="rId7" Target="fonts/font1.fntdata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
-  <Relationship Id="rId8" Target="fonts/font2.fntdata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
-  <Relationship Id="rId9" Target="fonts/font3.fntdata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
-  <Relationship Id="rId10" Target="fonts/font4.fntdata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
-  <Relationship Id="rId11" Target="fonts/font5.fntdata" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -997,12 +982,4 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>
 == ppt/fonts/font1.fntdata (Deflated, 1980-01-01 00:00:00, Unix 100644)
-330098 bytes, sha256 de02fbfebf380a83ea0fe46b56dad1f281d73277432fe2af6a8d6df84b045b30
-== ppt/fonts/font2.fntdata (Deflated, 1980-01-01 00:00:00, Unix 100644)
-338762 bytes, sha256 2b3be47bf823e42593fa26e265607e6ea413248ae243cb0aa4cb98e738ff592c
-== ppt/fonts/font3.fntdata (Deflated, 1980-01-01 00:00:00, Unix 100644)
-234226 bytes, sha256 9feae10cb095f67e044d0cecd8df52c378173450d5c2203aa5080a9b516ceb9f
-== ppt/fonts/font4.fntdata (Deflated, 1980-01-01 00:00:00, Unix 100644)
-238870 bytes, sha256 b94a9503f6ea9a20b20aba7d337c57988fff95a56317d6a4a8745d3bb4e7cad6
-== ppt/fonts/font5.fntdata (Deflated, 1980-01-01 00:00:00, Unix 100644)
 5876 bytes, sha256 10557469d2699142ca0b4e9376ceb4f40c8bcbc79fee09a8cf4716a96bf57094

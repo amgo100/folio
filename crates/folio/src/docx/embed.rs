@@ -23,7 +23,10 @@
 //! A face whose licence forbids embedding is an error at the first text
 //! set in it (`embed-fonts`), naming the family and what to do; one that
 //! cannot be read for embedding is a warning, and the file names it
-//! without embedding it.
+//! without embedding it. A face with CFF outlines, which Word and
+//! PowerPoint ignore, is not embedded either (D-1069-1): a warning at the
+//! first text set in it (`embed-fonts-cff`), and the export report lists
+//! its family as one recipients need.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -42,6 +45,10 @@ use folio_text::SegmentKind;
 
 /// The diagnostic code of a face that cannot be embedded.
 pub(crate) const CODE: &str = "embed-fonts";
+
+/// The diagnostic code of a face with CFF outlines, which Word and
+/// PowerPoint do not embed (D-1069-1).
+pub(crate) const CODE_CFF: &str = "embed-fonts-cff";
 
 /// The first family of the `font` chain of a computed style.
 fn first_family(props: &Properties, style: &ComputedStyle) -> Option<String> {
@@ -334,14 +341,15 @@ impl<'a> Gathered<'a> {
         self.families
             .into_iter()
             .map(|family| {
-                let faces = if embed {
+                let (faces, incomplete) = if embed {
                     embedded(db, fonts, &family)
                 } else {
-                    Vec::new()
+                    (Vec::new(), false)
                 };
                 OfficeFont {
                     family: family.name,
                     faces,
+                    incomplete,
                 }
             })
             .collect()
@@ -369,9 +377,15 @@ fn within(
 }
 
 /// The faces of a family to embed, one per slot: those whose licences
-/// allow it, the others reported.
-fn embedded(db: &dyn Db, fonts: &folio_core::fonts::Fonts, family: &Family) -> Vec<EmbeddedFace> {
+/// allow it, the others reported; and whether a face was left out, so
+/// that recipients still need the family.
+fn embedded(
+    db: &dyn Db,
+    fonts: &folio_core::fonts::Fonts,
+    family: &Family,
+) -> (Vec<EmbeddedFace>, bool) {
     let mut out = Vec::new();
+    let mut incomplete = false;
     for style in OfficeStyle::ALL {
         let mut chosen: Option<(u16, usize, Span)> = None;
         // The digits, which Word and PowerPoint compute for page and slide
@@ -400,7 +414,9 @@ fn embedded(db: &dyn Db, fonts: &folio_core::fonts::Fonts, family: &Family) -> V
         };
         let chars: Vec<char> = chars.into_iter().collect();
         let postscript = &font.info().postscript_name;
-        match office_face(&font, &chars, &family.name, style) {
+        let made = office_face(&font, &chars, &family.name, style);
+        incomplete |= made.is_err();
+        match made {
             Ok(made) => out.push(EmbeddedFace {
                 slot: slot(style),
                 data: made.data,
@@ -424,6 +440,23 @@ fn embedded(db: &dyn Db, fonts: &folio_core::fonts::Fonts, family: &Family) -> V
                     family.name
                 )),
             ),
+            Err(EmbedError::Cff) => diag::report(
+                db,
+                Diagnostic::warning(
+                    span,
+                    eco_format!(
+                        "`{postscript}` ({}) is not embedded: its outlines are CFF, and Word \
+                         and PowerPoint embed only TrueType outlines",
+                        family.name
+                    ),
+                )
+                .with_code(CODE_CFF)
+                .with_hint(eco_format!(
+                    "recipients need `{}` installed, or a TrueType version of it; the export \
+                     report lists it",
+                    family.name
+                )),
+            ),
             Err(error) => diag::report(
                 db,
                 Diagnostic::warning(span, eco_format!("`{postscript}` is not embedded: {error}"))
@@ -435,5 +468,5 @@ fn embedded(db: &dyn Db, fonts: &folio_core::fonts::Fonts, family: &Family) -> V
             ),
         }
     }
-    out
+    (out, incomplete)
 }

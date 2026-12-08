@@ -90,6 +90,10 @@ pub struct Docx {
     pub styles: Vec<ParagraphStyle>,
     /// Its table styles, which its tables name.
     pub table_styles: Vec<TableStyle>,
+    /// Whether Word hyphenates its text (`w:autoHyphenation`), the
+    /// paragraphs Folio does not hyphenate saying so
+    /// ([`ParagraphFormat::hyphenate`]).
+    pub hyphenate: bool,
     /// The body.
     pub body: Vec<Block>,
     /// Its lists, which its paragraphs and styles name (SPEC §11.2).
@@ -151,6 +155,7 @@ impl Default for Docx {
             defaults: Defaults::default(),
             styles: Vec::new(),
             table_styles: Vec::new(),
+            hyphenate: false,
             body: Vec::new(),
             numbering: Numbering::default(),
             metadata: Metadata::default(),
@@ -216,9 +221,14 @@ impl Docx {
             pkg.relate_package(rel_type::CORE_PROPERTIES, core);
         }
         let mut used: Vec<String> = Vec::new();
+        // The styles of paragraphs that name a list themselves.
+        let mut listed: Vec<String> = Vec::new();
         for paragraph in self.paragraphs() {
             if !used.contains(&paragraph.style) {
                 used.push(paragraph.style.clone());
+            }
+            if paragraph.format.numbering.is_some() && !listed.contains(&paragraph.style) {
+                listed.push(paragraph.style.clone());
             }
         }
         let on_template = template
@@ -234,7 +244,7 @@ impl Docx {
                     Some((_, placed)) => (placed.styles(), placed.table_styles()),
                     None => (&self.styles[..], &self.table_styles[..]),
                 };
-                styles::write(&self.defaults, &self.language, own, &used, tables)
+                styles::write(&self.defaults, &self.language, own, &used, &listed, tables)
             }
         };
         let styles = pkg.add_part("/word/styles.xml", content_type::DOCX_STYLES, styles_xml)?;
@@ -244,6 +254,7 @@ impl Docx {
             content_type::DOCX_SETTINGS,
             settings(
                 self.mirrored,
+                self.hyphenate,
                 self.even_and_odd,
                 fields::need_update(&self.body)
                     || self
@@ -252,6 +263,13 @@ impl Docx {
                         .any(|f| fields::need_update(&f.blocks)),
                 &self.fonts,
                 (!self.footnotes.is_empty()).then_some(&self.footnote_numbering),
+                match template {
+                    Some((_, placed)) => placed.table_styles(),
+                    None => &self.table_styles[..],
+                }
+                .iter()
+                .find(|s| s.default)
+                .map(|s| s.id.as_str()),
             ),
         )?;
         pkg.relate(document, rel_type::SETTINGS, settings);
@@ -440,15 +458,21 @@ impl Docx {
 
 /// `settings.xml`: mirrored margins, even headers and how footnotes are
 /// numbered where the document has them, `w:updateFields` where it has
-/// fields of references or contents ([`fields::need_update`]), and Word
-/// 2013 and later compatibility, as the fixtures of `tests/office` write
-/// it.
+/// fields of references or contents ([`fields::need_update`]), Word's
+/// automatic hyphenation where the text hyphenates, the
+/// document's default table style, which Word's Insert Table gives a new
+/// table (`w:defaultTableStyle`), and Word 2013 and later compatibility,
+/// as the fixtures of `tests/office` write it, with justified lines that
+/// end in a line break left unspread (`w:doNotExpandShiftReturn`), as
+/// Folio's layout sets them (SPEC §11.2).
 fn settings(
     mirrored: bool,
+    hyphenate: bool,
     even_and_odd: bool,
     update_fields: bool,
     fonts: &[crate::fonts::OfficeFont],
     footnotes: Option<&NoteNumbering>,
+    default_table: Option<&str>,
 ) -> Vec<u8> {
     let mut w = XmlWriter::new();
     w.start("w:settings", &[("xmlns:w", ns::WORDML)]);
@@ -457,6 +481,14 @@ fn settings(
         w.empty("w:mirrorMargins", &[]);
     }
     w.empty("w:defaultTabStop", &[("w:val", "720")]);
+    if hyphenate {
+        w.empty("w:autoHyphenation", &[]);
+    }
+    // The schema puts it between `w:defaultTabStop` and
+    // `w:evenAndOddHeaders`.
+    if let Some(id) = default_table {
+        w.empty("w:defaultTableStyle", &[("w:val", id)]);
+    }
     if even_and_odd {
         w.empty("w:evenAndOddHeaders", &[]);
     }
@@ -470,6 +502,10 @@ fn settings(
         numbering.write_settings(&mut w);
     }
     w.start("w:compat", &[]);
+    // A justified line that ends in a line break is not spread across
+    // the line, as in Folio's layout (§7.2); the schema puts the flag
+    // before every `w:compatSetting`.
+    w.empty("w:doNotExpandShiftReturn", &[]);
     w.empty(
         "w:compatSetting",
         &[
