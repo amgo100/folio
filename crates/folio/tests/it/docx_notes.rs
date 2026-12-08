@@ -220,15 +220,20 @@ fn margin_notes_are_text_boxes_beside_their_lines() {
     assert!(messages.is_empty(), "{messages:?}");
     assert!(!has(&parts, "word/footnotes.xml"));
     let document = part(&parts, "word/document.xml");
-    // An anchored text box at the anchor, level with its line, beside the
-    // body in the margin column: 6mm right of the body's 135mm.
+    // An anchored text box at the anchor, beside the body in the margin
+    // column: 6mm right of the body's 135mm.
     let anchor = document.find("<wp:anchor").expect(document);
     assert!(document.find("Beside the text.").unwrap() < anchor);
     assert!(anchor < document.find("More text.").unwrap());
+    // Down the page, as far below its paragraph's top as layout sets it.
     assert!(
         document.contains(
-            r#"<wp:positionH relativeFrom="margin"><wp:posOffset>5076000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="line"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="1440000""#
+            r#"<wp:positionH relativeFrom="margin"><wp:posOffset>5076000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>"#
         ),
+        "{document}"
+    );
+    assert!(
+        document.contains(r#"<wp:extent cx="1440000""#),
         "{document}"
     );
     assert!(document.contains(r#"name="sidenote""#), "{document}");
@@ -474,13 +479,17 @@ struct NoteBox {
 /// The text boxes of margin notes in a document's body.
 fn note_boxes(document: &str) -> Vec<NoteBox> {
     let mut out = Vec::new();
-    for (index, paragraph) in document.split("<w:p>").enumerate() {
-        let mut rest = paragraph;
-        while let Some(at) = rest.find("<wp:anchor ") {
-            let anchor = &rest[at..];
-            let end = anchor.find("</wp:anchor>").unwrap();
-            let anchor = &anchor[..end];
-            rest = &rest[at + end..];
+    // The body's paragraphs before each anchor, those in earlier anchors'
+    // text boxes left out.
+    let mut paragraphs = 0;
+    let mut rest = document;
+    while let Some(at) = rest.find("<wp:anchor ") {
+        paragraphs += rest[..at].matches("<w:p>").count() + rest[..at].matches("<w:p ").count();
+        let anchor = &rest[at..];
+        let end = anchor.find("</wp:anchor>").unwrap();
+        let anchor = &anchor[..end];
+        rest = &rest[at + end..];
+        {
             let name = attr(&anchor[anchor.find("<wp:docPr ").unwrap()..], "name").unwrap();
             if !matches!(name, "sidenote" | "marginfigure" | "footnote") {
                 continue;
@@ -488,6 +497,7 @@ fn note_boxes(document: &str) -> Vec<NoteBox> {
             let position = |tag: &str| {
                 let at = anchor.find(tag).unwrap();
                 let xml = &anchor[at..];
+                let xml = &xml[..xml.find("</wp:position").unwrap()];
                 let relative = attr(xml, "relativeFrom").unwrap().to_owned();
                 let value = inner(xml, "wp:posOffset")
                     .or_else(|| inner(xml, "wp:align"))
@@ -499,7 +509,7 @@ fn note_boxes(document: &str) -> Vec<NoteBox> {
             let (relative, offset) = position("<wp:positionV ");
             out.push(NoteBox {
                 name: name.to_owned(),
-                paragraph: index,
+                paragraph: paragraphs,
                 horizontal: position("<wp:positionH "),
                 vertical: (relative, offset.parse().unwrap()),
                 width: attr(extent, "cx").unwrap().parse().unwrap(),
@@ -557,6 +567,13 @@ fn across(
     let start = match value.as_str() {
         "left" => from,
         "right" => to - note.width,
+        // Inside and outside of a page as Word sets it.
+        "outside" | "inside" if relative == "page" => {
+            match (value == "outside") == (mirrored && left_hand) {
+                true => from,
+                false => to - note.width,
+            }
+        }
         "center" => from + (to - from - note.width) / 2,
         offset => from + offset.parse::<i64>().unwrap(),
     };
@@ -576,7 +593,11 @@ fn check_notes_stay_in_the_margin(project: &str, variant: &str, column: f64, ble
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
     let mut read = |name: &str| {
         let mut out = String::new();
-        archive.by_name(name).unwrap().read_to_string(&mut out).unwrap();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut out)
+            .unwrap();
         out
     };
     let document = read("word/document.xml");
@@ -584,6 +605,9 @@ fn check_notes_stay_in_the_margin(project: &str, variant: &str, column: f64, ble
     let geometry = page_geometry(&document);
     let boxes = note_boxes(&document);
     assert!(boxes.len() >= 4, "{boxes:?}");
+    for name in ["sidenote", "marginfigure"] {
+        assert!(boxes.iter().any(|b| b.name == name), "{project}: no {name}");
+    }
     let mm = |mm: f64| (mm * 36_000.0).round() as i64;
     for note in &boxes {
         assert!(note.overlap, "Word may move {note:?}");
@@ -592,8 +616,11 @@ fn check_notes_stay_in_the_margin(project: &str, variant: &str, column: f64, ble
             let ((start, end), (body_start, body_end)) =
                 across(note, geometry, mirrored, left_hand);
             if bleeds {
-                // Into the body by its bleed at most, on the side layout
-                // sets it on.
+                // Into the body by its bleed at most, and on the page.
+                assert!(
+                    start >= 0 && end <= geometry.0,
+                    "{project}: {note:?} leaves the page"
+                );
                 assert!(
                     end.min(body_end) - start.max(body_start) <= mm(bleed) + 1,
                     "{project}: {note:?} on a {} page",

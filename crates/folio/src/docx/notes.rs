@@ -429,9 +429,12 @@ pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
         let vertical = place
             .zip(paragraphs.get(&note.anchor))
             .filter(|((place, _, _), paragraph)| place.page == paragraph.page)
-            .map_or(Position::Offset(Relative::Line, 0), |((place, _, _), paragraph)| {
-                Position::Offset(Relative::Paragraph, emu(place.at.y - paragraph.at.y))
-            });
+            .map_or(
+                Position::Offset(Relative::Line, 0),
+                |((place, _, _), paragraph)| {
+                    Position::Offset(Relative::Paragraph, emu(place.at.y - paragraph.at.y))
+                },
+            );
         fill(made, note.provenance, |anchored| {
             if kept {
                 return false;
@@ -471,15 +474,22 @@ fn holds_table_drafts(made: &[(Option<usize>, Vec<Block>)], range: &Range<usize>
 /// Folio's, so a note is centred in the outside (or inside) margin of the
 /// page Word sets it on, and never stands in the body on either side
 /// (#1064); one that layout lets bleed into the body (`bleed`) is wider
-/// than its column, and stands where layout sets it on its page. Else it
+/// than its column, and stands flush with the page's outside (or inside)
+/// edge, so that it enters the body by no more than its bleed. Else it
 /// stands where layout sets it, from the body's left edge, or beside the
 /// body on its column's side.
 fn horizontal(body: Abs, mirrored: bool, column: Column, place: Option<(&Place, Abs)>) -> Position {
     let bleeds = place.is_some_and(|(place, _)| place.size.width > column.width + Abs::pt(0.5));
     match (mirrored, place) {
-        (true, Some((place, left))) if bleeds => {
-            Position::Offset(Relative::Page, emu(left + place.at.x))
-        }
+        // Flush with the page's outside (or inside) edge: into the body
+        // by no more than layout lets it bleed, on either side.
+        (true, Some(_)) if bleeds => Position::Align(
+            Relative::Page,
+            match column.outer {
+                true => PosAlign::Outside,
+                false => PosAlign::Inside,
+            },
+        ),
         (true, _) => Position::Align(
             match column.outer {
                 true => Relative::OutsideMargin,
@@ -510,10 +520,7 @@ type NotePlace = (Place, Column, Abs);
 /// The places layout gives margin notes, with the margin column of each
 /// one's page and where its page's body starts from the page's left edge,
 /// and the places of the paragraphs that anchor them.
-fn places(
-    cx: &Cx<'_>,
-    boxes: &[Note],
-) -> (HashMap<Location, NotePlace>, HashMap<Location, Place>) {
+fn places(cx: &Cx<'_>, boxes: &[Note]) -> (HashMap<Location, NotePlace>, HashMap<Location, Place>) {
     let mut wanted: HashSet<Location> = boxes.iter().map(|n| n.location).collect();
     wanted.extend(boxes.iter().map(|n| n.anchor));
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
@@ -532,7 +539,10 @@ fn places(
             let place = *found.get(&n.location)?;
             let master = &pages.pages.get(place.page)?.master;
             master.margin_column.as_ref()?;
-            Some((n.location, (place, Column::of(master), master.body.origin.x)))
+            Some((
+                n.location,
+                (place, Column::of(master), master.body.origin.x),
+            ))
         })
         .collect();
     (notes, paragraphs)
