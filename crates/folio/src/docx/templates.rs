@@ -377,28 +377,29 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
             let folio_component::Paint::Solid(color) = paint;
             Rgb(color.r, color.g, color.b)
         });
-        // Word shades a paragraph only as far as its borders: above and
-        // below its text, only as far as a border's space. A filled box's
-        // padding above and below is a hairline in the fill's colour, as
-        // far from the text, so that the fill reaches it, as Folio draws
-        // the box, not a strip as tall as the text (#1074).
+        // Word shades a paragraph only as far as its borders, so a filled
+        // box's padding on a side without a border is a hairline in the
+        // fill's colour, as far from the text less its own width, that
+        // the fill reaches, as Folio draws the box: not a strip as tall as
+        // the text (#1074).
         let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
             side(stroke, padding).or_else(|| {
                 let color = fill?;
-                (padding > Abs::zero()).then(|| FrameSide {
+                let space = (padding.to_pt() - f64::from(HAIRLINE) / 8.0).round();
+                (space >= 1.0).then(|| FrameSide {
                     border: Border {
                         width: HAIRLINE,
                         color,
                     },
-                    space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
+                    space: space.min(31.0) as u32,
                 })
             })
         };
         let borders = ParagraphBorders {
             top: padded(&boxed.border.top, boxed.padding.top),
-            left: side(&boxed.border.left, boxed.padding.left),
+            left: padded(&boxed.border.left, boxed.padding.left),
             bottom: padded(&boxed.border.bottom, boxed.padding.bottom),
-            right: side(&boxed.border.right, boxed.padding.right),
+            right: padded(&boxed.border.right, boxed.padding.right),
         };
         if borders == ParagraphBorders::default() && fill.is_none() {
             continue;

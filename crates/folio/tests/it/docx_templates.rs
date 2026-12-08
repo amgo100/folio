@@ -234,7 +234,7 @@ fn each_template_exports_by_its_class() {
     // Its padding above and below a hairline of its fill, which the
     // shading reaches: a box as tall as Folio's, not a strip (#1074).
     assert!(
-        framed.contains(r#"<w:top w:val="single" w:sz="2" w:space="9" w:color="E8EEF7"/>"#),
+        framed.contains(r#"<w:top w:val="single" w:sz="2" w:space="8" w:color="E8EEF7"/>"#),
         "{framed}"
     );
     assert!(framed.contains(r#"w:fill="E8EEF7""#), "{framed}");
@@ -596,11 +596,11 @@ fn a_framed_box_frames_its_paragraphs() {
     assert!(framed.contains(r#"w:fill="F2F2F2""#), "{framed}");
 }
 
-/// A filled box with padding above and below but no border there, as the
-/// templates corpus's untitled example: the padding a hairline in the
-/// fill's colour as far from the text, so that Word's shading reaches it
-/// and the box is as tall as Folio draws it, not a strip (#1074). A side
-/// without padding, or a box without a fill, gets no such line.
+/// A filled box with padding but no border on some sides, as the
+/// templates corpus's untitled example: the padding there a hairline in
+/// the fill's colour as far from the text, less its width, so that Word's
+/// shading reaches it and the box is as tall as Folio draws it, not a
+/// strip (#1074). A box without a fill gets no such line.
 #[test]
 fn a_filled_box_keeps_its_padding_above_and_below() {
     let (_, styles, _) = compile(&world(
@@ -614,11 +614,11 @@ fn a_filled_box_keeps_its_padding_above_and_below() {
          #reply[A stone is dropped from rest.]\n\n#aside[Unfilled.]\n",
     ));
     let framed = style_of(&styles, "Reply");
-    // 3 mm is 9 pt (8.5 rounded).
-    for side in ["top", "bottom"] {
+    // 3 mm is 8.5 pt: 8 pt and the hairline's quarter; 4 mm 11 pt.
+    for (side, space) in [("top", 8), ("bottom", 8), ("right", 11)] {
         assert!(
             framed.contains(&format!(
-                r#"<w:{side} w:val="single" w:sz="2" w:space="9" w:color="E8EEF7"/>"#
+                r#"<w:{side} w:val="single" w:sz="2" w:space="{space}" w:color="E8EEF7"/>"#
             )),
             "{framed}"
         );
@@ -627,7 +627,6 @@ fn a_filled_box_keeps_its_padding_above_and_below() {
         framed.contains(r#"<w:left w:val="single" w:sz="12" w:space="11" w:color="1F5FA8"/>"#),
         "{framed}"
     );
-    assert!(framed.contains(r#"<w:right w:val="nil"/>"#), "{framed}");
     assert!(framed.contains(r#"w:fill="E8EEF7""#), "{framed}");
     let unfilled = style_of(&styles, "Aside");
     assert!(unfilled.contains(r#"<w:top w:val="nil"/>"#), "{unfilled}");
