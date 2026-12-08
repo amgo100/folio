@@ -6530,6 +6530,9 @@
     <w:basedOn w:val="Question"/>
     <w:next w:val="Part"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+    </w:pPr>
   </w:style>
   <w:style w:styleId="Part2" w:type="paragraph">
     <w:name w:val="Part 2"/>
@@ -6546,6 +6549,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext w:val="0"/>
       <w:pBdr>
         <w:top w:color="000000" w:space="4" w:sz="4" w:val="single"/>
         <w:left w:color="000000" w:space="7" w:sz="4" w:val="single"/>

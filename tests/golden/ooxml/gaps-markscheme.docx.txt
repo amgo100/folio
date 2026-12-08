@@ -956,6 +956,7 @@
     <w:next w:val="Part"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
       <w:numPr>
         <w:ilvl w:val="1"/>
         <w:numId w:val="2"/>
