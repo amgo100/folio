@@ -2,7 +2,7 @@
 
 This directory holds two things:
 
-- the Office check of Folio's own DOCX and PPTX output (SPEC §14.2, decision D-88-1): `check.py`, the Open XML SDK validator in `validator/`, the Windows probes `probe-outputs.ps1` and `probe-restyle.ps1`, and `m5-checklist.md`, the Windows session that closes M5 (next section);
+- the Office check of Folio's own DOCX and PPTX output (SPEC §14.2, decision D-88-1): `check.py`, the Open XML SDK validator in `validator/`, the Windows probes `probe-outputs.ps1` and `probe-restyle.ps1`, and `m5-checklist.md`, the Windows session that closes M5, with its results in `m5-results.md` (next section);
 - hand-written DOCX and PPTX files that test the Office assumptions of SPEC §16.2 (issue #37), the scripts that measure what Word and PowerPoint make of them, and the results. The results drove the revisions of §7.3, §10.3, §10.4, §11.2 and §13.2.
 
 ## The Office check
@@ -38,7 +38,7 @@ The packages can be written on any machine and copied over (`python tests/office
 
 ### Results: M5 (#116), December 2026
 
-Word and PowerPoint (Microsoft 365) on Windows 11, through `probe-outputs.ps1` on branch `claude/116-docx-acceptance` at 6676f0a, and the checks by eye of `m5-checklist.md`, whose "Results" section gives each item's outcome.
+Word and PowerPoint (Microsoft 365) on Windows 11, through `probe-outputs.ps1` on branch `claude/116-docx-acceptance` at 6676f0a, and the checks by eye of `m5-checklist.md`. The checklist's "Results" section summarises them, and `m5-results.md` gives the ticked list item by item.
 
 - **Packages:** all 33 open without a repair and read the same after a save and reopen.
 - **Restyle check:** passes for every main paragraph and character style of all 26 documents. This is M5's exit criterion (SPEC §15): changing a main style restyles all its instances and nothing else.

@@ -61,11 +61,12 @@ Two sessions on Windows 11 with Microsoft 365. The second ran on `claude/116-doc
   - #1067: no slide-number placeholder;
   - #1068: formulas in PowerPoint table cells as plain text;
   - #1069: CFF faces ignored when embedded.
+- **Newly seen, outside the items:** #1071 (numbered displays inline-size in Word), #1072 (a part's text separated from its answer lines at a page break), #1073 (PowerPoint footnote marks not raised), #1074 (an untitled example collapsing to a strip); hyphenation and lines mixing formulas and text are in #1063.
 - **Not covered by the corpus (#1070):** paper-table's repeated header row, framed answer lines, a running header in DOCX, a template's own contents styles, and a formula in coloured caption text.
 - **Not done:** Ctrl+click, and editing an equation by hand.
 - **Not run:** Part C (Keynote).
 
-The notes after the items below give each one's result where it was not a pass. By the session's summary, the items without a note passed; the ticked copy of this list from the session replaces this record when it comes in.
+`m5-results.md` is the ticked copy of Part B from that session, item by item, with how each was checked. The notes after the items below summarise it where an item did not pass.
 
 ## B. By eye
 
