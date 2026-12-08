@@ -1,0 +1,438 @@
+//! Formulas in DOCX builds (SPEC §8.3, §11.2): Office Math that Word's
+//! equation editor edits, inline in the line and displays as paragraphs
+//! of their own in their block's style, numbered ones with their number
+//! flush right; a formula that is one quantity alone is its text
+//! (D-969-1).
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.notes]\ntargets = [\"docx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}"),
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// The document part and its other parts' names, and the build's
+/// diagnostics.
+fn compile(world: &World) -> (String, Vec<String>, Vec<String>) {
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut document = String::new();
+    let mut names = Vec::new();
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).unwrap();
+        let name = file.name().unwrap().into_owned();
+        if name == "word/document.xml" {
+            file.read_to_string(&mut document).unwrap();
+        }
+        names.push(name);
+    }
+    (document, names, messages)
+}
+
+/// The paragraphs of a document, in order.
+fn paragraphs(document: &str) -> Vec<&str> {
+    document
+        .split("<w:p>")
+        .skip(1)
+        .map(|p| &p[..p.find("</w:p>").unwrap()])
+        .collect()
+}
+
+#[test]
+fn inline_formulas_are_equations_and_quantities_text() {
+    let world = world(
+        "",
+        "Its speed is #qty(12, \"m s^-1\"), and $v = u + a t$ holds.\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // A quantity alone is its text, its power raised, with narrow
+    // no-break spaces where the pinned font has them (D-969-1).
+    assert!(
+        document.contains(">12\u{202f}m\u{202f}s</w:t>"),
+        "{document}"
+    );
+    assert!(
+        document.contains(
+            r#"<w:vertAlign w:val="superscript"/></w:rPr><w:t xml:space="preserve">−1</w:t>"#
+        ),
+        "{document}"
+    );
+    // The formula is an equation in the line, between the text's runs,
+    // its runs in Cambria Math.
+    let paragraph = paragraphs(&document)[0];
+    let math = paragraph.find("<m:oMath ").expect(paragraph);
+    assert!(paragraph[..math].contains(", and </w:t>"), "{paragraph}");
+    assert!(paragraph[math..].contains(" holds.</w:t>"), "{paragraph}");
+    assert!(
+        paragraph.contains(
+            r#"<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">"#
+        ),
+        "{paragraph}"
+    );
+    assert!(
+        paragraph.contains(
+            r#"<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:eastAsia="Cambria Math" w:cs="Cambria Math"/></w:rPr><m:t xml:space="preserve">v</m:t></m:r>"#
+        ),
+        "{paragraph}"
+    );
+    assert!(!paragraph.contains("<w:i/>"), "{paragraph}");
+}
+
+#[test]
+fn inline_formulas_take_the_format_of_their_text() {
+    // A formula in coloured, larger, bold text has that colour, size and
+    // weight on its runs, beside the math font, as the text's runs have
+    // (#1020); its letters stay as OMML sets them, not italic by the text.
+    let world = world(
+        "$warn: #c00000;\n",
+        "Plain $x$, then #styled(color: tok.warn, font-size: 14pt, font-weight: 700, \
+         font-style: \"italic\")[so $v = u + a t$ holds].\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraph = paragraphs(&document)[0];
+    let runs: Vec<&str> = paragraph
+        .split("<m:r>")
+        .skip(1)
+        .map(|r| &r[..r.find("</m:r>").unwrap()])
+        .collect();
+    let text = |run: &str| run[run.find("<m:t").unwrap()..].to_owned();
+    let plain = runs
+        .iter()
+        .find(|r| text(r).contains(">x<"))
+        .expect(paragraph);
+    assert!(!plain.contains("<w:color"), "{plain}");
+    assert!(!plain.contains("<w:sz "), "{plain}");
+    let styled = runs
+        .iter()
+        .find(|r| text(r).contains(">v<"))
+        .expect(paragraph);
+    assert!(
+        styled.contains(
+            r#"<w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math" w:eastAsia="Cambria Math" w:cs="Cambria Math"/><w:b/><w:bCs/><w:color w:val="C00000"/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>"#
+        ),
+        "{styled}"
+    );
+    assert!(!styled.contains("<w:i/>"), "{styled}");
+    // Every run of the formula has it.
+    let formula = &paragraph[paragraph.rfind("<m:oMath ").unwrap()..];
+    let formula = &formula[..formula.find("</m:oMath>").unwrap()];
+    assert_eq!(
+        formula.matches("<m:r>").count(),
+        formula.matches(r#"<w:color w:val="C00000"/>"#).count(),
+        "{formula}"
+    );
+}
+
+#[test]
+fn displays_are_paragraphs_of_their_block_style() {
+    let world = world(
+        "math { export-name: \"Equation\"; }\n",
+        "Before.\n\n$ s = (u + v) / 2 t $\n\nAfter.\n",
+    );
+    let (document, names, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraphs = paragraphs(&document);
+    assert_eq!(paragraphs.len(), 3, "{document}");
+    let display = paragraphs[1];
+    assert!(
+        display.starts_with(r#"<w:pPr><w:pStyle w:val="Equation"/></w:pPr><m:oMathPara "#),
+        "{display}"
+    );
+    assert!(
+        display.contains(r#"<m:oMathParaPr><m:jc m:val="centerGroup"/></m:oMathParaPr><m:oMath>"#),
+        "{display}"
+    );
+    assert!(display.contains("<m:f><m:num>"), "{display}");
+    // No picture of it.
+    assert!(
+        !names.iter().any(|n| n.starts_with("word/media/")),
+        "{names:?}"
+    );
+    assert!(!document.contains("<w:drawing>"), "{document}");
+}
+
+#[test]
+fn numbered_displays_set_their_number_flush_right() {
+    let world = world(
+        "math { numbering: \"(1)\"; }\n",
+        "$ v = u + a t $\n\n\
+         $ s &= u t + 1/2 a t^2 <eq:s> \\\n  v^2 &= u^2 + 2 a s <eq:suvat> $\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The bookmarks of the lines' labels, around their numbers (#108),
+    // are another test's.
+    let document = without_bookmarks(&document);
+    let paragraphs = paragraphs(&document);
+    // The whole display numbered: centred by one tab, its number after
+    // another, at the end of the line.
+    let tab = |alignment: &str| {
+        format!(
+            r#"<w:r><w:ptab w:relativeTo="margin" w:alignment="{alignment}" w:leader="none"/></w:r>"#
+        )
+    };
+    let first = paragraphs[0];
+    assert!(first.starts_with(&tab("center")), "{first}");
+    assert!(first.contains("</m:oMath>"), "{first}");
+    assert!(!first.contains("oMathPara"), "{first}");
+    // The number a `SEQ` field between its pattern's text (SPEC §11.2).
+    let number = |value: &str| {
+        format!(
+            "<w:r><w:t xml:space=\"preserve\">(</w:t></w:r><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
+             <w:r><w:instrText xml:space=\"preserve\"> SEQ Equation \\* ARABIC </w:instrText></w:r>\
+             <w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:t xml:space=\"preserve\">{value}</w:t></w:r>\
+             <w:r><w:fldChar w:fldCharType=\"end\"/></w:r><w:r><w:t xml:space=\"preserve\">)</w:t></w:r>"
+        )
+    };
+    assert!(
+        first.ends_with(&format!("{}{}", tab("right"), number("1"))),
+        "{first}"
+    );
+    // Lines that align, each numbered on its own, are one equation array
+    // with their numbers after `#` (#1025).
+    assert_eq!(paragraphs.len(), 2, "{document}");
+    let second = paragraphs[1];
+    assert!(second.contains("<m:maxDist m:val=\"1\"/>"), "{second}");
+    assert_eq!(second.matches(">#</m:t>").count(), 2, "{second}");
+    assert!(second.contains(">(2)</m:t>"), "{second}");
+    assert!(second.contains(">(3)</m:t>"), "{second}");
+    // A display shows the limits of a sum below and above it.
+    let world = world_display("$ sum_(i=1)^n i $");
+    let (document, _, _) = compile(&world);
+    assert!(
+        document.contains(r#"<m:limLoc m:val="undOvr"/>"#),
+        "{document}"
+    );
+}
+
+fn world_display(text: &str) -> World {
+    world("", &format!("{text}\n"))
+}
+
+#[test]
+fn aligned_lines_are_an_equation_array() {
+    let world = world_display("$ s &= u t \\\n  v &= u + a t $");
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(document.contains("<m:oMath><m:eqArr><m:e>"), "{document}");
+    assert_eq!(document.matches("&amp;=").count(), 2, "{document}");
+}
+
+#[test]
+fn vectors_take_the_stylesheet_style() {
+    let (document, _, _) = compile(&world_display("$ vec(F) = m vec(a) $"));
+    assert!(
+        document.contains(r#"<m:rPr><m:sty m:val="b"/></m:rPr>"#),
+        "{document}"
+    );
+    let (document, _, _) = compile(&world(
+        "math.vector { math-style: arrow; }\n",
+        "$ vec(F) = m vec(a) $\n",
+    ));
+    assert!(
+        document.contains("<m:acc><m:accPr><m:chr m:val=\"\u{20D7}\"/>"),
+        "{document}"
+    );
+}
+
+#[test]
+fn numbers_take_the_language_decimal_marker() {
+    let world = world(
+        "doc { lang: \"pl\"; }\n",
+        "$ g = 9.81 + qty(1.5, \"m\") $\n",
+    );
+    let (document, _, _) = compile(&world);
+    assert!(document.contains("9,81"), "{document}");
+    assert!(document.contains("1,5"), "{document}");
+}
+
+#[test]
+fn lines_numbered_on_their_own_leave_the_others_centred() {
+    let world = world(
+        "math { numbering: \"(1)\"; }\n",
+        "$ a = b \\\n  c = d <eq:c> \\\n  e = f $\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraphs = paragraphs(&document);
+    assert_eq!(paragraphs.len(), 3, "{document}");
+    assert!(
+        paragraphs[0].starts_with("<m:oMathPara "),
+        "{}",
+        paragraphs[0]
+    );
+    assert!(
+        paragraphs[1].contains("> SEQ Equation "),
+        "{}",
+        paragraphs[1]
+    );
+    assert!(
+        paragraphs[2].starts_with("<m:oMathPara "),
+        "{}",
+        paragraphs[2]
+    );
+}
+
+/// The document without its bookmarks' starts and ends.
+fn without_bookmarks(document: &str) -> String {
+    let mut out = String::new();
+    let mut rest = document;
+    while let Some(at) = rest.find("<w:bookmark") {
+        out.push_str(&rest[..at]);
+        let end = rest[at..].find("/>").expect("a bookmark mark is empty");
+        rest = &rest[at + end + 2..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[test]
+fn aligned_lines_numbered_on_their_own_stay_aligned() {
+    // A three-line display that aligns, only its middle line numbered:
+    // one paragraph of one equation array, which keeps the alignment
+    // points of every line, the number in the middle line's row after
+    // `#`, which Word sets flush right (#1025).
+    let world = world(
+        "math { numbering: \"(1)\"; }\n",
+        "$ v = u + a t $\n\n\
+         $ s &= u t + 1/2 a t^2 \\\n  v &= u + a t <eq:v> \\\n  v^2 &= u^2 + 2 a s $\n\n\
+         $ F = m a $\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraphs = paragraphs(&document);
+    assert_eq!(paragraphs.len(), 3, "{document}");
+    let display = paragraphs[1];
+    assert!(display.starts_with("<m:oMathPara "), "{display}");
+    assert_eq!(display.matches("<m:oMathPara ").count(), 1, "{display}");
+    assert_eq!(display.matches("<m:oMath>").count(), 1, "{display}");
+    let rows = display
+        .split("<m:eqArr>")
+        .nth(1)
+        .and_then(|a| a.split("</m:eqArr>").next())
+        .unwrap_or_else(|| panic!("an equation array: {display}"));
+    assert!(
+        rows.starts_with("<m:eqArrPr><m:maxDist m:val=\"1\"/></m:eqArrPr>"),
+        "{rows}"
+    );
+    // Every line's alignment point in the one array.
+    assert_eq!(rows.matches("&amp;=").count(), 3, "{rows}");
+    // The number at the end of the middle line's row, after a `#`, each a
+    // run of its own; the other rows without one.
+    assert_eq!(rows.matches(">#</m:t>").count(), 1, "{rows}");
+    let middle = &rows[rows.match_indices("&amp;=").nth(1).unwrap().0
+        ..rows.match_indices("&amp;=").nth(2).unwrap().0];
+    // The line's bookmark stands between them (#1040).
+    let number = middle
+        .split("<m:t xml:space=\"preserve\">#</m:t></m:r>")
+        .nth(1)
+        .unwrap_or_else(|| panic!("a `#`: {middle}"));
+    assert!(number.starts_with("<w:bookmarkStart "), "{number}");
+    assert!(
+        number.contains(
+            "<m:r><m:rPr><m:nor/></m:rPr><w:rPr><w:rFonts w:ascii=\"Cambria Math\" \
+             w:hAnsi=\"Cambria Math\" w:eastAsia=\"Cambria Math\" w:cs=\"Cambria Math\"/>\
+             </w:rPr><m:t xml:space=\"preserve\">(2)</m:t></m:r><w:bookmarkEnd "
+        ),
+        "{number}"
+    );
+    // And end its row.
+    assert!(number.contains("\"/></m:e><m:e>"), "{number}");
+    assert!(!display.contains("w:ptab"), "{display}");
+    // Its number is text, so the next display's `SEQ` field restarts at
+    // its own value.
+    assert!(
+        paragraphs[2].contains("> SEQ Equation \\* ARABIC \\r 3 </w:instrText>"),
+        "{}",
+        paragraphs[2]
+    );
+}
+
+#[test]
+fn a_reference_to_a_line_of_a_numbered_array_links_to_its_number() {
+    // An aligned display numbered line by line is one equation array; a
+    // labelled line's bookmark stands around its number in its row, and
+    // a reference to the line links to it (#1040).
+    let world = world(
+        "math { numbering: \"(1)\"; }\n",
+        "$ s &= u t + 1/2 a t^2 \\\n  v &= u + a t <eq:v> \\\n  v^2 &= u^2 + 2 a s $\n\n\
+         See @eq:v.\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraphs = paragraphs(&document);
+    let display = paragraphs[0];
+    let start = display
+        .find(r#"<w:bookmarkStart w:id=""#)
+        .unwrap_or_else(|| panic!("a bookmark: {display}"));
+    let id = &display[start..]
+        .split('"')
+        .nth(1)
+        .unwrap_or_else(|| panic!("an id: {display}"));
+    let bookmark = format!(r#"<w:bookmarkStart w:id="{id}" w:name="eq_v"/>"#);
+    assert!(
+        display.contains(&format!(
+            ">#</m:t></m:r>{bookmark}<m:r><m:rPr><m:nor/></m:rPr>"
+        )),
+        "{display}"
+    );
+    let end = format!(r#"<w:bookmarkEnd w:id="{id}"/>"#);
+    assert!(
+        display.contains(&format!(">(1)</m:t></m:r>{end}</m:e>")),
+        "{display}"
+    );
+    assert_eq!(display.matches("<w:bookmarkStart ").count(), 1, "{display}");
+    assert!(
+        paragraphs[1].contains(r#"> HYPERLINK \l &quot;eq_v&quot; <"#),
+        "{}",
+        paragraphs[1]
+    );
+}
+
+#[test]
+fn formulas_in_character_styles_take_their_look_directly() {
+    // A formula in an inline element with an export name takes what the
+    // character style gives its text as direct formatting, without naming
+    // the style, whose id a Word template may change (#1020).
+    let world = world(
+        "strong { export-name: \"Key Term\"; color: #c00000; }\n",
+        "A *force $F = m a$ acts*.\n",
+    );
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraph = paragraphs(&document)[0];
+    assert!(
+        paragraph.contains(r#"<w:rStyle w:val="KeyTerm"/>"#),
+        "{paragraph}"
+    );
+    let start = paragraph.find("<m:oMath ").expect(paragraph);
+    let formula = &paragraph[start..paragraph.find("</m:oMath>").unwrap()];
+    assert!(!formula.contains("<w:rStyle"), "{formula}");
+    assert!(formula.contains("<w:b/>"), "{formula}");
+    assert_eq!(
+        formula.matches("<m:r>").count(),
+        formula.matches(r#"<w:color w:val="C00000"/>"#).count(),
+        "{formula}"
+    );
+}

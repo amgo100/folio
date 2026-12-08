@@ -20,9 +20,20 @@
 //! for byte. Then it compares the SHA-256 digests of the outputs with the
 //! ones recorded in `tests/determinism/digests.txt` by the last bless, so
 //! that running the test on another machine or operating system compares
-//! it with the one that recorded them. After a change meant to alter the
-//! output, run `FOLIO_BLESS=1 cargo test -p folio --test determinism` and
-//! commit the new digests. The file has the format of `sha256sum`, so
+//! it with the one that recorded them.
+//!
+//! That is the full test, which `scripts/check.sh --full` runs
+//! (`FOLIO_TEST_FULL=1`), with the two children at the same time. The
+//! per-PR gate runs one child instead: every build of a project in
+//! parallel on one world, once, with the varied threads, time zone,
+//! locale, `SOURCE_DATE_EPOCH`, working directory and hash seeds of the
+//! shared child, and compares its outputs with the recorded digests, which
+//! catches a change to the output nobody meant and most of what varies
+//! between processes. Bless with `FOLIO_TEST_FULL` set too
+//! (`scripts/bless.sh` does), so that both children agree before their
+//! digests are recorded. After a change meant to alter the
+//! output, run `FOLIO_BLESS=1 FOLIO_TEST_FULL=1 cargo test -p folio --test
+//! determinism` and commit the new digests. The file has the format of `sha256sum`, so
 //! outputs written with `FOLIO_DETERMINISM_KEEP=<dir>` can be checked with
 //! `sha256sum -c` from that directory.
 
@@ -31,7 +42,7 @@ use std::env;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 
 use folio::{BuildMode, World};
 use sha2::{Digest, Sha256};
@@ -46,6 +57,14 @@ const FRESH: &str = "fresh";
 /// Every build of a project in parallel on one world, after an edit and
 /// its revert.
 const SHARED: &str = "shared";
+/// Every build of a project in parallel on one world, once: the per-PR
+/// form.
+const PARALLEL: &str = "parallel";
+
+/// Whether the full test runs (`scripts/check.sh --full`).
+fn full() -> bool {
+    env::var_os("FOLIO_TEST_FULL").is_some_and(|v| !v.is_empty() && v != "0")
+}
 
 /// The corpus directory.
 fn corpus() -> PathBuf {
@@ -208,6 +227,14 @@ fn build_corpus(out: &Path, strategy: &str) {
                     write_build(out, &name, &world, &compiled);
                 }
             }
+            PARALLEL => {
+                let world = world(&dir, &sources);
+                for output in folio::compile_versioned_builds(&world, world.versioned_builds()) {
+                    let compiled = output.result.unwrap();
+                    let name = file_name(&project, &output.build);
+                    write_build(out, &name, &world, &compiled);
+                }
+            }
             _ => panic!("unknown strategy {strategy}"),
         }
     }
@@ -226,9 +253,9 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         .collect()
 }
 
-/// Runs this test in a child process that builds the corpus by `strategy`
-/// into `out`, with `vars` set and `removed` unset.
-fn run_child(out: &Path, strategy: &str, vars: &[(&str, &str)], removed: &[&str]) {
+/// Starts this test in a child process that builds the corpus by
+/// `strategy` into `out`, with `vars` set and `removed` unset.
+fn spawn_child(out: &Path, strategy: &str, vars: &[(&str, &str)], removed: &[&str]) -> Child {
     let mut command = Command::new(env::current_exe().unwrap());
     command
         .args(["corpus_is_byte_identical", "--exact", "--test-threads=1"])
@@ -241,7 +268,16 @@ fn run_child(out: &Path, strategy: &str, vars: &[(&str, &str)], removed: &[&str]
     for key in removed {
         command.env_remove(key);
     }
-    let result = command.output().unwrap();
+    command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+/// Waits for a child that [`spawn_child`] started.
+fn wait_child(child: Child, strategy: &str) {
+    let result = child.wait_with_output().unwrap();
     assert!(
         result.status.success(),
         "the {strategy} build failed:\n{}{}",
@@ -290,7 +326,8 @@ fn digests(files: &BTreeMap<String, Vec<u8>>) -> String {
 /// The whole corpus, every variant and target, builds to the same bytes in
 /// processes that differ in strategy, threads, hash seeds, time zone,
 /// locale, `SOURCE_DATE_EPOCH` and working directory, and to the bytes
-/// recorded in `tests/determinism/digests.txt`.
+/// recorded in `tests/determinism/digests.txt`. Per PR, one process builds
+/// it, and its bytes are compared with the recorded ones.
 #[test]
 fn corpus_is_byte_identical() {
     if let Some(out) = env::var_os(OUT) {
@@ -299,53 +336,68 @@ fn corpus_is_byte_identical() {
         return;
     }
 
-    let fresh = tempfile::tempdir().unwrap();
+    // What the shared child varies, which the per-PR child varies too.
+    let varied = [
+        ("RAYON_NUM_THREADS", "7"),
+        ("TZ", "Pacific/Chatham"),
+        ("LC_ALL", "pl_PL.UTF-8"),
+        ("LANG", "pl_PL.UTF-8"),
+        ("SOURCE_DATE_EPOCH", "1767225600"),
+    ];
     let shared = tempfile::tempdir().unwrap();
-    run_child(
-        fresh.path(),
-        FRESH,
-        &[
-            ("RAYON_NUM_THREADS", "1"),
-            ("TZ", "UTC"),
-            ("LC_ALL", "C"),
-            ("LANG", "C"),
-        ],
-        &["SOURCE_DATE_EPOCH"],
-    );
-    run_child(
-        shared.path(),
-        SHARED,
-        &[
-            ("RAYON_NUM_THREADS", "7"),
-            ("TZ", "Pacific/Chatham"),
-            ("LC_ALL", "pl_PL.UTF-8"),
-            ("LANG", "pl_PL.UTF-8"),
-            ("SOURCE_DATE_EPOCH", "1767225600"),
-        ],
-        &[],
-    );
+    let a = if full() {
+        let fresh = tempfile::tempdir().unwrap();
+        // Both children at once: they are separate processes, so running
+        // them side by side changes nothing they write.
+        let first = spawn_child(
+            fresh.path(),
+            FRESH,
+            &[
+                ("RAYON_NUM_THREADS", "1"),
+                ("TZ", "UTC"),
+                ("LC_ALL", "C"),
+                ("LANG", "C"),
+            ],
+            &["SOURCE_DATE_EPOCH"],
+        );
+        let second = spawn_child(shared.path(), SHARED, &varied, &[]);
+        // Each waited for on a thread of its own, so that neither blocks
+        // on a full pipe while the other is read.
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| wait_child(first, FRESH));
+            wait_child(second, SHARED);
+            if let Err(panic) = first.join() {
+                std::panic::resume_unwind(panic);
+            }
+        });
 
-    let a = files(fresh.path());
-    let b = files(shared.path());
+        let a = files(fresh.path());
+        let b = files(shared.path());
+        assert_eq!(
+            a.keys().collect::<Vec<_>>(),
+            b.keys().collect::<Vec<_>>(),
+            "both builds write the same files"
+        );
+        let differ: Vec<String> = a
+            .iter()
+            .filter(|(name, bytes)| b[*name] != **bytes)
+            .map(|(name, bytes)| format!("{name}: {}", first_difference(bytes, &b[name])))
+            .collect();
+        assert!(
+            differ.is_empty(),
+            "outputs differ between the builds:\n{}",
+            differ.join("\n")
+        );
+        a
+    } else {
+        let child = spawn_child(shared.path(), PARALLEL, &varied, &[]);
+        wait_child(child, PARALLEL);
+        files(shared.path())
+    };
     assert!(
         a.keys().any(|name| name.ends_with(".pdf")),
         "the builds wrote outputs: {:?}",
         a.keys()
-    );
-    assert_eq!(
-        a.keys().collect::<Vec<_>>(),
-        b.keys().collect::<Vec<_>>(),
-        "both builds write the same files"
-    );
-    let differ: Vec<String> = a
-        .iter()
-        .filter(|(name, bytes)| b[*name] != **bytes)
-        .map(|(name, bytes)| format!("{name}: {}", first_difference(bytes, &b[name])))
-        .collect();
-    assert!(
-        differ.is_empty(),
-        "outputs differ between the builds:\n{}",
-        differ.join("\n")
     );
 
     if let Some(keep) = env::var_os("FOLIO_DETERMINISM_KEEP") {
@@ -368,7 +420,7 @@ fn corpus_is_byte_identical() {
         recorded == actual,
         "the corpus outputs differ from the digests recorded in {}.\n\
          If the change to the output is intended, run\n  \
-         FOLIO_BLESS=1 cargo test -p folio --test determinism\n\
+         FOLIO_BLESS=1 FOLIO_TEST_FULL=1 cargo test -p folio --test determinism\n\
          and commit the new digests. If it is not, this machine gives other \
          bytes than the one that recorded them, which is a determinism bug.\n\
          recorded:\n{recorded}\nnow:\n{actual}",

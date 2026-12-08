@@ -1,0 +1,19 @@
+#doc(title: [Notes in Word], subject: "Footnotes and margin notes in a Word document")
+
+= Footnotes
+
+A pendulum's period does not depend on its amplitude.#footnote[Galileo noticed it, watching a lamp swing in the cathedral of Pisa.] Huygens built the first pendulum clock on that property.#footnote[In 1656; it kept time to within a minute a day.]
+
+A footnote can mark its note with a sign of its own.#footnote(class: "dagger")[A dagger, which Word shows as a custom mark.]
+
+= Margin notes
+
+A sidenote stands in the margin beside the line of its anchor.#sidenote[Beside its anchor, in the margin column.] A second one follows it.#sidenote[Stacked below the first.]
+
+A margin figure stands in the margin too.#marginfigure[#image("assets/wave.svg", alt: "A sine wave")][A wave, in the margin.]
+
+= Each as the other
+
+A sidenote can be a footnote in Word,#sidenote(class: "foot")[At the foot of the page, with a mark.] and a footnote a note in the margin.#footnote(class: "margin")[In the margin, beside its anchor.] So can a margin figure.#marginfigure(class: "foot")[#image("assets/wave.svg", alt: "Another sine wave")][A wave, in a footnote.]
+
+The numbers of footnotes go on.#footnote[The third footnote Word numbers.]

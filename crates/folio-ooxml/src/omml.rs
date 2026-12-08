@@ -4,7 +4,9 @@
 //! table in [`folio_math`]'s documentation maps each node, so that Word's
 //! and PowerPoint's equation editors can edit it: an inline formula as an
 //! `m:oMath`, a display as an `m:oMathPara` of one `m:oMath` per line, or
-//! one `m:eqArr` where its lines align. The runs' formatting beyond the
+//! one `m:eqArr` where its lines align, with the equation numbers of its
+//! lines after `#` in their rows where it has them ([`write_numbered`]),
+//! as Word writes numbered equations. The runs' formatting beyond the
 //! math (their font and size) is the host's: `w:rPr` in a Word document,
 //! `a:rPr` in a slide, written by the closure the caller passes.
 //!
@@ -106,6 +108,19 @@ pub fn fits(formula: &Formula) -> bool {
     size <= MAX_NODES && formula.depth() <= MAX_DEPTH
 }
 
+/// Whether a formula's lines align: it has several and alignment points
+/// in them, which OMML writes as one `m:eqArr`.
+pub fn aligned(formula: &Formula) -> bool {
+    let lines = formula.lines();
+    lines.len() > 1
+        && lines.iter().any(|line| {
+            line.row
+                .nodes()
+                .iter()
+                .any(|n| matches!(n, Node::AlignPoint(_)))
+        })
+}
+
 /// Writes a formula as OMML, each run's host properties by `props`, and
 /// returns the text of its runs, in order, as a reader sees it, for the
 /// provenance log. A formula that does not [`fit`](fits) writes nothing
@@ -113,6 +128,45 @@ pub fn fits(formula: &Formula) -> bool {
 pub fn write(
     w: &mut XmlWriter,
     math: &Math,
+    props: &dyn Fn(&mut XmlWriter, RunLook),
+) -> Option<String> {
+    write_numbered(w, math, &[], props)
+}
+
+/// A line's equation number in a numbered equation array
+/// ([`write_numbered`]): its text, and the bookmark around it, if any:
+/// its id, unique in the document, and its name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LineNumber {
+    /// The number as Folio shows it (`(2)`).
+    pub text: String,
+    /// The bookmark that a reference to the line names.
+    pub bookmark: Option<(u32, String)>,
+}
+
+impl LineNumber {
+    /// A number without a bookmark.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            bookmark: None,
+        }
+    }
+}
+
+/// Writes a formula as OMML as [`write`](write()) does, and where it is a
+/// whole display in a paragraph of its own with an equation number for
+/// any of its lines in `numbers` (by line), the lines as one `m:eqArr`
+/// that keeps their alignment points, each number in its line's row
+/// after a `#` (`m:maxDist` on), which Word sets flush right at the
+/// margin (#1025). The number is normal text (`m:nor`), not a `SEQ`
+/// field: Office Math holds no complex field; a bookmark the number has
+/// stands around it in the row. `numbers` is read only for
+/// a whole formula (no `line`) in a paragraph of its own.
+pub fn write_numbered(
+    w: &mut XmlWriter,
+    math: &Math,
+    numbers: &[Option<LineNumber>],
     props: &dyn Fn(&mut XmlWriter, RunLook),
 ) -> Option<String> {
     if !fits(&math.formula) {
@@ -130,20 +184,20 @@ pub fn write(
     };
     let lines = math.formula.lines();
     let one = |i: usize| lines.get(i).map(|line| &line.row);
-    let aligned = lines.len() > 1
-        && lines.iter().any(|line| {
-            line.row
-                .nodes()
-                .iter()
-                .any(|n| matches!(n, Node::AlignPoint(_)))
-        });
+    let aligned = aligned(&math.formula);
     if math.paragraph {
         writer.w.start("m:oMathPara", &[("xmlns:m", NAMESPACE)]);
         writer.w.start("m:oMathParaPr", &[]);
         writer.w.empty("m:jc", &[("m:val", "centerGroup")]);
         writer.w.end("m:oMathParaPr");
+        let numbered = math.line.is_none() && numbers.iter().any(Option::is_some);
         match math.line {
             Some(i) => writer.math(one(i), false),
+            None if numbered => {
+                writer.w.start("m:oMath", &[]);
+                writer.eq_arr(lines.iter().map(|l| &l.row), aligned, numbers);
+                writer.w.end("m:oMath");
+            }
             None if aligned => writer.lines(lines.iter().map(|l| &l.row), true),
             None if lines.is_empty() => writer.math(None, false),
             None => {
@@ -158,7 +212,7 @@ pub fn write(
         match math.line {
             Some(i) => writer.row(one(i).cloned().unwrap_or_default().nodes(), false),
             None if lines.len() > 1 => {
-                writer.eq_arr(lines.iter().map(|l| &l.row), aligned);
+                writer.eq_arr(lines.iter().map(|l| &l.row), aligned, &[]);
             }
             None => writer.row(one(0).cloned().unwrap_or_default().nodes(), false),
         }
@@ -239,16 +293,55 @@ impl Writer<'_, '_> {
     /// One `m:oMath` of an equation array of lines.
     fn lines<'r>(&mut self, rows: impl Iterator<Item = &'r Row>, align: bool) {
         self.w.start("m:oMath", &[]);
-        self.eq_arr(rows, align);
+        self.eq_arr(rows, align, &[]);
         self.w.end("m:oMath");
     }
 
-    /// An `m:eqArr` of rows, their alignment points `&` where `align`.
-    fn eq_arr<'r>(&mut self, rows: impl Iterator<Item = &'r Row>, align: bool) {
+    /// An `m:eqArr` of rows, their alignment points `&` where `align`, and
+    /// the equation number each has in `numbers` after a `#` at its end.
+    fn eq_arr<'r>(
+        &mut self,
+        rows: impl Iterator<Item = &'r Row>,
+        align: bool,
+        numbers: &[Option<LineNumber>],
+    ) {
         self.flush();
         self.w.start("m:eqArr", &[]);
-        for row in rows {
-            self.arg("m:e", row.nodes(), align);
+        if numbers.iter().any(Option::is_some) {
+            // The distance to the number as Word sets it: the most the
+            // line allows.
+            self.w.start("m:eqArrPr", &[]);
+            self.w.empty("m:maxDist", &[("m:val", "1")]);
+            self.w.end("m:eqArrPr");
+        }
+        for (i, row) in rows.enumerate() {
+            match numbers.get(i).and_then(Option::as_ref) {
+                Some(number) => {
+                    self.w.start("m:e", &[]);
+                    self.row(row.nodes(), align);
+                    // The `#` and the number each a run of its own, the
+                    // number normal text, so that its spaces and
+                    // punctuation stay as its pattern writes them.
+                    self.flush();
+                    self.atom("#", Kind::Plain);
+                    self.flush();
+                    // Its bookmark around it: OMML holds bookmarks among
+                    // its runs (#1040).
+                    if let Some((id, name)) = &number.bookmark {
+                        self.w.empty(
+                            "w:bookmarkStart",
+                            &[("w:id", &id.to_string()), ("w:name", name)],
+                        );
+                    }
+                    self.atom(&number.text, Kind::Text);
+                    self.flush();
+                    if let Some((id, _)) = &number.bookmark {
+                        self.w.empty("w:bookmarkEnd", &[("w:id", &id.to_string())]);
+                    }
+                    self.w.end("m:e");
+                }
+                None => self.arg("m:e", row.nodes(), align),
+            }
         }
         self.w.end("m:eqArr");
     }
@@ -398,7 +491,7 @@ impl Writer<'_, '_> {
                     });
                 let body = |this: &mut Self| {
                     if aligned {
-                        this.eq_arr(matrix.rows.iter().flatten(), true);
+                        this.eq_arr(matrix.rows.iter().flatten(), true, &[]);
                     } else {
                         this.matrix(&matrix.rows, &matrix.align);
                     }
@@ -418,7 +511,7 @@ impl Writer<'_, '_> {
                 self.delimited(Some('{'), None, None, |this| {
                     this.flush();
                     this.w.start("m:e", &[]);
-                    this.eq_arr(cases.cases.iter(), true);
+                    this.eq_arr(cases.cases.iter(), true, &[]);
                     this.w.end("m:e");
                 });
             }

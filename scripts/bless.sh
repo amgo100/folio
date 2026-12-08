@@ -10,10 +10,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export FOLIO_BLESS=1
-cargo test --locked -p folio-testkit --test golden
-cargo test --locked -p folio-text --test golden
-cargo test --locked -p folio-math --test golden
-cargo test --locked -p folio --test determinism
+cargo test --locked -p folio-testkit --test it golden::
+cargo test --locked -p folio-text --test it golden::
+cargo test --locked -p folio-math --test it golden::
+# In full: both child processes, compared with each other before the
+# digests are recorded.
+FOLIO_TEST_FULL=1 cargo test --locked -p folio --test determinism
 
 printf '\n==> changed golden files\n'
 git status --short -- tests/golden crates/folio-text/tests/golden crates/folio-math/tests/golden crates/folio/tests/determinism

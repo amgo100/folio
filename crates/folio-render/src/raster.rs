@@ -440,11 +440,19 @@ impl Image {
     /// When the encoder fails, which it does only for an image whose
     /// pixels do not match its size.
     pub fn png(&self) -> Result<Vec<u8>, RenderError> {
+        self.png_at(png::Compression::High)
+    }
+
+    /// The image as a PNG file, as [`Self::png`] writes it, compressed at
+    /// `compression`: the Office fallbacks of exported pictures at
+    /// `Balanced`, which writes them in about two thirds of the time for
+    /// files about as small (D-1033-1).
+    pub(crate) fn png_at(&self, compression: png::Compression) -> Result<Vec<u8>, RenderError> {
         let opaque = self.rgba.chunks_exact(4).all(|p| p[3] == 255);
         let mut out = Vec::new();
         let mut encoder = png::Encoder::new(&mut out, self.width, self.height);
         encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::High);
+        encoder.set_compression(compression);
         let data: Vec<u8> = if opaque {
             encoder.set_color(png::ColorType::Rgb);
             self.rgba

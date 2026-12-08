@@ -434,8 +434,67 @@ fn docx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
     Some(found.diagnostics)
 }
 
+/// What the text stage collects that no writer writes: the content a
+/// space of `hidden` or `answer-space` measures (`TextSpace::measure`),
+/// whose height layout needs but whose text no output holds (#1012,
+/// #1034). The leak check and the fonts of Office files both leave it
+/// out.
+#[derive(Debug, Default)]
+pub(crate) struct Measured {
+    /// The paragraphs of the measured blocks, as indices into
+    /// [`Collected::paragraphs`](folio_core::text::Collected::paragraphs), with those of the footnotes anchored in
+    /// them and the marks of their parts continued on a next page.
+    pub paragraphs: HashSet<usize>,
+    /// The footnotes anchored in measured paragraphs, as indices into
+    /// [`Collected::notes`](folio_core::text::Collected::notes).
+    pub notes: HashSet<usize>,
+}
+
+impl Measured {
+    /// What `collected` holds only for measuring.
+    pub(crate) fn of(collected: &folio_core::text::Collected) -> Self {
+        let mut out = Self::default();
+        for space in &collected.spaces {
+            if let Some(block) = &space.measure {
+                out.block(block, collected);
+            }
+        }
+        out
+    }
+
+    fn block(
+        &mut self,
+        block: &folio_core::text::TextBlock,
+        collected: &folio_core::text::Collected,
+    ) {
+        for child in &block.children {
+            match child {
+                folio_core::text::TextFlow::Block(child) => self.block(child, collected),
+                folio_core::text::TextFlow::Paragraph(index) => {
+                    self.paragraphs.insert(*index);
+                    let anchors = collected.paragraphs.get(*index).map(|p| &p.notes);
+                    for anchor in anchors.into_iter().flatten() {
+                        if self.notes.insert(anchor.note)
+                            && let Some(note) = collected.notes.get(anchor.note)
+                        {
+                            self.block(note, collected);
+                            // And the mark of its part continued on the
+                            // next page, which carries its instance.
+                            if let Some(Some(mark)) = collected.continued.get(anchor.note) {
+                                self.paragraphs.insert(*mark);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The text the DOCX writer is given, piece by piece: each paragraph of
-/// the text stage cut where its sources change, each piece with its node
+/// the text stage but those of the content a space of `hidden` or
+/// `answer-space` only measures, and of the footnotes anchored in it
+/// (#1012), cut where its sources change, each piece with its node
 /// and the innermost instance it is in, a paragraph ending with an empty
 /// piece; an inline formula, in its place, as the writer writes it, a
 /// quantity alone its text (D-969-1), any other the text of its Office
@@ -445,6 +504,47 @@ fn docx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
 /// Office Math is a picture, checked as a box ([`exported_boxes`]).
 fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piece> {
     use crate::pptx::Piece;
+    // The content a space of `hidden` or `answer-space` measures, which
+    // the writer does not write (#1012).
+    let Measured {
+        paragraphs: measured,
+        notes: measured_notes,
+    } = Measured::of(collected);
+    // The blocks the writer writes: of the document and of the notes it
+    // writes, but not those whose space `hidden` or `answer-space` keeps
+    // without their content.
+    let kept: HashSet<(Location, Option<&folio_component::Name>)> = collected
+        .spaces
+        .iter()
+        .map(|s| (s.location, s.part.as_ref()))
+        .collect();
+    let mut written: HashSet<Location> = HashSet::new();
+    fn walk<'a>(
+        block: &'a folio_core::text::TextBlock,
+        kept: &HashSet<(Location, Option<&'a folio_component::Name>)>,
+        out: &mut HashSet<Location>,
+    ) {
+        if kept.contains(&(block.location, block.part.as_ref())) {
+            return;
+        }
+        if block.part.is_none() {
+            out.insert(block.location);
+        }
+        for child in &block.children {
+            if let folio_core::text::TextFlow::Block(child) = child {
+                walk(child, kept, out);
+            }
+        }
+    }
+    let notes = collected
+        .notes
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !measured_notes.contains(i))
+        .map(|(_, note)| note);
+    for root in std::iter::once(&collected.root).chain(notes) {
+        walk(root, &kept, &mut written);
+    }
     let mut pieces = Vec::new();
     let end = || Piece {
         source: Span::detached(),
@@ -453,7 +553,10 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
         exact: false,
         text: EcoString::new(),
     };
-    for paragraph in &collected.paragraphs {
+    for (index, paragraph) in collected.paragraphs.iter().enumerate() {
+        if measured.contains(&index) {
+            continue;
+        }
         let text = paragraph.paragraph.text.as_str();
         let mut cuts: Vec<usize> = vec![0, text.len()];
         for source in &paragraph.sources {
@@ -550,35 +653,7 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
         }
         pieces.push(end());
     }
-    // The display formulas, as their paragraphs: of the blocks in the
-    // document and its notes, but not those whose space `hidden` or
-    // `answer-space` keeps without their content.
-    let kept: HashSet<(Location, Option<&folio_component::Name>)> = collected
-        .spaces
-        .iter()
-        .map(|s| (s.location, s.part.as_ref()))
-        .collect();
-    let mut written: HashSet<Location> = HashSet::new();
-    fn walk<'a>(
-        block: &'a folio_core::text::TextBlock,
-        kept: &HashSet<(Location, Option<&'a folio_component::Name>)>,
-        out: &mut HashSet<Location>,
-    ) {
-        if kept.contains(&(block.location, block.part.as_ref())) {
-            return;
-        }
-        if block.part.is_none() {
-            out.insert(block.location);
-        }
-        for child in &block.children {
-            if let folio_core::text::TextFlow::Block(child) = child {
-                walk(child, kept, out);
-            }
-        }
-    }
-    for root in std::iter::once(&collected.root).chain(&collected.notes) {
-        walk(root, &kept, &mut written);
-    }
+    // The display formulas, as their paragraphs: of the blocks written.
     for math in &collected.maths {
         if math.display
             && written.contains(&math.location)
@@ -629,9 +704,10 @@ fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity>
 /// bytes and the writer's provenance log, `None` where it could not be
 /// written) for what `hidden` holds; `allow` as for [`search`], and
 /// `labels` the labels of the instances the variant does not show or
-/// replaces, by [`bookmark_name`], with where each is ([`hidden_labels`]),
-/// read only where the file has bookmarks or links to them. How many of the file's text parts could not be read, or
-/// `None` where its text was not searched at all.
+/// replaces, by [`bookmark_key`], with where each is ([`hidden_labels`]),
+/// read only where the file has bookmarks or links to them. How many of
+/// the file's text parts could not be read, or `None` where its text was
+/// not searched at all.
 fn check_docx(
     hidden: &Hidden,
     made: &crate::docx::Made,
@@ -743,9 +819,9 @@ fn check_docx(
     }
     // A bookmark named for a label the variant does not show, or of
     // content it replaces, which the name may tell, and a link or field
-    // that names one (D-606-1): by name, as Word may write it
-    // ([`bookmark_name`]). A Word template's own bookmarks are the
-    // school's, not the document's.
+    // that names one (D-606-1): by name, as the writer names it and Word
+    // may write it ([`bookmark_name`], [`bookmark_key`]). A Word
+    // template's own bookmarks are the school's, not the document's.
     let template = |part: &str| {
         part.starts_with("word/templateHeader") || part.starts_with("word/templateFooter")
     };
@@ -753,7 +829,7 @@ fn check_docx(
         let labels = labels();
         let named = |part: &str, name: &str| {
             (!template(part))
-                .then(|| labels.get(&bookmark_name(name)).copied())
+                .then(|| labels.get(&bookmark_key(name)).copied())
                 .flatten()
         };
         for (part, name) in &extracted.bookmarks {
@@ -771,13 +847,38 @@ fn check_docx(
     Some(extracted.unread)
 }
 
-/// A label or a bookmark's name as Word may write it, which the two are
-/// compared as: Word's bookmark names are of letters, digits and
-/// underscores, at most 40 of them, without regard to case, so each other
-/// character is an underscore.
-fn bookmark_name(name: &str) -> String {
+/// The longest bookmark name Word keeps.
+pub(crate) const MAX_BOOKMARK_NAME: usize = 40;
+
+/// A label as a bookmark's name (SPEC §6.4): letters, digits and
+/// underscores, each other character an underscore, at most 40, starting
+/// with an underscore where the label does not start with a letter, which
+/// a Word bookmark's name must. The DOCX writer names its bookmarks so,
+/// and the leak check compares the names of a file's bookmarks with those
+/// of the labels the variant does not show so ([`bookmark_key`], #1039).
+pub(crate) fn bookmark_name(label: &str) -> String {
+    let mut name: String = label
+        .chars()
+        .map(|c| match c.is_alphanumeric() {
+            true => c,
+            false => '_',
+        })
+        .collect();
+    if !name.starts_with(char::is_alphabetic) {
+        name.insert(0, '_');
+    }
+    name.chars().take(MAX_BOOKMARK_NAME).collect()
+}
+
+/// What a bookmark's name, as a file has it or as [`bookmark_name`] makes
+/// it, is compared by: as Word may write it, of letters, digits and
+/// underscores, each other character an underscore, at most 40, without
+/// regard to case. A name [`bookmark_name`] made is kept as it is but for
+/// its case; one a file has that someone wrote otherwise is read as Word
+/// would keep it.
+fn bookmark_key(name: &str) -> String {
     name.chars()
-        .take(40)
+        .take(MAX_BOOKMARK_NAME)
         .map(|c| match c.is_alphanumeric() {
             true => c,
             false => '_',
@@ -788,11 +889,11 @@ fn bookmark_name(name: &str) -> String {
 
 /// The labels of the instances a build's variant does not show or
 /// replaces, and of everything inside them, an equation's lines included,
-/// by [`bookmark_name`], each with the span of its element, the first in
-/// the order of the trees: from the variant's own document tree and the
-/// other variants' selected trees, as [`Hidden::of`] reads them, less the
-/// names of those its own selected tree shows: a label is unique in a
-/// variant, not across them.
+/// by the [`bookmark_key`] of their [`bookmark_name`], each with the
+/// span of its element, the first in the order of the trees: from the
+/// variant's own document tree and the other variants' selected trees, as
+/// [`Hidden::of`] reads them, less the names of those its own selected
+/// tree shows: a label is unique in a variant, not across them.
 fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<String, Span> {
     /// The names of an element's own label and of its formula's lines.
     fn names(element: &Element) -> Vec<&EcoString> {
@@ -834,7 +935,8 @@ fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<Stri
     let mut hide = |element: &Element, inside: bool| {
         if inside {
             for name in names(element) {
-                out.entry(bookmark_name(name)).or_insert(element.span);
+                out.entry(bookmark_key(&bookmark_name(name)))
+                    .or_insert(element.span);
             }
         }
     };
@@ -867,7 +969,7 @@ fn hidden_labels(db: &dyn Db, build: Build<'_>, hidden: &Hidden) -> HashMap<Stri
         walk(root, hidden, false, &mut |element, inside| {
             if !inside {
                 for name in names(element) {
-                    out.remove(&bookmark_name(name));
+                    out.remove(&bookmark_key(&bookmark_name(name)));
                 }
             }
         });
@@ -2855,7 +2957,8 @@ mod tests {
                 &format!(
                     "#doc(title: [Forces])\n\n= Question one\n\n\
                      A ball is dropped from rest. Find its speed after two seconds.\n\n\
-                     #figure(class: \"answer\")[{ANSWER}.] <speed>\n"
+                     #figure(class: \"answer\")[{ANSWER}.] <speed>\n\n\
+                     #figure(class: \"answer\")[Twenty.] <2nd>\n"
                 ),
             )
             .unwrap();
@@ -2978,10 +3081,24 @@ mod tests {
         let hidden = Hidden::of(db, build).unwrap();
         let labels = hidden_labels(db, build, &hidden);
         assert!(!labels.contains_key("q1"), "{labels:?}");
-        assert!(labels.contains_key(&bookmark_name("ans-1")), "{labels:?}");
-        // As Word may write it.
-        assert_eq!(bookmark_name("ans-1"), bookmark_name("Ans_1"));
-        assert_ne!(bookmark_name("ans-1"), bookmark_name("ans1"));
+        assert!(labels.contains_key("ans_1"), "{labels:?}");
+        // As the writer names it, compared without regard to case.
+        let key = |label: &str| bookmark_key(&bookmark_name(label));
+        assert_eq!(key("ans-1"), key("Ans_1"));
+        assert_ne!(key("ans-1"), key("ans1"));
+        // A label that does not start with a letter, and a long one, as
+        // the writer names them (#1039).
+        assert_eq!(key("2nd"), "_2nd");
+        assert_eq!(bookmark_key("_2ND"), key("2nd"));
+        // A name a file has that someone wrote otherwise, as Word keeps it.
+        assert_eq!(bookmark_key("Ans-1"), key("ans-1"));
+        let long = format!("q{}", "a".repeat(50));
+        assert_eq!(bookmark_key(&format!("{long}-more")), key(&long));
+        assert_eq!(
+            key(&format!("9{}", "a".repeat(50))).len(),
+            MAX_BOOKMARK_NAME
+        );
+        assert!(key(&format!("9{}", "a".repeat(50))).starts_with("_9"));
     }
 
     #[test]
@@ -3108,6 +3225,17 @@ mod tests {
             let found = docx_leaks_in(hidden, &made, pieces, &with_bookmark, log, labels);
             assert_eq!(codes(&found), [LEAK], "{found:?}");
             assert!(found[0].0.contains("the name of a bookmark"), "{found:?}");
+            // A label that does not start with a letter, as the writer
+            // names its bookmark (#1039), in any case.
+            for name in ["_2nd", "_2ND"] {
+                let bookmark = format!(
+                    "<w:p><w:bookmarkStart w:id=\"8\" w:name=\"{name}\"/>\
+                     <w:bookmarkEnd w:id=\"8\"/></w:p>"
+                );
+                let with_bookmark = repackaged(&bytes, in_body(bookmark), &[]);
+                let found = docx_leaks_in(hidden, &made, pieces, &with_bookmark, log, labels);
+                assert_eq!(codes(&found), [LEAK], "{name}: {found:?}");
+            }
             // A link to it, and a field that names it, split across runs.
             for link in [
                 "<w:p><w:hyperlink w:anchor=\"speed\"><w:r><w:t>see</w:t></w:r></w:hyperlink></w:p>",

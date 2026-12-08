@@ -1,17 +1,254 @@
-//! Notes (SPEC §11.2): footnotes in `footnotes.xml`, and margin notes as
-//! anchored text boxes in the margin or as footnotes, as the stylesheet
-//! chooses (D-110-1; #110).
+//! Notes (SPEC §11.2, §7.6, §7.8): each footnote, sidenote and margin
+//! figure becomes what its `docx-note` asks (D-110-1):
 //!
-//! Until then, a footnote's text is written as paragraphs in Word's
-//! `FootnoteText` style after the paragraph of its anchor, whose marker
-//! is raised, with a warning once a build; margin notes stay where they
-//! are anchored.
+//! - `footnote` (the base stylesheet's for footnotes): a Word footnote,
+//!   its blocks in `Footnote Text` and the styles based on it, referred
+//!   to from its anchor in Word's `footnote reference` style. Word
+//!   numbers a footnote whose marker is its number, restarting as the
+//!   document restarts them (`page { counter-reset: footnote; }` on each
+//!   page, a section's own restarts in each section); any other note
+//!   shows its marker as a custom mark, or `*` where it has none. A margin
+//!   figure's caption and picture are in the note.
+//! - `text-box` (the initial value, so margin notes'): a text box in the
+//!   margin column beside the line of its anchor, its paragraphs in the
+//!   styles their export names give, else `Normal`, as a table cell's.
+//!
+//! A note that holds a table, and a note inside a footnote, is written as
+//! paragraphs after the paragraph of its anchor, with a warning, as is a
+//! footnote anchored in a text box, which Word cannot hold.
 
-use folio_core::text::{CollectedParagraph, TextBlock};
+use std::collections::HashMap;
+use std::ops::Range;
+
+use folio_component::{Abs, Location, Value};
+use folio_core::text::{CollectedParagraph, TableRole, TextAnchor, TextBlock, TextFlow};
+use folio_ooxml::docx::drawing::{Anchored, Distance, Floated, Position, Relative, Wrap, WrapText};
+use folio_ooxml::docx::{
+    Block, Docx, Inline, NoteFormat, NoteMark, NoteNumbering, Paragraph, Restart, Run, VertAlign,
+};
+use folio_ooxml::provenance::ProvenanceId;
+use folio_syntax::Span;
 
 use super::Cx;
+use super::body::Item;
 
-/// Writes the footnotes anchored in a paragraph after it.
+/// The mark of a note Word cannot number: one without a marker.
+const UNMARKED: &str = "*";
+
+/// What the walk records of notes.
+#[derive(Debug, Default)]
+pub(super) struct State {
+    /// What each note of the text stage becomes, by its index.
+    plans: HashMap<usize, Plan>,
+    /// The footnotes, in the order of their anchors.
+    footnotes: Vec<Note>,
+    /// The margin notes kept in the margin, in the order of their anchors.
+    boxes: Vec<Note>,
+    /// The footnotes' blocks, once taken out of the body.
+    taken: Vec<Taken>,
+}
+
+/// What a note becomes.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Plan {
+    /// A Word footnote, by its index in [`State::footnotes`].
+    Footnote(usize),
+    /// A text box in the margin, by its index in [`State::boxes`].
+    Box(usize),
+    /// Paragraphs after the paragraph of its anchor.
+    After,
+}
+
+/// A note written as a footnote or a text box.
+#[derive(Debug)]
+struct Note {
+    /// The drafts of its blocks.
+    drafts: Range<usize>,
+    location: Location,
+    span: Span,
+    provenance: ProvenanceId,
+    /// For a footnote, the marker Folio sets before its text, which Word's
+    /// mark replaces.
+    marker: Option<String>,
+    /// The mark Word shows in place of its number, if any.
+    custom: Option<String>,
+    /// Folio's text for its mark.
+    text: String,
+    /// Whether it is a margin note, which layout sets in the margin.
+    margin: bool,
+}
+
+/// A footnote's blocks, out of the body.
+#[derive(Debug, Default)]
+struct Taken {
+    blocks: Vec<Block>,
+    /// Whether it went back into the body (it holds a table).
+    kept: bool,
+}
+
+/// Whether a block is a margin note's (SPEC §7.6).
+pub(super) fn is_margin_note(block: &TextBlock) -> bool {
+    block.element.namespace.is_none()
+        && matches!(block.element.name.as_str(), "sidenote" | "marginfigure")
+}
+
+fn is_footnote(block: &TextBlock) -> bool {
+    block.element.namespace.is_none() && block.element.name.as_str() == "footnote"
+}
+
+/// Whether a note holds a table, which a footnote or text box cannot be
+/// made with.
+fn holds_table(block: &TextBlock) -> bool {
+    matches!(block.table, Some(TableRole::Grid { .. }))
+        || block.children.iter().any(|child| match child {
+            TextFlow::Block(child) => holds_table(child),
+            TextFlow::Paragraph(_) => false,
+        })
+}
+
+/// What a note's `docx-note` asks: a footnote or else a text box.
+fn wants_footnote(cx: &Cx<'_>, note: &TextBlock) -> bool {
+    matches!(
+        note.style.value(cx.props, cx.props.builtin("docx-note")),
+        Some(Value::Keyword(k)) if k.as_str() == "footnote"
+    )
+}
+
+/// Writes what an anchor of a footnote or margin note in a paragraph
+/// becomes, where the piece of the paragraph's text from `from` is in it,
+/// and returns whether the piece's text is left out: a footnote's mark
+/// replaces it. A text box is anchored at the anchor's start, and its
+/// marker, if any, stays as raised text.
+pub(super) fn at_anchor(
+    cx: &mut Cx<'_>,
+    paragraph: &CollectedParagraph,
+    anchor: &TextAnchor,
+    from: usize,
+    items: &mut Vec<Item>,
+) -> bool {
+    let Some(note) = cx.collected.notes.get(anchor.note) else {
+        return false;
+    };
+    let start = from == anchor.range.start;
+    let plan = match cx.notes.plans.get(&anchor.note) {
+        Some(plan) => *plan,
+        None => {
+            let plan = plan(cx, paragraph, anchor, note);
+            cx.notes.plans.insert(anchor.note, plan);
+            plan
+        }
+    };
+    match plan {
+        Plan::Footnote(index) => {
+            if start {
+                let note = &cx.notes.footnotes[index];
+                let mut mark = NoteMark::new(Some(index), note.provenance);
+                mark.custom = note.custom.clone();
+                mark.text = note.text.clone();
+                items.push(Item::Inline(Inline::Note(mark)));
+            }
+            true
+        }
+        Plan::Box(index) => {
+            if start {
+                let note = &cx.notes.boxes[index];
+                items.push(Item::Inline(Inline::Anchored(Box::new(Anchored {
+                    content: Floated::TextBox(Vec::new()),
+                    width: 0,
+                    height: 0,
+                    horizontal: Position::Offset(Relative::Margin, 0),
+                    vertical: Position::Offset(Relative::Line, 0),
+                    wrap: Wrap::Square(WrapText::Both),
+                    distance: Distance::default(),
+                    name: note_name(cx, anchor.note),
+                    alt: String::new(),
+                    provenance: note.provenance,
+                }))));
+            }
+            false
+        }
+        Plan::After => false,
+    }
+}
+
+fn note_name(cx: &Cx<'_>, note: usize) -> String {
+    cx.collected
+        .notes
+        .get(note)
+        .map(|n| n.element.to_string())
+        .unwrap_or_default()
+}
+
+/// Decides what a note becomes, where its anchor is first written.
+fn plan(
+    cx: &mut Cx<'_>,
+    paragraph: &CollectedParagraph,
+    anchor: &TextAnchor,
+    note: &TextBlock,
+) -> Plan {
+    // A note inside a footnote is not placed (SPEC §7.8), and a note
+    // that holds a table cannot be made a footnote or text box here.
+    if cx.note_style || holds_table(note) {
+        return Plan::After;
+    }
+    let provenance = cx.id(note.span, note.location);
+    let text: String = paragraph
+        .paragraph
+        .text
+        .get(anchor.range.clone())
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| *c != folio_text::OBJECT)
+        .collect();
+    let resolution = folio_core::pipeline::resolution(cx.db, cx.build);
+    let mut made = Note {
+        drafts: 0..0,
+        location: note.location,
+        span: note.span,
+        provenance,
+        marker: None,
+        custom: None,
+        text: text.clone(),
+        margin: is_margin_note(note),
+    };
+    if !wants_footnote(cx, note) {
+        // A float's text box holds no text box: the note follows.
+        if cx.render.floats.open > 0 {
+            return Plan::After;
+        }
+        cx.notes.boxes.push(made);
+        return Plan::Box(cx.notes.boxes.len() - 1);
+    }
+    // Word numbers a footnote whose marker is its number; any other note
+    // shows its marker.
+    let numbered = is_footnote(note)
+        && !text.is_empty()
+        && resolution.is_some_and(|r| {
+            r.footnotes.iter().any(|f| {
+                f.location == note.location
+                    && f.numbered_marker
+                    && f.pattern.as_ref().is_some_and(|p| p.counts())
+            })
+        });
+    if !numbered {
+        made.custom = Some(match text.is_empty() {
+            true => UNMARKED.to_owned(),
+            false => text.clone(),
+        });
+        if text.is_empty() {
+            made.text = UNMARKED.to_owned();
+        }
+    }
+    made.marker = resolution
+        .and_then(|r| r.marker(note.location))
+        .filter(|m| m.part.is_none())
+        .map(|m| m.text.to_string());
+    cx.notes.footnotes.push(made);
+    Plan::Footnote(cx.notes.footnotes.len() - 1)
+}
+
+/// Writes the notes anchored in a paragraph after it: their drafts, which
+/// [`take`] makes a footnote or text box, or paragraphs after it.
 pub(super) fn after_paragraph<'a>(cx: &mut Cx<'a>, paragraph: &CollectedParagraph) {
     if paragraph.notes.is_empty() {
         return;
@@ -21,31 +258,664 @@ pub(super) fn after_paragraph<'a>(cx: &mut Cx<'a>, paragraph: &CollectedParagrap
         let Some(note) = collected.notes.get(anchor.note) else {
             continue;
         };
-        cx.warn_once(
-            "footnote",
-            note.span,
-            "Word gets footnotes as paragraphs after the paragraph of their anchor, until it \
-             gets footnotes",
-        );
-        let outer = std::mem::replace(&mut cx.note_style, true);
+        // A paragraph that is not written sets no mark: its notes follow
+        // it as paragraphs.
+        let plan = cx
+            .notes
+            .plans
+            .get(&anchor.note)
+            .copied()
+            .unwrap_or(Plan::After);
+        let start = cx.drafts.len();
         let depth = std::mem::take(&mut cx.depth);
-        cx.block(note);
+        let width = cx.width;
+        // A margin note's pictures, and a text box's, are as wide as the
+        // margin column lets them be.
+        if is_margin_note(note) || matches!(plan, Plan::Box(_)) {
+            cx.width = column(cx).width;
+        }
+        match plan {
+            Plan::After => {
+                warn_after(cx, note.span);
+                let inside = cx.note_style || is_footnote(note);
+                let outer = std::mem::replace(&mut cx.note_style, inside);
+                cx.block(note);
+                cx.note_style = outer;
+            }
+            Plan::Footnote(index) => {
+                let outer = std::mem::replace(&mut cx.note_style, true);
+                cx.block(note);
+                cx.note_style = outer;
+                cx.notes.footnotes[index].drafts = start..cx.drafts.len();
+            }
+            Plan::Box(index) => {
+                // A text box is a story of its own: none of the blocks
+                // around its anchor reaches it, as none reaches a cell.
+                let root: &'a TextBlock = &collected.root;
+                let enclosing = std::mem::replace(&mut cx.enclosing, vec![root]);
+                let around = cx.enter_cell();
+                // Its floats, and the margin notes in it, stay in it: a
+                // text box holds no text box (`render.floats.open`).
+                cx.render.floats.open += 1;
+                cx.block(note);
+                cx.render.floats.open -= 1;
+                cx.leave_cell(around);
+                cx.enclosing = enclosing;
+                cx.notes.boxes[index].drafts = start..cx.drafts.len();
+            }
+        }
+        cx.width = width;
         cx.depth = depth;
-        cx.note_style = outer;
     }
 }
 
-/// Whether a block is a margin note's (SPEC §7.6).
-pub(super) fn is_margin_note(block: &TextBlock) -> bool {
-    block.element.namespace.is_none()
-        && matches!(block.element.name.as_str(), "sidenote" | "margin-figure")
+/// A margin column (SPEC §7.6): its side, width and gap from the body.
+#[derive(Debug, Copy, Clone)]
+struct Column {
+    outer: bool,
+    width: Abs,
+    gap: Abs,
 }
 
-/// Warns once a build that margin notes stay at their anchors.
-pub(super) fn warn_margin_note(cx: &mut Cx<'_>, block: &TextBlock) {
+impl Column {
+    /// The margin column of a master, or one in its far margin, 5mm from
+    /// the body and from the edge, where it has none.
+    fn of(master: &folio_core::layout::PageMaster) -> Self {
+        match &master.margin_column {
+            Some(column) => Self {
+                outer: column.outer,
+                width: column.width,
+                gap: column.gap,
+            },
+            // Within the margin, however narrow: 5mm from the body and
+            // the edge, or a quarter of the margin from each.
+            None => {
+                let far = master.far.max(Abs::zero());
+                let gap = Abs::mm(5.0).min(far / 4.0);
+                Self {
+                    outer: true,
+                    width: (far - gap - gap).max(Abs::zero()),
+                    gap,
+                }
+            }
+        }
+    }
+}
+
+/// The margin column of the document's own master.
+fn column(cx: &Cx<'_>) -> Column {
+    match folio_core::pipeline::step_styled(cx.db, cx.build) {
+        Some(styled) => Column::of(&folio_core::layout::PageMaster::of(&styled.page, cx.props)),
+        None => Column {
+            outer: true,
+            width: Abs::mm(20.0),
+            gap: Abs::mm(5.0),
+        },
+    }
+}
+
+/// Takes the drafts of footnotes and of margin notes in text boxes out of
+/// the body's drafts, made into blocks: a footnote's to
+/// [`finish`], with Word's mark in place of Folio's marker, and a margin
+/// note's into its text box at its anchor. A note whose drafts hold a
+/// table stays in the body, its mark raised text.
+pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
+    let footnotes = std::mem::take(&mut cx.notes.footnotes);
+    let boxes = std::mem::take(&mut cx.notes.boxes);
+    let mut taken = Vec::with_capacity(footnotes.len());
+    for (index, note) in footnotes.iter().enumerate() {
+        if holds_table_drafts(made, &note.drafts) {
+            warn_after(cx, note.span);
+            unmark(made, index);
+            taken.push(Taken {
+                blocks: Vec::new(),
+                kept: true,
+            });
+            continue;
+        }
+        let mut blocks: Vec<Block> = made
+            .get_mut(note.drafts.clone())
+            .into_iter()
+            .flatten()
+            .flat_map(|(_, blocks)| std::mem::take(blocks))
+            .collect();
+        start_note(&mut blocks, note);
+        taken.push(Taken {
+            blocks,
+            kept: false,
+        });
+    }
+    cx.notes.taken = taken;
+    // Kept for the numbering ([`finish`]).
+    cx.notes.footnotes = footnotes;
+    if boxes.is_empty() {
+        return;
+    }
+    let places = places(cx, &boxes);
+    let mirrored = mirrored(cx);
+    let fallback = column(cx);
+    let emu = |abs: Abs| (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64;
+    for note in &boxes {
+        let kept = holds_table_drafts(made, &note.drafts);
+        let blocks: Vec<Block> = match kept {
+            true => Vec::new(),
+            false => made
+                .get_mut(note.drafts.clone())
+                .into_iter()
+                .flatten()
+                .flat_map(|(_, blocks)| std::mem::take(blocks))
+                .collect(),
+        };
+        if kept {
+            warn_after(cx, note.span);
+        }
+        // Where layout sets it, and as large; else in its column, a line
+        // high, growing to fit its text.
+        // A footnote's place is at the page's foot, not in the margin.
+        let place = places.get(&note.location).filter(|_| note.margin);
+        let column = place.map_or(fallback, |(_, column, _)| *column);
+        let width = place.map_or(column.width, |(place, _, _)| place.size.width);
+        let height = place.map_or(Abs::pt(12.0), |(place, _, _)| place.size.height);
+        let horizontal = match (mirrored, place) {
+            // Margins that mirror: where layout sets it on its page, from
+            // the page's edge, as Word's margins move with the page's
+            // side.
+            (true, Some((place, _, left))) => {
+                Position::Offset(Relative::Page, emu(*left + place.at.x))
+            }
+            (false, Some((place, _, _))) => Position::Offset(Relative::Margin, emu(place.at.x)),
+            // Else beside the body on the column's side, as on a
+            // right-hand page.
+            (_, None) => Position::Offset(
+                Relative::Margin,
+                match column.outer {
+                    true => emu(cx.width + column.gap),
+                    false => -emu(column.gap + column.width),
+                },
+            ),
+        };
+        fill(made, note.provenance, |anchored| {
+            if kept {
+                return false;
+            }
+            anchored.content = Floated::TextBox(blocks.clone());
+            anchored.width = emu(width).max(1);
+            anchored.height = emu(height).max(1);
+            anchored.horizontal = horizontal;
+            true
+        });
+    }
+}
+
+/// Warns once a build that a note is paragraphs after its anchor's.
+fn warn_after(cx: &mut Cx<'_>, span: Span) {
     cx.warn_once(
-        "margin-note",
-        block.span,
-        "Word gets margin notes where they are anchored until it gets them in the margin",
+        "note-after",
+        span,
+        "Word gets this note as paragraphs after what anchors it, as a footnote or text box \
+         cannot hold it there",
     );
+}
+
+/// Whether drafts hold a table, which stays in the body.
+fn holds_table_drafts(made: &[(Option<usize>, Vec<Block>)], range: &Range<usize>) -> bool {
+    made.get(range.clone())
+        .is_some_and(|drafts| drafts.iter().any(|(mark, _)| mark.is_some()))
+}
+
+/// The places layout gives margin notes, with the margin column of each
+/// one's page and where its page's body starts from the page's left edge.
+fn places(cx: &Cx<'_>, boxes: &[Note]) -> HashMap<Location, (super::drawing::Place, Column, Abs)> {
+    let wanted = boxes.iter().map(|n| n.location).collect();
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let Some(pages) = folio_core::layout::pages(cx.db, pass).as_ref() else {
+        return HashMap::new();
+    };
+    super::drawing::places(pages, &wanted)
+        .into_iter()
+        .filter_map(|(location, place)| {
+            let master = &pages.pages.get(place.page)?.master;
+            master.margin_column.as_ref()?;
+            Some((location, (place, Column::of(master), master.body.origin.x)))
+        })
+        .collect()
+}
+
+/// Whether the document's left-hand pages mirror its right-hand ones.
+fn mirrored(cx: &Cx<'_>) -> bool {
+    let Some(styled) = folio_core::pipeline::step_styled(cx.db, cx.build) else {
+        return false;
+    };
+    let default = styled.master(None, false, false);
+    matches!(
+        default.page.value(cx.props, cx.props.builtin("sides")),
+        Some(Value::Keyword(k)) if k.as_str() == "two"
+    )
+}
+
+/// Calls `f` on the empty text box of the margin note `provenance` names,
+/// among the drafts' blocks; one `f` does not fill is taken out.
+fn fill(
+    made: &mut [(Option<usize>, Vec<Block>)],
+    provenance: ProvenanceId,
+    mut f: impl FnMut(&mut Anchored) -> bool,
+) {
+    for (_, blocks) in made.iter_mut() {
+        for block in blocks.iter_mut() {
+            let Block::Paragraph(paragraph) = block else {
+                continue;
+            };
+            let found = paragraph.content.iter().position(|inline| {
+                matches!(inline, Inline::Anchored(a)
+                    if a.provenance == provenance
+                        && matches!(&a.content, Floated::TextBox(b) if b.is_empty()))
+            });
+            if let Some(at) = found {
+                let keep = match &mut paragraph.content[at] {
+                    Inline::Anchored(anchored) => f(anchored),
+                    _ => true,
+                };
+                if !keep {
+                    paragraph.content.remove(at);
+                }
+                return;
+            }
+        }
+    }
+}
+
+/// Makes the reference to footnote `index` raised text, where the note
+/// stays in the body.
+fn unmark(made: &mut [(Option<usize>, Vec<Block>)], index: usize) {
+    for (_, blocks) in made.iter_mut() {
+        for block in blocks.iter_mut() {
+            let Block::Paragraph(paragraph) = block else {
+                continue;
+            };
+            for inline in &mut paragraph.content {
+                if let Inline::Note(mark) = inline
+                    && mark.note == Some(index)
+                {
+                    *inline = Inline::Run(raised(mark));
+                }
+            }
+        }
+    }
+}
+
+/// A mark as raised text.
+fn raised(mark: &NoteMark) -> Run {
+    let mut run = Run::new(&mark.text, mark.provenance);
+    run.format.vert = Some(VertAlign::Superscript);
+    run
+}
+
+/// Starts a footnote's first paragraph with Word's mark and a space, in
+/// place of the marker Folio sets before its text.
+fn start_note(blocks: &mut Vec<Block>, note: &Note) {
+    let mut mark = NoteMark::new(None, note.provenance);
+    mark.custom = note.custom.clone();
+    mark.text = note.text.clone();
+    let space = Run::new(" ", note.provenance);
+    let first = blocks.iter_mut().find_map(|block| match block {
+        Block::Paragraph(paragraph) => Some(paragraph),
+        Block::Table(_) => None,
+    });
+    let Some(paragraph) = first else {
+        let mut paragraph = Paragraph::new(folio_ooxml::docx::BuiltinStyle::FootnoteText);
+        paragraph.content = vec![Inline::Note(mark), Inline::Run(space)];
+        blocks.insert(0, Block::Paragraph(paragraph));
+        return;
+    };
+    if let Some(marker) = &note.marker {
+        strip(&mut paragraph.content, marker);
+    }
+    paragraph
+        .content
+        .splice(0..0, [Inline::Note(mark), Inline::Run(space)]);
+}
+
+/// Takes `prefix` off the text of the runs a paragraph starts with, where
+/// they start with it, past the bookmarks among them (#108).
+fn strip(content: &mut Vec<Inline>, prefix: &str) {
+    let text: String = content
+        .iter()
+        .filter(|inline| !matches!(inline, Inline::Mark(_)))
+        .map_while(|inline| match inline {
+            Inline::Run(run) => Some(run.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    if prefix.is_empty() || !text.starts_with(prefix) {
+        return;
+    }
+    let mut left = prefix.len();
+    let mut at = 0;
+    while left > 0 {
+        match content.get_mut(at) {
+            Some(Inline::Mark(_)) => at += 1,
+            Some(Inline::Run(run)) if run.text.len() <= left => {
+                left -= run.text.len();
+                content.remove(at);
+            }
+            Some(Inline::Run(run)) => {
+                run.text.replace_range(..left, "");
+                left = 0;
+            }
+            _ => return,
+        }
+    }
+}
+
+/// Gives the document its footnotes, numbered by Word as Folio numbers
+/// them where Word can, in the order of their marks: each section's and
+/// the document's numbering, and Word's footnote reference style. A
+/// footnote whose mark is in a text box, which Word cannot hold, is its
+/// paragraphs after the mark's, the mark raised text.
+pub(super) fn finish(cx: &mut Cx<'_>, docx: &mut Docx) {
+    let taken = std::mem::take(&mut cx.notes.taken);
+    let pending = std::mem::take(&mut cx.notes.footnotes);
+    if taken.is_empty() {
+        return;
+    }
+    let mut notes: Vec<Option<Vec<Block>>> = taken
+        .into_iter()
+        .map(|t| (!t.kept).then_some(t.blocks))
+        .collect();
+    // The marks in order, with their sections; new indices in that order.
+    let mut marks = Marks {
+        notes: &mut notes,
+        order: Vec::new(),
+        mapped: HashMap::new(),
+        moved: Vec::new(),
+    };
+    let sections: Vec<usize> = docx.sections.iter().map(|s| s.from).collect();
+    let body = std::mem::take(&mut docx.body);
+    for (index, block) in body.into_iter().enumerate() {
+        let section = sections
+            .iter()
+            .rposition(|&from| from <= index)
+            .unwrap_or(0);
+        // Outside text boxes, nothing is added: the body keeps its blocks.
+        let mut one = vec![block];
+        renumber(&mut one, section, false, &mut marks);
+        docx.body.extend(one);
+    }
+    let (order, moved) = (marks.order, marks.moved);
+    // A note no mark reached: written nowhere, so warned of.
+    let unmarked = notes
+        .iter()
+        .enumerate()
+        .find(|(old, blocks)| blocks.is_some() && !order.iter().any(|&(o, _)| o == *old));
+    if let Some(note) = unmarked.and_then(|(old, _)| pending.get(old)) {
+        cx.warn_once(
+            "note-unmarked",
+            note.span,
+            "Word gets no footnote for this note, as the text of its mark is not written",
+        );
+    }
+    if let Some(note) = moved.first().and_then(|&old| pending.get(old)) {
+        warn_after(cx, note.span);
+    }
+    let mut footnotes = Vec::with_capacity(order.len());
+    for &(old, _) in &order {
+        footnotes.push(folio_ooxml::docx::Footnote {
+            blocks: notes[old].take().unwrap_or_default(),
+        });
+    }
+    if footnotes.is_empty() {
+        return;
+    }
+    let numbering = numbering(cx, &pending, &order);
+    // What Word cannot number as Folio does, for the export report.
+    docx.omitted.append(&mut cx.omitted);
+    docx.footnotes = footnotes;
+    docx.footnote_numbering = numbering;
+    for section in &mut docx.sections {
+        section.footnotes = numbering;
+    }
+    let reference = folio_ooxml::docx::notes::reference_style();
+    if !docx.styles.iter().any(|s| s.id == reference.id) {
+        docx.styles.push(reference);
+    }
+}
+
+/// What [`renumber`] keeps track of.
+struct Marks<'n> {
+    /// Each note's blocks, by its old index, until a mark takes them.
+    notes: &'n mut [Option<Vec<Block>>],
+    /// Each new index's old index and the section of its mark.
+    order: Vec<(usize, usize)>,
+    /// The new index of each old one.
+    mapped: HashMap<usize, usize>,
+    /// The notes whose marks are in text boxes.
+    moved: Vec<usize>,
+}
+
+/// Gives the marks of `blocks` their notes' new indices in the order they
+/// are met; a mark in a text box is made raised text, its note's blocks
+/// set after its paragraph, and so is a mark whose note has no blocks.
+fn renumber(blocks: &mut Vec<Block>, section: usize, boxed: bool, marks: &mut Marks<'_>) {
+    let mut at = 0;
+    while at < blocks.len() {
+        let mut after: Vec<Block> = Vec::new();
+        match &mut blocks[at] {
+            Block::Paragraph(paragraph) => {
+                for inline in &mut paragraph.content {
+                    match inline {
+                        Inline::Note(mark) => {
+                            let Some(old) = mark.note else {
+                                continue;
+                            };
+                            if let Some(&new) = marks.mapped.get(&old).filter(|_| !boxed) {
+                                mark.note = Some(new);
+                                continue;
+                            }
+                            // A note another mark took stays with it.
+                            let blocks = match marks.mapped.contains_key(&old) {
+                                true => None,
+                                false => marks.notes.get_mut(old).and_then(Option::take),
+                            };
+                            match (boxed, blocks) {
+                                (false, Some(blocks)) => {
+                                    // Kept until the footnotes are made.
+                                    marks.notes[old] = Some(blocks);
+                                    let new = marks.order.len();
+                                    marks.mapped.insert(old, new);
+                                    marks.order.push((old, section));
+                                    mark.note = Some(new);
+                                }
+                                (true, blocks) => {
+                                    marks.moved.push(old);
+                                    after.extend(blocks.unwrap_or_default());
+                                    *inline = Inline::Run(raised(mark));
+                                }
+                                (false, None) => *inline = Inline::Run(raised(mark)),
+                            }
+                        }
+                        Inline::Anchored(anchored) => {
+                            if let Floated::TextBox(inner) = &mut anchored.content {
+                                renumber(inner, section, true, marks);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Block::Table(table) => {
+                for row in &mut table.rows {
+                    for cell in &mut row.cells {
+                        renumber(&mut cell.content, section, boxed, marks);
+                    }
+                }
+            }
+        }
+        let added = after.len();
+        blocks.splice(at + 1..at + 1, after);
+        at += 1 + added;
+    }
+}
+
+/// How Word numbers the footnotes, as Folio numbers those Word numbers:
+/// on each page where Folio restarts them on each page, else through the
+/// document or in each section, whichever gives Folio's numbers, with a
+/// warning where neither does; in the format of their `numbering`.
+fn numbering(cx: &mut Cx<'_>, pending: &[Note], order: &[(usize, usize)]) -> NoteNumbering {
+    let Some(resolution) = folio_core::pipeline::resolution(cx.db, cx.build) else {
+        return NoteNumbering::default();
+    };
+    // Folio's value of each footnote Word numbers, with its section.
+    let auto: Vec<(&Note, u64, usize)> = order
+        .iter()
+        .filter_map(|&(old, section)| {
+            let note = pending.get(old).filter(|n| n.custom.is_none())?;
+            let value = resolution
+                .footnotes
+                .iter()
+                .find(|f| f.location == note.location)?
+                .value;
+            Some((note, value, section))
+        })
+        .collect();
+    // One format for every footnote, the first's: Word writes the number
+    // alone (`(1)` is `1`), and a footnote whose numbering differs keeps
+    // the first's, each reported.
+    let pattern_of = |note: &Note| {
+        resolution
+            .footnotes
+            .iter()
+            .find(|f| f.location == note.location)
+            .and_then(|f| f.pattern.as_ref())
+    };
+    let mut numbering = NoteNumbering::default();
+    let first = auto
+        .first()
+        .and_then(|(note, _, _)| pattern_of(note))
+        .and_then(note_format);
+    numbering.format = first.unwrap_or_default();
+    for (note, value, _) in &auto {
+        let Some(pattern) = pattern_of(note) else {
+            continue;
+        };
+        let format = note_format(pattern);
+        // Word's sequence may part from Folio's past the first numbers
+        // (`chicago` doubles after `§`, where Folio goes on to `¶`).
+        let differs = format
+            .is_none_or(|f| word_text(f, *value) != pattern.format_trimmed(&[*value]).as_str());
+        if format.is_none()
+            || format != first
+            || differs
+            || pattern.format(&[1]) != pattern.format_trimmed(&[1])
+        {
+            cx.omitted.push(folio_ooxml::docx::Omitted {
+                property: "numbering".into(),
+                element: "footnote".into(),
+                at: Some(note.provenance),
+            });
+        }
+    }
+    if resolution.footnotes_per_page {
+        numbering.restart = Restart::EachPage;
+        return numbering;
+    }
+    let through = auto
+        .iter()
+        .enumerate()
+        .all(|(i, (_, value, _))| *value == i as u64 + 1);
+    if through {
+        return numbering;
+    }
+    let mut count: HashMap<usize, u64> = HashMap::new();
+    let each = auto.iter().all(|(_, value, section)| {
+        let n = count.entry(*section).or_default();
+        *n += 1;
+        *value == *n
+    });
+    if each {
+        numbering.restart = Restart::EachSection;
+        return numbering;
+    }
+    if let Some((note, _, _)) = auto.first() {
+        cx.warn_once(
+            "footnote-restart",
+            note.span,
+            "Word numbers its footnotes through the document, on each page or in each \
+             section, and leaves out notes it gets as text boxes or custom marks, so some \
+             footnotes show other numbers in Word than this document gives them",
+        );
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: "counter-reset".into(),
+            element: "footnote".into(),
+            at: Some(note.provenance),
+        });
+    }
+    numbering
+}
+
+/// The text Word shows for number `n` in a format.
+fn word_text(format: NoteFormat, n: u64) -> String {
+    fn roman(mut n: u64) -> String {
+        const TABLE: [(u64, &str); 13] = [
+            (1000, "m"),
+            (900, "cm"),
+            (500, "d"),
+            (400, "cd"),
+            (100, "c"),
+            (90, "xc"),
+            (50, "l"),
+            (40, "xl"),
+            (10, "x"),
+            (9, "ix"),
+            (5, "v"),
+            (4, "iv"),
+            (1, "i"),
+        ];
+        let mut out = String::new();
+        for (value, letters) in TABLE {
+            while n >= value {
+                out.push_str(letters);
+                n -= value;
+            }
+        }
+        out
+    }
+    // Letters and symbols repeat: a … z, aa … zz; *, †, ‡, §, **, ….
+    let repeated = |set: &[&str], n: u64| {
+        let len = set.len() as u64;
+        let index = ((n.max(1) - 1) % len) as usize;
+        let times = ((n.max(1) - 1) / len + 1).min(64) as usize;
+        set[index].repeat(times)
+    };
+    const LETTERS: [&str; 26] = [
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r",
+        "s", "t", "u", "v", "w", "x", "y", "z",
+    ];
+    match format {
+        NoteFormat::Decimal => n.to_string(),
+        NoteFormat::LowerLetter => repeated(&LETTERS, n),
+        NoteFormat::UpperLetter => repeated(&LETTERS, n).to_uppercase(),
+        NoteFormat::LowerRoman => roman(n),
+        NoteFormat::UpperRoman => roman(n).to_uppercase(),
+        NoteFormat::Symbols => repeated(&["*", "†", "‡", "§"], n),
+    }
+}
+
+/// The format Word writes a pattern's numbers in, where it has one.
+fn note_format(pattern: &folio_core::resolve::Pattern) -> Option<NoteFormat> {
+    let shown: Vec<String> = (1..=4)
+        .map(|n| pattern.format_trimmed(&[n]).to_string())
+        .collect();
+    let formats: [(NoteFormat, [&str; 4]); 6] = [
+        (NoteFormat::Decimal, ["1", "2", "3", "4"]),
+        (NoteFormat::LowerLetter, ["a", "b", "c", "d"]),
+        (NoteFormat::UpperLetter, ["A", "B", "C", "D"]),
+        (NoteFormat::LowerRoman, ["i", "ii", "iii", "iv"]),
+        (NoteFormat::UpperRoman, ["I", "II", "III", "IV"]),
+        (NoteFormat::Symbols, ["*", "†", "‡", "§"]),
+    ];
+    formats
+        .iter()
+        .find(|(_, expected)| shown.iter().zip(expected).all(|(a, b)| a == b))
+        .map(|(format, _)| *format)
 }

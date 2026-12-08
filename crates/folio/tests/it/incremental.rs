@@ -1,0 +1,763 @@
+//! Incremental recompilation (SPEC §2.3), counted: which queries re-run
+//! after an edit, and which pages the page cache gives back. The
+//! differential test in `folio-testkit` (`tests/it/differential.rs`) checks
+//! that what is reused is right; this one checks that it is reused.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use folio::{Event, FragmentItem, Page, Pages, Target, World};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
+
+/// A5 pages in one font.
+const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                     margin-inner: 15mm; margin-outer: 15mm; }\n\
+                     doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+                     heading { keep-with-next: true; }\n";
+
+/// How many times each query ran, by name.
+type Counts = Arc<Mutex<BTreeMap<String, usize>>>;
+
+/// A world whose query executions are counted.
+fn counted(main: &str) -> (World, Counts) {
+    let counts = Counts::default();
+    let sink = counts.clone();
+    let mut world = World::builder()
+        .on_event(move |event| {
+            if let Event::Execute { query } = event {
+                *sink.lock().unwrap().entry(query.to_string()).or_default() += 1;
+            }
+        })
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world.set_source("main.fsty", SHEET).unwrap();
+    (world, counts)
+}
+
+fn pages(world: &World) -> Pages {
+    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
+}
+
+/// A document of sections, each a heading and paragraphs of distinct
+/// sentences, long enough for several pages.
+fn document(sections: usize) -> String {
+    let mut out = String::new();
+    for s in 0..sections {
+        out.push_str(&format!("= Section {s}\n\n"));
+        for p in 0..3 {
+            for w in 0..12 {
+                out.push_str(&format!(
+                    "Sentence {w} of paragraph {p} in section {s} says little. "
+                ));
+            }
+            out.push_str("\n\n");
+        }
+    }
+    out
+}
+
+/// The byte range of the first occurrence of `needle` in `text`.
+fn find(text: &str, needle: &str) -> std::ops::Range<usize> {
+    let start = text.find(needle).unwrap_or_else(|| panic!("no {needle:?}"));
+    start..start + needle.len()
+}
+
+#[test]
+fn a_one_character_edit_in_a_paragraph_does_not_rerun_the_cascade() {
+    let main = document(3);
+    let (mut world, counts) = counted(&main);
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    assert_eq!(counts.lock().unwrap().get("cascade"), Some(&1));
+    counts.lock().unwrap().clear();
+
+    let range = find(&main, "says little");
+    world
+        .edit_source("main.fol", range.start..range.start + 1, "S")
+        .unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    let counts = counts.lock().unwrap();
+    // The edit reached the output.
+    assert!(counts.contains_key("compile_build"), "{counts:?}");
+    assert!(counts.contains_key("styles"), "{counts:?}");
+    assert!(!counts.contains_key("cascade"), "{counts:?}");
+    // Selector matching re-runs only for the nodes the edit touched: the
+    // paragraph's text, not the whole document.
+    let matched = counts.get("match_node").copied().unwrap_or(0);
+    assert!(matched <= 3, "{matched} nodes matched again: {counts:?}");
+}
+
+#[test]
+fn a_reflow_confined_to_one_page_reuses_the_other_pages() {
+    let main = document(12);
+    let (mut world, _) = counted(&main);
+    let before = pages(&world);
+    assert!(before.pages.len() >= 6, "{} pages", before.pages.len());
+
+    // A capital made small in a paragraph in the middle of the document,
+    // which lies on one page: its lines change, but it keeps its number of
+    // lines, so no page break moves.
+    let range = find(&main, "Sentence 5 of paragraph 1 in section 6");
+    world
+        .edit_source("main.fol", range.start..range.start + 1, "s")
+        .unwrap();
+    let after = pages(&world);
+    // What the test assumes of the layout: every page keeps its number of
+    // lines, so no break moved.
+    let lines = |p: &Pages| p.pages.iter().map(|p| p.lines.len()).collect::<Vec<_>>();
+    assert_eq!(lines(&before), lines(&after), "the edit moved a page break");
+
+    // The page itself is dressed as a box of the document; its body's
+    // content is what the cache shares.
+    let body = |p: &Page| {
+        let body = p
+            .fragment
+            .items
+            .iter()
+            .find_map(|(_, item)| match item {
+                FragmentItem::Group(body) => Some(body),
+                _ => None,
+            })
+            .expect("a page holds its body");
+        // Empty vectors share one pointer.
+        assert!(!body.items.is_empty(), "an empty page");
+        body.items.as_ptr()
+    };
+    let changed: Vec<usize> = before
+        .pages
+        .iter()
+        .zip(&after.pages)
+        .enumerate()
+        .filter(|(_, (a, b))| body(a) != body(b))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(changed.len(), 1, "pages laid out again: {changed:?}");
+    let edited = changed[0];
+    assert!(
+        edited > 0 && edited + 1 < before.pages.len(),
+        "the edit is in the middle of the document, on page {edited}"
+    );
+}
+
+/// The content of a page's body, which the page cache shares between the
+/// layouts that find the page there.
+fn body_items(page: &Page) -> *const (folio::Point, FragmentItem) {
+    page.fragment
+        .items
+        .iter()
+        .find_map(|(_, item)| match item {
+            FragmentItem::Group(body) => Some(body.items.as_ptr()),
+            _ => None,
+        })
+        .expect("a page holds its body")
+}
+
+#[test]
+fn the_pages_laid_out_first_are_not_laid_out_again() {
+    let main = document(12);
+    let (mut world, counts) = counted(&main);
+    let before = pages(&world);
+    assert!(before.pages.len() >= 6, "{} pages", before.pages.len());
+
+    // A sentence added at the top reflows every page after the first.
+    let at = find(&main, "Sentence 0 of paragraph 0 in section 0").start;
+    world
+        .edit_source("main.fol", at..at, "One more sentence that says little. ")
+        .unwrap();
+    counts.lock().unwrap().clear();
+    let first = folio::pages_through(&world, Target::Pdf, None, 2)
+        .unwrap()
+        .unwrap();
+    assert!(!first.complete);
+    assert_eq!(first.pages.pages.len(), 3);
+    // Laying out the first pages is not the `pages` query.
+    assert!(!counts.lock().unwrap().contains_key("pages"), "{counts:?}");
+    let after = pages(&world);
+    assert_eq!(counts.lock().unwrap().get("pages"), Some(&1));
+    assert!(
+        after.changed(&before).len() > 3,
+        "the edit reflowed the pages after"
+    );
+    // The query found the first pages in the page cache: their content is
+    // shared, not laid out again.
+    for (i, page) in first.pages.pages.iter().enumerate() {
+        assert_eq!(page, &after.pages[i]);
+        assert_eq!(body_items(page), body_items(&after.pages[i]), "page {i}");
+    }
+}
+
+#[test]
+fn an_edit_that_forces_a_full_reparse_reuses_calls_of_unchanged_closures() {
+    // An unbalanced `]` at the top level cannot be reparsed incrementally,
+    // so the whole file is parsed again (#241). The items it leaves alone
+    // keep their spans, so the calls of `g`, defined in the edited file,
+    // and of `f`, from another file, are reused.
+    let main = "#import \"lib.fol\": f\n\n\
+                #let g(x) = x + 1\n\n\
+                #g(2) and #f(3).\n\n\
+                Some text here.\n\n\
+                More text after.\n";
+    let (mut world, counts) = counted(main);
+    world.set_source("lib.fol", "#let f(x) = x * 2\n").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    assert!(counts.lock().unwrap().contains_key("call_closure"));
+
+    for (needle, with) in [("Some", "]"), ("#let", "] "), ("More", "]] ")] {
+        counts.lock().unwrap().clear();
+        let at = world
+            .source("main.fol")
+            .unwrap()
+            .text()
+            .find(needle)
+            .unwrap();
+        let reparsed = world.edit_source("main.fol", at..at, with).unwrap();
+        let len = world.source("main.fol").unwrap().text().len();
+        assert_eq!(
+            reparsed,
+            0..len,
+            "{with:?} before {needle:?}: a full reparse"
+        );
+        folio::compile(&world, Target::Pdf, None).unwrap();
+        let counts = counts.lock().unwrap();
+        // The edit reached the output.
+        assert!(counts.contains_key("compile_build"), "{counts:?}");
+        assert!(!counts.contains_key("call_closure"), "{with:?}: {counts:?}");
+    }
+
+    // A change to the closure itself still runs its call again.
+    counts.lock().unwrap().clear();
+    let at = world
+        .source("main.fol")
+        .unwrap()
+        .text()
+        .find("x + 1")
+        .unwrap();
+    world.edit_source("main.fol", at..at + 5, "x + 2]").unwrap();
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    assert_eq!(counts.lock().unwrap().get("call_closure"), Some(&1));
+}
+
+/// Styling finds where a call wrote its fields in the call's syntax (#372),
+/// for its diagnostics: here the raw colour's warning. An edit that leaves
+/// the document as it was, such as one in a comment, still does not style
+/// the build again.
+#[test]
+fn a_comment_edit_does_not_restyle_fields_written_in_calls() {
+    let main = "// A note to self.\n\n\
+                Read #styled(font-weight: 700)[this] first.\n\n\
+                #figure(width: 50%, override: (space-after: 4pt, fill: rgb(\"ffff00\")))[Body][Caption]\n";
+    let (mut world, counts) = counted(main);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.starts_with("a raw colour for `fill`")),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(counts.lock().unwrap().get("styles"), Some(&1));
+    assert_eq!(counts.lock().unwrap().get("calls_in"), Some(&1));
+    counts.lock().unwrap().clear();
+
+    let range = find(main, "note");
+    world.edit_source("main.fol", range, "memo").unwrap();
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    let counts = counts.lock().unwrap();
+    assert_eq!(counts.get("styles"), None, "{counts:?}");
+}
+
+#[test]
+fn a_page_inserted_earlier_only_dresses_the_mirrored_pages_after_it_again() {
+    // A two-sided document whose sections each start a page: a section
+    // inserted at the start moves every page after it to the other side,
+    // where the master is mirrored but its body as wide (SPEC §2.3).
+    let main = document(6);
+    let (mut world, _) = counted(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{SHEET}page {{ sides: two; margin-inner: 25mm; }}\n\
+                 heading {{ break-before: page; }}\n"
+            ),
+        )
+        .unwrap();
+    let before = pages(&world);
+    assert!(before.pages.len() >= 6, "{} pages", before.pages.len());
+    world
+        .edit_source("main.fol", 0..0, "= Preface\n\nA short preface.\n\n")
+        .unwrap();
+    let after = pages(&world);
+    assert_eq!(after.pages.len(), before.pages.len() + 1);
+    // Every page but the first, whose leading spaces were kept, is the page
+    // it was, on the other side: its body is shared, placed elsewhere.
+    for (i, old) in before.pages.iter().enumerate().skip(1) {
+        let new = &after.pages[i + 1];
+        assert_ne!(new.master.inner_right, old.master.inner_right, "page {i}");
+        assert_eq!(new.master.body.size, old.master.body.size, "page {i}");
+        assert_eq!(
+            body_items(new),
+            body_items(old),
+            "page {i} was broken again"
+        );
+        // Its lines are those it had, of paragraphs two later: the
+        // inserted heading and paragraph come before them.
+        let shifted: Vec<(usize, usize)> = old
+            .lines
+            .iter()
+            .map(|l| (l.paragraph + 2, l.line))
+            .collect();
+        let lines: Vec<(usize, usize)> = new.lines.iter().map(|l| (l.paragraph, l.line)).collect();
+        assert_eq!(lines, shifted, "page {i}");
+        let origin = |p: &Page| {
+            p.fragment
+                .items
+                .iter()
+                .find_map(|(pos, item)| matches!(item, FragmentItem::Group(_)).then_some(*pos))
+                .unwrap()
+        };
+        assert_ne!(origin(new), origin(old), "page {i} kept its place");
+        assert_ne!(
+            after.hashes[i + 1],
+            before.hashes[i],
+            "page {i} kept its hash"
+        );
+    }
+}
+
+#[test]
+fn an_edit_on_page_3_of_100_breaks_only_its_page_again() {
+    // A hundred sections, each a heading and a paragraph on a page of its
+    // own.
+    let mut main = String::new();
+    for s in 0..100 {
+        main.push_str(&format!("= Section {s}\n\n"));
+        for w in 0..12 {
+            main.push_str(&format!("Sentence {w} of section {s} says little. "));
+        }
+        main.push_str("\n\n");
+    }
+    let (mut world, _) = counted(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}heading {{ break-before: page; }}\n"),
+        )
+        .unwrap();
+    let before = pages(&world);
+    assert_eq!(before.pages.len(), 100);
+    // Words added to the third section's paragraph: its page gains a line,
+    // and no break moves on any other page.
+    let at = find(&main, "Sentence 11 of section 2 says little. ").end;
+    world
+        .edit_source(
+            "main.fol",
+            at..at,
+            "And a few words more on the third page. ",
+        )
+        .unwrap();
+    let after = pages(&world);
+    assert_eq!(after.pages.len(), 100);
+    let changed: Vec<usize> = (0..100)
+        .filter(|&i| body_items(&before.pages[i]) != body_items(&after.pages[i]))
+        .collect();
+    assert_eq!(changed, vec![2], "pages broken again");
+}
+
+/// The pages of a world laid out through `cache`, which keeps what the
+/// flow made of each top-level block.
+fn paginate(world: &World, cache: &folio::layout::PageCache) -> Pages {
+    let text = folio::text(world, Target::Pdf, None).unwrap().unwrap();
+    let styled = folio::styles(world, Target::Pdf, None).unwrap().unwrap();
+    let lines = folio::lines(world, Target::Pdf, None).unwrap().unwrap();
+    let fonts = folio::fonts(world).unwrap();
+    folio::layout::paginate(
+        &text,
+        &lines,
+        &styled,
+        &fonts,
+        &folio::layout::Cache::new(),
+        cache,
+        folio::layout::Regions::default(),
+    )
+}
+
+#[test]
+fn a_one_word_edit_builds_the_flow_of_its_top_level_block_again() {
+    let main = document(6);
+    let (mut world, _) = counted(&main);
+    let cache = folio::layout::PageCache::new();
+    let before = paginate(&world, &cache);
+    let first = cache.flow_stats();
+    assert_eq!(first.reused, 0);
+    assert!(first.built >= 6, "{first:?}");
+    // A word of the middle paragraph of the fourth section: the blocks
+    // before and after it read the same, and start from the same state.
+    let at = find(&main, "Sentence 5 of paragraph 1 in section 3").start;
+    world
+        .edit_source("main.fol", at..at + "Sentence".len(), "Statement")
+        .unwrap();
+    let after = paginate(&world, &cache);
+    let second = cache.flow_stats();
+    assert_eq!(second.built - first.built, 1, "{second:?}");
+    assert_eq!(second.reused, first.built - 1);
+    assert_ne!(after, before);
+    // What it takes from the earlier flow is what a flow built anew makes.
+    assert_eq!(after, paginate(&world, &folio::layout::PageCache::new()));
+}
+
+#[test]
+fn a_style_edit_lays_the_flow_out_as_a_fresh_cache_does() {
+    let main = format!(
+        "{}#figure(class: \"wrap\")[#rule()]\n\n{}",
+        document(2),
+        document(2)
+    );
+    let (mut world, _) = counted(&main);
+    let cache = folio::layout::PageCache::new();
+    paginate(&world, &cache);
+    for rules in [
+        "figure.wrap { placement: wrap; }\n",
+        "figure.wrap { placement: wrap; }\ndoc { wrap-clear: none; }\n",
+        "doc { widows: 3; orphans: 3; }\n",
+        "heading { keep-with-next: false; space-before: 20pt; }\n",
+    ] {
+        world
+            .set_source("main.fsty", &format!("{SHEET}{rules}"))
+            .unwrap();
+        assert_eq!(
+            paginate(&world, &cache),
+            paginate(&world, &folio::layout::PageCache::new()),
+            "{rules}"
+        );
+    }
+}
+
+/// A heading or list item at a file's top level that uses none of the
+/// file's variables is evaluated by a query of its own (#622): a word
+/// edited in another paragraph re-evaluates the file, but not the items
+/// whose syntax it left alone.
+#[test]
+fn a_word_edit_reuses_the_top_level_items_it_left_alone() {
+    let mut main = String::new();
+    for s in 0..6 {
+        main.push_str(&format!("= Section {s} with $x^{s}$\n\n"));
+        main.push_str(&format!(
+            "- An item of section {s}\n- Another, $a + {s}$\n\n"
+        ));
+        main.push_str(&format!("A paragraph of section {s} says little.\n\n"));
+    }
+    let (mut world, counts) = counted(&main);
+    let first = folio::document(&world, None).unwrap().unwrap();
+    {
+        let counts = counts.lock().unwrap();
+        // Six headings and twelve items, each evaluated by its query and
+        // structured by another (#647).
+        assert_eq!(counts.get("eval_item"), Some(&18), "{counts:?}");
+        assert_eq!(counts.get("model_element"), Some(&18), "{counts:?}");
+        // The six sections, and the heading, list and paragraph of each,
+        // each located on its own.
+        assert_eq!(counts.get("located"), Some(&24), "{counts:?}");
+        // The six paragraphs, each made by its own.
+        assert_eq!(counts.get("made_paragraph"), Some(&6), "{counts:?}");
+    }
+    counts.lock().unwrap().clear();
+
+    let range = find(&main, "says little");
+    world
+        .edit_source("main.fol", range.start..range.start + 4, "said")
+        .unwrap();
+    let second = folio::document(&world, None).unwrap().unwrap();
+    let counts = counts.lock().unwrap();
+    assert_eq!(counts.get("eval_file"), Some(&1), "{counts:?}");
+    assert_eq!(counts.get("eval_item"), None, "{counts:?}");
+    assert_eq!(counts.get("model_element"), None, "{counts:?}");
+    // The edited paragraph is made again, and it and the section that
+    // holds it are located again; the other blocks are found as they were.
+    assert_eq!(counts.get("made_paragraph"), Some(&1), "{counts:?}");
+    assert_eq!(counts.get("located"), Some(&2), "{counts:?}");
+    assert_ne!(first, second);
+    // As a fresh world makes it, with the same instance numbers; spans of
+    // the edited paragraph are numbered otherwise by a reparse.
+    let fresh = counted(&main.replacen("says little", "said little", 1)).0;
+    let fresh = folio::document(&fresh, None).unwrap().unwrap();
+    assert_eq!(fresh.repr(), second.repr());
+    assert_eq!(instances(&fresh.root), instances(&second.root));
+}
+
+/// Each section of the document is styled by its own query (#647): a word
+/// edit restyles the section it is in, and the styled tree is a fresh
+/// world's.
+#[test]
+fn a_word_edit_restyles_only_its_section() {
+    let mut main = String::from("A paragraph before the first heading.\n\n");
+    for s in 0..6 {
+        main.push_str(&format!("= Section {s}\n\n"));
+        main.push_str(&format!("- An item of section {s}\n- Another\n\n"));
+        main.push_str(&format!("A paragraph of section {s} says little.\n\n"));
+        main.push_str(&format!("== Inside {s}\n\nMore of it.\n\n"));
+    }
+    let (mut world, counts) = counted(&main);
+    folio::styles(&world, Target::Pdf, None).unwrap().unwrap();
+    // The six top-level sections; those inside them are styled with them.
+    assert_eq!(
+        counts.lock().unwrap().get("styled_block"),
+        Some(&6),
+        "{counts:?}"
+    );
+    counts.lock().unwrap().clear();
+
+    let range = find(&main, "section 3 says");
+    world
+        .edit_source("main.fol", range.end - 4..range.end, "said")
+        .unwrap();
+    let second = folio::styles(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(
+        counts.lock().unwrap().get("styled_block"),
+        Some(&1),
+        "{counts:?}"
+    );
+    let fresh = counted(&main.replacen("section 3 says", "section 3 said", 1)).0;
+    let fresh = folio::styles(&fresh, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(styled(&fresh.root), styled(&second.root));
+    assert_eq!(fresh.page, second.page);
+}
+
+/// Every node under `node`, depth first, by name, instance number and
+/// style.
+fn styled(node: &folio::style::StyledNode) -> Vec<(String, u64, folio::style::ComputedStyle)> {
+    let mut out = vec![(
+        format!("{:?}", node.name),
+        node.location.instance,
+        node.style.clone(),
+    )];
+    for child in &node.children {
+        out.extend(styled(child));
+    }
+    out
+}
+
+/// Every element under `element`, depth first, by name and instance number.
+fn instances(element: &folio::eval::Element) -> Vec<(String, u64)> {
+    let mut out = vec![(element.name.to_string(), element.location.instance)];
+    for (_, value) in element.fields.iter() {
+        if let folio::eval::Value::Content(content) = value {
+            for node in content.nodes() {
+                if let folio::eval::Node::Element(child) = node {
+                    out.extend(instances(child));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A `let` or an import in a heading's or a list item's body binds for the
+/// rest of the file, as the body opens no scope: such an item is evaluated
+/// in place, and so is one that uses a variable of the file, or one whose
+/// binding failed, which then fails without a second error (#622).
+#[test]
+fn top_level_items_that_bind_or_use_the_files_variables_are_evaluated_in_place() {
+    let main = "- First #let x = 5\n\nValue: #x\n\n= Heading #let y = 7\n\nAgain: #y\n\n\
+                - Uses #x and #y\n\n- Fails #let z = nope()\n\nUse: #z\n";
+    let (world, _counts) = counted(main);
+    let checked = folio::check(&world, Target::Pdf, None).unwrap();
+    let errors: Vec<String> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == folio::Severity::Error)
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(errors, ["unknown variable: nope"], "{errors:?}");
+}
+
+/// A world with `main` and `sheet` as its sources.
+fn fresh(main: &str, sheet: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world.set_source("main.fsty", sheet).unwrap();
+    world
+}
+
+#[test]
+fn edits_to_formulas_lay_the_pages_out_as_a_fresh_world_does() {
+    // A formula in running text and in a table's cell, in the third of
+    // five sections.
+    let mut main = document(2);
+    main.push_str("= Formulas\n\nThe sum $x + y$ is small.\n\n");
+    main.push_str(
+        "#grid(column-tracks: (auto, 1fr))[\n  | $a$ | text |\n  | b | more text |\n]\n\n",
+    );
+    main.push_str(&document(2));
+    let (mut world, _) = counted(&main);
+    let mut sheet = SHEET.to_string();
+    world.set_source("main.fsty", &sheet).unwrap();
+    pages(&world);
+    // Each edit keeps every paragraph's text and lines but the formula's.
+    // Pages are compared by content, without sources, which another world
+    // numbers otherwise.
+    let mut source = main.clone();
+    for (from, to) in [("$x + y$", "$y + x$"), ("$a$", "$a + b + c + d$")] {
+        let at = find(&source, from);
+        world.edit_source("main.fol", at.clone(), to).unwrap();
+        source.replace_range(at, to);
+        assert_eq!(
+            pages(&world).hashes,
+            pages(&fresh(&source, &sheet)).hashes,
+            "{to}"
+        );
+    }
+    for rule in ["math { color: #c00000; }\n", "math { font-size: 20pt; }\n"] {
+        sheet.push_str(rule);
+        world.set_source("main.fsty", &sheet).unwrap();
+        assert_eq!(
+            pages(&world).hashes,
+            pages(&fresh(&source, &sheet)).hashes,
+            "{rule}"
+        );
+    }
+}
+
+#[test]
+fn a_document_of_one_section_reuses_the_blocks_inside_it() {
+    // One section, which holds the paragraphs.
+    let mut main = String::from("= Only section\n\n");
+    for p in 0..8 {
+        for w in 0..12 {
+            main.push_str(&format!("Sentence {w} of paragraph {p} says little. "));
+        }
+        main.push_str("\n\n");
+    }
+    let (mut world, _) = counted(&main);
+    let cache = folio::layout::PageCache::new();
+    paginate(&world, &cache);
+    let first = cache.flow_stats();
+    let at = find(&main, "Sentence 5 of paragraph 3").start;
+    world
+        .edit_source("main.fol", at..at + "Sentence".len(), "Statement")
+        .unwrap();
+    let after = paginate(&world, &cache);
+    let second = cache.flow_stats();
+    assert!(second.reused > first.reused, "{first:?} {second:?}");
+    assert_eq!(after, paginate(&world, &folio::layout::PageCache::new()));
+}
+
+#[test]
+fn an_edit_outside_a_drawing_lays_no_drawing_out_again() {
+    // SPEC §9.4: each drawing is memoised as a unit. An edit to the text
+    // around two drawings finds both in the layout cache; an edit to one
+    // drawing's label lays only that one out again.
+    let main = "= Forces\n\nA block rests on a table.\n\n\
+                #draw(unit: 1cm, alt: \"A block and its weight.\")[\n  \
+                #shape(rect((0, 0), (3, 1.5)))\n  \
+                #arrow((1.5, 0), (1.5, -1.5), label: [W])\n]\n\n\
+                Its weight acts down.\n\n\
+                #draw(unit: 1cm, alt: \"A slope.\")[\n  \
+                #shape(polygon((0, 0), (5, 0), (5, 2)))\n  \
+                #label((1, 0.3))[angle]\n]\n\n\
+                The slope is rough.\n\n\
+                #draw(unit: 10cm, alt: \"Too large.\")[\n  \
+                #shape(rect((0, 0), (100, 100)))\n]\n";
+    let (mut world, _) = counted(main);
+    // The file, and the drawings' warnings, which a drawing from the cache
+    // gives again.
+    let build = |world: &World| {
+        let compiled = folio::compile(world, Target::Pdf, None).unwrap();
+        let warnings: Vec<String> = compiled
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.contains("drawing"))
+            .map(|d| d.message.to_string())
+            .collect();
+        (compiled.output.expect("a PDF"), warnings)
+    };
+    let (_, warnings) = build(&world);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let first = world.drawing_stats();
+    assert_eq!((first.hits, first.misses), (0, 3), "{first:?}");
+
+    let at = find(main, "Its weight").start;
+    world
+        .edit_source("main.fol", at..at + "Its".len(), "The")
+        .unwrap();
+    let edited = build(&world);
+    let second = world.drawing_stats();
+    assert_eq!(second.misses, first.misses, "{first:?} {second:?}");
+    assert!(second.hits >= first.hits + 3, "{first:?} {second:?}");
+
+    let main = main.replace("Its weight", "The weight");
+    // What the cache gave is what a fresh world lays out.
+    let (fresh, _) = counted(&main);
+    assert_eq!(edited, build(&fresh));
+
+    let at = find(&main, "angle").start;
+    world
+        .edit_source("main.fol", at..at + "angle".len(), "theta")
+        .unwrap();
+    build(&world);
+    let third = world.drawing_stats();
+    assert_eq!(third.misses, second.misses + 1, "{second:?} {third:?}");
+}
+
+#[test]
+fn a_plot_samples_its_functions_without_memoising_each_sample() {
+    // A plot's sample points move with every edit of the plot, so each
+    // memoised sample would be an entry that a long-lived world keeps
+    // (#901): the sampled function is called directly. (A closure it calls
+    // is memoised as any call is.)
+    let main = "#plot(x: (0, 4), y: (-1, 2))[\n  \
+                #series(fn: t => calc.sin(t) + calc.exp(-t * t), domain: (0, 4))\n]\n";
+    let calls = |main: &str| {
+        let (world, counts) = counted(main);
+        let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+        assert!(compiled.output.is_some());
+        counts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(q, _)| q.split('(').next() == Some("call_closure"))
+            .map(|(_, n)| *n)
+            .sum::<usize>()
+    };
+    assert_eq!(calls(main), 0);
+    // A helper the sampled function calls is memoised: one call per
+    // sample, of the helper alone.
+    let helper = "#let bump(t) = calc.exp(-t * t)\n\n\
+                  #plot(x: (0, 4), y: (-1, 2))[\n  \
+                  #series(fn: t => calc.sin(t) + bump(t), domain: (0, 4))\n]\n";
+    let sampled = calls(helper);
+    assert!(sampled > 0);
+    // A plot whose function is the helper itself calls it directly.
+    let direct = "#let bump(t) = calc.exp(-t * t)\n\n\
+                  #plot(x: (0, 4), y: (-1, 2))[\n  \
+                  #series(fn: bump, domain: (0, 4))\n]\n";
+    assert_eq!(calls(direct), 0);
+    // So is a bound one.
+    let bound = "#let wave(t, k: 1) = calc.sin(k * t)\n\n\
+                 #plot(x: (0, 4), y: (-1, 2))[\n  \
+                 #series(fn: wave.with(k: 2), domain: (0, 4))\n]\n";
+    assert_eq!(calls(bound), 0);
+}
+
+#[test]
+fn locating_a_section_reads_the_sources_so_its_blocks_are_reclaimed() {
+    // The blocks a section's `located` locates are interned at the
+    // durability of what it read first, the project's sources, so salsa
+    // reclaims them once stale in a long-lived world (#956). Adding a file
+    // changes the sources and so locates the blocks again: without that
+    // read, it would not, and every edit of a block would keep its copy.
+    let main = "= Section\n\nOne paragraph.\n\nAnother paragraph.\n";
+    let (mut world, counts) = counted(main);
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    let located = |counts: &Counts| counts.lock().unwrap().get("located").copied().unwrap_or(0);
+    let before = located(&counts);
+    assert!(before > 0);
+    world.set_source("notes.fol", "Notes.\n").unwrap();
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(located(&counts) > before, "{:?}", counts.lock().unwrap());
+}

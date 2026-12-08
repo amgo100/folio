@@ -27,7 +27,7 @@ In the **folio** environment these are already installed. Elsewhere, run them fi
 
 ## gate
 - commands, in order, on the final head commit of the PR's own changes:
-  1. `scripts/check.sh`, which must end with "all checks passed" (iterate with `scripts/check.sh --fast` and narrow `cargo test -p <crate> --test <name>`). Never push a commit of the PR's own changes before it passes.
+  1. `scripts/check.sh` (the per-PR gate: cheap steps first, each test executable built once, the corpus-wide tests in their per-PR form), which must end with "all checks passed" (iterate with `scripts/check.sh --fast` and narrow `cargo test -p <crate> --test <name>`). Never push a commit of the PR's own changes before it passes. `scripts/check.sh --full` (every test in full) is not part of a PR's gate unless the item changes the determinism or differential tests or what they check (`tests/README.md`, "Per-PR and full tests"); it runs on main in each epic's pass (## epics).
   2. `scripts/bench.sh` per PR only when the item (a) is performance work or (b) changes the incremental machinery (query boundaries, cache keys, what is memoised). Never for docs, the spec, tests or tooling. Other hot-path changes are measured in the epic's profiling pass (## epics). `scripts/bench.sh --wall` only for (a) and the epic pass. A §14.1 budget exceeded during an epic does not hold back a PR: the epic's pass deals with it, where a failing `bench.sh --wall` gated check is the signal. When the gate runs (a or b) on changes past Style, also run `bench.sh --reference`.
   3. `python tests/pdf/corpus.py` after changes to `folio-pdf` or to what layout draws (veraPDF is on `PATH` in the folio environment).
   4. Fuzzing only for the targets the change touches, 60 s each: `cargo +nightly fuzz run <target> -- -max_total_time=60` (the parser, the style matcher, a fuzz target's own code). `scripts/fuzz.sh 60` (every target) only when the change reaches most of them.
@@ -39,7 +39,7 @@ In the **folio** environment these are already installed. Elsewhere, run them fi
 
 ## epics
 - Split a milestone run into epics of about 5–10 PRs, grouped by area: an issue labelled `epic` with the work as sub-issues.
-- When an epic's last PR merges, run its profiling pass on main: `scripts/bench.sh --base <main at the epic's start>`, `scripts/bench.sh --reference --base <main at the epic's start>` and `scripts/bench.sh --wall`, with the figures recorded in the epic issue.
+- When an epic's last PR merges, run its profiling pass on main: `scripts/check.sh --full` (every test in full; a failure is filed as a `Bug` sub-issue of the epic), `scripts/bench.sh --base <main at the epic's start>`, `scripts/bench.sh --reference --base <main at the epic's start>` and `scripts/bench.sh --wall`, with the figures recorded in the epic issue. At each milestone's close, run `scripts/check.sh --full` on main too.
 - A regression above 3%: compare the regressed benchmark's callgrind profiles at the epic's start and end, function by function, ranked by instruction growth, not by share of the total. The functions that grew name the code, and `git log` on their files over the epic names the PR. Benchmark the epic's merge commits in a binary search only when the growth is spread thin, with no few functions accounting for most of it. File it as a `Bug` sub-issue of the epic and fix it before the next epic in that area starts. Accepting it instead is a decision for the user (## decisions).
 - Optimisation is separate from the pass: when a §14.1 budget is near or over, profile its path and work on the hottest functions, skipping those an earlier pass already optimised unless their share has grown since.
 
@@ -70,7 +70,7 @@ In the **folio** environment these are already installed. Elsewhere, run them fi
 - `crates/folio/src/lib.rs`, `crates/folio/src/pipeline.rs`: public API and the compile root.
 - `crates/folio-cli/src/cli/`: the command line.
 - `crates/folio-text/src/cache.rs`: shaping pool and cache.
-- `crates/folio-component/src/fragment.rs`: the `FragmentItem` enum is matched exhaustively in tests (`tests/check.rs`, `tests/pages.rs`, `folio-testkit/src/golden.rs`), so a new variant touches those files too.
+- `crates/folio-component/src/fragment.rs`: the `FragmentItem` enum is matched exhaustively in tests (`crates/folio/tests/it/check.rs`, `crates/folio/tests/it/pages.rs`, `folio-testkit/src/golden.rs`), so a new variant touches those files too.
 - `tests/README.md`: separate sections (fuzzing, benchmarks) can be owned by different items.
 
 ## decisions

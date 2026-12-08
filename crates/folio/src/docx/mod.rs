@@ -7,7 +7,7 @@
 //!   in the style its nearest block with an export name gives ([`styles`]),
 //!   its runs in the character styles of their inline elements with export
 //!   names, carrying only what they say beyond those styles. Generated
-//!   text, such as numbers, markers and references, is the text stage's.
+//!   text, such as numbers and markers, is the text stage's.
 //! - **Styles and theme** ([`styles`]): `docDefaults` from the document's
 //!   text, the style mapping of §11.2 (a main style per export name and a
 //!   style based on it for each other computed style its paragraphs have;
@@ -23,7 +23,8 @@
 //! - **Formulas** (SPEC §8.3): Office Math that Word's equation editor
 //!   edits ([`folio_ooxml::omml`]), an inline formula in the line and a
 //!   display a paragraph of its block's style, a numbered one centred by a
-//!   position tab with its number flush right; a formula that is one
+//!   position tab with its number flush right, aligned lines numbered one
+//!   by one an equation array with each number after `#`; a formula that is one
 //!   quantity alone is its text (D-969-1), and one too large for OMML a
 //!   picture of its box or its reading, with a warning.
 //! - **Dynamic content**: the tree holds its final state, static
@@ -37,10 +38,15 @@
 //!   render templates place as items of Word lists, with a list instance
 //!   at each gap a numbering group leaves; figure numbers as `SEQ`
 //!   fields ([`fields`]).
+//! - **References and contents** ([`fields`]): labels as bookmarks,
+//!   references as `REF`, `PAGEREF` and `HYPERLINK` fields to them, and
+//!   outlines and figure lists as `TOC` fields, each caching Folio's text
+//!   and page numbers.
 //!
-//! What later parts of M5 map is written in a simple form that opens in
-//! Word, with a warning: references as their text ([`fields`], #108),
-//! footnotes after the paragraph of their anchor ([`notes`], #110).
+//! - **Notes** ([`notes`]): footnotes as Word's footnotes, and margin
+//!   notes as text boxes in the margin beside their anchors' lines, or
+//!   either as the other, as `docx-note` asks (D-110-1).
+//!
 //! - **Render templates** ([`templates`]): an element shown with one by
 //!   its template's Office class (SPEC §5.3): its text in its style, a
 //!   one-cell table for a header and a body, tables for grids, and a
@@ -156,6 +162,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
 
     let page = sections::page_setup(styled);
+    let mappings = folio_core::mapping::target_mappings(db, build).as_ref();
+    let exports = folio_core::mapping::component_exports(db, build).as_ref();
     let mut cx = Cx {
         db,
         build,
@@ -170,8 +178,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         defaults,
         refs,
         render: drawing::Render::new(db, build),
-        mappings: folio_core::mapping::target_mappings(db, build).as_ref(),
-        exports: folio_core::mapping::component_exports(db, build).as_ref(),
+        mappings,
+        exports,
+        fallbacks: templates::fallbacks(db, build, mappings, exports),
         headings,
         spaces: collected
             .spaces
@@ -196,12 +205,15 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         tables: tables::Tables::default(),
         templates: templates::State::default(),
         numbers: numbering::State::default(),
+        fields: fields::State::new(folio_core::pipeline::resolution(db, build)),
+        notes: notes::State::default(),
         grid: grid::Grid::default(),
         paragraph_at: None,
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
     grid::master(&mut cx, master.grid.map(|g| g.step));
     cx.block(&collected.root);
+    fields::finish(&mut cx);
 
     let made = sections::make(&mut cx, styled);
     let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
@@ -229,8 +241,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
         template,
-        fonts: Vec::new(),
+        ..Docx::default()
     };
+    notes::finish(&mut cx, &mut docx);
     docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
@@ -516,6 +529,9 @@ struct Cx<'a> {
     /// The output components give for the instances they map to DOCX
     /// themselves.
     exports: Option<&'a folio_core::mapping::ComponentExports>,
+    /// How the instances a component maps to DOCX itself without output
+    /// of its own are written: their fallback ([`templates::fallbacks`]).
+    fallbacks: HashMap<Location, folio_component::Mapping>,
     headings: HashMap<Location, u8>,
     /// The spaces of `hidden` and `answer-space`, by instance and part.
     spaces: HashMap<(Location, Option<folio_component::Name>), &'a folio_core::text::TextSpace>,
@@ -551,6 +567,10 @@ struct Cx<'a> {
     templates: templates::State,
     /// The lists and numbers written so far ([`numbering`]).
     numbers: numbering::State,
+    /// The bookmarks and the fields that name them ([`fields`]).
+    fields: fields::State,
+    /// The footnotes and margin notes written so far ([`notes`]).
+    notes: notes::State,
     /// What the baseline grid needs ([`grid`]).
     grid: grid::Grid<'a>,
     /// The paragraph of the text stage written next, by index.
@@ -558,6 +578,16 @@ struct Cx<'a> {
 }
 
 impl Cx<'_> {
+    /// How the instance at `location` of a component's element is written
+    /// (SPEC §3.5): its target mapping, or for one its component maps
+    /// itself without output of its own, the fallback it declares.
+    fn mapping(&self, location: &Location) -> Option<folio_component::Mapping> {
+        self.fallbacks
+            .get(location)
+            .copied()
+            .or_else(|| self.mappings.and_then(|m| m.get(location)))
+    }
+
     /// The provenance id of a source node and instance.
     fn id(&mut self, span: Span, location: Location) -> ProvenanceId {
         // The same source as the last run's is the same id.

@@ -138,6 +138,7 @@
                             <w:r>
                               <w:t xml:space="preserve">Figure </w:t>
                             </w:r>
+                            <w:bookmarkStart w:id="1048576" w:name="fig_wave"/>
                             <w:r>
                               <w:fldChar w:fldCharType="begin"/>
                             </w:r>
@@ -153,6 +154,7 @@
                             <w:r>
                               <w:fldChar w:fldCharType="end"/>
                             </w:r>
+                            <w:bookmarkEnd w:id="1048576"/>
                             <w:r>
                               <w:t xml:space="preserve">: A wave on the outer side.</w:t>
                             </w:r>
@@ -185,7 +187,22 @@
         <w:t xml:space="preserve"> is broken around it: its lines beside the figure are as wide as the side it leaves, and those below it take the body’s width again, as </w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">Figure 1</w:t>
+        <w:t xml:space="preserve">Figure </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> REF fig_wave \h \* MERGEFORMAT </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:t xml:space="preserve"> shows. displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time</w:t>
@@ -803,6 +820,7 @@
   <w:defaultTabStop w:val="720"/>
   <w:evenAndOddHeaders/>
   <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:updateFields w:val="true"/>
   <w:compat>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>
@@ -969,14 +987,14 @@
   </w:p>
 </w:ftr>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4885 bytes, sha256 8b064fa32fb6ef9e80e6122bc112b32a5b2ef8177ee9255c0f596456dde998ab
+4882 bytes, sha256 c178f43e075cb13507a6674ec8d2ee71774766040528613bc157411877ea4028
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 6597 bytes, sha256 78a3cea0a7ca21b252303bbc63bc8c3766011d323d87f17eb5295785c6385b8f
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-6642 bytes, sha256 2a21fe213b2ff6c8894743453fe7cdac0e4937b8e5ab6663dd9bdbc8816c5617
+6187 bytes, sha256 3e0e2cb39b90bd0863d82ce10207206fda170089a2bbfa2ce1f888e851363eeb
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 9144 bytes, sha256 d7c757bee2b1425e19a1cf497124f558f8d3e852678d149193656795a7c82561
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-7103 bytes, sha256 f731f38e7b09174a062eba25c09ee59a925d27e428cd496bda2e2a01199a7f2f
+6891 bytes, sha256 43030ac02e0eac6840af0ca76994359a429131506ba9ba81bd1f0b96aae083ff
 == word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 9104 bytes, sha256 940cc4f43b4e6e675f8cc253d20ce714f3a05095ffa595d6ff4f1214fb0152ef

@@ -2,7 +2,7 @@
 """Writes colr-foreground.ttf, a font whose colour glyphs paint in the
 text's foreground colour (#730): `F`, a COLR v1 glyph whose square is
 filled with the foreground (palette index 0xFFFF), and `V`, a COLR v0 glyph
-whose one layer is. `cargo test -p folio-pdf --test third_party` sets them
+whose one layer is. `cargo test -p folio-pdf --test it third_party::` sets them
 in SVG text of several fills and checks the squares' colours.
 
 Run `python3 colr-foreground.py` in this directory to write it again. It

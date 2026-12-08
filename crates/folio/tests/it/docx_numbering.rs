@@ -1,0 +1,323 @@
+//! Numbering in DOCX builds (SPEC §11.2, §6.1): headings, list items and
+//! a question's and part's numbers are items of multi-level lists in
+//! `numbering.xml`, which Word numbers; where a numbering group leaves a
+//! gap, a new list instance with start overrides for the gapped level and
+//! every level above it, a gap in a lower level ending its instance at the
+//! next item above it, as the fixture `tests/office/docx/numbering-gaps.docx`
+//! verified in Word; figure numbers are `SEQ` fields whose cached results
+//! are Folio's numbers, with a reset switch at each gap.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                        lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                        [variants.exam]\ntargets = [\"docx\"]\n\n\
+                        [variants.markscheme]\ntargets = [\"docx\"]\n\n\
+                        [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                        shared-counters = [\"question\", \"part\", \"heading\", \"figure\"]\n";
+
+const STYLES: &str = "heading { numbering: \"1.\"; }\n\
+                      figure { numbering: \"1\"; placement: here; }\n\
+                      .scheme { display: none; }\n\
+                      @variant markscheme { .scheme { display: auto; } }\n";
+
+fn world(styles: &str, text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source("styles/main.fsty", &format!("{STYLES}{styles}"))
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// The document, numbering and styles parts of a variant's file.
+struct Parts {
+    document: String,
+    numbering: String,
+    styles: String,
+}
+
+fn compile(world: &World, variant: &str) -> Parts {
+    let variant = Name::new(variant).unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut read = |name: &str| {
+        let Ok(mut file) = archive.by_name(name) else {
+            return String::new();
+        };
+        let mut text = String::new();
+        file.read_to_string(&mut text).unwrap();
+        text
+    };
+    Parts {
+        document: read("word/document.xml"),
+        numbering: read("word/numbering.xml"),
+        styles: read("word/styles.xml"),
+    }
+}
+
+/// Each numbered paragraph's level and instance, in order.
+fn numbered(document: &str) -> Vec<(u8, u32)> {
+    document
+        .split("<w:numPr>")
+        .skip(1)
+        .map(|rest| {
+            let value = |key: &str| {
+                let at = rest.find(key).unwrap() + key.len();
+                rest[at..at + rest[at..].find('"').unwrap()].to_owned()
+            };
+            (
+                value(r#"<w:ilvl w:val=""#).parse().unwrap(),
+                value(r#"<w:numId w:val=""#).parse().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// The list level and list of each numbered paragraph, by its own
+/// numbering or its paragraph style's.
+fn listed(parts: &Parts) -> Vec<(u8, u32)> {
+    let value = |xml: &str, key: &str| -> Option<String> {
+        let at = xml.find(key)? + key.len();
+        Some(xml[at..at + xml[at..].find('"')?].to_owned())
+    };
+    let numbering = |xml: &str| -> Option<(u8, u32)> {
+        let at = xml.find("<w:numPr>")?;
+        let rest = &xml[at..at + xml[at..].find("</w:numPr>")?];
+        Some((
+            value(rest, r#"<w:ilvl w:val=""#).map_or(0, |v| v.parse().unwrap()),
+            value(rest, r#"<w:numId w:val=""#)?.parse().unwrap(),
+        ))
+    };
+    // A paragraph's own numbering, or that of its paragraph style, which
+    // a numbered paragraph style (the exam's `Part`) carries.
+    let of_style = |mut id: String| -> Option<(u8, u32)> {
+        for _ in 0..8 {
+            let key = format!(r#"w:styleId="{id}""#);
+            let at = parts.styles.find(&key)?;
+            let style = &parts.styles[at..at + parts.styles[at..].find("</w:style>")?];
+            if let Some(found) = numbering(style) {
+                return Some(found);
+            }
+            id = value(style, r#"<w:basedOn w:val=""#)?;
+        }
+        None
+    };
+    parts
+        .document
+        .split("<w:p>")
+        .skip(1)
+        .filter_map(|p| {
+            let ppr = &p[..p.find("</w:pPr>").unwrap_or(0)];
+            numbering(ppr).or_else(|| of_style(value(ppr, r#"<w:pStyle w:val=""#)?))
+        })
+        .collect()
+}
+
+/// Each instance's list and start overrides.
+/// An instance's id, list and start overrides.
+type InstanceOf = (u32, u32, Vec<(u8, u32)>);
+
+fn instances(numbering: &str) -> Vec<InstanceOf> {
+    numbering
+        .split("<w:num ")
+        .skip(1)
+        .map(|rest| {
+            let rest = &rest[..rest.find("</w:num>").unwrap()];
+            let attr = |text: &str, key: &str| -> u32 {
+                let at = text.find(key).unwrap() + key.len();
+                text[at..at + text[at..].find('"').unwrap()]
+                    .parse()
+                    .unwrap()
+            };
+            let starts = rest
+                .split("<w:lvlOverride ")
+                .skip(1)
+                .map(|o| {
+                    (
+                        attr(o, r#"w:ilvl=""#) as u8,
+                        attr(o, r#"<w:startOverride w:val=""#),
+                    )
+                })
+                .collect();
+            (
+                attr(rest, r#"w:numId=""#),
+                attr(rest, r#"<w:abstractNumId w:val=""#),
+                starts,
+            )
+        })
+        .collect()
+}
+
+/// The exam of the fixture: Question 3, part 4(b) and Question 6 are the
+/// mark scheme's.
+const EXAM: &str = "#question[A.\n  #part(marks: 1)[A a.]\n  #part(marks: 1)[A b.]\n]\n\n\
+                    #question[B.\n  #part(marks: 1)[B a.]\n]\n\n\
+                    #question(class: \"scheme\")[C.\n  #part(marks: 1)[C a.]\n]\n\n\
+                    #question[D.\n  #part(marks: 1)[D a.]\n  #part(class: \"scheme\", marks: 1)[D b.]\n  \
+                    #part(marks: 1)[D c.]\n]\n\n\
+                    #question[E.\n  #part(marks: 1)[E a.]\n]\n\n\
+                    #question(class: \"scheme\")[F.\n  #part(marks: 1)[F a.]\n]\n\n\
+                    #question[G.\n  #part(marks: 1)[G a.]\n]\n";
+
+#[test]
+fn a_gapped_exam_starts_instances_where_word_would_part_from_folio() {
+    let world = world("", EXAM);
+    let exam = compile(&world, "exam");
+    // Questions at level 0 and parts at level 1 of one list, numbered by
+    // Word from the label in their number's cell.
+    assert!(
+        exam.numbering.contains(r#"<w:lvlText w:val="%1"/>"#),
+        "{}",
+        exam.numbering
+    );
+    assert!(
+        exam.numbering.contains(r#"<w:lvlText w:val="(%2)"/>"#),
+        "{}",
+        exam.numbering
+    );
+    assert!(
+        exam.numbering
+            .contains(r#"<w:numFmt w:val="lowerLetter"/>"#)
+    );
+    // 1 (a) (b) 2 (a) | 4 (a) | (c) | 5 (a) | 7 (a), as list Z of the
+    // fixture.
+    assert_eq!(
+        listed(&exam),
+        [
+            (0, 1),
+            (1, 1),
+            (1, 1),
+            (0, 1),
+            (1, 1),
+            (0, 2),
+            (1, 2),
+            (1, 3),
+            (0, 4),
+            (1, 4),
+            (0, 5),
+            (1, 5),
+        ]
+    );
+    let starts: Vec<Vec<(u8, u32)>> = instances(&exam.numbering)
+        .into_iter()
+        .map(|(_, _, s)| s)
+        .collect();
+    assert_eq!(
+        starts,
+        [
+            vec![],
+            vec![(0, 4)],
+            vec![(0, 4), (1, 3)],
+            vec![(0, 5)],
+            vec![(0, 7)],
+        ]
+    );
+    // The numbers are Word's labels, not text.
+    assert!(!exam.document.contains(">4<"), "{}", exam.document);
+    // The mark scheme has no gap: one instance.
+    let scheme = compile(&world, "markscheme");
+    assert_eq!(instances(&scheme.numbering).len(), 1);
+    assert_eq!(listed(&scheme).len(), 17);
+}
+
+#[test]
+fn headings_are_a_list_linked_to_their_style() {
+    let world = world(
+        "",
+        "= Kinematics\n\nText.\n\n= Dynamics\n\nText.\n\n\
+         #heading(class: \"scheme\")[Worked answers]\n\n= Energy\n\nText.\n",
+    );
+    let exam = compile(&world, "exam");
+    assert!(exam.numbering.contains(r#"<w:lvlText w:val="%1."/>"#));
+    assert!(exam.numbering.contains(r#"<w:pStyle w:val="Heading1"/>"#));
+    // Heading 1 names the first instance; Energy, after the gap, its own
+    // with a start of 4, directly.
+    let heading = &exam.styles[exam.styles.find(r#"w:styleId="Heading1""#).unwrap()..];
+    let heading = &heading[..heading.find("</w:style>").unwrap()];
+    assert!(heading.contains(r#"<w:numId w:val="1"/>"#), "{heading}");
+    assert_eq!(numbered(&exam.document), [(0, 2)]);
+    assert_eq!(instances(&exam.numbering)[1].2, vec![(0, 4)]);
+    // The heading's number is not its text.
+    assert!(!exam.document.contains("1. Kinematics"));
+    assert!(exam.document.contains(">Kinematics<"));
+}
+
+#[test]
+fn figure_numbers_are_seq_fields_reset_at_each_gap() {
+    let world = world(
+        "",
+        "#figure(caption: [One.])[A.]\n\n#figure(caption: [Two.])[B.]\n\n\
+         #figure(class: \"scheme\", caption: [Three.])[C.]\n\n#figure(caption: [Four.])[D.]\n",
+    );
+    let exam = compile(&world, "exam");
+    let fields: Vec<&str> = exam
+        .document
+        .split("<w:instrText xml:space=\"preserve\">")
+        .skip(1)
+        .map(|rest| &rest[..rest.find('<').unwrap()])
+        .collect();
+    assert_eq!(
+        fields,
+        [
+            " SEQ Figure \\* ARABIC ",
+            " SEQ Figure \\* ARABIC ",
+            " SEQ Figure \\* ARABIC \\r 4 ",
+        ]
+    );
+    // The cached results are Folio's numbers.
+    for n in ["1", "2", "4"] {
+        assert!(
+            exam.document
+                .contains(&format!("<w:t xml:space=\"preserve\">{n}</w:t>")),
+            "{n}"
+        );
+    }
+    let scheme = compile(&world, "markscheme");
+    assert!(!scheme.document.contains("\\r "));
+}
+
+#[test]
+fn lists_restart_and_nest() {
+    let world = world(
+        "",
+        "+ One.\n+ Two.\n  + Two a.\n  + Two b.\n\nText.\n\n+ Again.\n\n- A bullet.\n",
+    );
+    let exam = compile(&world, "exam");
+    // The second list counts from 1 again: an instance of its own.
+    let numbered = numbered(&exam.document);
+    assert_eq!(numbered.len(), 6, "{}", exam.document);
+    let instances = instances(&exam.numbering);
+    assert!(
+        instances.iter().any(|(_, _, s)| *s == vec![(0, 1)]),
+        "{instances:?}"
+    );
+    assert!(exam.numbering.contains(r#"<w:numFmt w:val="bullet"/>"#));
+    assert!(exam.numbering.contains(r#"<w:lvlText w:val="•"/>"#));
+    assert!(!exam.document.contains(">1. "), "{}", exam.document);
+}
+
+#[test]
+fn a_list_numbered_otherwise_is_a_list_of_its_own() {
+    let world = world(
+        "figure enum { numbering: \"(i)\"; }\n",
+        "+ One.\n+ Two.\n\nText.\n\n#figure[\n+ First.\n+ Second.\n]\n",
+    );
+    let exam = compile(&world, "exam");
+    assert_eq!(numbered(&exam.document).len(), 4, "{}", exam.document);
+    assert_eq!(exam.numbering.matches("<w:abstractNum ").count(), 2);
+    assert!(exam.numbering.contains(r#"<w:lvlText w:val="(%1)"/>"#));
+    assert!(exam.numbering.contains(r#"<w:numFmt w:val="lowerRoman"/>"#));
+}
+
+#[test]
+fn numbers_word_cannot_show_stay_text() {
+    // Folio's symbols (*, †) are no Word number format.
+    let world = world("enum { numbering: \"*\"; }\n", "+ One.\n+ Two.\n");
+    let exam = compile(&world, "exam");
+    assert!(numbered(&exam.document).is_empty(), "{}", exam.document);
+    assert!(exam.document.contains("†"), "{}", exam.document);
+}

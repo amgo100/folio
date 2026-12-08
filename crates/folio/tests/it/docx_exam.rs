@@ -1,0 +1,391 @@
+//! The exam component in Word (SPEC §13.1, §11.2): the acceptance exam
+//! and its mark scheme as DOCX keep their numbering, totals and answer
+//! space; the component maps its elements to Word itself, so no fallback
+//! is reported; mark codes and notes for the marker are styled; the mark
+//! scheme's table is a Word table; and the page furniture Word cannot
+//! print is in the export report.
+
+use std::io::{Cursor, Read};
+use std::path::{Path, PathBuf};
+
+use folio::loader::Loader;
+use folio::{BuildKey, Name, ReportItem, Target, World};
+
+/// A corpus project, read as `folio build` reads it.
+fn project(name: &str) -> World {
+    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus")
+        .join(name);
+    let mut loader = Loader::new(&dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    world.load_fonts(&dir, None).unwrap();
+    world
+}
+
+/// A DOCX build's parts by name, and its diagnostics' codes and messages.
+struct Built {
+    parts: Vec<(String, String)>,
+    diagnostics: Vec<(Option<String>, String)>,
+}
+
+impl Built {
+    fn part(&self, name: &str) -> &str {
+        &self
+            .parts
+            .iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("no part {name}"))
+            .1
+    }
+
+    fn document(&self) -> &str {
+        self.part("word/document.xml")
+    }
+
+    /// The text of the document's runs, joined.
+    fn text(&self) -> String {
+        let document = self.document();
+        let mut out = String::new();
+        for (at, _) in document.match_indices("<w:t") {
+            let rest = &document[at..];
+            // `<w:t>` and `<w:t xml:space=..>`, not `<w:tab/>` or `<w:tbl>`.
+            if !matches!(rest.as_bytes().get(4), Some(b'>' | b' ')) {
+                continue;
+            }
+            let Some(open) = rest.find('>') else { continue };
+            let end = rest.find("</w:t>").unwrap_or(open + 1);
+            out.push_str(&rest[open + 1..end]);
+        }
+        out
+    }
+}
+
+fn build(world: &World, variant: &str) -> Built {
+    let variant = Name::new(variant).unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    let diagnostics = compiled
+        .diagnostics
+        .iter()
+        .map(|d| (d.code.as_deref().map(str::to_owned), d.message.to_string()))
+        .collect();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let parts = (0..archive.len())
+        .map(|i| {
+            let mut file = archive.by_index(i).unwrap();
+            let name = file.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            (name, String::from_utf8_lossy(&data).into_owned())
+        })
+        .collect();
+    Built { parts, diagnostics }
+}
+
+/// The paragraphs of a document, each its XML.
+fn paragraphs(document: &str) -> Vec<&str> {
+    document
+        .match_indices("<w:p>")
+        .map(|(at, _)| {
+            let end = document[at..]
+                .find("</w:p>")
+                .map_or(document.len(), |e| e + at);
+            &document[at..end]
+        })
+        .collect()
+}
+
+/// The value of the first `<w:name w:val="..">` in `xml`.
+fn value(xml: &str, name: &str) -> Option<String> {
+    let key = format!("<w:{name} w:val=\"");
+    let at = xml.find(&key)? + key.len();
+    let end = xml[at..].find('"')? + at;
+    Some(xml[at..end].to_owned())
+}
+
+/// The list level (`w:ilvl`) and list (`w:numId`) of a paragraph, if it
+/// is an item of a list: its own numbering, or its style's, or that of a
+/// style its style is based on (a numbered paragraph style).
+fn item(paragraph: &str, styles: &str) -> Option<(u32, u32)> {
+    let numbering = |xml: &str| -> Option<(u32, u32)> {
+        let at = xml.find("<w:numPr>")?;
+        let numbered = &xml[at..at + xml[at..].find("</w:numPr>")?];
+        Some((
+            value(numbered, "ilvl").map_or(Some(0), |v| v.parse().ok())?,
+            value(numbered, "numId")?.parse().ok()?,
+        ))
+    };
+    let ppr = paragraph.find("<w:pPr>").map_or("", |at| {
+        &paragraph[at..at + paragraph[at..].find("</w:pPr>").unwrap_or(0)]
+    });
+    if let Some(found) = numbering(ppr) {
+        return Some(found);
+    }
+    let mut id = value(ppr, "pStyle")?;
+    for _ in 0..8 {
+        let at = styles.find(&format!("w:styleId=\"{id}\""))?;
+        let style = &styles[at..at + styles[at..].find("</w:style>")?];
+        if let Some(found) = numbering(style) {
+            return Some(found);
+        }
+        id = value(style, "basedOn")?;
+    }
+    None
+}
+
+/// The text of a paragraph's runs.
+fn text_of(paragraph: &str) -> String {
+    Built {
+        parts: vec![("word/document.xml".into(), paragraph.into())],
+        diagnostics: Vec::new(),
+    }
+    .text()
+}
+
+#[test]
+fn the_exam_maps_its_elements_to_word_itself() {
+    let world = project("acceptance");
+    for variant in ["exam", "markscheme"] {
+        let built = build(&world, variant);
+        let fallbacks: Vec<_> = built
+            .diagnostics
+            .iter()
+            .filter(|(code, message)| {
+                matches!(
+                    code.as_deref(),
+                    Some("mapping-fallback" | "mapping-placeholder")
+                ) && message.contains("exam.")
+            })
+            .collect();
+        assert_eq!(
+            fallbacks,
+            Vec::<&(Option<String>, String)>::new(),
+            "{variant}"
+        );
+    }
+}
+
+#[test]
+fn questions_and_parts_are_items_of_one_multi_level_list() {
+    let world = project("acceptance");
+    for variant in ["exam", "markscheme"] {
+        let built = build(&world, variant);
+        let numbering = built.part("word/numbering.xml");
+        // Word numbers them as Folio does: 1, (a), (i).
+        let list = &numbering[numbering.find("<w:name w:val=\"Questions\"/>").unwrap()..];
+        for (level, format, text) in [
+            (0, "decimal", "%1"),
+            (1, "lowerLetter", "(%2)"),
+            (2, "lowerRoman", "(%3)"),
+        ] {
+            let at = list
+                .find(&format!("<w:lvl w:ilvl=\"{level}\">"))
+                .unwrap_or_else(|| panic!("no level {level}"));
+            let lvl = &list[at..at + list[at..].find("</w:lvl>").unwrap()];
+            assert!(
+                lvl.contains(&format!("<w:numFmt w:val=\"{format}\"/>")),
+                "{lvl}"
+            );
+            assert!(
+                lvl.contains(&format!("<w:lvlText w:val=\"{text}\"/>")),
+                "{lvl}"
+            );
+        }
+        let document = built.document();
+        let styles = built.part("word/styles.xml");
+        let paragraphs = paragraphs(document);
+        // A part is a numbered paragraph of its own, its text after its
+        // label, and its marks at the right margin (D-609-1).
+        let part = paragraphs
+            .iter()
+            .find(|p| text_of(p).starts_with("Calculate her speed at the end"))
+            .expect("the first part");
+        let (level, list) = item(part, styles).expect("a part is an item of a list");
+        assert_eq!(level, 1, "{part}");
+        assert!(text_of(part).ends_with("[2]"), "{part}");
+        assert!(part.contains("<w:tab/>"), "{part}");
+        assert!(part.contains("<w:pStyle w:val=\"Part"), "{part}");
+        // A part of a part a level deeper, in the same list as the
+        // questions.
+        let inner = paragraphs
+            .iter()
+            .find(|p| text_of(p).starts_with("Explain why the law is written"))
+            .expect("a part of a part");
+        assert_eq!(item(inner, styles), Some((2, list)), "{inner}");
+        let questions = paragraphs
+            .iter()
+            .filter(|p| item(p, styles).is_some_and(|(level, l)| level == 0 && l == list))
+            .count();
+        // Seven questions, each list instance starting where Folio's
+        // count does.
+        assert_eq!(questions, 7, "{variant}");
+        // And their parts.
+        let items = paragraphs
+            .iter()
+            .filter(|p| item(p, styles).is_some_and(|(level, _)| level >= 1))
+            .count();
+        assert!(items >= 20, "{variant}: {items} parts");
+    }
+}
+
+#[test]
+fn the_paper_and_each_question_keep_their_totals() {
+    let world = project("acceptance");
+    for variant in ["exam", "markscheme"] {
+        let text = build(&world, variant).text();
+        assert!(
+            text.contains("Total for this paper: 50 marks."),
+            "{variant}"
+        );
+        for (n, marks) in [(1, 6), (2, 8), (3, 7), (4, 7), (5, 8), (6, 6), (7, 8)] {
+            let total = format!("(Total for Question {n}: {marks} marks)");
+            assert!(text.contains(&total), "{variant}: {total}");
+        }
+    }
+}
+
+#[test]
+fn the_paper_keeps_its_answer_space_and_the_mark_scheme_its_answers() {
+    let world = project("acceptance");
+    let exam = build(&world, "exam");
+    let ruled = paragraphs(exam.document())
+        .into_iter()
+        .filter(|p| p.contains("<w:between ") && p.contains("w:lineRule=\"exact\""))
+        .count();
+    // `#answer(lines: n)` gives n ruled lines: 3 + 3 + 2 + 2 for the
+    // first question alone.
+    assert!(ruled >= 10, "{ruled} ruled lines");
+    assert!(!exam.text().contains("M1"));
+    assert!(!exam.text().contains("Accept 9"));
+
+    let markscheme = build(&world, "markscheme");
+    let document = markscheme.document();
+    assert!(!document.contains("<w:between "));
+    let styles = markscheme.part("word/styles.xml");
+    // Answers are framed in their style; mark codes are runs in a
+    // character style of their own; notes for the marker a paragraph
+    // style of theirs.
+    let style = |id: &str| {
+        let at = styles
+            .find(&format!("w:styleId=\"{id}\""))
+            .unwrap_or_else(|| panic!("no style {id}"));
+        &styles[at..at + styles[at..].find("</w:style>").unwrap()]
+    };
+    assert!(style("Answer").contains("<w:name w:val=\"Answer\"/>"));
+    assert!(styles.contains("<w:pBdr>"));
+    let mark_code = styles
+        .match_indices("<w:style ")
+        .map(|(at, _)| &styles[at..at + styles[at..].find('>').unwrap()])
+        .find(|tag| tag.contains("w:styleId=\"MarkCode\""))
+        .expect("a style for mark codes");
+    assert!(mark_code.contains("w:type=\"character\""), "{mark_code}");
+    assert!(document.contains("<w:rStyle w:val=\"MarkCode\"/>"));
+    assert!(style("MarkerNote").contains("<w:i/>"));
+    assert!(markscheme.text().contains("M1"));
+    // An answer's footnote is a Word footnote of the mark scheme's only.
+    let notes = |built: &Built| {
+        built
+            .parts
+            .iter()
+            .any(|(n, xml)| n == "word/footnotes.xml" && xml.contains(">Accept <"))
+    };
+    assert!(notes(&markscheme));
+    assert!(!notes(&exam));
+}
+
+#[test]
+fn the_mark_scheme_table_is_a_word_table() {
+    let world = project("paper");
+    let built = build(&world, "table");
+    let document = built.document();
+    let tables: Vec<&str> = document
+        .match_indices("<w:tbl>")
+        .map(|(at, _)| &document[at..at + document[at..].find("</w:tbl>").unwrap()])
+        .collect();
+    // A row of the table for each question and part that holds answers,
+    // its mark codes in a cell and its marks in the last.
+    let codes = tables
+        .iter()
+        .filter(|t| t.contains(">M1<") && t.contains("<w:tc>"))
+        .count();
+    assert!(codes >= 2, "{} tables", tables.len());
+    assert!(
+        tables.iter().any(|t| t.matches("<w:gridCol ").count() == 4),
+        "a table of four columns"
+    );
+}
+
+#[test]
+fn furniture_word_cannot_print_is_in_the_export_report() {
+    let world = project("acceptance");
+    let key = BuildKey {
+        variant: Some(Name::new("exam").unwrap()),
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    let left_out: Vec<&str> = reports[0]
+        .items
+        .iter()
+        .filter_map(|item| match &item.item {
+            ReportItem::Unsupported { property, .. } => Some(property.as_str()),
+            _ => None,
+        })
+        .collect();
+    for function in ["turn-over", "continuation-note"] {
+        assert!(left_out.contains(&function), "{left_out:?}");
+    }
+}
+
+/// Whether a run's content puts a text of only whitespace directly before
+/// a tab: Word's own Save As loses the text after the tab of such a run
+/// (#1059).
+fn space_before_tab(document: &str) -> Option<&str> {
+    document
+        .split("<w:r>")
+        .skip(1)
+        .map(|run| &run[..run.find("</w:r>").unwrap_or(run.len())])
+        .find(|run| {
+            run.match_indices("<w:tab/>").any(|(at, _)| {
+                let before = &run[..at];
+                let Some(close) = before.strip_suffix("</w:t>") else {
+                    return false;
+                };
+                let open = close.rfind('>').map_or(0, |o| o + 1);
+                close[open..].chars().all(char::is_whitespace)
+            })
+        })
+}
+
+#[test]
+fn no_run_holds_a_space_only_text_before_a_tab() {
+    // The shape Word's Save As corrupts, as Folio wrote it before.
+    let corrupt = "<w:r><w:t xml:space=\"preserve\">\u{2003}</w:t><w:tab/><w:t>[2]</w:t></w:r>";
+    assert!(space_before_tab(corrupt).is_some());
+    assert_eq!(
+        space_before_tab("<w:r><w:t>a</w:t><w:tab/><w:t>[2]</w:t></w:r>"),
+        None
+    );
+    for (name, variants) in [
+        ("acceptance", &["exam", "markscheme"][..]),
+        ("gaps", &["exam", "markscheme"][..]),
+        ("paper", &["exam"][..]),
+    ] {
+        let world = project(name);
+        for variant in variants {
+            let built = build(&world, variant);
+            let document = built.document();
+            assert_eq!(space_before_tab(document), None, "{name} {variant}");
+            // The trailer still follows its tab, flush right (D-609-1).
+            assert!(document.contains("<w:tab/>"), "{name} {variant}");
+            for paragraph in paragraphs(document)
+                .iter()
+                .filter(|p| p.contains("<w:tab/>"))
+            {
+                assert!(!text_of(paragraph).contains('\u{2003}'), "{paragraph}");
+            }
+        }
+    }
+}

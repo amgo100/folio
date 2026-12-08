@@ -2,6 +2,7 @@
 //! content, the style values the paragraph builder reads, and the
 //! sequence of its line widths.
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
@@ -10,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use ecow::{EcoString, EcoVec};
-use folio_component::Abs;
+use folio_component::{Abs, FontId, Fragment, FragmentItem};
 use folio_fonts::Font;
 use folio_math::Formula;
 use folio_math::layout::{DisplayMath, InlineMath, MathFont, MathOptions, SetText};
@@ -31,6 +32,12 @@ use crate::text::TextDrawing;
 /// How many calls of [`Cache::layout_all`] a paragraph's lines are kept
 /// without being asked for.
 const MAX_AGE: u64 = 32;
+
+/// How many Office documents ([`Cache::exporting`]) an export is kept
+/// without being asked for: the builds of several revisions of a project
+/// with a few variants and versions, each a document, while the pictures
+/// an edit replaced are not kept for long.
+const MAX_EXPORT_AGE: u64 = 64;
 
 /// Paragraphs broken into lines, memoised.
 ///
@@ -87,6 +94,92 @@ pub struct Cache {
     drawings: Mutex<HashMap<DrawingKey, (LaidDrawing, u64), BuildHasherDefault<Fx>>>,
     drawing_hits: AtomicU64,
     drawing_misses: AtomicU64,
+    /// Boxes exported as pictures for Office files (SPEC §9.4), by
+    /// everything the export reads, forgotten like paragraphs.
+    exports: ExportMemo,
+    /// Counts the documents exports were made for ([`Cache::exporting`]),
+    /// the clock exports are forgotten by: the paragraph clock ticks for
+    /// each pass of each build, too often for a picture that one build
+    /// of several exports.
+    export_clock: AtomicU64,
+    /// The export clock when the cache last forgot exports.
+    export_evicted: AtomicU64,
+}
+
+/// A box to export as a picture for an Office file (SPEC §9.4), with what
+/// the export reads besides the fonts of text in SVG images: its
+/// description, the export's options and the faces its glyph runs name,
+/// whose outlines it draws ([`Cache::export`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct ExportKey {
+    /// The box.
+    pub fragment: Fragment,
+    /// Its description, or `None` for none.
+    pub alt: Option<EcoString>,
+    /// The export's options, as the writer encodes them.
+    pub options: (u32, bool),
+    /// The faces the box's glyph runs name ([`ExportKey::faces_named`]),
+    /// each by its id and the face the writer draws for it, or `None` for
+    /// none.
+    pub faces: Vec<(FontId, Option<Font>)>,
+}
+
+impl ExportKey {
+    /// Whether exporting a box reads the fonts of text in SVG images: it
+    /// has an SVG image, or an item of a kind this does not know. Other
+    /// images, PDF figures among them, are drawn without them.
+    pub fn reads_svg_fonts(fragment: &Fragment) -> bool {
+        fragment.items.iter().any(|(_, item)| match item {
+            FragmentItem::Group(group) => Self::reads_svg_fonts(group),
+            FragmentItem::Image(image) => image.image.format() == folio_component::ImageFormat::Svg,
+            FragmentItem::Text(_) | FragmentItem::Shape { .. } | FragmentItem::Object(_) => false,
+            _ => true,
+        })
+    }
+
+    /// The fonts a box's glyph runs name, each once, in order.
+    pub fn faces_named(fragment: &Fragment) -> Vec<FontId> {
+        fn walk(fragment: &Fragment, out: &mut Vec<FontId>) {
+            for (_, item) in &fragment.items {
+                match item {
+                    FragmentItem::Group(group) => walk(group, out),
+                    FragmentItem::Text(run) => out.push(run.font),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(fragment, &mut out);
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+}
+
+/// A box exported ([`Cache::export`]): its SVG drawing and PNG fallback,
+/// or `None` where it cannot be exported.
+pub type Exported = Option<Arc<(Vec<u8>, Vec<u8>)>>;
+
+/// The fonts of text in SVG images that an export read, by identity: the
+/// font database the writer was given, or `None` for none.
+pub type SvgFontsRead = Option<Arc<dyn Any + Send + Sync>>;
+
+/// Boxes exported, by everything their export reads but the fonts of text
+/// in SVG images: each export kept, with the clock when it was last asked
+/// for.
+type ExportMemo = Mutex<HashMap<ExportKey, (Vec<CachedExport>, u64), BuildHasherDefault<Fx>>>;
+
+/// How many exports of one box, each with other fonts of text in SVG
+/// images, the cache keeps: as many as a project's builds could give it.
+const MAX_SVG_FONTS: usize = 4;
+
+/// An export kept, with the fonts of text in SVG images it read, if it read
+/// any: it is the export of a later build only where that build has the
+/// same font database.
+#[derive(Clone)]
+struct CachedExport {
+    exported: Exported,
+    svg_fonts: Option<SvgFontsRead>,
 }
 
 /// A drawing and its labels set on their own lines, by the index of their
@@ -95,6 +188,26 @@ pub struct Cache {
 struct DrawingKey {
     drawing: TextDrawing,
     labels: Vec<(usize, Option<Alone>)>,
+}
+
+/// Whether two exports read the same fonts of text in SVG images: none, or
+/// the same font database.
+fn same_read(a: &Option<SvgFontsRead>, b: &Option<SvgFontsRead>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => same_fonts(a, b),
+        _ => false,
+    }
+}
+
+/// Whether two font databases are the same one. The cache keeps the one an
+/// export read alive, so another cannot take its place in memory.
+fn same_fonts(a: &SvgFontsRead, b: &SvgFontsRead) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => std::ptr::addr_eq(Arc::as_ptr(a), Arc::as_ptr(b)),
+        _ => false,
+    }
 }
 
 /// A drawing laid out, with the warnings its layout gives.
@@ -658,6 +771,63 @@ impl Cache {
             .clone()
     }
 
+    /// Starts the exports of a document for an Office file: exports not
+    /// asked for in the last 64 documents are forgotten, every eighth
+    /// document.
+    pub fn exporting(&self) {
+        let now = self.export_clock.fetch_add(1, Ordering::Relaxed) + 1;
+        let last = self.export_evicted.load(Ordering::Relaxed);
+        if now >= last + 8
+            && self
+                .export_evicted
+                .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            lock(&self.exports).retain(|_, (_, used)| *used + MAX_EXPORT_AGE >= now);
+        }
+    }
+
+    /// A box exported as a picture by `export`, once per world for
+    /// everything the export reads (SPEC §9.4): the key, and, for a box
+    /// with an SVG image ([`ExportKey::reads_svg_fonts`]), the fonts of
+    /// text in SVG images it is exported with, `read`, which the writer
+    /// gives the export and no others. An export is stamped with the clock
+    /// when last asked for, so that it outlives the documents that ask.
+    pub fn export(
+        &self,
+        key: ExportKey,
+        read: Option<SvgFontsRead>,
+        export: impl FnOnce() -> Exported,
+    ) -> Exported {
+        let now = self.export_clock.load(Ordering::Relaxed);
+        if let Some((kept, used)) = lock(&self.exports).get_mut(&key)
+            && let Some(at) = kept
+                .iter()
+                .position(|found| same_read(&found.svg_fonts, &read))
+        {
+            *used = now;
+            // The exports of a box are kept in the order last asked for.
+            let found = kept.remove(at);
+            let exported = found.exported.clone();
+            kept.push(found);
+            return exported;
+        }
+        let exported = export();
+        let mut exports = lock(&self.exports);
+        let now = self.export_clock.load(Ordering::Relaxed);
+        let (kept, used) = exports.entry(key).or_insert_with(|| (Vec::new(), now));
+        *used = now;
+        kept.retain(|found| !same_read(&found.svg_fonts, &read));
+        if kept.len() >= MAX_SVG_FONTS {
+            kept.remove(0);
+        }
+        kept.push(CachedExport {
+            exported: exported.clone(),
+            svg_fonts: read,
+        });
+        exported
+    }
+
     /// How often the cache had a drawing laid out since it was made:
     /// `hits` the drawings it had, `misses` those it laid out.
     pub fn drawing_stats(&self) -> Stats {
@@ -982,5 +1152,69 @@ mod tests {
             cache.hyphen(&segment(()), '-');
         }
         assert_eq!(cache.hyphens(), 1);
+    }
+
+    /// A box with nothing in it, for the export cache.
+    fn export_key(width: f64) -> ExportKey {
+        ExportKey {
+            fragment: Fragment::new(folio_component::Size::new(Abs::pt(width), Abs::pt(10.0))),
+            alt: None,
+            options: (0, false),
+            faces: Vec::new(),
+        }
+    }
+
+    /// Exports `key` through `cache` for a document, and answers whether
+    /// it was exported again, `svg` the fonts of text in SVG images.
+    fn exported(cache: &Cache, key: ExportKey, svg: &SvgFontsRead) -> bool {
+        let mut made = false;
+        let read = ExportKey::reads_svg_fonts(&key.fragment).then(|| svg.clone());
+        cache.export(key, read, || {
+            made = true;
+            None
+        });
+        made
+    }
+
+    /// Exports are forgotten by documents, not by layouts: a box that no
+    /// document asks for in [`MAX_EXPORT_AGE`] documents is exported again.
+    #[test]
+    fn forgets_exports_by_documents() {
+        let cache = Cache::new();
+        cache.exporting();
+        assert!(exported(&cache, export_key(1.0), &None));
+        for _ in 0..100 {
+            cache.layout_all(&[]);
+        }
+        assert!(!exported(&cache, export_key(1.0), &None));
+        for _ in 0..MAX_EXPORT_AGE + 8 {
+            cache.exporting();
+        }
+        assert!(exported(&cache, export_key(1.0), &None));
+    }
+
+    /// A box without SVG images does not depend on the fonts of
+    /// text in SVG images, which the writers give every image; one with
+    /// an SVG image keeps an export per font database.
+    #[test]
+    fn exports_depend_on_svg_fonts_only_through_svg_images() {
+        use folio_component::{Image, ImageBox, ImageFormat, Location, Point};
+        let cache = Cache::new();
+        let fonts = |n: u8| -> SvgFontsRead { Some(Arc::new(n)) };
+        let (a, b) = (fonts(1), fonts(2));
+        assert!(exported(&cache, export_key(1.0), &a));
+        assert!(!exported(&cache, export_key(1.0), &b));
+
+        let mut key = export_key(2.0);
+        let size = key.fragment.size;
+        let svg = Image::new(Arc::from(&b"<svg/>"[..]), ImageFormat::Svg);
+        key.fragment.items.push((
+            Point::zero(),
+            FragmentItem::Image(ImageBox::new(size, svg, Location::DETACHED)),
+        ));
+        assert!(exported(&cache, key.clone(), &a));
+        assert!(exported(&cache, key.clone(), &b));
+        assert!(!exported(&cache, key.clone(), &a));
+        assert!(!exported(&cache, key, &b));
     }
 }

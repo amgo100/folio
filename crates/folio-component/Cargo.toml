@@ -10,7 +10,7 @@ publish.workspace = true
 
 # Components reach the compiler only through this crate (SPEC §2.2, §3), so it
 # must not depend on any other workspace crate except those allowed in
-# tests/dependency_direction.rs. Dev-dependencies are exempt: the conformance
+# tests/it/dependency_direction.rs. Dev-dependencies are exempt: the conformance
 # suite runs against `folio`.
 [dependencies]
 ecow.workspace = true

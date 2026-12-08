@@ -20,7 +20,7 @@
 # checksum is the one Cargo.lock records for the crates.io release), run
 # the script with no arguments, fix the hunks that no longer apply in the
 # copy by hand, write the patch again with --diff, and run
-# `cargo test -p folio-pdf --test third_party`.
+# `cargo test -p folio-pdf --test it third_party::`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

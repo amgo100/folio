@@ -7,7 +7,7 @@ use crate::xml::XmlWriter;
 
 use super::drawing::Anchored;
 use super::fields::Field;
-use super::styles::{BuiltinStyle, ParagraphFormat, RunFormat};
+use super::styles::{BuiltinStyle, FontRef, ParagraphFormat, RunFormat};
 use super::tables::{RowMerge, Table};
 use crate::content::Picture;
 use crate::media::{Media, write_blip};
@@ -149,6 +149,7 @@ fn write_paragraph(
                     field.provenance,
                 );
             }
+            Inline::Mark(mark) => super::fields::write_mark(w, mark),
             Inline::Picture(picture) => {
                 *out.drawing_id += 1;
                 let parts = out.media.add(out.pkg, &picture.image)?;
@@ -163,6 +164,15 @@ fn write_paragraph(
                         alt: picture.alt.clone(),
                     },
                     picture.provenance,
+                );
+            }
+            Inline::Note(mark) => {
+                mark.write(w);
+                out.log.record(
+                    out.part,
+                    index,
+                    Emitted::Run(mark.text.clone()),
+                    mark.provenance,
                 );
             }
             Inline::Math(math) => {
@@ -239,28 +249,83 @@ pub enum Inline {
     Anchored(Box<Anchored>),
     /// A field, with its result as Folio computed it.
     Field(Field),
+    /// A bookmark's start or end, or where a field begins or ends around
+    /// the content between (#108).
+    Mark(super::fields::Mark),
+    /// A footnote's mark: its reference in the text, or the mark that
+    /// starts the note (SPEC §11.2, [`super::notes`]).
+    Note(super::notes::NoteMark),
     /// A formula as Office Math, editable in Word's equation editor
     /// (SPEC §8.3): an `m:oMathPara` where it is the paragraph's, else an
     /// `m:oMath` in the line.
-    Math(Math),
+    Math(MathRun),
     /// A tab to a place of the text's width, whatever the paragraph's tab
     /// stops (`w:ptab`): a numbered display's formula is centred by one
     /// and its number set flush right by another.
     PositionTab(PositionTab),
 }
 
+/// A formula and the format of its runs beyond its paragraph's style: the
+/// direct formatting and character style of the text it stands in, so that
+/// it takes the text's colour, size and weight.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MathRun {
+    /// The formula.
+    pub math: Math,
+    /// What its runs' format says beyond the paragraph's style. Its font,
+    /// italic and vertical alignment are the math's own: Cambria Math, and
+    /// the formula's letters and scripts as OMML sets them.
+    pub format: RunFormat,
+    /// The equation numbers of a display's lines, by line, where it is
+    /// numbered line by line in one paragraph: each set flush right after
+    /// a `#` in its line's row, with its line's bookmark around it where
+    /// it has one ([`crate::omml::write_numbered`]).
+    pub numbers: Vec<Option<crate::omml::LineNumber>>,
+}
+
+impl MathRun {
+    /// A formula in its paragraph's style.
+    pub fn new(math: Math) -> Self {
+        Self {
+            math,
+            format: RunFormat::default(),
+            numbers: Vec::new(),
+        }
+    }
+}
+
+impl From<Math> for MathRun {
+    fn from(math: Math) -> Self {
+        Self::new(math)
+    }
+}
+
+impl std::ops::Deref for MathRun {
+    type Target = Math;
+
+    fn deref(&self) -> &Math {
+        &self.math
+    }
+}
+
+impl std::ops::DerefMut for MathRun {
+    fn deref_mut(&mut self) -> &mut Math {
+        &mut self.math
+    }
+}
+
 /// Writes a formula as Office Math, its runs in Cambria Math, which Word
-/// sets equations in, and returns the text of its runs; nothing where it
-/// is too large ([`crate::omml::fits`]).
-pub(crate) fn write_math(w: &mut XmlWriter, math: &Math) -> Option<String> {
-    crate::omml::write(w, math, &|w, _| {
-        w.start("w:rPr", &[]);
-        w.empty(
-            "w:rFonts",
-            &[("w:ascii", MATH_FONT), ("w:hAnsi", MATH_FONT)],
-        );
-        w.end("w:rPr");
-    })
+/// sets equations in, with the rest of their format as the text around
+/// them has it, and returns the text of its runs; nothing where it is too
+/// large ([`crate::omml::fits`]).
+pub(crate) fn write_math(w: &mut XmlWriter, math: &MathRun) -> Option<String> {
+    let format = RunFormat {
+        font: Some(FontRef::Family(MATH_FONT.into())),
+        italic: None,
+        vert: None,
+        ..math.format.clone()
+    };
+    crate::omml::write_numbered(w, &math.math, &math.numbers, &|w, _| format.write(w, None))
 }
 
 /// The font Word sets equations in.

@@ -21,7 +21,8 @@
 //!   and footer parts (SPEC §7.1);
 //! - [`tables`]: tables (#981);
 //! - [`drawing`]: pictures in the line, and anchored drawings for floats;
-//! - [`notes`]: footnotes and margin notes, to come (#110);
+//! - [`notes`]: footnotes in their own part, their references and how
+//!   Word numbers them (#110); margin notes are anchored text boxes;
 //! - [`templates`]: nothing of its own: the export of render templates
 //!   (#983) is written with [`tables`] and paragraph frames;
 //! - [`dotx`]: Word templates (`docx-template`, #111): a document written
@@ -40,7 +41,8 @@ pub mod templates;
 
 pub use body::{Block, Inline, Paragraph, Run};
 pub use dotx::{DocxTemplate, Dotx, DotxError, read_dotx};
-pub use fields::Field;
+pub use fields::{Field, Mark};
+pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, Restart};
 pub use numbering::{
     AbstractList, Instance, Level, NumFormat, NumRef, Numbering, Suffix, paragraphs_mut,
 };
@@ -106,6 +108,11 @@ pub struct Docx {
     /// The families the text uses, with the faces embedded for them
     /// (SPEC §2.5; [`crate::fonts`]).
     pub fonts: Vec<crate::fonts::OfficeFont>,
+    /// Its footnotes, which marks in the body refer to by index (#110).
+    pub footnotes: Vec<Footnote>,
+    /// How Word numbers its footnotes, for the whole document; each
+    /// section says it again ([`Section::footnotes`]).
+    pub footnote_numbering: NoteNumbering,
 }
 
 /// A property the caller left out of the document, for the export report.
@@ -151,6 +158,8 @@ impl Default for Docx {
             omitted: Vec::new(),
             template: None,
             fonts: Vec::new(),
+            footnotes: Vec::new(),
+            footnote_numbering: NoteNumbering::default(),
         }
     }
 }
@@ -167,9 +176,13 @@ impl Docx {
     }
 
     /// The paragraphs of the body, in order, those of tables' cells and
-    /// of anchored text boxes included.
+    /// of anchored text boxes included, then those of the footnotes.
     pub fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> {
-        body::paragraphs(&self.body).into_iter()
+        body::paragraphs(&self.body).into_iter().chain(
+            self.footnotes
+                .iter()
+                .flat_map(|n| body::paragraphs(&n.blocks)),
+        )
     }
 
     /// Writes the document: on its template, where it has one.
@@ -229,7 +242,17 @@ impl Docx {
         let settings = pkg.add_part(
             "/word/settings.xml",
             content_type::DOCX_SETTINGS,
-            settings(self.mirrored, self.even_and_odd, &self.fonts),
+            settings(
+                self.mirrored,
+                self.even_and_odd,
+                fields::need_update(&self.body)
+                    || self
+                        .footnotes
+                        .iter()
+                        .any(|f| fields::need_update(&f.blocks)),
+                &self.fonts,
+                (!self.footnotes.is_empty()).then_some(&self.footnote_numbering),
+            ),
         )?;
         pkg.relate(document, rel_type::SETTINGS, settings);
         let theme_xml = match template {
@@ -339,6 +362,15 @@ impl Docx {
         dotx::write_section(&mut w, sections, sections.len() - 1, &refs, &furniture);
         w.end("w:body");
         w.end("w:document");
+        // The footnotes, their pictures stored with the body's (#110).
+        notes::add_part(
+            pkg,
+            document,
+            &self.footnotes,
+            &mut media,
+            &mut drawing_id,
+            log,
+        )?;
         Ok(w.finish())
     }
 
@@ -406,10 +438,18 @@ impl Docx {
     }
 }
 
-/// `settings.xml`: mirrored margins and even headers where the document
-/// has them, and Word 2013 and later compatibility, as the fixtures of
-/// `tests/office` write it.
-fn settings(mirrored: bool, even_and_odd: bool, fonts: &[crate::fonts::OfficeFont]) -> Vec<u8> {
+/// `settings.xml`: mirrored margins, even headers and how footnotes are
+/// numbered where the document has them, `w:updateFields` where it has
+/// fields of references or contents ([`fields::need_update`]), and Word
+/// 2013 and later compatibility, as the fixtures of `tests/office` write
+/// it.
+fn settings(
+    mirrored: bool,
+    even_and_odd: bool,
+    update_fields: bool,
+    fonts: &[crate::fonts::OfficeFont],
+    footnotes: Option<&NoteNumbering>,
+) -> Vec<u8> {
     let mut w = XmlWriter::new();
     w.start("w:settings", &[("xmlns:w", ns::WORDML)]);
     crate::fonts::docx_settings(&mut w, fonts);
@@ -421,6 +461,14 @@ fn settings(mirrored: bool, even_and_odd: bool, fonts: &[crate::fonts::OfficeFon
         w.empty("w:evenAndOddHeaders", &[]);
     }
     w.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
+    // Word offers to update the fields of references and contents
+    // (SPEC §11.2, #108); the schema puts it before `w:footnotePr`.
+    if update_fields {
+        w.empty("w:updateFields", &[("w:val", "true")]);
+    }
+    if let Some(numbering) = footnotes {
+        numbering.write_settings(&mut w);
+    }
     w.start("w:compat", &[]);
     w.empty(
         "w:compatSetting",

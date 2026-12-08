@@ -15,9 +15,10 @@ targets = ["pdf", "docx"]
 [variants.markscheme]
 targets = ["pdf"]
 
-# The mark scheme again, as a table.
+# The mark scheme again, as a table: in Word a table too (SPEC §5.3,
+# §13.1).
 [variants.table]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 styles = ["styles/table.fsty"]
 
 [numbering-groups.paper]

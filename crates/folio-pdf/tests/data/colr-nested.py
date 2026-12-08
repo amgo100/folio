@@ -11,7 +11,7 @@
   is painted again in each colour of text, which usvg's copy bounds for a
   drawing (#730).
 
-`cargo test -p folio-pdf --test third_party` sets both in SVG text and
+`cargo test -p folio-pdf --test it third_party::` sets both in SVG text and
 fails if that does not finish within the limits.
 
 Run `python3 colr-nested.py` in this directory to write it again. It needs
