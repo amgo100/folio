@@ -89,9 +89,9 @@ foreach ($f in Get-ChildItem (Join-Path $here "docx") -Filter *.docx) {
   if ($f.BaseName -eq "extended-block") {
     # The margins and columns Word reads for each section, and where it puts
     # each margin note. Positions are in points from the page's top left
-    # (wdHorizontalPositionRelativeToPage 5, wdVerticalPositionRelativeToPage
-    # 6, page wdActiveEndPageNumber 3); the text positions and their lines
-    # are in extended-block.pdf, which analyse.py reads.
+    # (wdVerticalPositionRelativeToPage 6, page wdActiveEndPageNumber 3); the
+    # lines of text and where they fall are in extended-block.pdf, which
+    # analyse.py reads.
     $sections = @()
     foreach ($s in $doc.Sections) {
       $r = $s.Range.Duplicate; $r.Collapse(1)
@@ -111,10 +111,16 @@ foreach ($f in Get-ChildItem (Join-Path $here "docx") -Filter *.docx) {
         relative_h = $sh.RelativeHorizontalPosition; relative_v = $sh.RelativeVerticalPosition
         anchor_page = $sh.Anchor.Information(3)
       }
+      # The box's top left on the page, from the shape: Left is from the page
+      # (wdRelativeHorizontalPositionPage 1), Top from the top of the anchor
+      # paragraph (wdRelativeVerticalPositionParagraph 2), whose own position
+      # comes from the main story; a range inside the text box has none.
       try {
-        $t = $sh.TextFrame.TextRange.Duplicate; $t.Collapse(1)
-        $note.text_x = $t.Information(5); $note.text_y = $t.Information(6)
-      } catch { $note.text_error = "$_" }
+        $a = $sh.Anchor.Paragraphs(1).Range.Duplicate; $a.Collapse(1)
+        $note.anchor_y = $a.Information(6)
+        if ($sh.RelativeHorizontalPosition -eq 1) { $note.page_x = $sh.Left }
+        if ($sh.RelativeVerticalPosition -eq 2) { $note.page_y = $note.anchor_y + $sh.Top }
+      } catch { $note.position_error = "$_" }
       $notes += $note
     }
     $info.notes = $notes

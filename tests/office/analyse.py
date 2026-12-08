@@ -298,10 +298,15 @@ def extended_word(path: Path) -> None:
         start = {0: "continuous", 2: "new page"}.get(s["start"], s["start"])
         print(f"  {s['index']:2}: page {s['page']}, {start}, margins {s['left']:.1f} and "
               f"{s['right']:.1f}pt, {s['columns']} column(s), from {s['first']}")
-    print("  notes (text position from the page's top left)")
+    print("  notes (top left of the box on the page)")
     for n in e["notes"]:
-        at = (f"text at {n['text_x']:.1f}, {n['text_y']:.1f}" if "text_x" in n
-              else f"text position unknown: {n.get('text_error', '')}")
+        if "page_x" in n and "page_y" in n:
+            at = f"at {n['page_x']:.1f}, {n['page_y']:.1f}"
+        elif "text_x" in n:  # written by an earlier probe
+            at = f"text at {n['text_x']:.1f}, {n['text_y']:.1f}"
+        else:
+            error = n.get("position_error") or n.get("text_error", "")
+            at = f"position unknown: {error}".rstrip(": ")
         print(f"    {n['name']:6} page {n['anchor_page']}, {WRAP.get(n['wrap'], n['wrap'])}, "
               f"{n['width']:.1f} x {n['height']:.1f}pt, {at}")
 
