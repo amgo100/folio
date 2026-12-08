@@ -2,13 +2,13 @@
 
 This directory holds two things:
 
-- the Office check of Folio's own DOCX and PPTX output (SPEC §14.2, decision D-88-1): `check.py`, the Open XML SDK validator in `validator/` and the Windows probe `probe-outputs.ps1` (next section);
+- the Office check of Folio's own DOCX and PPTX output (SPEC §14.2, decision D-88-1): `check.py`, the Open XML SDK validator in `validator/`, the Windows probes `probe-outputs.ps1` and `probe-restyle.ps1`, and `m5-checklist.md`, the Windows session that closes M5, with its results in `m5-results.md` (next section);
 - hand-written DOCX and PPTX files that test the Office assumptions of SPEC §16.2 (issue #37), the scripts that measure what Word and PowerPoint make of them, and the results. The results drove the revisions of §7.3, §10.3, §10.4, §11.2 and §13.2.
 
 ## The Office check
 
 ```
-python tests/office/check.py [--out DIR] [--fixtures] [--require-validator]
+python tests/office/check.py [--out DIR] [--fixtures] [--require-validator] [--restyle]
 ```
 
 writes every DOCX and PPTX output of every corpus build, and the minimal packages of `folio-ooxml`'s writers, through `cargo test -p folio-testkit --test it golden::ooxml` (which compares them with their golden files in `tests/golden/ooxml` as well), into DIR or a temporary directory. Each file must then
@@ -16,6 +16,8 @@ writes every DOCX and PPTX output of every corpus build, and the minimal package
 1. read as a package: every zip entry passes its CRC check, `[Content_Types].xml` is there, and every `.xml` and `.rels` part is well-formed. LibreOffice repairs a damaged zip without a word, where Word and PowerPoint would ask, so this comes first;
 2. pass the Open XML SDK's `OpenXmlValidator` for Microsoft 365, which knows the Office 2010 and 2016 extensions Folio writes inside their markup-compatibility wrappers (`a14:m`, `asvg:svgBlip`). The validator is `validator/`, a .NET 8 console application; the script builds and runs it with `dotnet`. Without the .NET SDK on `PATH` the script skips this step with a note, or fails with `--require-validator`;
 3. convert to PDF in LibreOffice headless, through its Office Open XML import filter (without a filter LibreOffice reads anything as plain text), in a profile of its own. With Poppler's `pdfinfo` on `PATH`, the PDF must have a page.
+
+With `--restyle`, each DOCX then goes through the restyle check of SPEC §11.2 and M5's exit (#116) in LibreOffice, through its Python bridge (the `uno` module; Debian and Ubuntu package it as `python3-uno`, so run the script with a Python that can import it). For each main paragraph and character style the document uses (each style in use that is not a numbered variant such as "Question 2" based on "Question", and the main style of each variant in use), the script loads the document, sets the style's underline and font colour (#123456) as the style pane would, and reads every text portion of every paragraph again: body, table cells, text boxes, footnotes, headers and footers. A portion in a paragraph of the style, or of a style based on it at any depth (its variants, such as `Example 2` under `Example`, and the main styles of exported blocks inside it, such as `Part` under `Question`), must take each new value unless a style between the two, its character style or its own direct formatting sets that property. For a character style (`Mark Code`, `Key Term`), the same holds for the portions in it or a character style based on it. Every other portion must keep its values. A style named like a variant of another style but not based on it fails too. The script reports how many values the paragraphs set by direct formatting, which the export report should account for. This is LibreOffice's reading of the styles, not Word's: it shows that the file's style chains and direct formatting let a restyle through, not how Word lays the result out. It takes about two minutes for the corpus.
 
 `--fixtures` adds the hand-written files below. Run the check after changes to `folio-ooxml` or to what the DOCX and PPTX writers write; it is not part of `scripts/check.sh`, but the golden files are part of `cargo test`.
 
@@ -25,14 +27,25 @@ The corpus's PPTX builds (`slides`, `deck`) write presentations; its DOCX build 
 
 ### Word and PowerPoint
 
-At the end of an epic or a milestone, on Windows with Word and PowerPoint (Microsoft 365):
+At the end of an epic or a milestone, on Windows with Word and PowerPoint (Microsoft 365). `m5-checklist.md` is the session that closes M5, step by step, with the checks by eye that the milestone's pull requests asked for.
 
 ```
-python tests/office/check.py --out <packages>
-powershell -File tests/office/probe-outputs.ps1 -In <packages> -Out <results> [-SkipVideo]
+cargo test -p folio-testkit --test it --locked golden::ooxml     # with FOLIO_OOXML_OUT=<packages>
+powershell -File tests/office/probe-outputs.ps1 -In <packages> -Out <results> [-SkipVideo] [-SkipRestyle]
 ```
 
-The packages can be written on any machine and copied over. For each DOCX the probe records the paragraph styles Word reads and whether they exist, page, picture and equation counts, exports a PDF, saves a copy and reads it again. For each PPTX it records every slide's layout, shapes and main-sequence effects, exports the slides as PNG, plays a deck with effects into a video (every step, 2 s a slide), saves a copy and reads it again. A file fails when Word or PowerPoint will not open it without a repair (with alerts and `OpenAndRepair` off they raise an error instead of the "unreadable content" prompt), when it reads differently after a save, or when its animations do not play into a video. `<results>\outputs.json` holds everything, with the failures listed under `failures`; the probe exits with 1 if there are any.
+The packages can be written on any machine and copied over (`python tests/office/check.py --out <packages>` writes the same and checks them). For each DOCX the probe records the paragraph styles Word reads and whether they exist, page, picture and equation counts, exports a PDF, saves a copy and reads it again, and then runs the restyle check of `probe-restyle.ps1`: for each main paragraph and character style (as above), it opens the document afresh, underlines the style and colours it #123456 through COM, as Modify Style in the style pane does, and reads every paragraph of every story again, and each run of each character style (through Word's Find). Every paragraph or run in the style or a style based on it must be underlined throughout (Folio writes no underline, so nothing overrides it; one holding a formula, whose math runs Word formats apart, is listed under `notes`), and must take the colour unless a style between them sets a colour of its own or its colour differed from its styles' before (a run's own colour). Each style based on the changed one must, as Word resolves it, take each new value it does not set itself and no style between them sets. Which styles set a colour or an underline is read from the package's `styles.xml`, as Word's object model gives only resolved values. Every other paragraph must read as before, except those holding a run of a changed character style. A style named like a variant of an existing style but not based on it fails. For each PPTX it records every slide's layout, shapes and main-sequence effects, exports the slides as PNG, plays a deck with effects into a video (every step, 2 s a slide), saves a copy and reads it again. A file fails when Word or PowerPoint will not open it without a repair (with alerts and `OpenAndRepair` off they raise an error instead of the "unreadable content" prompt), when a step of reading, exporting, saving or re-opening it fails (recorded under `error` with the step's name; the file's other checks still run), when it reads differently after a save, when a restyle reaches a paragraph it should not or misses one it should, or when its animations do not play into a video. `<results>\outputs.json` holds everything, with the failures listed under `failures`; the probe exits with 1 if there are any. `powershell -File tests/office/probe-restyle.ps1 -In <packages> -Out <results>` runs the restyle check alone, into `restyle.json`.
+
+### Results: M5 (#116), December 2026
+
+Word and PowerPoint (Microsoft 365) on Windows 11, through `probe-outputs.ps1` on branch `claude/116-docx-acceptance` at 6676f0a, and the checks by eye of `m5-checklist.md`. The checklist's "Results" section summarises them, and `m5-results.md` gives the ticked list item by item.
+
+- **Packages:** all 33 open without a repair and read the same after a save and reopen.
+- **Restyle check:** passes for every main paragraph and character style of all 26 documents. This is M5's exit criterion (SPEC §15): changing a main style restyles all its instances and nothing else.
+- **Word's Save As** keeps every exam's marks at the right margin after #1059.
+- **PowerPoint:** the decks take the master's text styles after #1058, and a master restyle reaches every slide. Every deck plays to the end.
+- **Failures** of the checks by eye are #1063 to #1069. The items the corpus could not test are #1070.
+- **Not tested:** Keynote, which still leaves §16.2's row open.
 
 ## Fixture files
 
