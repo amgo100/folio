@@ -1190,6 +1190,28 @@ fn differences(
     out
 }
 
+/// Whether a style of the document's is based, through its own styles,
+/// on a style of the template's that sets a heading's outline level.
+fn on_heading(sheet: &DotxStyles, placed: &Placed, style: &ParagraphStyle) -> bool {
+    let mut at = style;
+    for _ in 0..64 {
+        if at.kind != StyleKind::Paragraph || at.paragraph.outline_level.is_some() {
+            return false;
+        }
+        let Some(base) = at.based_on.as_deref() else {
+            return false;
+        };
+        match placed.styles.iter().find(|s| s.id == base) {
+            Some(next) => at = next,
+            None => {
+                let (_, paragraph) = resolve_template(sheet, base);
+                return paragraph.outline_level.is_some_and(|level| level < 9);
+            }
+        }
+    }
+    false
+}
+
 /// `styles.xml` on a template: the template's part, its `docDefaults` in
 /// the document's language, with the document's own styles after its own,
 /// each style of a list's items, as `listed` names them, its own next
@@ -1219,7 +1241,12 @@ pub(crate) fn styles_xml(
     }
     for style in &placed.styles {
         let default = placed.normal_default && style.based_on.is_none();
-        let next = super::styles::next_style(&placed.styles, style, listed);
+        // A style based on a template's heading is followed by body text,
+        // as a heading's is.
+        let next = match on_heading(sheet, placed, style) {
+            true => "Normal",
+            false => super::styles::next_style(&placed.styles, style, listed),
+        };
         super::styles::write_style_next(&mut extra, style, default, next);
     }
     super::tables::write_styles(&mut extra, &placed.table_styles);
@@ -1987,6 +2014,38 @@ mod tests {
         let mut own = BuiltinStyle::Heading(2).style();
         own.based_on = Some("Heading1".into());
         assert_eq!(base_of(&own).as_deref(), Some("Heading1"));
+    }
+
+    #[test]
+    fn a_variant_of_a_template_s_heading_is_followed_by_body_text() {
+        let heading = ParagraphFormat {
+            outline_level: Some(0),
+            ..ParagraphFormat::default()
+        };
+        let sheet = DotxStyles {
+            bytes: Vec::new(),
+            styles: vec![DotxStyle {
+                id: "Kop1".into(),
+                name: "heading 1".into(),
+                kind: DotxStyleKind::Paragraph,
+                default: false,
+                based_on: None,
+                run: RunFormat::default(),
+                paragraph: heading,
+            }],
+            run: RunFormat::default(),
+            paragraph: ParagraphFormat::default(),
+        };
+        let mut variant = ParagraphStyle::new("Heading12", "Heading 1 2");
+        variant.based_on = Some("Kop1".into());
+        let mut part = ParagraphStyle::new("Part", "Part");
+        part.based_on = Some("Normal".into());
+        let placed = Placed {
+            styles: vec![variant.clone(), part.clone()],
+            ..Placed::default()
+        };
+        assert!(on_heading(&sheet, &placed, &variant));
+        assert!(!on_heading(&sheet, &placed, &part));
     }
 
     #[test]
