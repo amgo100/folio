@@ -767,6 +767,15 @@ impl<'a> Cx<'a> {
                             format.end_tab = Some(text.max(1));
                             piece = format!("\t{}", piece.trim_start());
                         }
+                        // The em space before a trailer (SPEC §5.1) is the
+                        // tab's in Word: a run of a space-only text, a tab
+                        // and the trailer does not survive Word's own Save
+                        // As (#1059).
+                        if paragraph.trailer == Some(to)
+                            && let Some(before) = piece.strip_suffix('\u{2003}')
+                        {
+                            piece = before.to_owned();
+                        }
                         if piece.is_empty() {
                             continue;
                         }
