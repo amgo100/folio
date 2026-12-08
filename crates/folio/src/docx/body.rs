@@ -1696,7 +1696,7 @@ pub(super) fn finish(
         blocks.push((mark, body));
     }
     // Footnotes and margin notes out of the body (#110).
-    super::notes::take(cx, &mut blocks);
+    super::notes::take(cx, &mut blocks, &floats);
     let (mut body, table_styles) = super::tables::assemble(cx, blocks, &made.styles);
     keep_spacers(&mut body);
     if let Some(pages) = pages {
