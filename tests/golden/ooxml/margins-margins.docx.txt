@@ -49,13 +49,13 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="page">
-                  <wp:posOffset>3888000</wp:posOffset>
+                <wp:positionH relativeFrom="outsideMargin">
+                  <wp:align>center</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>273274</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="395639"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -130,13 +130,13 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658242" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658242" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="page">
-                  <wp:posOffset>3888000</wp:posOffset>
+                <wp:positionH relativeFrom="outsideMargin">
+                  <wp:align>center</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>16607</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="600998"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -206,13 +206,13 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658243" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658243" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="page">
-                  <wp:posOffset>3888000</wp:posOffset>
+                <wp:positionH relativeFrom="outsideMargin">
+                  <wp:align>center</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>688726</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="600998"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -300,13 +300,13 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658244" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658244" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="page">
-                  <wp:posOffset>216000</wp:posOffset>
+                <wp:positionH relativeFrom="outsideMargin">
+                  <wp:align>center</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>-110992</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="806358"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -392,13 +392,13 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658245" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658245" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="page">
-                  <wp:posOffset>3888000</wp:posOffset>
+                <wp:positionH relativeFrom="outsideMargin">
+                  <wp:align>center</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>1556609</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="3270669"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -481,10 +481,10 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658246" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658246" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="page">
-                  <wp:posOffset>216000</wp:posOffset>
+                <wp:positionH relativeFrom="outsideMargin">
+                  <wp:align>center</wp:align>
                 </wp:positionH>
                 <wp:positionV relativeFrom="line">
                   <wp:posOffset>0</wp:posOffset>
@@ -645,13 +645,13 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658248" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658248" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
                 <wp:positionH relativeFrom="page">
-                  <wp:posOffset>3060000</wp:posOffset>
+                  <wp:align>outside</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>81915</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="2052000" cy="1332916"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -795,13 +795,13 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658250" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658250" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="page">
-                  <wp:posOffset>216000</wp:posOffset>
+                <wp:positionH relativeFrom="outsideMargin">
+                  <wp:align>center</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>273274</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="395639"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -890,13 +890,13 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658251" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658251" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="page">
-                  <wp:posOffset>216000</wp:posOffset>
+                <wp:positionH relativeFrom="outsideMargin">
+                  <wp:align>center</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>1651762</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="806358"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -971,13 +971,13 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658252" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658252" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
-                <wp:positionH relativeFrom="page">
-                  <wp:posOffset>216000</wp:posOffset>
+                <wp:positionH relativeFrom="outsideMargin">
+                  <wp:align>center</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>913038</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="395639"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -1215,12 +1215,10 @@
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:mirrorMargins/>
   <w:defaultTabStop w:val="720"/>
-  <w:autoHyphenation/>
   <w:evenAndOddHeaders/>
   <w:characterSpacingControl w:val="doNotCompress"/>
   <w:updateFields w:val="true"/>
   <w:compat>
-    <w:doNotExpandShiftReturn/>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>
 </w:settings>
