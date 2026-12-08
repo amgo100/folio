@@ -292,8 +292,22 @@ fn footnote_marks_are_raised() {
     let at = slide.find("<a:t>1</a:t>").expect(slide);
     let props = &slide[slide[..at].rfind("<a:rPr").unwrap()..at];
     assert!(props.contains(r#"baseline="30000""#), "{props}");
+    // At the paragraph's size: PowerPoint sets a superscript smaller.
+    assert!(!props.contains(" sz="), "{props}");
     // The text beside it is not raised.
     assert_eq!(slide.matches("baseline=").count(), 1, "{slide}");
+}
+
+#[test]
+fn lowered_text_is_a_subscript() {
+    // #1073: a negative `baseline-shift` is PowerPoint's subscript.
+    let world = world(MASTER, "== Water\n\nH#styled(baseline-shift: -2pt)[2]O\n");
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let at = slide.find("<a:t>2</a:t>").expect(slide);
+    let props = &slide[slide[..at].rfind("<a:rPr").unwrap()..at];
+    assert!(props.contains(r#"baseline="-25000""#), "{props}");
 }
 
 #[test]

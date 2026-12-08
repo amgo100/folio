@@ -1476,7 +1476,12 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
         font: (style.font != base.font)
             .then(|| style.font.clone())
             .flatten(),
-        size: (style.size != base.size).then_some(style.size).flatten(),
+        // Raised and lowered text takes its paragraph's size, which
+        // PowerPoint's superscript and subscript set smaller themselves,
+        // as a unit's power is written (#1073).
+        size: (style.size != base.size && style.baseline.is_none_or(|b| b == 0))
+            .then_some(style.size)
+            .flatten(),
         color: (style.color != base.color).then_some(style.color).flatten(),
         bold: (style.bold.unwrap_or(false) != base.bold.unwrap_or(false))
             .then_some(style.bold)
@@ -3102,6 +3107,8 @@ impl<'a> Cx<'a> {
                             let computed = self.step_style(object.location, &style.style);
                             let mut style = fonts.refer(&run_style(self.props, computed));
                             shown.apply(&mut style);
+                            // The box stays on the line's baseline.
+                            style.baseline = None;
                             let mut size = style.size.map_or(18.0, |s| f64::from(s) / 100.0);
                             let height = spacer.height.to_pt();
                             if height > size {
@@ -3158,8 +3165,11 @@ impl<'a> Cx<'a> {
                                 self.piece(math.span, math.location, &text);
                                 for (text, raised) in pieces {
                                     let mut style = style.clone();
+                                    // A power raised from the baseline of
+                                    // the text around it.
                                     if raised {
-                                        style.baseline = Some(SUPERSCRIPT);
+                                        style.baseline =
+                                            Some(style.baseline.unwrap_or(0) + SUPERSCRIPT);
                                     }
                                     push_run_after(
                                         &mut runs,
