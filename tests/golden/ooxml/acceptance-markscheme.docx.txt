@@ -263,7 +263,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -414,7 +414,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -584,7 +584,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="MarkerNote"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Or </w:t>
@@ -741,7 +741,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="720"/>
+              <w:ind w:left="870"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Force and acceleration have direction as well as size, and the acceleration is in the direction of the resultant force. </w:t>
@@ -778,7 +778,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="720"/>
+              <w:ind w:left="870"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -975,7 +975,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Horizontal: </w:t>
@@ -1178,7 +1178,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The ball lands when its vertical displacement is zero: </w:t>
@@ -1341,7 +1341,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -1403,7 +1403,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="MarkerNote"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Allow an error carried forward from (a) and (b).</w:t>
@@ -1432,7 +1432,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The distance would be smaller. </w:t>
@@ -1711,7 +1711,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The sledge moves at a constant velocity, so its acceleration is zero, and by Newton’s second law so is the resultant force. </w:t>
@@ -1759,7 +1759,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -1912,7 +1912,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -2063,7 +2063,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="MarkerNote"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Do not award the A1 for </w:t>
@@ -2124,7 +2124,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Work done </w:t>
@@ -2352,7 +2352,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -2640,7 +2640,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="720"/>
+              <w:ind w:left="870"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -2776,7 +2776,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="720"/>
+              <w:ind w:left="870"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -2866,7 +2866,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -3203,7 +3203,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">One cycle spans four divisions, so the period is </w:t>
@@ -3336,7 +3336,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -3417,7 +3417,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -3541,7 +3541,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">In a progressive wave, the phase changes continuously from point to point along the wave, so neighbouring points within a wavelength are out of phase. </w:t>
@@ -3839,7 +3839,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -4005,7 +4005,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The light from both slits comes from the same laser, so it has the same frequency, </w:t>
@@ -4075,7 +4075,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:f>
@@ -4441,7 +4441,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
@@ -4685,7 +4685,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A node at each fixed end of the string. </w:t>
@@ -4733,7 +4733,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The frequency is proportional to </w:t>
@@ -4845,7 +4845,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Answer"/>
-              <w:ind w:left="360"/>
+              <w:ind w:left="510"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The string is thin and moves through a small amplitude, so the drag of the air on it is small compared with the tension. </w:t>

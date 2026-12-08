@@ -280,6 +280,24 @@ pub struct ParagraphBorders {
     pub right: Option<FrameSide>,
 }
 
+impl ParagraphBorders {
+    /// How far its sides stand out from the text at the start and the
+    /// end, in twentieths of a point: each side's space and width, as
+    /// they are written ([`ParagraphFormat`]'s `w:pBdr`). A framed
+    /// paragraph is indented by them, so that its frame stands inside the
+    /// column as Folio's box does (#1100).
+    pub fn inset(&self) -> (i32, i32) {
+        let side = |side: Option<FrameSide>| {
+            side.map_or(0, |s| {
+                let width = s.border.width.clamp(2, 96);
+                // Eighths of a point in twentieths, rounded.
+                (s.space.min(31) * 20 + (width * 5).div_ceil(2)) as i32
+            })
+        };
+        (side(self.left), side(self.right))
+    }
+}
+
 /// The formatting of a paragraph: each field `None` (or `false`) where it
 /// says nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -480,16 +498,11 @@ impl ParagraphFormat {
         // paragraph is indented by each side's, so that its frame stands
         // where Folio's box does (#1100); one whose frame has no sides,
         // as a style based on a framed one says, by none.
-        let inset = |side: Option<FrameSide>| {
-            side.map_or(0, |s| {
-                i32::try_from(s.space * 20 + s.border.width * 20 / 8).unwrap_or(0)
-            })
-        };
         let (start, end) = match self.borders {
-            Some(borders) => (
-                Some(self.indent_start.unwrap_or(0) + inset(borders.left)),
-                Some(inset(borders.right)),
-            ),
+            Some(borders) => {
+                let (left, right) = borders.inset();
+                (Some(self.indent_start.unwrap_or(0) + left), Some(right))
+            }
             None => (self.indent_start, None),
         };
         if start.is_some() || self.hanging.is_some() {
