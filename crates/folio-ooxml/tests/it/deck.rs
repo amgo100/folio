@@ -571,11 +571,13 @@ fn the_footers_text_and_number_apart() {
 }
 
 #[test]
-fn a_deck_without_a_footer_can_have_one() {
-    // #1067: the master and layouts have the footer and slide-number
-    // placeholders whatever the deck's footer, so that PowerPoint's
-    // Header & Footer can turn them on; the slides have neither.
-    let written = deck().write(&ZipOptions::default()).unwrap();
+fn a_footer_of_text_alone_can_be_numbered() {
+    // #1067: the master and layouts of a deck with a footer have both the
+    // footer and slide-number placeholders, so that PowerPoint's Header &
+    // Footer can turn the number on; a slide has only what it shows.
+    let mut deck = deck();
+    deck.footer = vec![FooterPiece::Text("Waves".into())];
+    let written = deck.write(&ZipOptions::default()).unwrap();
     let entries = entries(&written.bytes);
     let master = part(&entries, "ppt/slideMasters/slideMaster1.xml");
     assert!(master.contains(r#"type="ftr""#), "{master}");
@@ -584,8 +586,21 @@ fn a_deck_without_a_footer_can_have_one() {
     assert!(layout.contains(r#"type="ftr""#), "{layout}");
     assert!(layout.contains(r#"type="sldNum""#), "{layout}");
     let slide = part(&entries, "ppt/slides/slide1.xml");
-    assert!(!slide.contains(r#"type="ftr""#), "{slide}");
+    assert!(slide.contains(r#"type="ftr""#), "{slide}");
     assert!(!slide.contains(r#"type="sldNum""#), "{slide}");
+
+    // A deck without a footer has neither.
+    let written = self::deck().write(&ZipOptions::default()).unwrap();
+    let bare = self::entries(&written.bytes);
+    for name in [
+        "ppt/slideMasters/slideMaster1.xml",
+        "ppt/slideLayouts/slideLayout1.xml",
+        "ppt/slides/slide1.xml",
+    ] {
+        let part = part(&bare, name);
+        assert!(!part.contains(r#"type="ftr""#), "{part}");
+        assert!(!part.contains(r#"type="sldNum""#), "{part}");
+    }
 }
 
 /// The `p:sp` shapes of a part, each as its text.

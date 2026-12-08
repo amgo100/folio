@@ -511,8 +511,8 @@ pub struct Deck {
     pub metadata: Metadata,
     /// The footer the master gives every slide, in order (SPEC §11.3):
     /// its text in the footer placeholder and its slide number in the
-    /// slide-number placeholder of each slide; empty writes neither on
-    /// the slides, though the master and layouts have both.
+    /// slide-number placeholder of each slide, the master and layouts
+    /// having both; empty writes none.
     pub footer: Vec<FooterPiece>,
     /// A template whose master, layouts, theme and images the deck is
     /// written on (SPEC §11.3, `pptx-template`), in place of a master of
@@ -1560,10 +1560,13 @@ impl Deck {
             },
         );
         // The footer's placeholders, which every layout has too, so that
-        // PowerPoint's *Header & Footer* can turn them on (#1067).
-        let split = FooterSplit::new(&self.footer);
-        self.write_footer(&mut w, 4, &split, FooterPlace::Text, None);
-        self.write_footer(&mut w, 5, &split, FooterPlace::Number, None);
+        // PowerPoint's *Header & Footer* shows each and can turn it on and
+        // off (#1067).
+        if !self.footer.is_empty() {
+            let split = FooterSplit::new(&self.footer);
+            self.write_footer(&mut w, 4, &split, FooterPlace::Text, None);
+            self.write_footer(&mut w, 5, &split, FooterPlace::Number, None);
+        }
         w.end("p:spTree");
         w.end("p:cSld");
         write_color_map(&mut w);
@@ -1631,7 +1634,7 @@ impl Deck {
         }
         // The footer's placeholders, as the master's (#1067).
         let id = layout.placeholders.len() as u32 + 2;
-        for (id, kind, idx, name) in [
+        let footer = [
             (id, "ftr", FOOTER_IDX, "Footer Placeholder"),
             (
                 id + 1,
@@ -1639,7 +1642,12 @@ impl Deck {
                 SLIDE_NUMBER_IDX,
                 "Slide Number Placeholder",
             ),
-        ] {
+        ];
+        let footer = match self.footer.is_empty() {
+            true => &footer[..0],
+            false => &footer[..],
+        };
+        for &(id, kind, idx, name) in footer {
             let idx = idx.to_string();
             write_placeholder_shape(
                 &mut w,
