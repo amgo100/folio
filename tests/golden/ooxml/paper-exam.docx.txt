@@ -180,7 +180,6 @@
               <w:t xml:space="preserve">Calculate the greatest height the ball reaches.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -233,7 +232,6 @@
               <w:t xml:space="preserve">Calculate the time it takes to return to the thrower’s hand.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[3]</w:t>
             </w:r>
@@ -385,7 +383,6 @@
               <w:t xml:space="preserve">Find the resultant force on the trolley.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[2]</w:t>
             </w:r>
@@ -451,7 +448,6 @@
               <w:t xml:space="preserve">State the change in its kinetic energy.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
@@ -493,7 +489,6 @@
               <w:t xml:space="preserve">Explain why it equals the work done.</w:t>
             </w:r>
             <w:r>
-              <w:t xml:space="preserve"> </w:t>
               <w:tab/>
               <w:t xml:space="preserve">[1]</w:t>
             </w:r>
