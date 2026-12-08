@@ -663,3 +663,23 @@ fn margin_notes_stay_in_the_margin_of_a_one_sided_document() {
 fn margin_notes_stay_in_the_margin_on_either_side_of_a_two_sided_document() {
     check_notes_stay_in_the_margin("margins", "margins", 34.0, 18.0);
 }
+
+#[test]
+fn a_note_in_a_later_paragraph_of_an_element_stands_by_that_paragraph() {
+    let world = world(
+        "",
+        "- An item of two paragraphs, the first long enough to take a few lines of the \
+         page, so that the second starts well below the item's top.\n\n  The second, with a \
+         note.#sidenote[Beside the second paragraph.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    let boxes = note_boxes(document);
+    assert_eq!(boxes.len(), 1, "{document}");
+    let note = &boxes[0];
+    // From the top of its own paragraph, not of the item: less than a
+    // line below it.
+    assert_eq!(note.vertical.0, "paragraph", "{document}");
+    assert!(note.vertical.1 < 12 * 12_700, "{document}");
+}

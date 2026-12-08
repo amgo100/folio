@@ -68,8 +68,10 @@ struct Note {
     /// The drafts of its blocks.
     drafts: Range<usize>,
     location: Location,
-    /// The paragraph that anchors it.
-    anchor: Location,
+    /// The paragraph that anchors it, where layout sets that paragraph
+    /// in a box of its own: not one of several paragraphs of an element,
+    /// which share its location and box.
+    anchor: Option<Location>,
     span: Span,
     provenance: ProvenanceId,
     /// For a footnote, the marker Folio sets before its text, which Word's
@@ -167,6 +169,9 @@ pub(super) fn at_anchor(
                     distance: Distance::default(),
                     name: note_name(cx, anchor.note),
                     alt: String::new(),
+                    // Word moves notes it may not overlap sideways as well
+                    // as down, into the text (#1064); Folio's stacking keeps
+                    // them apart where it carries over to Word.
                     overlap: true,
                     provenance: note.provenance,
                 }))));
@@ -210,7 +215,14 @@ fn plan(
     let mut made = Note {
         drafts: 0..0,
         location: note.location,
-        anchor: paragraph.location,
+        anchor: {
+            let mut same = cx
+                .collected
+                .paragraphs
+                .iter()
+                .filter(|p| p.location == paragraph.location);
+            (same.next().is_some() && same.next().is_none()).then_some(paragraph.location)
+        },
         span: note.span,
         provenance,
         marker: None,
@@ -422,12 +434,12 @@ pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
         let column = place.map_or(fallback, |(_, column, _)| *column);
         let width = place.map_or(column.width, |(place, _, _)| place.size.width);
         let height = place.map_or(Abs::pt(12.0), |(place, _, _)| place.size.height);
-        let horizontal = horizontal(cx.width, mirrored, column, place.map(|(p, _, l)| (p, *l)));
+        let horizontal = horizontal(cx.width, mirrored, column, place.map(|(p, _, b)| (p, *b)));
         // Down the page: as far below the top of its anchor's paragraph
         // as layout sets it, where both are on one page, so that notes
         // Folio stacks stay stacked; else level with its anchor's line.
         let vertical = place
-            .zip(paragraphs.get(&note.anchor))
+            .zip(note.anchor.and_then(|anchor| paragraphs.get(&anchor)))
             .filter(|((place, _, _), paragraph)| place.page == paragraph.page)
             .map_or(
                 Position::Offset(Relative::Line, 0),
@@ -467,23 +479,27 @@ fn holds_table_drafts(made: &[(Option<usize>, Vec<Block>)], range: &Range<usize>
 
 /// Where a margin note's text box stands across the page (SPEC §7.6,
 /// §11.2): beside a body `body` wide, in a margin `column`, where layout
-/// sets it (`place`, with where its page's body starts from the page's
-/// left edge), if it does.
+/// sets it (`place`, with whether it reaches into its page's body), if it
+/// does.
 ///
 /// Where margins mirror, Word's pages need not fall on the sides of
 /// Folio's, so a note is centred in the outside (or inside) margin of the
 /// page Word sets it on, and never stands in the body on either side
-/// (#1064); one that layout lets bleed into the body (`bleed`) is wider
-/// than its column, and stands flush with the page's outside (or inside)
+/// (#1064); one that layout lets bleed into the body (`bleed`) stands
+/// flush with the page's outside (or inside)
 /// edge, so that it enters the body by no more than its bleed. Else it
 /// stands where layout sets it, from the body's left edge, or beside the
 /// body on its column's side.
-fn horizontal(body: Abs, mirrored: bool, column: Column, place: Option<(&Place, Abs)>) -> Position {
-    let bleeds = place.is_some_and(|(place, _)| place.size.width > column.width + Abs::pt(0.5));
+fn horizontal(
+    body: Abs,
+    mirrored: bool,
+    column: Column,
+    place: Option<(&Place, bool)>,
+) -> Position {
     match (mirrored, place) {
         // Flush with the page's outside (or inside) edge: into the body
         // by no more than layout lets it bleed, on either side.
-        (true, Some(_)) if bleeds => Position::Align(
+        (true, Some((_, true))) => Position::Align(
             Relative::Page,
             match column.outer {
                 true => PosAlign::Outside,
@@ -513,16 +529,15 @@ fn emu(abs: Abs) -> i64 {
     (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64
 }
 
-/// A margin note's place, with its page's margin column and where its
-/// page's body starts from the page's left edge.
-type NotePlace = (Place, Column, Abs);
+/// A margin note's place, with its page's margin column and whether it
+/// reaches into its page's body.
+type NotePlace = (Place, Column, bool);
 
 /// The places layout gives margin notes, with the margin column of each
-/// one's page and where its page's body starts from the page's left edge,
-/// and the places of the paragraphs that anchor them.
+/// one's page and whether it reaches into its page's body, and the places of the paragraphs that anchor them.
 fn places(cx: &Cx<'_>, boxes: &[Note]) -> (HashMap<Location, NotePlace>, HashMap<Location, Place>) {
     let mut wanted: HashSet<Location> = boxes.iter().map(|n| n.location).collect();
-    wanted.extend(boxes.iter().map(|n| n.anchor));
+    wanted.extend(boxes.iter().filter_map(|n| n.anchor));
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
     let Some(pages) = folio_core::layout::pages(cx.db, pass).as_ref() else {
@@ -531,7 +546,8 @@ fn places(cx: &Cx<'_>, boxes: &[Note]) -> (HashMap<Location, NotePlace>, HashMap
     let found = super::drawing::places(pages, &wanted);
     let paragraphs = boxes
         .iter()
-        .filter_map(|n| Some((n.anchor, *found.get(&n.anchor)?)))
+        .filter_map(|n| n.anchor)
+        .filter_map(|anchor| Some((anchor, *found.get(&anchor)?)))
         .collect();
     let notes = boxes
         .iter()
@@ -539,10 +555,12 @@ fn places(cx: &Cx<'_>, boxes: &[Note]) -> (HashMap<Location, NotePlace>, HashMap
             let place = *found.get(&n.location)?;
             let master = &pages.pages.get(place.page)?.master;
             master.margin_column.as_ref()?;
-            Some((
-                n.location,
-                (place, Column::of(master), master.body.origin.x),
-            ))
+            // A note `bleed` lets into the body, by its box, not by its
+            // column's declared width, which layout may cut at the page.
+            let body = master.body.size.width;
+            let enters =
+                place.at.x < body - Abs::pt(0.5) && place.at.x + place.size.width > Abs::pt(0.5);
+            Some((n.location, (place, Column::of(master), enters)))
         })
         .collect();
     (notes, paragraphs)
