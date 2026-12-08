@@ -370,6 +370,11 @@ pub(super) struct Floats {
     /// How many drafts the body made, once its walk is done: those after
     /// it are its headers' and footers'.
     pub(super) body: Option<usize>,
+    /// The tables, by the draft that marks each, with their grids'
+    /// instances, that stand in a block kept together (`keep-together`)
+    /// before more of it, such as a figure's table before its caption:
+    /// Word keeps them with what follows (#1065).
+    pub(super) kept: HashMap<usize, Location>,
 }
 
 /// A float the walk met.
@@ -468,6 +473,21 @@ pub(super) struct Place {
     /// Whether it stands out of the flow, among the body's own content
     /// rather than inside the blocks of the flow.
     pub(super) out: bool,
+}
+
+/// How many of a build's pages hold a box of instance `location`.
+pub(super) fn pages_holding(pages: &folio_core::layout::Pages, location: Location) -> usize {
+    fn holds(fragment: &Fragment, location: Location) -> bool {
+        fragment.items.iter().any(|(_, item)| match item {
+            FragmentItem::Group(group) => group.location() == location || holds(group, location),
+            _ => false,
+        })
+    }
+    pages
+        .pages
+        .iter()
+        .filter(|page| holds(&page.fragment, location))
+        .count()
 }
 
 /// The first place layout gives each wanted instance's box in a build's
