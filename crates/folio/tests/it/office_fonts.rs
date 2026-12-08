@@ -3,7 +3,9 @@
 //! with `[output] embed-fonts = true` it embeds the faces its text is set
 //! in, TrueType ones as subsets, obfuscated in DOCX and in PowerPoint's
 //! form in PPTX, the same bytes every time; a face whose licence forbids
-//! embedding is refused with an error that names it and what to do.
+//! embedding is refused with an error that names it and what to do, and
+//! a face with CFF outlines, which Word and PowerPoint ignore, is not
+//! embedded, with a warning (D-1069-1, #1069).
 
 use std::io::{Cursor, Read};
 
@@ -122,32 +124,86 @@ fn deobfuscate(mut data: Vec<u8>, key: &str) -> Vec<u8> {
     data
 }
 
+/// The warnings of a build about the CFF faces it does not embed: those
+/// of Source Sans 3, the four faces the corpus's text is set in.
+fn assert_cff_warnings(messages: &[String]) {
+    let mut cff: Vec<&String> = messages
+        .iter()
+        .filter(|m| m.starts_with("embed-fonts-cff: "))
+        .collect();
+    cff.sort();
+    let mut names: Vec<String> = [
+        "SourceSans3-Bold",
+        "SourceSans3-BoldIt",
+        "SourceSans3-It",
+        "SourceSans3-Regular",
+    ]
+    .iter()
+    .map(|p| {
+        format!(
+            "embed-fonts-cff: `{p}` (Source Sans 3) is not embedded: its outlines are CFF, and \
+             Word and PowerPoint embed only TrueType outlines"
+        )
+    })
+    .collect();
+    names.sort();
+    assert_eq!(cff, names.iter().collect::<Vec<_>>(), "{messages:?}");
+    assert_eq!(messages.len(), 4, "{messages:?}");
+}
+
+/// #1069: Word and PowerPoint ignore embedded CFF faces, so a file embeds
+/// none, warns once per face and lists the family as one recipients need.
+#[test]
+fn cff_faces_are_not_embedded() {
+    let world = corpus(true);
+    for target in [Target::Docx, Target::Pptx] {
+        let (bytes, messages) = compile(&world, target);
+        assert_cff_warnings(&messages);
+        let faces = embedded_faces(&bytes, target);
+        assert!(!faces.is_empty(), "{target:?}");
+        for face in &faces {
+            assert_eq!(face.info().family, "STIX Two Text", "{target:?}");
+        }
+        let fonts = reported(&world, target);
+        assert!(
+            fonts.contains(&("Source Sans 3".to_owned(), false)),
+            "{target:?} {fonts:?}"
+        );
+        assert!(
+            fonts.contains(&("STIX Two Text".to_owned(), true)),
+            "{target:?} {fonts:?}"
+        );
+    }
+    let (docx, _) = compile(&world, Target::Docx);
+    let table = text(&docx, "word/fontTable.xml");
+    assert!(!table.contains("Source Sans 3"), "{table}");
+    let (pptx, _) = compile(&world, Target::Pptx);
+    let presentation = text(&pptx, "ppt/presentation.xml");
+    let list = &presentation[presentation.find("<p:embeddedFontLst>").unwrap()..];
+    assert!(!list.contains("Source Sans 3"), "{list}");
+    // The diagnostics point at the first text set in each face.
+    let compiled = folio::compile(&world, Target::Docx, Some(&variant(Target::Docx))).unwrap();
+    for diagnostic in &compiled.diagnostics {
+        assert!(!diagnostic.span.is_detached(), "{diagnostic:?}");
+    }
+}
+
 #[test]
 fn docx_embeds_the_faces_its_text_uses() {
     let world = corpus(true);
     let (docx, messages) = compile(&world, Target::Docx);
-    assert!(messages.is_empty(), "{messages:?}");
+    assert_cff_warnings(&messages);
     let table = text(&docx, "word/fontTable.xml");
     let settings = text(&docx, "word/settings.xml");
     assert!(
         settings.contains("<w:embedTrueTypeFonts/><w:saveSubsetFonts/>"),
         "{settings}"
     );
-    // Source Sans 3's four faces, whole, and STIX Two Text's bold, which
-    // the headings use, as a subset.
-    let sans = &table[table.find("Source Sans 3").unwrap()..table.find("STIX").unwrap()];
-    for slot in [
-        "embedRegular",
-        "embedBold",
-        "embedItalic",
-        "embedBoldItalic",
-    ] {
-        assert!(sans.contains(slot), "{sans}");
-    }
-    assert!(!sans.contains("w:subsetted"), "{sans}");
+    // STIX Two Text's bold, which the headings use, as a subset; Source
+    // Sans 3, a CFF family, is not embedded.
     let stix = &table[table.find("STIX").unwrap()..];
     assert!(
-        stix.contains("<w:embedBold r:id=\"rId5\" w:fontKey=\"{"),
+        stix.contains("<w:embedBold r:id=\"rId1\" w:fontKey=\"{"),
         "{stix}"
     );
     assert!(stix.contains("w:subsetted=\"1\""), "{stix}");
@@ -156,8 +212,8 @@ fn docx_embeds_the_faces_its_text_uses() {
     let key = &stix[stix.find("w:fontKey=\"").unwrap() + 11..];
     let key = &key[..key.find('"').unwrap()];
     let rels = text(&docx, "word/_rels/fontTable.xml.rels");
-    assert!(rels.contains("Target=\"fonts/font5.odttf\""), "{rels}");
-    let obfuscated = entry(&docx, "word/fonts/font5.odttf").unwrap();
+    assert!(rels.contains("Target=\"fonts/font1.odttf\""), "{rels}");
+    let obfuscated = entry(&docx, "word/fonts/font1.odttf").unwrap();
     let bold = face(deobfuscate(obfuscated, key));
     assert_eq!(bold.info().family, "STIX Two Text");
     assert_eq!(bold.info().variant.weight, 700);
@@ -171,7 +227,7 @@ fn docx_embeds_the_faces_its_text_uses() {
     assert_eq!(compile(&world, Target::Docx).0, docx);
     let fonts = reported(&world, Target::Docx);
     assert!(
-        fonts.contains(&("Source Sans 3".to_owned(), true)),
+        fonts.contains(&("Source Sans 3".to_owned(), false)),
         "{fonts:?}"
     );
     assert!(
@@ -184,7 +240,7 @@ fn docx_embeds_the_faces_its_text_uses() {
 fn pptx_embeds_the_faces_its_text_uses() {
     let world = corpus(true);
     let (pptx, messages) = compile(&world, Target::Pptx);
-    assert!(messages.is_empty(), "{messages:?}");
+    assert_cff_warnings(&messages);
     let presentation = text(&pptx, "ppt/presentation.xml");
     assert!(
         presentation.contains("embedTrueTypeFonts=\"1\""),
@@ -192,10 +248,7 @@ fn pptx_embeds_the_faces_its_text_uses() {
     );
     let list = &presentation[presentation.find("<p:embeddedFontLst>").unwrap()..];
     assert!(
-        list.starts_with(
-            "<p:embeddedFontLst><p:embeddedFont><p:font typeface=\"Source Sans 3\" \
-             pitchFamily=\"2\" charset=\"0\"/><p:regular r:id="
-        ),
+        list.starts_with("<p:embeddedFontLst><p:embeddedFont><p:font typeface=\"STIX Two Text\" "),
         "{list}"
     );
     // It follows `p:notesSz`, as the schema orders them.
@@ -208,7 +261,7 @@ fn pptx_embeds_the_faces_its_text_uses() {
         "{rels}"
     );
     // An Embedded OpenType font: its header, then the font.
-    let eot = entry(&pptx, "ppt/fonts/font5.fntdata").unwrap();
+    let eot = entry(&pptx, "ppt/fonts/font1.fntdata").unwrap();
     let size = u32::from_le_bytes(eot[..4].try_into().unwrap()) as usize;
     let data = u32::from_le_bytes(eot[4..8].try_into().unwrap()) as usize;
     assert_eq!(size, eot.len());
@@ -320,7 +373,7 @@ fn restricted_fonts_are_refused() {
     let world = restricted_world(false);
     let (docx, messages) = compile(&world, Target::Docx);
     assert!(
-        messages.iter().all(|m| !m.starts_with("embed-fonts")),
+        messages.iter().all(|m| !m.starts_with("embed-fonts: ")),
         "{messages:?}"
     );
     assert!(entry(&docx, "word/fontTable.xml").is_none());
@@ -441,7 +494,7 @@ fn font_messages(messages: Vec<String>) -> Vec<String> {
 
 /// A paper whose text is set in STIX Two Text, with answers that `css`
 /// shows or keeps as answer space: one with a letter nothing else uses
-/// (`Z`, `Ω`), one set in a family nothing else uses (Source Code Pro).
+/// (`Z`, `Ω`), one set in a family nothing else uses (STIX Two Math).
 fn answers_world(css: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
@@ -454,7 +507,7 @@ fn answers_world(css: &str) -> World {
             "main.fsty",
             &format!(
                 "doc {{ font: \"STIX Two Text\"; }}\n\
-                 figure.code {{ font: \"Source Code Pro\"; }}\n{css}"
+                 figure.code {{ font: \"STIX Two Math\"; }}\n{css}"
             ),
         )
         .unwrap();
@@ -500,13 +553,13 @@ fn hidden_and_answer_space_content_reaches_no_font() {
                 );
             }
             assert_eq!(
-                faces.iter().any(|f| f.info().family == "Source Code Pro"),
+                faces.iter().any(|f| f.info().family == "STIX Two Math"),
                 shown,
                 "{target:?} {css}"
             );
             let fonts = reported(&world, target);
             assert_eq!(
-                fonts.iter().any(|(family, _)| family == "Source Code Pro"),
+                fonts.iter().any(|(family, _)| family == "STIX Two Math"),
                 shown,
                 "{target:?} {css}: {fonts:?}"
             );
@@ -555,7 +608,7 @@ fn restricted_fonts_of_answer_space_are_not_refused() {
     for target in [Target::Docx, Target::Pptx] {
         let (_, messages) = compile(&world, target);
         assert!(
-            messages.iter().any(|m| m.starts_with("embed-fonts")),
+            messages.iter().any(|m| m.starts_with("embed-fonts: ")),
             "{target:?}: {messages:?}"
         );
     }
@@ -617,7 +670,7 @@ fn restricted_fonts_of_footnotes_are_refused_only_where_written() {
         compile(&world, target)
             .1
             .iter()
-            .any(|m| m.starts_with("embed-fonts"))
+            .any(|m| m.starts_with("embed-fonts: "))
     };
     assert!(refused(Target::Docx));
     assert!(!refused(Target::Pptx));
@@ -642,7 +695,7 @@ fn pptx_embeds_the_fonts_its_steps_set() {
         .set_source(
             "main.fsty",
             "doc { font: \"STIX Two Text\"; }\n\
-             emph:step(2) { font: \"Source Code Pro\"; font-style: normal; }\n\
+             emph:step(2) { font: \"STIX Two Math\"; font-style: normal; }\n\
              alert { emphasis-effect: bold; }\n",
         )
         .unwrap();
@@ -657,7 +710,7 @@ fn pptx_embeds_the_fonts_its_steps_set() {
     assert!(messages.is_empty(), "{messages:?}");
     let slide = text(&pptx, "ppt/slides/slide2.xml");
     assert!(
-        slide.contains("Source Code Pro") && slide.contains("b=\"1\""),
+        slide.contains("STIX Two Math") && slide.contains("b=\"1\""),
         "{slide}"
     );
     let faces = embedded_faces(&pptx, Target::Pptx);
@@ -665,7 +718,7 @@ fn pptx_embeds_the_fonts_its_steps_set() {
     assert!(
         faces
             .iter()
-            .any(|f| f.info().family == "Source Code Pro" && f.has_char('K')),
+            .any(|f| f.info().family == "STIX Two Math" && f.has_char('K')),
         "{names:?}"
     );
     assert!(
@@ -675,7 +728,7 @@ fn pptx_embeds_the_fonts_its_steps_set() {
         "{names:?}"
     );
     assert!(
-        reported(&world, Target::Pptx).contains(&("Source Code Pro".to_owned(), true)),
+        reported(&world, Target::Pptx).contains(&("STIX Two Math".to_owned(), true)),
         "{:?}",
         reported(&world, Target::Pptx)
     );

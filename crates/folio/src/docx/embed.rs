@@ -23,7 +23,10 @@
 //! A face whose licence forbids embedding is an error at the first text
 //! set in it (`embed-fonts`), naming the family and what to do; one that
 //! cannot be read for embedding is a warning, and the file names it
-//! without embedding it.
+//! without embedding it. A face with CFF outlines, which Word and
+//! PowerPoint ignore, is not embedded either (D-1069-1): a warning at the
+//! first text set in it (`embed-fonts-cff`), and the export report lists
+//! its family as one recipients need.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -42,6 +45,10 @@ use folio_text::SegmentKind;
 
 /// The diagnostic code of a face that cannot be embedded.
 pub(crate) const CODE: &str = "embed-fonts";
+
+/// The diagnostic code of a face with CFF outlines, which Word and
+/// PowerPoint do not embed (D-1069-1).
+pub(crate) const CODE_CFF: &str = "embed-fonts-cff";
 
 /// The first family of the `font` chain of a computed style.
 fn first_family(props: &Properties, style: &ComputedStyle) -> Option<String> {
@@ -421,6 +428,23 @@ fn embedded(db: &dyn Db, fonts: &folio_core::fonts::Fonts, family: &Family) -> V
                     "choose a font whose licence allows embedding for this text, or turn off \
                      `embed-fonts` in `[output]` of `folio.toml`, so that recipients need `{}` \
                      installed",
+                    family.name
+                )),
+            ),
+            Err(EmbedError::Cff) => diag::report(
+                db,
+                Diagnostic::warning(
+                    span,
+                    eco_format!(
+                        "`{postscript}` ({}) is not embedded: its outlines are CFF, and Word \
+                         and PowerPoint embed only TrueType outlines",
+                        family.name
+                    ),
+                )
+                .with_code(CODE_CFF)
+                .with_hint(eco_format!(
+                    "recipients need `{}` installed, or a TrueType version of it; the export \
+                     report lists it",
                     family.name
                 )),
             ),
