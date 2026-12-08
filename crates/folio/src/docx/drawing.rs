@@ -356,6 +356,11 @@ pub(super) struct Floats {
     /// How many drafts the body made, once its walk is done: those after
     /// it are its headers' and footers'.
     pub(super) body: Option<usize>,
+    /// The tables, by the draft that marks each, that stand in a
+    /// block kept together (`keep-together`) before more of it, such as a
+    /// figure's table before its caption: Word keeps them with what
+    /// follows (#1065).
+    pub(super) kept: HashSet<usize>,
 }
 
 /// A float the walk met.

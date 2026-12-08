@@ -94,6 +94,24 @@ impl<'a> Cx<'a> {
         super::sections::leave(self, block, entered);
     }
 
+    /// Whether the block written now stands in a block kept together
+    /// (`keep-together`) before more of that block: a figure's table
+    /// before its caption, which Word must keep with it (#1065).
+    fn kept_with_more(&self) -> bool {
+        let keep = self.props.builtin("keep-together");
+        self.enclosing.windows(2).any(|pair| {
+            let [outer, inner] = pair else {
+                return false;
+            };
+            matches!(outer.style.value(self.props, keep), Some(Value::Bool(true)))
+                && outer
+                    .children
+                    .iter()
+                    .position(|c| matches!(c, TextFlow::Block(b) if b.location == inner.location && b.part == inner.part))
+                    .is_some_and(|at| at + 1 < outer.children.len())
+        })
+    }
+
     fn block_inner(&mut self, block: &'a TextBlock) {
         let own = block.part.is_none();
         // The space `hidden` and `answer-space` keep (SPEC §6.3).
@@ -108,6 +126,11 @@ impl<'a> Cx<'a> {
             return;
         }
         if own && let Some(TableRole::Grid { .. }) = &block.table {
+            if self.kept_with_more() {
+                // The draft that marks the table, which it writes first.
+                let index = self.drafts.len();
+                self.render.floats.kept.insert(index);
+            }
             // A float in a table's cell stays in the flow.
             self.render.floats.open += 1;
             super::tables::grid(self, block);
@@ -1412,6 +1435,8 @@ pub(super) fn finish(
         floats.body.is_some_and(|body| index >= body)
             || floated.iter().any(|drafts| drafts.contains(&index))
     };
+    // The drafts of the cells of tables kept with what follows them.
+    let mut kept_until = 0;
     for (index, draft) in drafts.into_iter().enumerate() {
         // Not into the furniture after the body.
         if floats.body == Some(index) {
@@ -1423,6 +1448,12 @@ pub(super) fn finish(
             _ => None,
         };
         let gridded = index >= in_table && !off_flow(index);
+        // The cells of a table kept with what follows it (#1065).
+        if let Some(k) = mark
+            && floats.kept.contains(&index)
+        {
+            kept_until = kept_until.max(cx.tables.end(k).unwrap_or(index + 1));
+        }
         if let Some(k) = mark
             && gridded
         {
@@ -1633,6 +1664,13 @@ pub(super) fn finish(
         // a paragraph in a table (#997).
         if mark.is_some() && (made.starts_page(&draft_style) | std::mem::take(&mut carried)) {
             body.push(Block::Paragraph(low(true)));
+        }
+        if index < kept_until && mark.is_none() {
+            for block in &mut body {
+                if let Block::Paragraph(paragraph) = block {
+                    paragraph.format.keep_next = Some(true);
+                }
+            }
         }
         blocks.push((mark, body));
     }
