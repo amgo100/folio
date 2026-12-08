@@ -722,19 +722,41 @@ fn style_ref(
                 result.push_str(&run.text);
                 provenance.get_or_insert(run.provenance);
             }
-            // A formula as its reading, as a formula is where Office Math
-            // cannot go (#1031).
-            Inline::Math(math) => {
+            // An inline formula as its reading, as the core's mark gives
+            // it, since a field's cached result is text (D-1031-1); a
+            // display is no mark's text, as in the core.
+            Inline::Math(math) if !math.display => {
                 result.push_str(&math.formula.reading(&math.number).to_string());
                 provenance.get_or_insert(math.provenance);
             }
             _ => {}
         }
     }
+    // Spaces made one and object characters left out, as the core's
+    // mark text has them.
+    let result = {
+        let breakable = |c: char| {
+            c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}' | '\u{2060}')
+        };
+        let mut out = String::new();
+        let mut space = false;
+        for c in result.chars().filter(|&c| c != folio_text::OBJECT) {
+            if breakable(c) {
+                space = !out.is_empty();
+            } else {
+                if space {
+                    out.push(' ');
+                    space = false;
+                }
+                out.push(c);
+            }
+        }
+        out
+    };
     let switch = if last { " \\l" } else { "" };
     Some(Field {
         instruction: format!("STYLEREF \"{style_name}\"{switch}"),
-        result: result.trim().to_owned(),
+        result,
         format: RunFormat::default(),
         provenance: provenance?,
     })

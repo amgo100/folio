@@ -2325,6 +2325,9 @@ struct SegmentKey {
     notes: Vec<(usize, TextBlock, Option<usize>)>,
     /// The displays, with their formulas laid out.
     maths: Vec<(usize, TextMath, Option<Arc<Display>>)>,
+    /// The inline formulas of those paragraphs, whose readings a running
+    /// mark's text holds (D-1031-1).
+    inline: Vec<(usize, TextMath)>,
     grids: Vec<GridLayout>,
     spaces: Vec<(usize, TextSpace)>,
 }
@@ -2353,6 +2356,7 @@ impl SegmentKey {
         }
         self.notes.len().hash(&mut hasher);
         self.maths.len().hash(&mut hasher);
+        self.inline.len().hash(&mut hasher);
         self.grids.len().hash(&mut hasher);
         self.spaces.len().hash(&mut hasher);
         hasher.finish()
@@ -2535,6 +2539,17 @@ impl Builder<'_> {
                         text.maths[i].clone(),
                         self.sizes.maths.display(i).cloned(),
                     )
+                })
+                .collect(),
+            inline: reads
+                .paragraphs
+                .iter()
+                .flat_map(|&i| text.paragraphs[i].objects.iter())
+                .filter_map(|o| o.math.as_ref())
+                .filter(|chunk| chunk.chunk == 0)
+                .filter_map(|chunk| {
+                    let math = text.maths.get(chunk.formula)?;
+                    Some((chunk.formula, math.clone()))
                 })
                 .collect(),
             grids: reads
