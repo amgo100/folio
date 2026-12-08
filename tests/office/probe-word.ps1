@@ -114,7 +114,8 @@ foreach ($f in Get-ChildItem (Join-Path $here "docx") -Filter *.docx) {
       # The box's top left on the page, from the shape: Left is from the page
       # (wdRelativeHorizontalPositionPage 1), Top from the top of the anchor
       # paragraph (wdRelativeVerticalPositionParagraph 2), whose own position
-      # comes from the main story; a range inside the text box has none.
+      # comes from the main story. Word gives these text boxes no
+      # TextFrame.TextRange to take a position from.
       try {
         $a = $sh.Anchor.Paragraphs(1).Range.Duplicate; $a.Collapse(1)
         $note.anchor_y = $a.Information(6)

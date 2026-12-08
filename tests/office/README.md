@@ -144,31 +144,37 @@ Ball centre in the video against the physical position, in points on a 960 × 54
 - Paths are relative to the shape's original position, not to where the previous effect left it. Slide 3, written relative to each segment's start, ends 570pt from the landing point.
 - The writer can predict the deviation. For this flight it is 43.9, 12.5, 3.2, 0.8 and 0.2pt for 1, 4, 8, 16 and 32 segments, falling with the square of the number of segments.
 
-### Extended blocks and margin notes (§7.1, §7.6, §11.2): LibreOffice
+### Extended blocks and margin notes (§7.1, §7.6, §11.2): revised
 
-LibreOffice 24.2.7 on Linux, December 2026, with Carlito for Calibri: `soffice --headless --convert-to pdf` as `check.py` runs it, then
+Word 16.0 build 20527 on Windows 11, December 2026, through `probe-word.ps1`; LibreOffice 24.2.7 on Linux, December 2026, with Carlito for Calibri, through `soffice --headless --convert-to pdf` as `check.py` runs it, then
 
 ```
 python tests/office/analyse.py <dir>/extended-block.pdf "LibreOffice 24.2.7"
 ```
 
-In points from the page's top left. The body runs from 56.7 to 368.5 and the margin column from 382.7 to 538.6; the extended block should reach 538.6. N2's text starts at the box's left edge (no inner margin), and its box runs from 203.9, the top of its anchor paragraph, for 112pt, into the block, which starts at 252.9.
+Word's figures come from the same report, with the words' boxes read from the XPS export (`pdftotext` on the Windows machine gave no word positions). In points from the page's top left. The body runs from 56.7 to 368.5 and the margin column from 382.7 to 538.6, so an extended block reaches 538.6. N2's box runs from the top of its anchor paragraph (205.7 in Word, 203.9 in LibreOffice) for 112pt, into the block, which starts about 50pt below it.
 
-| Case | Block reaches | N2 beside the block's lines | Lines reaching under N2 |
-| --- | --- | --- | --- |
-| A, section, one column, in front of text | 368.2 | 5 | 0 |
-| AS, section, one column, wrapped square | 368.2 | 5 | 0 |
-| AI, negative indent, in front of text | 535.0 | 5 | 4 |
-| AIS, negative indent, wrapped square | 537.6 | 5 | 4 |
-| B, section, two columns, in front of text | 367.2 | 5 | 0 |
-| BS, section, two columns, wrapped square | 367.7 | 5 | 0 |
+| Case | Block reaches (Word / LibreOffice) | Lines under N2 (Word / LibreOffice) |
+| --- | --- | --- |
+| A, section, one column, in front of text | 537.7 / 368.2 | 4 / 0 |
+| AS, section, one column, wrapped square | 533.3 / 368.2 | 0 / 0 |
+| AI, negative indent, in front of text | 535.4 / 535.0 | 4 / 4 |
+| AIS, negative indent, wrapped square | 538.4 / 537.6 | 4 / 4 |
+| B, section, two columns, in front of text | 533.7 / 367.2 | 5 / 0 |
+| BS, section, two columns, wrapped square | 531.4 / 367.7 | 0 / 0 |
 
-- **LibreOffice ignores the margins of a continuous section.** The block is set at the body's width, in one column or two (balanced), so it never reaches the margin column and the notes stay clear of it only because it is not extended. So is a continuous section narrower than the body (checked by hand, not in the fixture): LibreOffice keeps the margins of the page the section starts on.
-- **A negative right indent extends the block** in LibreOffice, to within a word's width of the margin column's far edge.
-- **Wrapping square does not keep text clear of a box in the margin.** In case AIS the lines of the block run under N2 as in case AI: LibreOffice appears to wrap text around a drawing only where the drawing is inside the body.
-- N1 and N3 are clear of the block in every case, as their anchors place them.
+Five lines of the block lie beside N2 in every case.
 
-Word has not been measured yet (the probe is ready: `probe-word.ps1`, then `analyse.py` on its output directory).
+- **Word sets the block as a continuous section across the margin column**, in one column and in two. It reads every section's margins and columns as written (`word.json`: 56.7 and 56.7pt for the block's sections, 56.7 and 226.8pt for the body's).
+- **In front of the text, a note lies over the block's lines** in Word: four lines in one column, five in two.
+- **Wrapped square, it keeps them clear.** In AS and BS the lines beside N2 end at 368.4 and 367.3, a column gap (14.2pt) short of the box at 382.7. Below it they run across the margin column again. The block grows by the lines it loses, from 398.8 to 412.7 in one column and from 377.7 to 412.7 in two. Square wrapping moves none of the body's lines, which never reach the margin. So a note's square wrap is the block's wrap exclusion, and §11.2 specifies it.
+- **Neither application wraps paragraphs extended by a negative right indent** around a box in the margin. The indent reaches the margin column in both, but in AIS four lines run under N2 as in AI. LibreOffice appears to wrap text around a drawing only where the drawing is inside the body, and Word behaves the same for indented paragraphs. So an extended block is a section, not an indent.
+- **LibreOffice ignores the margins of a continuous section.** The block is set at the body's width, in one column or two (balanced). It never reaches the margin column, and the notes stay clear of it only because it is not extended. A continuous section narrower than the body is ignored too (checked by hand, not in the fixture): LibreOffice keeps the margins of the page the section starts on.
+- N1 and N3 are clear of the block in every case, in both applications, as their anchors place them.
+
+In this run the probe could not read the notes' positions: it read them from the text box's text through `TextFrame.TextRange`, which Word gave as null for every note ("You cannot call a method on a null-valued expression"). It now takes them from the shape and its anchor paragraph. Every note's wrap was as written: in front of the text in A, AI and B, square with text on its left in AS, AIS and BS.
+
+The same December run measured the other Word fixtures again, with the same results as in November: the column sets above line for line, the baseline grid within 0.1pt, and in `numbering-gaps.docx` the same two "(c)" labels in lists X and Y, with list Z as expected.
 
 ## Notes for the writers
 
