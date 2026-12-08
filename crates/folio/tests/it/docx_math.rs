@@ -199,20 +199,19 @@ fn numbered_displays_set_their_number_flush_right() {
     );
     assert_eq!(first.matches("<m:e>").count(), 1, "{first}");
     // The number a `SEQ` field between its pattern's text (SPEC §11.2),
-    // a simple field among the row's runs, as Office Math holds no
-    // complex field.
-    let run = |text: &str| {
-        format!(
-            "<m:r><m:rPr><m:nor/></m:rPr><w:rPr><w:rFonts w:ascii=\"Cambria Math\" \
-             w:hAnsi=\"Cambria Math\" w:eastAsia=\"Cambria Math\" w:cs=\"Cambria Math\"/>\
-             </w:rPr><m:t xml:space=\"preserve\">{text}</m:t></m:r>"
-        )
-    };
+    // a complex field of math runs, which hold a run's content.
+    let props = "<m:rPr><m:nor/></m:rPr><w:rPr><w:rFonts w:ascii=\"Cambria Math\" \
+                 w:hAnsi=\"Cambria Math\" w:eastAsia=\"Cambria Math\" w:cs=\"Cambria Math\"/></w:rPr>";
+    let run = |text: &str| format!("<m:r>{props}<m:t xml:space=\"preserve\">{text}</m:t></m:r>");
+    let char = |kind: &str| format!("<m:r>{props}<w:fldChar w:fldCharType=\"{kind}\"/></m:r>");
     let number = format!(
-        ">#</m:t></m:r>{}<w:fldSimple w:instr=\" SEQ Equation \\* ARABIC \">{}</w:fldSimple>{}\
-         </m:e></m:eqArr></m:oMath></m:oMathPara>",
+        ">#</m:t></m:r>{}{}<m:r>{props}<w:instrText xml:space=\"preserve\"> SEQ Equation \\* ARABIC </w:instrText></m:r>\
+         {}{}{}{}</m:e></m:eqArr></m:oMath></m:oMathPara>",
         run("("),
+        char("begin"),
+        char("separate"),
         run("1"),
+        char("end"),
         run(")"),
     );
     assert!(first.ends_with(&number), "{first}");
@@ -297,7 +296,7 @@ fn lines_numbered_on_their_own_leave_the_others_centred() {
         paragraphs[1]
     );
     assert!(
-        paragraphs[1].contains("<w:fldSimple w:instr=\" SEQ Equation "),
+        paragraphs[1].contains("> SEQ Equation \\* ARABIC </w:instrText></m:r>"),
         "{}",
         paragraphs[1]
     );
@@ -379,7 +378,7 @@ fn aligned_lines_numbered_on_their_own_stay_aligned() {
     // Its number is text, so the next display's `SEQ` field restarts at
     // its own value.
     assert!(
-        paragraphs[2].contains("<w:fldSimple w:instr=\" SEQ Equation \\* ARABIC \\r 3 \">"),
+        paragraphs[2].contains("> SEQ Equation \\* ARABIC \\r 3 </w:instrText></m:r>"),
         "{}",
         paragraphs[2]
     );
@@ -449,19 +448,53 @@ fn a_numbered_display_keeps_its_bookmark_around_its_field() {
         .nth(1)
         .unwrap_or_else(|| panic!("an id: {display}"));
     let bookmark = format!(r#"<w:bookmarkStart w:id="{id}" w:name="eq_f"/>"#);
+    let field = display
+        .split(bookmark.as_str())
+        .nth(1)
+        .unwrap_or_else(|| panic!("the bookmark: {display}"));
+    assert!(field.starts_with("<m:r><m:rPr><m:nor/></m:rPr>"), "{field}");
+    let field = field
+        .split(&format!("<w:bookmarkEnd w:id=\"{id}\"/>"))
+        .next()
+        .unwrap_or_default();
+    assert!(field.starts_with("<m:r>"), "{field}");
     assert!(
-        display.contains(&format!(
-            "{bookmark}<w:fldSimple w:instr=\" SEQ Equation \\* ARABIC \">"
-        )),
-        "{display}"
+        field.contains("<w:fldChar w:fldCharType=\"begin\"/>"),
+        "{field}"
     );
+    assert!(field.contains("> SEQ Equation \\* ARABIC <"), "{field}");
     assert!(
-        display.contains(&format!(
-            ">1</m:t></m:r></w:fldSimple><w:bookmarkEnd w:id=\"{id}\"/>"
-        )),
-        "{display}"
+        field.ends_with("<w:fldChar w:fldCharType=\"end\"/></m:r>"),
+        "{field}"
     );
     assert!(paragraphs[1].contains("> REF eq_f "), "{}", paragraphs[1]);
+}
+
+#[test]
+fn a_display_numbered_as_a_whole_sets_its_number_beside_its_lines() {
+    // Lines numbered as a whole: an equation array of the lines in the
+    // one row of the numbered array, so that Word sets the number beside
+    // them all, not beside the first (#1071).
+    let world = world("math { numbering: \"(1)\"; }\n", "$ a = b \\\n  c = d $\n");
+    let (document, _, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paragraphs = paragraphs(&document);
+    assert_eq!(paragraphs.len(), 1, "{document}");
+    let display = paragraphs[0];
+    assert!(display.starts_with("<m:oMathPara "), "{display}");
+    assert_eq!(display.matches("<m:eqArr>").count(), 2, "{display}");
+    assert_eq!(display.matches(">#</m:t>").count(), 1, "{display}");
+    let outer = display.split("<m:eqArr>").nth(1).unwrap_or_default();
+    // The outer array's one row holds the inner array of the two lines,
+    // then the number.
+    assert!(
+        outer.starts_with("<m:eqArrPr><m:maxDist m:val=\"1\"/></m:eqArrPr><m:e>"),
+        "{outer}"
+    );
+    let inner = display.split("<m:eqArr>").nth(2).unwrap_or_default();
+    let inner = inner.split("</m:eqArr>").next().unwrap_or_default();
+    assert_eq!(inner.matches("<m:e>").count(), 2, "{inner}");
+    assert!(!inner.contains(">#</m:t>"), "{inner}");
 }
 
 #[test]

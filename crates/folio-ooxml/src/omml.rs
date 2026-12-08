@@ -5,8 +5,9 @@
 //! and PowerPoint's equation editors can edit it: an inline formula as an
 //! `m:oMath`, a display as an `m:oMathPara` of one `m:oMath` per line, or
 //! one `m:eqArr` where its lines align or are numbered, with the equation
-//! numbers of its lines after `#` in their rows ([`write_numbered`]), as
-//! Word writes numbered equations: Word sets an `m:oMath` that shares its
+//! numbers of its lines after `#` in their rows ([`write_numbered`],
+//! [`write_display_numbered`]), as Word writes numbered equations: Word
+//! sets an `m:oMath` that shares its
 //! paragraph with text inline, so a number outside it would make a
 //! display inline (#1071). The runs' formatting beyond the
 //! math (their font and size) is the host's: `w:rPr` in a Word document,
@@ -63,7 +64,7 @@ pub struct Math {
 /// ([`Inline::PositionTab`](crate::docx::Inline::PositionTab)). A DOCX
 /// numbered display is not set by them: a formula that shares its
 /// paragraph with tabs and text is inline in Word, so its number goes
-/// after a `#` in its row ([`write_numbered`], #1071).
+/// after a `#` in its row ([`write_display_numbered`], #1071).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PositionTab {
     /// To the middle of the text's width: what follows is centred there.
@@ -151,6 +152,11 @@ pub struct LineNumber {
     /// value a field, bookmarks among its pieces. Where it has parts, they
     /// are written in place of `text` and `bookmark`.
     pub parts: Vec<NumberPart>,
+    /// Whether it numbers the whole formula, or the line of one it is
+    /// ([`Math::line`]), not its first line: as the only number of
+    /// [`write_numbered`], it is set beside all its lines
+    /// ([`write_display_numbered`], #1071).
+    pub whole: bool,
 }
 
 impl LineNumber {
@@ -160,11 +166,13 @@ impl LineNumber {
             text: text.into(),
             bookmark: None,
             parts: Vec::new(),
+            whole: false,
         }
     }
 
-    /// A number written as `parts`, its text theirs.
-    pub fn from_parts(parts: Vec<NumberPart>) -> Self {
+    /// The number of a whole formula, written as `parts`, its text
+    /// theirs.
+    pub fn whole(parts: Vec<NumberPart>) -> Self {
         let text = parts
             .iter()
             .filter_map(|part| match part {
@@ -178,6 +186,7 @@ impl LineNumber {
             text,
             bookmark: None,
             parts,
+            whole: true,
         }
     }
 }
@@ -188,9 +197,9 @@ impl LineNumber {
 pub enum NumberPart {
     /// Text, a run of normal text (`m:nor`).
     Text(String),
-    /// A field (`w:fldSimple`) around its result, a run of normal text:
-    /// OMML holds simple fields, not complex ones, as Word writes the `SEQ`
-    /// field of a numbered equation.
+    /// A field around its result, a run of normal text: a complex field
+    /// whose characters and instruction are math runs (`m:r`), as OMML's
+    /// runs hold a run's content.
     Field {
         /// Its instruction, without the spaces Word puts around it
         /// (`SEQ Equation \* ARABIC`).
@@ -213,22 +222,29 @@ pub enum NumberPart {
 }
 
 /// Writes a formula as OMML as [`write`](write()) does, and where it is a
-/// display in a paragraph of its own with an equation number for any of
-/// its lines in `numbers` (by line), the lines as one `m:eqArr` that
-/// keeps their alignment points, each number in its line's row after a
-/// `#` (`m:maxDist` on), which Word sets flush right at the margin, as
-/// Word numbers equations (#1025, #1071). A number is normal text
-/// (`m:nor`), with a bookmark it has around it in the row, or its
-/// [`parts`](LineNumber::parts): its value a simple field
-/// (`w:fldSimple`), as Office Math holds no complex field. Of a single
-/// `line`, the row is that line's, numbered by the first of `numbers`.
-/// `numbers` is read only for a formula in a paragraph of its own.
+/// whole display in a paragraph of its own with an equation number for
+/// any of its lines in `numbers` (by line), the lines as one `m:eqArr`
+/// that keeps their alignment points, each number in its line's row
+/// after a `#` (`m:maxDist` on), which Word sets flush right at the
+/// margin (#1025). A number is normal text (`m:nor`), with a bookmark it
+/// has around it in the row, or its [`parts`](LineNumber::parts).
+/// `numbers` is read only for a whole formula (no `line`) in a paragraph
+/// of its own, or, where it is one number of the
+/// [`whole`](LineNumber::whole) formula, for a formula or line in a
+/// paragraph of its own, then written as [`write_display_numbered`]
+/// writes it.
 pub fn write_numbered(
     w: &mut XmlWriter,
     math: &Math,
     numbers: &[Option<LineNumber>],
     props: &dyn Fn(&mut XmlWriter, RunLook),
 ) -> Option<String> {
+    if let [Some(number)] = numbers
+        && number.whole
+        && math.paragraph
+    {
+        return write_display_numbered(w, math, number, props);
+    }
     if !fits(&math.formula) {
         return None;
     }
@@ -250,15 +266,8 @@ pub fn write_numbered(
         writer.w.start("m:oMathParaPr", &[]);
         writer.w.empty("m:jc", &[("m:val", "centerGroup")]);
         writer.w.end("m:oMathParaPr");
-        let numbered = numbers.iter().any(Option::is_some);
+        let numbered = math.line.is_none() && numbers.iter().any(Option::is_some);
         match math.line {
-            // A line numbered on its own: a row of one, without its
-            // alignment points.
-            Some(i) if numbered => {
-                writer.w.start("m:oMath", &[]);
-                writer.eq_arr(one(i).into_iter(), false, numbers);
-                writer.w.end("m:oMath");
-            }
             Some(i) => writer.math(one(i), false),
             None if numbered => {
                 writer.w.start("m:oMath", &[]);
@@ -286,6 +295,68 @@ pub fn write_numbered(
         writer.flush();
         writer.w.end("m:oMath");
     }
+    Some(writer.text)
+}
+
+/// Writes a display, or the line of one it is ([`Math::line`]), numbered
+/// as a whole, as Word numbers an equation (#1071): one `m:oMathPara`,
+/// to stand alone in its paragraph, as Word sets an `m:oMath` that shares
+/// its paragraph with text inline, whose `m:oMath` is one `m:eqArr` of
+/// one row (`m:maxDist` on): the formula, then a `#` and `number`, which
+/// Word sets flush right at the margin. The formula's lines, where it
+/// has several, are an `m:eqArr` of their own in that row, keeping their
+/// alignment points, so that the number stands beside them all. Returns
+/// the text of its runs as [`write`](write()) does.
+pub fn write_display_numbered(
+    w: &mut XmlWriter,
+    math: &Math,
+    number: &LineNumber,
+    props: &dyn Fn(&mut XmlWriter, RunLook),
+) -> Option<String> {
+    if !fits(&math.formula) {
+        return None;
+    }
+    let mut writer = Writer {
+        w,
+        props,
+        number: math.number,
+        vector: math.vector,
+        display: math.display,
+        style: Style::default(),
+        pending: None,
+        text: String::new(),
+    };
+    let lines = math.formula.lines();
+    writer.w.start("m:oMathPara", &[("xmlns:m", NAMESPACE)]);
+    writer.w.start("m:oMathParaPr", &[]);
+    writer.w.empty("m:jc", &[("m:val", "centerGroup")]);
+    writer.w.end("m:oMathParaPr");
+    writer.w.start("m:oMath", &[]);
+    writer.w.start("m:eqArr", &[]);
+    writer.w.start("m:eqArrPr", &[]);
+    writer.w.empty("m:maxDist", &[("m:val", "1")]);
+    writer.w.end("m:eqArrPr");
+    writer.w.start("m:e", &[]);
+    match math.line {
+        Some(i) => {
+            if let Some(line) = lines.get(i) {
+                writer.row(line.row.nodes(), false);
+            }
+        }
+        None if lines.len() > 1 => {
+            writer.eq_arr(lines.iter().map(|l| &l.row), aligned(&math.formula), &[]);
+        }
+        None => {
+            if let Some(line) = lines.first() {
+                writer.row(line.row.nodes(), false);
+            }
+        }
+    }
+    writer.line_number(number);
+    writer.w.end("m:e");
+    writer.w.end("m:eqArr");
+    writer.w.end("m:oMath");
+    writer.w.end("m:oMathPara");
     Some(writer.text)
 }
 
@@ -386,26 +457,7 @@ impl Writer<'_, '_> {
                 Some(number) => {
                     self.w.start("m:e", &[]);
                     self.row(row.nodes(), align);
-                    // The `#` and the number each a run of its own, the
-                    // number normal text, so that its spaces and
-                    // punctuation stay as its pattern writes them.
-                    self.flush();
-                    self.atom("#", Kind::Plain);
-                    self.flush();
-                    if number.parts.is_empty() {
-                        // Its bookmark around it: OMML holds bookmarks
-                        // among its runs (#1040).
-                        if let Some((id, name)) = &number.bookmark {
-                            self.bookmark_start(*id, name);
-                        }
-                        self.atom(&number.text, Kind::Text);
-                        self.flush();
-                        if let Some((id, _)) = &number.bookmark {
-                            self.bookmark_end(*id);
-                        }
-                    } else {
-                        self.number_parts(&number.parts);
-                    }
+                    self.line_number(number);
                     self.w.end("m:e");
                 }
                 None => self.arg("m:e", row.nodes(), align),
@@ -414,9 +466,27 @@ impl Writer<'_, '_> {
         self.w.end("m:eqArr");
     }
 
-    /// An equation number's parts, after its `#`.
-    fn number_parts(&mut self, parts: &[NumberPart]) {
-        for part in parts {
+    /// A `#` and an equation number after it, at the end of an
+    /// `m:eqArr`'s row, each a run of its own, the number normal text, so
+    /// that its spaces and punctuation stay as its pattern writes them.
+    fn line_number(&mut self, number: &LineNumber) {
+        self.flush();
+        self.atom("#", Kind::Plain);
+        self.flush();
+        if number.parts.is_empty() {
+            // Its bookmark around it: OMML holds bookmarks among its runs
+            // (#1040).
+            if let Some((id, name)) = &number.bookmark {
+                self.bookmark_start(*id, name);
+            }
+            self.atom(&number.text, Kind::Text);
+            self.flush();
+            if let Some((id, _)) = &number.bookmark {
+                self.bookmark_end(*id);
+            }
+            return;
+        }
+        for part in &number.parts {
             match part {
                 NumberPart::Text(text) => {
                     self.atom(text, Kind::Text);
@@ -426,16 +496,44 @@ impl Writer<'_, '_> {
                     instruction,
                     result,
                 } => {
-                    let instruction = format!(" {instruction} ");
-                    self.w.start("w:fldSimple", &[("w:instr", &instruction)]);
+                    // A complex field of math runs, as an `m:r` holds a
+                    // run's content: its begin, instruction, separator,
+                    // result and end.
+                    self.field_char("begin");
+                    self.field_run(|w| {
+                        w.text_element(
+                            "w:instrText",
+                            &[("xml:space", "preserve")],
+                            &format!(" {instruction} "),
+                        );
+                    });
+                    self.field_char("separate");
                     self.atom(result, Kind::Text);
                     self.flush();
-                    self.w.end("w:fldSimple");
+                    self.field_char("end");
                 }
                 NumberPart::BookmarkStart { id, name } => self.bookmark_start(*id, name),
                 NumberPart::BookmarkEnd { id } => self.bookmark_end(*id),
             }
         }
+    }
+
+    /// A run of a field's character (`w:fldChar`) among the runs.
+    fn field_char(&mut self, kind: &str) {
+        self.field_run(|w| w.empty("w:fldChar", &[("w:fldCharType", kind)]));
+    }
+
+    /// A run of normal text that holds `content` in place of its text: a
+    /// field's character or instruction.
+    fn field_run(&mut self, content: impl FnOnce(&mut XmlWriter)) {
+        self.flush();
+        self.w.start("m:r", &[]);
+        self.w.start("m:rPr", &[]);
+        self.w.empty("m:nor", &[]);
+        self.w.end("m:rPr");
+        (self.props)(self.w, RunLook::default());
+        content(self.w);
+        self.w.end("m:r");
     }
 
     /// A bookmark's start among the runs.

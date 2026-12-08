@@ -450,17 +450,51 @@
                 <m:t xml:space="preserve">(</m:t>
               </m:r>
               <w:bookmarkStart w:id="1048578" w:name="eq_fall"/>
-              <w:fldSimple w:instr=" SEQ Equation \* ARABIC ">
-                <m:r>
-                  <m:rPr>
-                    <m:nor/>
-                  </m:rPr>
-                  <w:rPr>
-                    <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                  </w:rPr>
-                  <m:t xml:space="preserve">1</m:t>
-                </m:r>
-              </w:fldSimple>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:fldChar w:fldCharType="begin"/>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC </w:instrText>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:fldChar w:fldCharType="separate"/>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">1</m:t>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:fldChar w:fldCharType="end"/>
+              </m:r>
               <w:bookmarkEnd w:id="1048578"/>
               <m:r>
                 <m:rPr>
@@ -721,17 +755,51 @@
                                       <m:t xml:space="preserve">(</m:t>
                                     </m:r>
                                     <w:bookmarkStart w:id="1048580" w:name="eq_time"/>
-                                    <w:fldSimple w:instr=" SEQ Equation \* ARABIC \r 2 ">
-                                      <m:r>
-                                        <m:rPr>
-                                          <m:nor/>
-                                        </m:rPr>
-                                        <w:rPr>
-                                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                                        </w:rPr>
-                                        <m:t xml:space="preserve">2</m:t>
-                                      </m:r>
-                                    </w:fldSimple>
+                                    <m:r>
+                                      <m:rPr>
+                                        <m:nor/>
+                                      </m:rPr>
+                                      <w:rPr>
+                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                                      </w:rPr>
+                                      <w:fldChar w:fldCharType="begin"/>
+                                    </m:r>
+                                    <m:r>
+                                      <m:rPr>
+                                        <m:nor/>
+                                      </m:rPr>
+                                      <w:rPr>
+                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                                      </w:rPr>
+                                      <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC \r 2 </w:instrText>
+                                    </m:r>
+                                    <m:r>
+                                      <m:rPr>
+                                        <m:nor/>
+                                      </m:rPr>
+                                      <w:rPr>
+                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                                      </w:rPr>
+                                      <w:fldChar w:fldCharType="separate"/>
+                                    </m:r>
+                                    <m:r>
+                                      <m:rPr>
+                                        <m:nor/>
+                                      </m:rPr>
+                                      <w:rPr>
+                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                                      </w:rPr>
+                                      <m:t xml:space="preserve">2</m:t>
+                                    </m:r>
+                                    <m:r>
+                                      <m:rPr>
+                                        <m:nor/>
+                                      </m:rPr>
+                                      <w:rPr>
+                                        <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                                      </w:rPr>
+                                      <w:fldChar w:fldCharType="end"/>
+                                    </m:r>
                                     <w:bookmarkEnd w:id="1048580"/>
                                     <m:r>
                                       <m:rPr>
@@ -955,17 +1023,51 @@
                 <m:t xml:space="preserve">(</m:t>
               </m:r>
               <w:bookmarkStart w:id="1048584" w:name="eq_range"/>
-              <w:fldSimple w:instr=" SEQ Equation \* ARABIC \r 3 ">
-                <m:r>
-                  <m:rPr>
-                    <m:nor/>
-                  </m:rPr>
-                  <w:rPr>
-                    <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-                  </w:rPr>
-                  <m:t xml:space="preserve">3</m:t>
-                </m:r>
-              </w:fldSimple>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:fldChar w:fldCharType="begin"/>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:instrText xml:space="preserve"> SEQ Equation \* ARABIC \r 3 </w:instrText>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:fldChar w:fldCharType="separate"/>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">3</m:t>
+              </m:r>
+              <m:r>
+                <m:rPr>
+                  <m:nor/>
+                </m:rPr>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <w:fldChar w:fldCharType="end"/>
+              </m:r>
               <w:bookmarkEnd w:id="1048584"/>
               <m:r>
                 <m:rPr>
