@@ -260,8 +260,9 @@ pub enum Inline {
     /// `m:oMath` in the line.
     Math(MathRun),
     /// A tab to a place of the text's width, whatever the paragraph's tab
-    /// stops (`w:ptab`): a numbered display's formula is centred by one
-    /// and its number set flush right by another.
+    /// stops (`w:ptab`). Not written around a numbered display, which
+    /// Word would then set inline: its number is in its equation (SPEC
+    /// §8.3, #1071).
     PositionTab(PositionTab),
 }
 
