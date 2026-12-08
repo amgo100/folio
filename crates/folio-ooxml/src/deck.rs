@@ -353,6 +353,20 @@ pub struct Table {
     pub header: bool,
 }
 
+impl Table {
+    /// Whether a cell holds a formula, so that the table is written with
+    /// a fallback.
+    pub fn has_math(&self) -> bool {
+        self.rows
+            .iter()
+            .flat_map(|(_, cells)| cells)
+            .any(|cell| match cell {
+                TableCell::Cell { body, .. } => body.has_math(),
+                _ => false,
+            })
+    }
+}
+
 /// A shape of a slide outside its placeholders.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Shape {
@@ -1791,7 +1805,14 @@ impl Deck {
             Shape::Picture { frame, picture } => {
                 self.write_picture(w, id, *frame, picture, None, cx)?
             }
-            Shape::Table { frame, table } => self.write_table(w, id, *frame, table, cx),
+            // A table with a formula in a cell is written twice, as text
+            // boxes are: its formulas Office Math, then their readings
+            // (#1068).
+            Shape::Table { frame, table } => {
+                self.alternate(w, table.has_math(), &mut |w, fallback| {
+                    self.write_table(w, id, *frame, table, cx, fallback)
+                });
+            }
             Shape::Group {
                 frame,
                 name,
@@ -2072,6 +2093,7 @@ impl Deck {
         frame: Frame,
         table: &Table,
         cx: &mut SlideCx<'_>,
+        fallback: bool,
     ) {
         w.start("p:graphicFrame", &[]);
         w.start("p:nvGraphicFramePr", &[]);
@@ -2150,7 +2172,7 @@ impl Deck {
                 w.start("a:txBody", &[]);
                 w.empty("a:bodyPr", &[]);
                 w.empty("a:lstStyle", &[]);
-                write_paragraphs(w, body, &self.language, &mut cx.log, true, true);
+                write_paragraphs(w, body, &self.language, &mut cx.log, true, fallback);
                 w.end("a:txBody");
                 w.empty("a:tcPr", &[]);
                 w.end("a:tc");
