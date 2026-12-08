@@ -2,13 +2,13 @@
 
 This directory holds two things:
 
-- the Office check of Folio's own DOCX and PPTX output (SPEC §14.2, decision D-88-1): `check.py`, the Open XML SDK validator in `validator/` and the Windows probe `probe-outputs.ps1` (next section);
+- the Office check of Folio's own DOCX and PPTX output (SPEC §14.2, decision D-88-1): `check.py`, the Open XML SDK validator in `validator/`, the Windows probes `probe-outputs.ps1` and `probe-restyle.ps1`, and `m5-checklist.md`, the Windows session that closes M5, with its results in `m5-results.md` (next section);
 - hand-written DOCX and PPTX files that test the Office assumptions of SPEC §16.2 (issue #37), the scripts that measure what Word and PowerPoint make of them, and the results. The results drove the revisions of §7.3, §10.3, §10.4, §11.2 and §13.2.
 
 ## The Office check
 
 ```
-python tests/office/check.py [--out DIR] [--fixtures] [--require-validator]
+python tests/office/check.py [--out DIR] [--fixtures] [--require-validator] [--restyle]
 ```
 
 writes every DOCX and PPTX output of every corpus build, and the minimal packages of `folio-ooxml`'s writers, through `cargo test -p folio-testkit --test it golden::ooxml` (which compares them with their golden files in `tests/golden/ooxml` as well), into DIR or a temporary directory. Each file must then
@@ -16,6 +16,8 @@ writes every DOCX and PPTX output of every corpus build, and the minimal package
 1. read as a package: every zip entry passes its CRC check, `[Content_Types].xml` is there, and every `.xml` and `.rels` part is well-formed. LibreOffice repairs a damaged zip without a word, where Word and PowerPoint would ask, so this comes first;
 2. pass the Open XML SDK's `OpenXmlValidator` for Microsoft 365, which knows the Office 2010 and 2016 extensions Folio writes inside their markup-compatibility wrappers (`a14:m`, `asvg:svgBlip`). The validator is `validator/`, a .NET 8 console application; the script builds and runs it with `dotnet`. Without the .NET SDK on `PATH` the script skips this step with a note, or fails with `--require-validator`;
 3. convert to PDF in LibreOffice headless, through its Office Open XML import filter (without a filter LibreOffice reads anything as plain text), in a profile of its own. With Poppler's `pdfinfo` on `PATH`, the PDF must have a page.
+
+With `--restyle`, each DOCX then goes through the restyle check of SPEC §11.2 and M5's exit (#116) in LibreOffice, through its Python bridge (the `uno` module; Debian and Ubuntu package it as `python3-uno`, so run the script with a Python that can import it). For each main paragraph and character style the document uses (each style in use that is not a numbered variant such as "Question 2" based on "Question", and the main style of each variant in use), the script loads the document, sets the style's underline and font colour (#123456) as the style pane would, and reads every text portion of every paragraph again: body, table cells, text boxes, footnotes, headers and footers. A portion in a paragraph of the style, or of a style based on it at any depth (its variants, such as `Example 2` under `Example`, and the main styles of exported blocks inside it, such as `Part` under `Question`), must take each new value unless a style between the two, its character style or its own direct formatting sets that property. For a character style (`Mark Code`, `Key Term`), the same holds for the portions in it or a character style based on it. Every other portion must keep its values. A style named like a variant of another style but not based on it fails too. The script reports how many values the paragraphs set by direct formatting, which the export report should account for. This is LibreOffice's reading of the styles, not Word's: it shows that the file's style chains and direct formatting let a restyle through, not how Word lays the result out. It takes about two minutes for the corpus.
 
 `--fixtures` adds the hand-written files below. Run the check after changes to `folio-ooxml` or to what the DOCX and PPTX writers write; it is not part of `scripts/check.sh`, but the golden files are part of `cargo test`.
 
@@ -25,14 +27,25 @@ The corpus's PPTX builds (`slides`, `deck`) write presentations; its DOCX build 
 
 ### Word and PowerPoint
 
-At the end of an epic or a milestone, on Windows with Word and PowerPoint (Microsoft 365):
+At the end of an epic or a milestone, on Windows with Word and PowerPoint (Microsoft 365). `m5-checklist.md` is the session that closes M5, step by step, with the checks by eye that the milestone's pull requests asked for.
 
 ```
-python tests/office/check.py --out <packages>
-powershell -File tests/office/probe-outputs.ps1 -In <packages> -Out <results> [-SkipVideo]
+cargo test -p folio-testkit --test it --locked golden::ooxml     # with FOLIO_OOXML_OUT=<packages>
+powershell -File tests/office/probe-outputs.ps1 -In <packages> -Out <results> [-SkipVideo] [-SkipRestyle]
 ```
 
-The packages can be written on any machine and copied over. For each DOCX the probe records the paragraph styles Word reads and whether they exist, page, picture and equation counts, exports a PDF, saves a copy and reads it again. For each PPTX it records every slide's layout, shapes and main-sequence effects, exports the slides as PNG, plays a deck with effects into a video (every step, 2 s a slide), saves a copy and reads it again. A file fails when Word or PowerPoint will not open it without a repair (with alerts and `OpenAndRepair` off they raise an error instead of the "unreadable content" prompt), when it reads differently after a save, or when its animations do not play into a video. `<results>\outputs.json` holds everything, with the failures listed under `failures`; the probe exits with 1 if there are any.
+The packages can be written on any machine and copied over (`python tests/office/check.py --out <packages>` writes the same and checks them). For each DOCX the probe records the paragraph styles Word reads and whether they exist, page, picture and equation counts, exports a PDF, saves a copy and reads it again, and then runs the restyle check of `probe-restyle.ps1`: for each main paragraph and character style (as above), it opens the document afresh, underlines the style and colours it #123456 through COM, as Modify Style in the style pane does, and reads every paragraph of every story again, and each run of each character style (through Word's Find). Every paragraph or run in the style or a style based on it must be underlined throughout (Folio writes no underline, so nothing overrides it; one holding a formula, whose math runs Word formats apart, is listed under `notes`), and must take the colour unless a style between them sets a colour of its own or its colour differed from its styles' before (a run's own colour). Each style based on the changed one must, as Word resolves it, take each new value it does not set itself and no style between them sets. Which styles set a colour or an underline is read from the package's `styles.xml`, as Word's object model gives only resolved values. Every other paragraph must read as before, except those holding a run of a changed character style. A style named like a variant of an existing style but not based on it fails. For each PPTX it records every slide's layout, shapes and main-sequence effects, exports the slides as PNG, plays a deck with effects into a video (every step, 2 s a slide), saves a copy and reads it again. A file fails when Word or PowerPoint will not open it without a repair (with alerts and `OpenAndRepair` off they raise an error instead of the "unreadable content" prompt), when a step of reading, exporting, saving or re-opening it fails (recorded under `error` with the step's name; the file's other checks still run), when it reads differently after a save, when a restyle reaches a paragraph it should not or misses one it should, or when its animations do not play into a video. `<results>\outputs.json` holds everything, with the failures listed under `failures`; the probe exits with 1 if there are any. `powershell -File tests/office/probe-restyle.ps1 -In <packages> -Out <results>` runs the restyle check alone, into `restyle.json`.
+
+### Results: M5 (#116), December 2026
+
+Word and PowerPoint (Microsoft 365) on Windows 11, through `probe-outputs.ps1` on branch `claude/116-docx-acceptance` at 6676f0a, and the checks by eye of `m5-checklist.md`. The checklist's "Results" section summarises them, and `m5-results.md` gives the ticked list item by item.
+
+- **Packages:** all 33 open without a repair and read the same after a save and reopen.
+- **Restyle check:** passes for every main paragraph and character style of all 26 documents. This is M5's exit criterion (SPEC §15): changing a main style restyles all its instances and nothing else.
+- **Word's Save As** keeps every exam's marks at the right margin after #1059.
+- **PowerPoint:** the decks take the master's text styles after #1058, and a master restyle reaches every slide. Every deck plays to the end.
+- **Failures** of the checks by eye are #1063 to #1069. The items the corpus could not test are #1070.
+- **Not tested:** Keynote, which still leaves §16.2's row open.
 
 ## Fixture files
 
@@ -41,6 +54,7 @@ The packages can be written on any machine and copied over. For each DOCX the pr
 | `docx/columns-balance.docx` | Column sets closed by continuous section breaks: mid-page (set A, and again with widow control off as set AW), across a page break (B), three columns with a rule (C), and at the end of the document followed by an empty continuous section (D) | §13.2 |
 | `docx/columns-end.docx` | Control: a column set at the end of the document with no section after it (E) | §13.2 |
 | `docx/baseline-grid.docx` | Body text with exact 13pt leading on a 13pt grid. Blocks that are whole grid lines tall, padded to whole lines, or not; 8pt and 12pt text in 13pt lines; a two-column section; a page that starts with a heading (page break before); then auto spacing with Word's document grid, and exact spacing with no grid; last, a heading pushed to the top of a page by a natural page break | §7.3 |
+| `docx/extended-block.docx` | On a page with a 5.5cm margin column on the right, an extended block reaching across the margin column, between body paragraphs, with three margin notes as text boxes in the margin column, each level with the top of its anchor paragraph: N1 clear above the block, N2 reaching about five lines into it, N3 below it. One page per case: the block as a continuous section with a narrower right margin, in one column (A, AS) and two (B, BS), and as paragraphs with a negative right indent in the body's section (AI, AIS); the notes in front of the text (A, AI, B) or wrapped square with the text on their left (AS, AIS, BS) | §7.1, §7.6, §11.2 |
 | `docx/numbering-gaps.docx` | An exam with hidden questions and parts, exported three ways (lists X, Y and Z); chapter-numbered figure captions with `STYLEREF` and `SEQ \s 1`; `SEQ` resets with `\r n`; a gapped chapter number | §11.2 |
 | `pptx/effects.pptx` | Entrances and exits (slide 1), emphasis effects (2), paragraph-level effects (3), a custom motion path (4), simultaneous swaps of three shape pairs (5), and a swap of two pictures (6) | §10.2, §10.4 |
 | `pptx/motion-chain.pptx` | A projectile (12 m/s at 50°, played over 4 s) as one motion path (slide 1), as 8 chained segments written relative to the launch point (2) or to each segment's start (3), and as 4 (4) and 16 (5) segments | §10.3 |
@@ -64,7 +78,7 @@ powershell -File tests/office/probe-powerpoint.ps1 -Out <dir>
 python tests/office/analyse.py <dir>
 ```
 
-The Word probe exports each document to XPS, whose glyph origins give exact baselines, and to PDF for viewing. It reads list labels and field results before and after a field update, and inserts a question in two places. The PowerPoint probe reads every shape and effect back through the object model, exports the slides as PNG, saves a copy and reads that again.
+The Word probe exports each document to XPS, whose glyph origins give exact baselines, and to PDF for viewing; `analyse.py` reads the PDF of `extended-block.docx` with Poppler's `pdftotext -bbox` for the words' boxes, so it needs Poppler where it runs (the probe's output directory can be copied to Linux to analyse). For that file the probe also records each section's margins and columns and each note's wrap and position as Word reads them. It reads list labels and field results before and after a field update, and inserts a question in two places. The PowerPoint probe reads every shape and effect back through the object model, exports the slides as PNG, saves a copy and reads that again.
 
 ## Results
 
@@ -142,6 +156,38 @@ Ball centre in the video against the physical position, in points on a 960 × 54
 - PowerPoint moves along a path at uniform speed in path units, which are fractions of the slide's width and height. On a 16:9 slide vertical travel therefore counts for more than horizontal travel. This model matches every slide to within the measurement noise of about 1.5pt; uniform speed in points does not (12.9pt mean on slide 1).
 - Paths are relative to the shape's original position, not to where the previous effect left it. Slide 3, written relative to each segment's start, ends 570pt from the landing point.
 - The writer can predict the deviation. For this flight it is 43.9, 12.5, 3.2, 0.8 and 0.2pt for 1, 4, 8, 16 and 32 segments, falling with the square of the number of segments.
+
+### Extended blocks and margin notes (§7.1, §7.6, §11.2): revised
+
+Word 16.0 build 20527 on Windows 11, December 2026, through `probe-word.ps1`; LibreOffice 24.2.7 on Linux, December 2026, with Carlito for Calibri, through `soffice --headless --convert-to pdf` as `check.py` runs it, then
+
+```
+python tests/office/analyse.py <dir>/extended-block.pdf "LibreOffice 24.2.7"
+```
+
+Word's figures are `analyse.py` run on the PDF Word exported (with Poppler on Linux); they agree to within 0.6pt with the same report made from the XPS export on the Windows machine, whose `pdftotext` gave no word boxes. The fixture places each note from its anchor paragraph's top (`relativeFrom="paragraph"`) and the page's left edge; the DOCX writer places notes from their anchor line and the margin (§11.2). For a note beside its paragraph's first line both put the box in the same place, and the wrap depends on where the box is, not on what it is placed from. In points from the page's top left. The body runs from 56.7 to 368.5 and the margin column from 382.7 to 538.6, so an extended block reaches 538.6. N2's box runs from the top of its anchor paragraph (206.3 in Word, 203.9 in LibreOffice) for 112pt, into the block, which starts about 50pt below it.
+
+| Case | Block reaches (Word / LibreOffice) | Lines under N2 (Word / LibreOffice) |
+| --- | --- | --- |
+| A, section, one column, in front of text | 537.6 / 368.2 | 4 / 0 |
+| AS, section, one column, wrapped square | 533.3 / 368.2 | 0 / 0 |
+| AI, negative indent, in front of text | 535.4 / 535.0 | 4 / 4 |
+| AIS, negative indent, wrapped square | 538.3 / 537.6 | 4 / 4 |
+| B, section, two columns, in front of text | 533.6 / 367.2 | 5 / 0 |
+| BS, section, two columns, wrapped square | 531.3 / 367.7 | 0 / 0 |
+
+Five lines of the block lie beside N2 in every case.
+
+- **Word sets the block as a continuous section across the margin column**, in one column and in two. It reads every section's margins and columns as written (`word.json`: 56.7 and 56.7pt for the block's sections, 56.7 and 226.8pt for the body's).
+- **In front of the text, a note lies over the block's lines** in Word: four lines in one column, five in two.
+- **Wrapped square, it keeps them clear.** In AS and BS the lines beside N2 end at 368.4 and 367.3, a column gap (14.2pt) short of the box at 382.7. Below it they run across the margin column again. The block grows by the lines it loses, its last line from 399.3 to 413.2 in one column and from 378.3 to 413.2 in two. Square wrapping moves none of the body's lines, which never reach the margin. So a note's square wrap is the block's wrap exclusion, and §11.2 specifies it.
+- **Neither application wraps paragraphs extended by a negative right indent** around a box in the margin. The indent reaches the margin column in both, but in AIS four lines run under N2 as in AI. LibreOffice appears to wrap text around a drawing only where the drawing is inside the body, and Word behaves the same for indented paragraphs. So an extended block is a section, not an indent.
+- **LibreOffice ignores the margins of a continuous section.** The block is set at the body's width, in one column or two (balanced). It never reaches the margin column, and the notes stay clear of it only because it is not extended. A continuous section narrower than the body is ignored too (checked by hand, not in the fixture): LibreOffice keeps the margins of the page the section starts on.
+- N1 and N3 are clear of the block in every case, in both applications, as their anchors place them.
+
+In this run the probe could not read the notes' positions: it read them from the text box's text through `TextFrame.TextRange`, which Word gave as null for every note ("You cannot call a method on a null-valued expression"). It now takes them from the shape and its anchor paragraph; that code has not run in Word yet, and the results above do not depend on it. Every note's wrap was as written: in front of the text in A, AI and B, square with text on its left in AS, AIS and BS.
+
+The same December run measured the other Word fixtures again, with the same results as in November: the column sets above line for line, the baseline grid within 0.1pt, and in `numbering-gaps.docx` the same two "(c)" labels in lists X and Y, with list Z as expected.
 
 ## Notes for the writers
 
