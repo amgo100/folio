@@ -83,6 +83,7 @@ impl<'a> Cx<'a> {
     pub(super) fn block(&mut self, block: &'a TextBlock) {
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
+        self.render.starts.push(self.drafts.len());
         super::numbering::enter(self, block);
         self.block_inner(block);
         super::numbering::leave(self, block);
@@ -91,6 +92,7 @@ impl<'a> Cx<'a> {
             self.render.floats.body.get_or_insert(self.drafts.len());
         }
         self.enclosing.pop();
+        self.render.starts.pop();
         super::sections::leave(self, block, entered);
     }
 
@@ -243,6 +245,9 @@ impl<'a> Cx<'a> {
     /// kept on one page unless `answer-breakable` lets it break. A
     /// `hidden` block draws nothing.
     fn space(&mut self, block: &TextBlock, kind: SpaceKind) {
+        if kind == SpaceKind::Answer {
+            self.keep_before_answer();
+        }
         let provenance = self.id(block.span, block.location);
         if kind == SpaceKind::Answer && self.ruled_lines(block, true) {
             return;
@@ -287,6 +292,37 @@ impl<'a> Cx<'a> {
             DirectReason::NoStyleEquivalent,
             provenance,
         );
+    }
+
+    /// Keeps the paragraph written last before an answer space with it, as
+    /// its keep says (`w:keepNext`), where its block's parent wrote it, so
+    /// that Word sets a part's text on the page of its answer space, as
+    /// Folio's pages do (#1072). Answer space keeps its lines together
+    /// already; this keeps them with the text they answer.
+    fn keep_before_answer(&mut self) {
+        // The parent's first draft: the answer space is the last block
+        // entered, its parent the one before.
+        let Some(&from) = self.render.starts.iter().rev().nth(1) else {
+            return;
+        };
+        // The last that stays in the body: not a note's, which goes to a
+        // footnote or text box.
+        let Some(last) = (from..self.drafts.len())
+            .rev()
+            .find(|&d| !super::notes::taken_out(self, d))
+        else {
+            return;
+        };
+        let draft = &mut self.drafts[last];
+        // Text, not a table's mark nor another space.
+        if draft
+            .items
+            .iter()
+            .any(|item| matches!(item, Item::Table(_) | Item::Space { .. }))
+        {
+            return;
+        }
+        draft.format.keep_next = Some(true);
     }
 
     /// Writes the ruled lines of a block with `rule-lines` (SPEC §6.3): a

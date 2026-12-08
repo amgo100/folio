@@ -273,6 +273,16 @@ fn plan(
     Plan::Footnote(cx.notes.footnotes.len() - 1)
 }
 
+/// Whether draft `draft` is a footnote's or a text box's, which [`take`]
+/// takes out of the body.
+pub(super) fn taken_out(cx: &Cx<'_>, draft: usize) -> bool {
+    cx.notes
+        .footnotes
+        .iter()
+        .chain(&cx.notes.boxes)
+        .any(|note| note.drafts.contains(&draft))
+}
+
 /// Writes the notes anchored in a paragraph after it: their drafts, which
 /// [`take`] makes a footnote or text box, or paragraphs after it.
 pub(super) fn after_paragraph<'a>(cx: &mut Cx<'a>, paragraph: &CollectedParagraph) {

@@ -167,6 +167,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Part"/>
+              <w:keepNext/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="1"/>
@@ -219,6 +220,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Part"/>
+              <w:keepNext/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="1"/>
@@ -370,6 +372,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Part"/>
+              <w:keepNext/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="1"/>
@@ -435,6 +438,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Part"/>
+              <w:keepNext/>
               <w:numPr>
                 <w:ilvl w:val="2"/>
                 <w:numId w:val="1"/>
@@ -476,6 +480,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Part"/>
+              <w:keepNext/>
               <w:numPr>
                 <w:ilvl w:val="2"/>
                 <w:numId w:val="1"/>
@@ -569,6 +574,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Question2"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">State Newton’s third law of motion.</w:t>

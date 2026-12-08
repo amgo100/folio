@@ -521,3 +521,32 @@ fn word_hyphenates_what_folio_hyphenates() {
             .contains("<w:suppressAutoHyphens/>")
     );
 }
+
+/// Each part's text keeps with its answer space in Word: the paragraph
+/// before the first ruled line of every answer keeps with the next, so a
+/// page break never falls between a part and its lines (#1072).
+#[test]
+fn each_part_s_text_keeps_with_its_answer_space() {
+    let world = project("acceptance");
+    let exam = build(&world, "exam");
+    let all = paragraphs(exam.document());
+    let ruled = |p: &str| p.contains("<w:between ") && p.contains("w:lineRule=\"exact\"");
+    let mut answers = 0;
+    for (at, paragraph) in all.iter().enumerate() {
+        if !ruled(paragraph) || at == 0 || ruled(all[at - 1]) {
+            continue;
+        }
+        answers += 1;
+        let before = all[at - 1];
+        assert!(before.contains("<w:keepNext/>"), "{before}");
+    }
+    // Every part of the paper with answer lines: many, across pages.
+    assert!(answers >= 20, "{answers} answers");
+    // Q1a keeps, though its footnote's paragraphs follow it in the
+    // drafts.
+    let part = all
+        .iter()
+        .find(|p| p.contains("Calculate her speed at the end of the acceleration."))
+        .unwrap();
+    assert!(part.contains("<w:keepNext/>"), "{part}");
+}

@@ -34,6 +34,8 @@ pub(super) struct Render<'a> {
     pub(super) exported: Vec<Fragment>,
     /// The floats of the body.
     pub(super) floats: Floats,
+    /// The draft each block being written starts at, outermost first.
+    pub(super) starts: Vec<usize>,
 }
 
 impl<'a> Render<'a> {
@@ -49,6 +51,7 @@ impl<'a> Render<'a> {
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
             floats: Floats::default(),
+            starts: Vec::new(),
         }
     }
 
