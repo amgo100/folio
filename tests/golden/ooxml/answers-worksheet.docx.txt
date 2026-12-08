@@ -414,6 +414,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:keepNext/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A cyclist travels </w:t>
       </w:r>
@@ -463,6 +466,9 @@
       </w:pPr>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:keepNext/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Sketch the cyclist’s distance against time.</w:t>
       </w:r>
@@ -481,6 +487,9 @@
       </w:pPr>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:keepNext/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Show that a stone thrown upwards at </w:t>
       </w:r>
@@ -523,6 +532,9 @@
       </w:pPr>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:keepNext/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Explain why the stone takes as long to fall as to rise.</w:t>
       </w:r>

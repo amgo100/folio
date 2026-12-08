@@ -34,6 +34,17 @@ pub(super) struct Render<'a> {
     pub(super) exported: Vec<Fragment>,
     /// The floats of the body.
     pub(super) floats: Floats,
+    /// The answer spaces (SPEC §6.3), each by its first draft, the first
+    /// draft of the Word table cell or text box it is in (0 for the body)
+    /// and its provenance, which the text before it in that cell keeps
+    /// with (#1072).
+    pub(super) answers: Vec<(usize, usize, ProvenanceId)>,
+    /// The first draft of each Word table cell or text box being written,
+    /// outermost first.
+    pub(super) cells: Vec<usize>,
+    /// The drafts of the spaces `hidden` keeps, which stand between text
+    /// and its answer space without parting them.
+    pub(super) hidden: HashSet<usize>,
 }
 
 impl<'a> Render<'a> {
@@ -49,6 +60,9 @@ impl<'a> Render<'a> {
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
             floats: Floats::default(),
+            answers: Vec::new(),
+            cells: Vec::new(),
+            hidden: HashSet::new(),
         }
     }
 
