@@ -17,12 +17,14 @@
 //! paragraphs after the paragraph of its anchor, with a warning, as is a
 //! footnote anchored in a text box, which Word cannot hold.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use folio_component::{Abs, Location, Value};
 use folio_core::text::{CollectedParagraph, TableRole, TextAnchor, TextBlock, TextFlow};
-use folio_ooxml::docx::drawing::{Anchored, Distance, Floated, Position, Relative, Wrap, WrapText};
+use folio_ooxml::docx::drawing::{
+    Anchored, Distance, Floated, PosAlign, Position, Relative, Wrap, WrapText,
+};
 use folio_ooxml::docx::{
     Block, Docx, Inline, NoteFormat, NoteMark, NoteNumbering, Paragraph, Restart, Run, VertAlign,
 };
@@ -31,6 +33,7 @@ use folio_syntax::Span;
 
 use super::Cx;
 use super::body::Item;
+use super::drawing::Place;
 
 /// The mark of a note Word cannot number: one without a marker.
 const UNMARKED: &str = "*";
@@ -65,6 +68,8 @@ struct Note {
     /// The drafts of its blocks.
     drafts: Range<usize>,
     location: Location,
+    /// The paragraph that anchors it.
+    anchor: Location,
     span: Span,
     provenance: ProvenanceId,
     /// For a footnote, the marker Folio sets before its text, which Word's
@@ -162,6 +167,7 @@ pub(super) fn at_anchor(
                     distance: Distance::default(),
                     name: note_name(cx, anchor.note),
                     alt: String::new(),
+                    overlap: true,
                     provenance: note.provenance,
                 }))));
             }
@@ -204,6 +210,7 @@ fn plan(
     let mut made = Note {
         drafts: 0..0,
         location: note.location,
+        anchor: paragraph.location,
         span: note.span,
         provenance,
         marker: None,
@@ -391,10 +398,9 @@ pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
     if boxes.is_empty() {
         return;
     }
-    let places = places(cx, &boxes);
+    let (places, paragraphs) = places(cx, &boxes);
     let mirrored = mirrored(cx);
     let fallback = column(cx);
-    let emu = |abs: Abs| (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64;
     for note in &boxes {
         let kept = holds_table_drafts(made, &note.drafts);
         let blocks: Vec<Block> = match kept {
@@ -416,24 +422,16 @@ pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
         let column = place.map_or(fallback, |(_, column, _)| *column);
         let width = place.map_or(column.width, |(place, _, _)| place.size.width);
         let height = place.map_or(Abs::pt(12.0), |(place, _, _)| place.size.height);
-        let horizontal = match (mirrored, place) {
-            // Margins that mirror: where layout sets it on its page, from
-            // the page's edge, as Word's margins move with the page's
-            // side.
-            (true, Some((place, _, left))) => {
-                Position::Offset(Relative::Page, emu(*left + place.at.x))
-            }
-            (false, Some((place, _, _))) => Position::Offset(Relative::Margin, emu(place.at.x)),
-            // Else beside the body on the column's side, as on a
-            // right-hand page.
-            (_, None) => Position::Offset(
-                Relative::Margin,
-                match column.outer {
-                    true => emu(cx.width + column.gap),
-                    false => -emu(column.gap + column.width),
-                },
-            ),
-        };
+        let horizontal = horizontal(cx.width, mirrored, column, place.map(|(p, _, l)| (p, *l)));
+        // Down the page: as far below the top of its anchor's paragraph
+        // as layout sets it, where both are on one page, so that notes
+        // Folio stacks stay stacked; else level with its anchor's line.
+        let vertical = place
+            .zip(paragraphs.get(&note.anchor))
+            .filter(|((place, _, _), paragraph)| place.page == paragraph.page)
+            .map_or(Position::Offset(Relative::Line, 0), |((place, _, _), paragraph)| {
+                Position::Offset(Relative::Paragraph, emu(place.at.y - paragraph.at.y))
+            });
         fill(made, note.provenance, |anchored| {
             if kept {
                 return false;
@@ -442,6 +440,7 @@ pub(super) fn take(cx: &mut Cx<'_>, made: &mut [(Option<usize>, Vec<Block>)]) {
             anchored.width = emu(width).max(1);
             anchored.height = emu(height).max(1);
             anchored.horizontal = horizontal;
+            anchored.vertical = vertical;
             true
         });
     }
@@ -463,23 +462,80 @@ fn holds_table_drafts(made: &[(Option<usize>, Vec<Block>)], range: &Range<usize>
         .is_some_and(|drafts| drafts.iter().any(|(mark, _)| mark.is_some()))
 }
 
+/// Where a margin note's text box stands across the page (SPEC §7.6,
+/// §11.2): beside a body `body` wide, in a margin `column`, where layout
+/// sets it (`place`, with where its page's body starts from the page's
+/// left edge), if it does.
+///
+/// Where margins mirror, Word's pages need not fall on the sides of
+/// Folio's, so a note is centred in the outside (or inside) margin of the
+/// page Word sets it on, and never stands in the body on either side
+/// (#1064); one that layout lets bleed into the body (`bleed`) is wider
+/// than its column, and stands where layout sets it on its page. Else it
+/// stands where layout sets it, from the body's left edge, or beside the
+/// body on its column's side.
+fn horizontal(body: Abs, mirrored: bool, column: Column, place: Option<(&Place, Abs)>) -> Position {
+    let bleeds = place.is_some_and(|(place, _)| place.size.width > column.width + Abs::pt(0.5));
+    match (mirrored, place) {
+        (true, Some((place, left))) if bleeds => {
+            Position::Offset(Relative::Page, emu(left + place.at.x))
+        }
+        (true, _) => Position::Align(
+            match column.outer {
+                true => Relative::OutsideMargin,
+                false => Relative::InsideMargin,
+            },
+            PosAlign::Center,
+        ),
+        (false, Some((place, _))) => Position::Offset(Relative::Margin, emu(place.at.x)),
+        (false, None) => Position::Offset(
+            Relative::Margin,
+            match column.outer {
+                true => emu(body + column.gap),
+                false => -emu(column.gap + column.width),
+            },
+        ),
+    }
+}
+
+/// A length in EMU.
+fn emu(abs: Abs) -> i64 {
+    (abs.to_pt() * folio_ooxml::content::EMU_PER_PT as f64).round() as i64
+}
+
+/// A margin note's place, with its page's margin column and where its
+/// page's body starts from the page's left edge.
+type NotePlace = (Place, Column, Abs);
+
 /// The places layout gives margin notes, with the margin column of each
-/// one's page and where its page's body starts from the page's left edge.
-fn places(cx: &Cx<'_>, boxes: &[Note]) -> HashMap<Location, (super::drawing::Place, Column, Abs)> {
-    let wanted = boxes.iter().map(|n| n.location).collect();
+/// one's page and where its page's body starts from the page's left edge,
+/// and the places of the paragraphs that anchor them.
+fn places(
+    cx: &Cx<'_>,
+    boxes: &[Note],
+) -> (HashMap<Location, NotePlace>, HashMap<Location, Place>) {
+    let mut wanted: HashSet<Location> = boxes.iter().map(|n| n.location).collect();
+    wanted.extend(boxes.iter().map(|n| n.anchor));
     let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
     let pass = cx.build.pass_of(cx.db, settled);
     let Some(pages) = folio_core::layout::pages(cx.db, pass).as_ref() else {
-        return HashMap::new();
+        return Default::default();
     };
-    super::drawing::places(pages, &wanted)
-        .into_iter()
-        .filter_map(|(location, place)| {
+    let found = super::drawing::places(pages, &wanted);
+    let paragraphs = boxes
+        .iter()
+        .filter_map(|n| Some((n.anchor, *found.get(&n.anchor)?)))
+        .collect();
+    let notes = boxes
+        .iter()
+        .filter_map(|n| {
+            let place = *found.get(&n.location)?;
             let master = &pages.pages.get(place.page)?.master;
             master.margin_column.as_ref()?;
-            Some((location, (place, Column::of(master), master.body.origin.x)))
+            Some((n.location, (place, Column::of(master), master.body.origin.x)))
         })
-        .collect()
+        .collect();
+    (notes, paragraphs)
 }
 
 /// Whether the document's left-hand pages mirror its right-hand ones.

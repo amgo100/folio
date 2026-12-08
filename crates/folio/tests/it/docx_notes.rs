@@ -242,18 +242,18 @@ fn margin_notes_are_text_boxes_beside_their_lines() {
 }
 
 #[test]
-fn margin_notes_on_mirrored_pages_stand_where_layout_sets_them() {
+fn margin_notes_on_mirrored_pages_stand_in_the_outside_margin_of_either_side() {
     let world = world(
         "page { sides: two; margin-inner: 20mm; }\n",
         "Beside the text.#sidenote[In the margin.]\n",
     );
     let (parts, _) = compile(&world);
     let document = part(&parts, "word/document.xml");
-    // From the page's edge: the 20mm inner margin, the 135mm body and the
-    // 6mm gap.
+    // Centred in the outside margin of the page Word sets it on, which
+    // need not be the side of Folio's page (#1064).
     assert!(
         document.contains(
-            r#"<wp:positionH relativeFrom="page"><wp:posOffset>5796000</wp:posOffset></wp:positionH>"#
+            r#"<wp:positionH relativeFrom="outsideMargin"><wp:align>center</wp:align></wp:positionH>"#
         ),
         "{document}"
     );
@@ -429,4 +429,210 @@ fn a_sequence_word_writes_otherwise_is_reported() {
         "{:#?}",
         reports[0].items
     );
+}
+
+/// A corpus project's world, read as `folio build` reads it.
+fn corpus(name: &str) -> World {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus")
+        .join(name);
+    let mut loader = folio::loader::Loader::new(&dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    world.load_fonts(&dir, None).unwrap();
+    world
+}
+
+/// The value of attribute `name` in the first tag of `xml`.
+fn attr<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
+    let tag = &xml[..xml.find('>')?];
+    let at = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+    Some(&tag[at..at + tag[at..].find('"')?])
+}
+
+/// The text of the first element `name` in `xml`.
+fn inner<'a>(xml: &'a str, name: &str) -> Option<&'a str> {
+    let open = format!("<{name}>");
+    let start = xml.find(&open)? + open.len();
+    Some(&xml[start..start + xml[start..].find('<')?])
+}
+
+/// A margin note's text box as Word reads it: its frame and the paragraph
+/// it is anchored in.
+#[derive(Debug)]
+struct NoteBox {
+    name: String,
+    paragraph: usize,
+    horizontal: (String, String),
+    vertical: (String, i64),
+    width: i64,
+    height: i64,
+    overlap: bool,
+}
+
+/// The text boxes of margin notes in a document's body.
+fn note_boxes(document: &str) -> Vec<NoteBox> {
+    let mut out = Vec::new();
+    for (index, paragraph) in document.split("<w:p>").enumerate() {
+        let mut rest = paragraph;
+        while let Some(at) = rest.find("<wp:anchor ") {
+            let anchor = &rest[at..];
+            let end = anchor.find("</wp:anchor>").unwrap();
+            let anchor = &anchor[..end];
+            rest = &rest[at + end..];
+            let name = attr(&anchor[anchor.find("<wp:docPr ").unwrap()..], "name").unwrap();
+            if !matches!(name, "sidenote" | "marginfigure" | "footnote") {
+                continue;
+            }
+            let position = |tag: &str| {
+                let at = anchor.find(tag).unwrap();
+                let xml = &anchor[at..];
+                let relative = attr(xml, "relativeFrom").unwrap().to_owned();
+                let value = inner(xml, "wp:posOffset")
+                    .or_else(|| inner(xml, "wp:align"))
+                    .unwrap()
+                    .to_owned();
+                (relative, value)
+            };
+            let extent = &anchor[anchor.find("<wp:extent ").unwrap()..];
+            let (relative, offset) = position("<wp:positionV ");
+            out.push(NoteBox {
+                name: name.to_owned(),
+                paragraph: index,
+                horizontal: position("<wp:positionH "),
+                vertical: (relative, offset.parse().unwrap()),
+                width: attr(extent, "cx").unwrap().parse().unwrap(),
+                height: attr(extent, "cy").unwrap().parse().unwrap(),
+                overlap: attr(anchor, "allowOverlap") == Some("1"),
+            });
+        }
+    }
+    out
+}
+
+/// The page's width and its left and right margins in EMU, from the
+/// body's section, which every section of these documents shares.
+fn page_geometry(document: &str) -> (i64, i64, i64) {
+    let twips = |s: &str| s.parse::<i64>().unwrap() * 635;
+    let mut found = None;
+    for (at, _) in document.match_indices("<w:pgSz ") {
+        let size = &document[at..];
+        let margins = &size[size.find("<w:pgMar ").unwrap()..];
+        let geometry = (
+            twips(attr(size, "w:w").unwrap()),
+            twips(attr(margins, "w:left").unwrap()),
+            twips(attr(margins, "w:right").unwrap()),
+        );
+        assert!(found.is_none_or(|f| f == geometry), "sections differ");
+        found = Some(geometry);
+    }
+    found.unwrap()
+}
+
+/// Where a box stands across a page as Word sets it, in EMU from the
+/// page's left edge, on a right-hand page (`left == false`) or a
+/// left-hand one, with the text area's edges.
+fn across(
+    note: &NoteBox,
+    (width, left, right): (i64, i64, i64),
+    mirrored: bool,
+    left_hand: bool,
+) -> ((i64, i64), (i64, i64)) {
+    // Where margins mirror, `w:left` is the inside margin, and a
+    // left-hand page has it on the right.
+    let (left, right) = match mirrored && left_hand {
+        true => (right, left),
+        false => (left, right),
+    };
+    let area = |relative: &str| match (relative, mirrored && left_hand) {
+        ("page", _) => (0, width),
+        ("margin", _) => (left, width - right),
+        ("outsideMargin", false) | ("insideMargin", true) => (width - right, width),
+        ("outsideMargin", true) | ("insideMargin", false) => (0, left),
+        (other, _) => panic!("{other} across the page"),
+    };
+    let (relative, value) = &note.horizontal;
+    let (from, to) = area(relative);
+    let start = match value.as_str() {
+        "left" => from,
+        "right" => to - note.width,
+        "center" => from + (to - from - note.width) / 2,
+        offset => from + offset.parse::<i64>().unwrap(),
+    };
+    ((start, start + note.width), (left, width - right))
+}
+
+/// Checks that no margin note of a corpus DOCX build enters the text
+/// area or leaves the page, on a right-hand or a left-hand page, wherever
+/// Word's pages fall (#1064); one that `bleed` lets into the body enters
+/// it by no more than its `bleed`. Notes Folio stacks keep clear of each
+/// other, and Word may not move them.
+fn check_notes_stay_in_the_margin(project: &str, variant: &str, column: f64, bleed: f64) {
+    let world = corpus(project);
+    let variant = Name::new(variant).unwrap();
+    let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut read = |name: &str| {
+        let mut out = String::new();
+        archive.by_name(name).unwrap().read_to_string(&mut out).unwrap();
+        out
+    };
+    let document = read("word/document.xml");
+    let mirrored = read("word/settings.xml").contains("<w:mirrorMargins/>");
+    let geometry = page_geometry(&document);
+    let boxes = note_boxes(&document);
+    assert!(boxes.len() >= 4, "{boxes:?}");
+    let mm = |mm: f64| (mm * 36_000.0).round() as i64;
+    for note in &boxes {
+        assert!(note.overlap, "Word may move {note:?}");
+        let bleeds = note.width > mm(column) + 1;
+        for left_hand in [false, true] {
+            let ((start, end), (body_start, body_end)) =
+                across(note, geometry, mirrored, left_hand);
+            if bleeds {
+                // Into the body by its bleed at most, on the side layout
+                // sets it on.
+                assert!(
+                    end.min(body_end) - start.max(body_start) <= mm(bleed) + 1,
+                    "{project}: {note:?} on a {} page",
+                    if left_hand { "left-hand" } else { "right-hand" }
+                );
+                continue;
+            }
+            assert!(
+                start >= 0 && end <= geometry.0,
+                "{project}: {note:?} leaves the page"
+            );
+            assert!(
+                end <= body_start || start >= body_end,
+                "{project}: {note:?} enters the text area {body_start}..{body_end} at \
+                 {start}..{end} on a {} page",
+                if left_hand { "left-hand" } else { "right-hand" }
+            );
+        }
+    }
+    // Notes anchored in one paragraph stand below each other as Folio
+    // stacks them.
+    for pair in boxes.windows(2) {
+        let [a, b] = pair else { unreachable!() };
+        if a.paragraph == b.paragraph && a.vertical.0 == "paragraph" && b.vertical.0 == "paragraph"
+        {
+            assert!(
+                b.vertical.1 >= a.vertical.1 + a.height,
+                "{project}: {b:?} overlaps {a:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn margin_notes_stay_in_the_margin_of_a_one_sided_document() {
+    check_notes_stay_in_the_margin("wordnotes", "handout", 40.0, 0.0);
+}
+
+#[test]
+fn margin_notes_stay_in_the_margin_on_either_side_of_a_two_sided_document() {
+    check_notes_stay_in_the_margin("margins", "margins", 34.0, 18.0);
 }
