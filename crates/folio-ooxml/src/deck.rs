@@ -768,6 +768,17 @@ fn pieces_text(pieces: &[FooterPiece]) -> String {
         .collect()
 }
 
+/// Where one of the footer's placeholders is written (SPEC §11.3).
+#[derive(Debug, Clone, Copy)]
+enum FooterOn {
+    /// The master, which places and styles it.
+    Master,
+    /// A layout, which holds what the master's holds (#1099).
+    Layout,
+    /// A slide, of this number.
+    Slide(usize),
+}
+
 /// The footer's two placeholders (SPEC §11.3).
 #[derive(Debug, Clone, Copy)]
 enum FooterPlace {
@@ -1578,8 +1589,8 @@ impl Deck {
         // off (#1067).
         if !self.footer.is_empty() {
             let split = FooterSplit::new(&self.footer);
-            self.write_footer(&mut w, 4, &split, FooterPlace::Text, None);
-            self.write_footer(&mut w, 5, &split, FooterPlace::Number, None);
+            self.write_footer(&mut w, 4, &split, FooterPlace::Text, FooterOn::Master);
+            self.write_footer(&mut w, 5, &split, FooterPlace::Number, FooterOn::Master);
         }
         w.end("p:spTree");
         w.end("p:cSld");
@@ -1646,30 +1657,19 @@ impl Deck {
                 PlaceholderText::Empty(&self.language),
             );
         }
-        // The footer's placeholders, as the master's (#1067).
-        let id = layout.placeholders.len() as u32 + 2;
-        let footer = [
-            (id, "ftr", FOOTER_IDX, "Footer Placeholder"),
-            (
-                id + 1,
-                "sldNum",
-                SLIDE_NUMBER_IDX,
-                "Slide Number Placeholder",
-            ),
-        ];
-        let footer = match self.footer.is_empty() {
-            true => &footer[..0],
-            false => &footer[..],
-        };
-        for &(id, kind, idx, name) in footer {
-            let idx = idx.to_string();
-            write_placeholder_shape(
+        // The footer's placeholders, as the master's (#1067), with its
+        // text and field, which PowerPoint copies onto the slides when
+        // *Header & Footer* turns them on again (#1099).
+        if !self.footer.is_empty() {
+            let id = layout.placeholders.len() as u32 + 2;
+            let split = FooterSplit::new(&self.footer);
+            self.write_footer(&mut w, id, &split, FooterPlace::Text, FooterOn::Layout);
+            self.write_footer(
                 &mut w,
-                id,
-                &format!("{name} {id}"),
-                &[("type", kind), ("sz", "quarter"), ("idx", &idx)],
-                None,
-                PlaceholderText::Empty(&self.language),
+                id + 1,
+                &split,
+                FooterPlace::Number,
+                FooterOn::Layout,
             );
         }
         w.end("p:spTree");
@@ -1900,11 +1900,23 @@ impl Deck {
         let split = FooterSplit::new(&self.footer);
         if !split.text.is_empty() {
             let shape_id = next_id();
-            self.write_footer(&mut w, shape_id, &split, FooterPlace::Text, Some(number));
+            self.write_footer(
+                &mut w,
+                shape_id,
+                &split,
+                FooterPlace::Text,
+                FooterOn::Slide(number),
+            );
         }
         if split.number.is_some() {
             let shape_id = next_id();
-            self.write_footer(&mut w, shape_id, &split, FooterPlace::Number, Some(number));
+            self.write_footer(
+                &mut w,
+                shape_id,
+                &split,
+                FooterPlace::Number,
+                FooterOn::Slide(number),
+            );
         }
         w.end("p:spTree");
         w.end("p:cSld");
@@ -1918,18 +1930,24 @@ impl Deck {
     /// One of the footer's placeholders (SPEC §11.3), the footer's text
     /// or the slide's number: on the master, at the foot of the slide in
     /// small text, the text centred and the number at the right; on a
-    /// slide (`number`), its text, or its number as a field PowerPoint
-    /// keeps up to date, the rest from the master. So that PowerPoint's
-    /// *Header & Footer* shows each as on, and turns it off, the slide
-    /// number has a placeholder of its own (#1067).
+    /// layout, the master's text and the field with nothing else of its
+    /// own, as PowerPoint copies a layout's placeholder onto the slides
+    /// when *Header & Footer* turns it on (#1099); on a slide, its text,
+    /// or its number as a field PowerPoint keeps up to date, the rest from
+    /// the master. So that *Header & Footer* shows each as on, and turns
+    /// it off, the slide number has a placeholder of its own (#1067).
     fn write_footer(
         &self,
         w: &mut XmlWriter,
         id: u32,
         split: &FooterSplit,
         place: FooterPlace,
-        number: Option<usize>,
+        on: FooterOn,
     ) {
+        let number = match on {
+            FooterOn::Slide(number) => Some(number),
+            FooterOn::Master | FooterOn::Layout => None,
+        };
         let (kind, idx, name, align) = match place {
             FooterPlace::Text => ("ftr", FOOTER_IDX, "Footer Placeholder", "ctr"),
             FooterPlace::Number => ("sldNum", SLIDE_NUMBER_IDX, "Slide Number Placeholder", "r"),
@@ -1937,9 +1955,9 @@ impl Deck {
         let idx = idx.to_string();
         let ph: &[(&str, &str)] = &[("type", kind), ("sz", "quarter"), ("idx", &idx)];
         start_placeholder(w, id, &format!("{name} {id}"), ph);
-        match number {
-            Some(_) => w.empty("p:spPr", &[]),
-            None => {
+        match on {
+            FooterOn::Slide(_) | FooterOn::Layout => w.empty("p:spPr", &[]),
+            FooterOn::Master => {
                 let (width, height) = self.size;
                 // The number at the right, a sixth of the slide wide or a
                 // quarter with words beside it, and the text centred
@@ -1969,14 +1987,14 @@ impl Deck {
             }
         }
         w.start("p:txBody", &[]);
-        // A slide's footer takes its anchor, size and alignment from the
-        // master's.
-        match number {
-            Some(_) => {
+        // A layout's and a slide's footer take their anchor, size and
+        // alignment from the master's.
+        match on {
+            FooterOn::Slide(_) | FooterOn::Layout => {
                 w.empty("a:bodyPr", &[]);
                 w.empty("a:lstStyle", &[]);
             }
-            None => {
+            FooterOn::Master => {
                 w.empty("a:bodyPr", &[("anchor", "ctr")]);
                 w.start("a:lstStyle", &[]);
                 w.start("a:lvl1pPr", &[("algn", align)]);

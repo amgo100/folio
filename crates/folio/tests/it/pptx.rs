@@ -169,10 +169,19 @@ fn every_level_and_the_footer_take_the_masters_styles() {
             "{layout}"
         );
         for shape in shapes {
+            // The footer's hold the master's text and field (#1099).
             assert!(
-                shape.contains(r#"<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-GB"/></a:p></p:txBody>"#),
+                shape.contains("<p:txBody><a:bodyPr/><a:lstStyle/><a:p>"),
                 "{name}: {shape}"
             );
+            if shape.contains(r#"type="sldNum""#) {
+                assert!(shape.contains(r#"type="slidenum""#), "{name}: {shape}");
+            } else if !shape.contains(r#"type="ftr""#) {
+                assert!(
+                    shape.contains(r#"<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-GB"/></a:p></p:txBody>"#),
+                    "{name}: {shape}"
+                );
+            }
         }
     }
     let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
