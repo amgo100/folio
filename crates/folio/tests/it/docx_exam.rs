@@ -410,9 +410,9 @@ fn word_keeps_folio_s_lines_mark_codes_tables_and_lists() {
         settings.contains("<w:compat><w:doNotExpandShiftReturn/><w:compatSetting "),
         "{settings}"
     );
-    // A mark code is bold by its style.
+    // A mark code is regular, as in the PDF (D-103-2 makes slides' bold).
     let mark_code = style_of(styles, "MarkCode");
-    assert!(mark_code.contains("<w:b/>"), "{mark_code}");
+    assert!(!mark_code.contains("<w:b/>"), "{mark_code}");
     // Word's Insert Table gives Folio's default table style.
     assert!(
         settings.contains("<w:defaultTableStyle w:val=\"FolioTable\"/>"),
@@ -480,4 +480,37 @@ fn a_baseline_grid_is_word_s_document_grid_without_its_snapping() {
         "{document}"
     );
     assert!(!document.contains("w:type=\"lines"), "{document}");
+}
+
+#[test]
+fn word_hyphenates_what_folio_hyphenates() {
+    // `hyphenate: true` on the document: every paragraph hyphenates, so
+    // Word's automatic hyphenation is on and no style turns it off.
+    let tables = build(&project("tables"), "results");
+    let settings = tables.part("word/settings.xml");
+    assert!(
+        settings.contains("<w:defaultTabStop w:val=\"720\"/><w:autoHyphenation/>"),
+        "{settings}"
+    );
+    assert!(
+        !tables
+            .part("word/styles.xml")
+            .contains("<w:suppressAutoHyphens/>")
+    );
+    // `auto`: justified text hyphenates and other text does not.
+    let gaps = build(&project("gaps"), "exam");
+    assert!(
+        gaps.part("word/settings.xml")
+            .contains("<w:autoHyphenation/>")
+    );
+    let styles = gaps.part("word/styles.xml");
+    for (at, _) in styles.match_indices("<w:style ") {
+        let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
+        if style.contains("<w:jc w:val=\"both\"/>") {
+            assert!(!style.contains("<w:suppressAutoHyphens/>"), "{style}");
+        }
+        if style.contains("<w:jc w:val=\"center\"/>") || style.contains("<w:jc w:val=\"right\"/>") {
+            assert!(style.contains("<w:suppressAutoHyphens/>"), "{style}");
+        }
+    }
 }

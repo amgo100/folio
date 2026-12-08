@@ -258,6 +258,7 @@
   <w:embedTrueTypeFonts/>
   <w:saveSubsetFonts/>
   <w:defaultTabStop w:val="720"/>
+  <w:autoHyphenation/>
   <w:characterSpacingControl w:val="doNotCompress"/>
   <w:compat>
     <w:doNotExpandShiftReturn/>

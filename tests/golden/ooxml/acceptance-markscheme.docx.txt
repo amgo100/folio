@@ -6154,10 +6154,6 @@
     <w:name w:val="Mark Code"/>
     <w:basedOn w:val="DefaultParagraphFont"/>
     <w:qFormat/>
-    <w:rPr>
-      <w:b/>
-      <w:bCs/>
-    </w:rPr>
   </w:style>
   <w:style w:styleId="FootnoteReference" w:type="character">
     <w:name w:val="footnote reference"/>
@@ -6253,6 +6249,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
+  <w:autoHyphenation/>
   <w:defaultTableStyle w:val="FolioTable"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
   <w:updateFields w:val="true"/>

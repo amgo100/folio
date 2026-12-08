@@ -804,6 +804,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="0" w:before="0"/>
       <w:jc w:val="center"/>
     </w:pPr>
@@ -818,6 +819,7 @@
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:mirrorMargins/>
   <w:defaultTabStop w:val="720"/>
+  <w:autoHyphenation/>
   <w:evenAndOddHeaders/>
   <w:characterSpacingControl w:val="doNotCompress"/>
   <w:updateFields w:val="true"/>

@@ -680,6 +680,7 @@
     <w:pPr>
       <w:keepNext/>
       <w:keepLines/>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="110" w:before="220"/>
       <w:jc w:val="center"/>
     </w:pPr>
@@ -697,6 +698,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepLines w:val="0"/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="352" w:before="0"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -727,6 +729,7 @@
         <w:ilvl w:val="0"/>
         <w:numId w:val="1"/>
       </w:numPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="154" w:before="370"/>
       <w:jc w:val="both"/>
       <w:outlineLvl w:val="0"/>
@@ -746,6 +749,7 @@
     <w:pPr>
       <w:keepNext w:val="0"/>
       <w:keepLines w:val="0"/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="0" w:before="0"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -765,6 +769,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="330"/>
       <w:jc w:val="right"/>
     </w:pPr>
@@ -775,6 +780,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="110"/>
       <w:jc w:val="right"/>
     </w:pPr>
@@ -810,6 +816,7 @@
     <w:pPr>
       <w:keepNext w:val="0"/>
       <w:keepLines w:val="0"/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="44" w:before="110"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -822,6 +829,7 @@
     <w:pPr>
       <w:keepNext w:val="0"/>
       <w:keepLines w:val="0"/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="44" w:before="44"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -834,6 +842,7 @@
     <w:pPr>
       <w:keepNext w:val="0"/>
       <w:keepLines w:val="0"/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:before="44"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -846,6 +855,7 @@
     <w:pPr>
       <w:keepNext w:val="0"/>
       <w:keepLines w:val="0"/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:before="110"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -909,6 +919,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
+  <w:autoHyphenation/>
   <w:defaultTableStyle w:val="FolioTable"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
   <w:compat>

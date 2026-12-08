@@ -384,6 +384,7 @@ fn complete_paragraph(paragraph: &ParagraphFormat, defaults: &Defaults) -> Parag
                 .unwrap_or(Align::Start),
         ),
         outline_level: paragraph.outline_level,
+        hyphenate: paragraph.hyphenate,
         borders: Some(paragraph.borders.unwrap_or_default()),
         shading: Some(paragraph.shading.flatten()),
         ..ParagraphFormat::default()
@@ -450,6 +451,7 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
         space_after: differs(&mine.space_after, &base.space_after),
         align: differs(&mine.align, &base.align),
         outline_level: (level(mine) != level(base)).then_some(level(mine)),
+        hyphenate: differs(&mine.hyphenate, &base.hyphenate),
         borders: differs(&mine.borders, &base.borders),
         shading: differs(&mine.shading, &base.shading),
         ..ParagraphFormat::default()
@@ -581,6 +583,9 @@ pub(super) struct Flow {
     /// The named master its page is of (`break-before: page(name)` on
     /// the innermost block that names one), which a section carries.
     master: Option<EcoString>,
+    /// Whether the innermost block hyphenates its text (`hyphenate`);
+    /// `None` for `auto`, which hyphenates justified text (SPEC §7.2).
+    hyphenate: Option<bool>,
 }
 
 /// The blocks around a paragraph of the body, `enclosing` outermost
@@ -624,12 +629,19 @@ pub(super) fn flow(
             }
         })
         .collect();
+    let hyphenate = enclosing.last().and_then(|block| {
+        match block.style.value(props, props.builtin("hyphenate")) {
+            Some(Value::Bool(hyphenate)) => Some(*hyphenate),
+            _ => None,
+        }
+    });
     Flow {
         blocks,
         from: from.min(enclosing.len()),
         cell,
         source,
         master,
+        hyphenate,
     }
 }
 
@@ -786,6 +798,34 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
     }
 }
 
+/// Whether each paragraph hyphenates, in `signatures`, where any does,
+/// and whether any does (SPEC §7.2, §11.2): as its innermost block's
+/// `hyphenate` says, or for `auto` where it is justified. Where none does,
+/// Word's automatic hyphenation stays off and no paragraph says anything
+/// of it. Ruled lines and kept space, which hold no text, say nothing.
+fn hyphenation(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> bool {
+    let mut any = false;
+    for (used, signature) in paragraphs.iter().zip(signatures.iter_mut()) {
+        if used.table || used.exact {
+            continue;
+        }
+        let paragraph = &mut signature.paragraph;
+        let hyphenate = used
+            .flow
+            .as_ref()
+            .and_then(|f| f.hyphenate)
+            .unwrap_or(paragraph.align == Some(Align::Justify));
+        paragraph.hyphenate = Some(hyphenate);
+        any |= hyphenate;
+    }
+    if !any {
+        for signature in signatures {
+            signature.paragraph.hyphenate = None;
+        }
+    }
+    any
+}
+
 /// A paragraph that takes a style of a source.
 #[derive(Debug, Clone)]
 struct ParagraphUse {
@@ -831,9 +871,17 @@ pub(super) struct Styles {
     paragraphs: Vec<ParagraphUse>,
     characters: Vec<CharacterUse>,
     character_at: HashMap<Location, usize>,
+    /// Whether the text [`Styles::make`] made styles for hyphenates
+    /// anywhere, which turns Word's automatic hyphenation on.
+    hyphenate: std::cell::Cell<bool>,
 }
 
 impl Styles {
+    /// Whether the text hyphenates anywhere, once the styles are made.
+    pub(super) fn hyphenate(&self) -> bool {
+        self.hyphenate.get()
+    }
+
     /// Notes a paragraph of a source and signature, and returns the
     /// provisional id its draft takes.
     pub(super) fn paragraph(
@@ -943,6 +991,8 @@ impl Styles {
             .map(|p| p.signature.clone())
             .collect();
         flow_into(&self.paragraphs, &mut signatures);
+        let hyphenate = hyphenation(&self.paragraphs, &mut signatures);
+        self.hyphenate.set(hyphenate);
 
         // Paragraph styles.
         // Tables' marks take no style.
@@ -1084,7 +1134,9 @@ impl Styles {
             |source: &StyleSource| groups.iter().position(|g| g.main && g.source == *source);
         // The formatting of `Normal`: its paragraphs' main signature, else
         // the defaults', which `docDefaults` hold.
-        let defaults_signature = Signature::defaults(defaults);
+        let mut defaults_signature = Signature::defaults(defaults);
+        // Word hyphenates what no style says otherwise.
+        defaults_signature.paragraph.hyphenate = hyphenate.then_some(true);
         let normal = main_of(&normal_source).map_or(&defaults_signature, |n| &groups[n].signature);
         let mut styles = Vec::new();
         for group in &groups {

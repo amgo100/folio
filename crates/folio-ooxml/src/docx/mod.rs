@@ -90,6 +90,10 @@ pub struct Docx {
     pub styles: Vec<ParagraphStyle>,
     /// Its table styles, which its tables name.
     pub table_styles: Vec<TableStyle>,
+    /// Whether Word hyphenates its text (`w:autoHyphenation`), the
+    /// paragraphs Folio does not hyphenate saying so
+    /// ([`ParagraphFormat::hyphenate`]).
+    pub hyphenate: bool,
     /// The body.
     pub body: Vec<Block>,
     /// Its lists, which its paragraphs and styles name (SPEC §11.2).
@@ -151,6 +155,7 @@ impl Default for Docx {
             defaults: Defaults::default(),
             styles: Vec::new(),
             table_styles: Vec::new(),
+            hyphenate: false,
             body: Vec::new(),
             numbering: Numbering::default(),
             metadata: Metadata::default(),
@@ -249,6 +254,7 @@ impl Docx {
             content_type::DOCX_SETTINGS,
             settings(
                 self.mirrored,
+                self.hyphenate,
                 self.even_and_odd,
                 fields::need_update(&self.body)
                     || self
@@ -452,7 +458,8 @@ impl Docx {
 
 /// `settings.xml`: mirrored margins, even headers and how footnotes are
 /// numbered where the document has them, `w:updateFields` where it has
-/// fields of references or contents ([`fields::need_update`]), the
+/// fields of references or contents ([`fields::need_update`]), Word's
+/// automatic hyphenation where the text hyphenates, the
 /// document's default table style, which Word's Insert Table gives a new
 /// table (`w:defaultTableStyle`), and Word 2013 and later compatibility,
 /// as the fixtures of `tests/office` write it, with justified lines that
@@ -460,6 +467,7 @@ impl Docx {
 /// Folio's layout sets them (SPEC §11.2).
 fn settings(
     mirrored: bool,
+    hyphenate: bool,
     even_and_odd: bool,
     update_fields: bool,
     fonts: &[crate::fonts::OfficeFont],
@@ -473,6 +481,9 @@ fn settings(
         w.empty("w:mirrorMargins", &[]);
     }
     w.empty("w:defaultTabStop", &[("w:val", "720")]);
+    if hyphenate {
+        w.empty("w:autoHyphenation", &[]);
+    }
     // The schema puts it between `w:defaultTabStop` and
     // `w:evenAndOddHeaders`.
     if let Some(id) = default_table {

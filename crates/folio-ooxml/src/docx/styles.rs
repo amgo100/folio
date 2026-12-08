@@ -326,6 +326,9 @@ pub struct ParagraphFormat {
     /// The list instance and level it is an item of (SPEC §11.2), which
     /// Word numbers.
     pub numbering: Option<super::numbering::NumRef>,
+    /// Whether Word's automatic hyphenation, where the document turns it
+    /// on, hyphenates it: off is `w:suppressAutoHyphens`.
+    pub hyphenate: Option<bool>,
 }
 
 impl ParagraphFormat {
@@ -355,6 +358,7 @@ impl ParagraphFormat {
             (self.shading.is_some(), "background"),
             (self.end_tab.is_some(), "align-end"),
             (self.numbering.is_some(), "numbering"),
+            (self.hyphenate.is_some(), "hyphenate"),
         ];
         for (set, name) in flags {
             if set {
@@ -437,6 +441,9 @@ impl ParagraphFormat {
             w.start("w:tabs", &[]);
             w.empty("w:tab", &[("w:val", "right"), ("w:pos", &at.to_string())]);
             w.end("w:tabs");
+        }
+        if let Some(hyphenate) = self.hyphenate {
+            on_off(w, "w:suppressAutoHyphens", !hyphenate);
         }
         if self.space_before.is_some() || self.space_after.is_some() || self.line_exact.is_some() {
             let before = self.space_before.map(|v| v.to_string());

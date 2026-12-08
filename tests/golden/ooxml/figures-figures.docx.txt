@@ -1605,6 +1605,7 @@
     <w:pPr>
       <w:keepNext/>
       <w:keepLines/>
+      <w:suppressAutoHyphens/>
       <w:spacing w:before="220"/>
       <w:jc w:val="center"/>
     </w:pPr>
@@ -1616,6 +1617,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepLines/>
+      <w:suppressAutoHyphens/>
       <w:spacing w:after="220" w:before="0"/>
       <w:jc w:val="center"/>
     </w:pPr>
@@ -1656,6 +1658,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
+  <w:autoHyphenation/>
   <w:characterSpacingControl w:val="doNotCompress"/>
   <w:updateFields w:val="true"/>
   <w:compat>
