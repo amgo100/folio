@@ -174,7 +174,9 @@ pub(super) fn at_anchor(
                     alt: String::new(),
                     // Word moves notes it may not overlap sideways as well
                     // as down, into the text (#1064); Folio's stacking keeps
-                    // them apart where it carries over to Word.
+                    // them apart where it carries over to Word. [`take`]
+                    // lets Word move a note layout moved to another page
+                    // (D-1101-1).
                     overlap: true,
                     provenance: note.provenance,
                 }))));
@@ -847,7 +849,6 @@ fn relocate(made: &mut [(Option<usize>, Vec<Block>)], provenance: ProvenanceId, 
     }
 }
 
-/// The name of a note's element, as the export report gives it.
 /// A note's `wrap-gap`, the distance a margin figure that `bleed` lets
 /// into the body keeps from the text beside it (SPEC §7.6).
 fn wrap_gap(cx: &Cx<'_>, note: &Note) -> Abs {
@@ -864,6 +865,7 @@ fn wrap_gap(cx: &Cx<'_>, note: &Note) -> Abs {
         .unwrap_or_default()
 }
 
+/// The name of a note's element, as the export report gives it.
 fn note_element(cx: &Cx<'_>, note: &Note) -> String {
     cx.collected
         .notes

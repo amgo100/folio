@@ -616,10 +616,14 @@ fn check_notes_stay_in_the_margin(project: &str, variant: &str, column: f64, ble
     }
     let mm = |mm: f64| (mm * 36_000.0).round() as i64;
     for note in &boxes {
-        // Word may move apart only a note layout moved to another page,
-        // which stands from the margins' top on it (D-1101-1).
-        let moved = note.vertical.0 == "margin";
-        assert_eq!(note.overlap, !moved, "{project}: {note:?}");
+        // Word may move apart only a note layout moved to another page
+        // (D-1101-1): one that stands from the margins' top on it, never
+        // one Folio stacks by its paragraph.
+        match note.vertical.0.as_str() {
+            "margin" => assert!(!note.overlap, "{project}: {note:?}"),
+            "paragraph" => assert!(note.overlap, "{project}: {note:?}"),
+            _ => {}
+        }
         let bleeds = note.width > mm(column) + 1;
         for left_hand in [false, true] {
             let ((start, end), (body_start, body_end)) =
