@@ -980,34 +980,6 @@
               <a:t>Click to edit Master text styles</a:t>
             </a:r>
           </a:p>
-          <a:p>
-            <a:pPr lvl="1"/>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Second level</a:t>
-            </a:r>
-          </a:p>
-          <a:p>
-            <a:pPr lvl="2"/>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Third level</a:t>
-            </a:r>
-          </a:p>
-          <a:p>
-            <a:pPr lvl="3"/>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Fourth level</a:t>
-            </a:r>
-          </a:p>
-          <a:p>
-            <a:pPr lvl="4"/>
-            <a:r>
-              <a:rPr lang="en-GB"/>
-              <a:t>Fifth level</a:t>
-            </a:r>
-          </a:p>
         </p:txBody>
       </p:sp>
     </p:spTree>
@@ -1358,7 +1330,7 @@
         </p:nvSpPr>
         <p:spPr/>
         <p:txBody>
-          <a:bodyPr anchor="ctr"/>
+          <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
             <a:r>
@@ -1872,7 +1844,7 @@
         </p:nvSpPr>
         <p:spPr/>
         <p:txBody>
-          <a:bodyPr anchor="ctr"/>
+          <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
             <a:r>
@@ -2021,7 +1993,7 @@
         </p:nvSpPr>
         <p:spPr/>
         <p:txBody>
-          <a:bodyPr anchor="ctr"/>
+          <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
             <a:r>
@@ -2251,7 +2223,7 @@
         </p:nvSpPr>
         <p:spPr/>
         <p:txBody>
-          <a:bodyPr anchor="ctr"/>
+          <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
             <a:r>
@@ -2477,7 +2449,7 @@
         </p:nvSpPr>
         <p:spPr/>
         <p:txBody>
-          <a:bodyPr anchor="ctr"/>
+          <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
             <a:r>
@@ -2632,7 +2604,7 @@
         </p:nvSpPr>
         <p:spPr/>
         <p:txBody>
-          <a:bodyPr anchor="ctr"/>
+          <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
             <a:r>
@@ -2783,7 +2755,7 @@
         </p:nvSpPr>
         <p:spPr/>
         <p:txBody>
-          <a:bodyPr anchor="ctr"/>
+          <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
             <a:r>
@@ -2938,7 +2910,7 @@
         </p:nvSpPr>
         <p:spPr/>
         <p:txBody>
-          <a:bodyPr anchor="ctr"/>
+          <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
             <a:r>
@@ -3187,7 +3159,7 @@
         </p:nvSpPr>
         <p:spPr/>
         <p:txBody>
-          <a:bodyPr anchor="ctr"/>
+          <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
             <a:r>

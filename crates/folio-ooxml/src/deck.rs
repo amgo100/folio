@@ -1505,7 +1505,7 @@ impl Deck {
             }),
             PlaceholderText::Prompt {
                 anchor: "t",
-                lines: &BODY_PROMPT,
+                lines: &["Click to edit Master text styles"],
                 language: &self.language,
             },
         );
@@ -1718,7 +1718,11 @@ impl Deck {
             }
         }
         w.start("p:txBody", &[]);
-        w.empty("a:bodyPr", &[("anchor", "ctr")]);
+        // A slide's footer takes its anchor from the master's.
+        match number {
+            Some(_) => w.empty("a:bodyPr", &[]),
+            None => w.empty("a:bodyPr", &[("anchor", "ctr")]),
+        }
         match number {
             Some(_) => w.empty("a:lstStyle", &[]),
             None => {

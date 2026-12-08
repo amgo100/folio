@@ -198,6 +198,7 @@ fn every_level_and_the_footer_take_the_masters_styles() {
         assert!(!slide.contains("<a:solidFill>"), "{name}: {slide}");
         assert!(!slide.contains("algn="), "{name}: {slide}");
         assert!(slide.contains(r#"type="ftr""#), "{name}: {slide}");
+        assert!(!slide.contains("anchor="), "{name}: {slide}");
     }
     let slide = part(&parts, "ppt/slides/slide1.xml");
     assert!(
