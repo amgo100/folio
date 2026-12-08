@@ -25,7 +25,8 @@
 //!   headings' outline levels, and `#list-of` a `TOC \c` field over the
 //!   `SEQ` sequence of its elements' counter, each entry a hyperlink to
 //!   its target in Word's `TOC 1…9` or `Table of Figures` style, its page a
-//!   `PAGEREF` field after `, ` (D-65-1, the field's `\p` switch), where
+//!   `PAGEREF` field after a tab to a right stop with dot leaders, as Word
+//!   sets contents without a `\p` switch (D-1063-1), where
 //!   Word's field would collect the entries Folio lists: every heading
 //!   written at its level, every caption with its `SEQ` field, and no
 //!   other paragraph or field the field would collect; otherwise the
