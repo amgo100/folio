@@ -65,13 +65,15 @@ answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
 // as its default template sets it, and a part is a numbered paragraph, its
 // text and answer space indented under its number, rather than the grid
 // of its template. The component maps them to Word itself (SPEC §13.1),
-// and names Word styles for teachers to restyle them by.
+// and names Word styles for teachers to restyle them by. A mark code is
+// bold, as on slides: Word keeps no badge's frame, and the style
+// `Mark Code` holds the bold for teachers to restyle.
 @target docx {
   part { template: none; }
   question { export-name: "Question"; }
   part { export-name: "Part"; }
   answer { export-name: "Answer"; }
-  mark { export-name: "Mark Code"; }
+  mark { export-name: "Mark Code"; font-weight: bold; }
   markscheme-note { export-name: "Marker Note"; }
 }
 

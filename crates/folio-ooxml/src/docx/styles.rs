@@ -686,12 +686,15 @@ impl Default for Defaults {
 /// Writes `styles.xml`: the defaults in the document's language, `Normal`
 /// (as `styles` defines it, else as Word does), the default paragraph
 /// font, the rest of `styles`, then the built-in styles that `used` names
-/// but `styles` does not define.
+/// but `styles` does not define; each style of a list's items, as
+/// `listed` names them or their styles number them, its own next style
+/// ([`next_style`]).
 pub(crate) fn write(
     defaults: &Defaults,
     language: &str,
     styles: &[ParagraphStyle],
     used: &[String],
+    listed: &[String],
     table_styles: &[super::tables::TableStyle],
 ) -> Vec<u8> {
     let mut w = XmlWriter::new();
@@ -736,7 +739,7 @@ pub(crate) fn write(
     w.empty("w:unhideWhenUsed", &[]);
     w.end("w:style");
     for style in styles.iter().filter(|s| !is_normal(s)) {
-        write_style(&mut w, style, false);
+        write_style_next(&mut w, style, false, next_style(styles, style, listed));
     }
     let mut written: Vec<String> = defined.iter().map(|s| (*s).to_owned()).collect();
     written.push("Normal".into());
@@ -754,7 +757,46 @@ pub(crate) fn write(
     w.finish()
 }
 
+/// The style Word gives the paragraph after one in `style` when Enter
+/// ends it (`w:next`): the style itself where it or a style it is based
+/// on numbers its paragraphs, or `listed` says a paragraph in it names a
+/// list itself, so that Enter in a numbered item (a `Part`) gives the
+/// next item, as Word keeps a paragraph's numbering when the style stays
+/// (SPEC §11.2); else, and for a heading's level, `Normal`.
+pub(crate) fn next_style<'a>(
+    styles: &'a [ParagraphStyle],
+    style: &'a ParagraphStyle,
+    listed: &[String],
+) -> &'a str {
+    if style.kind != StyleKind::Paragraph {
+        return "Normal";
+    }
+    let mut numbered = listed.contains(&style.id);
+    let mut at = style;
+    for _ in 0..64 {
+        if at.paragraph.outline_level.is_some() {
+            return "Normal";
+        }
+        numbered |= at.paragraph.numbering.is_some();
+        match at
+            .based_on
+            .as_deref()
+            .and_then(|b| styles.iter().find(|s| s.id == b))
+        {
+            Some(base) => at = base,
+            None => break,
+        }
+    }
+    if numbered { &style.id } else { "Normal" }
+}
+
+/// Writes a style whose next style is `Normal`.
 pub(crate) fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bool) {
+    write_style_next(w, style, default, "Normal");
+}
+
+/// Writes a style whose next paragraph style is `next`.
+fn write_style_next(w: &mut XmlWriter, style: &ParagraphStyle, default: bool, next: &str) {
     let character = style.kind == StyleKind::Character;
     let mut attrs = vec![("w:type", if character { "character" } else { "paragraph" })];
     if default && !character {
@@ -769,7 +811,7 @@ pub(crate) fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bo
     } else if style.id != "Normal" {
         let based = style.based_on.as_deref().unwrap_or("Normal");
         w.empty("w:basedOn", &[("w:val", based)]);
-        w.empty("w:next", &[("w:val", "Normal")]);
+        w.empty("w:next", &[("w:val", next)]);
     }
     w.empty("w:qFormat", &[]);
     if !character && !style.paragraph.is_empty() {
@@ -838,6 +880,7 @@ mod tests {
             &Defaults::default(),
             "en-GB",
             &[variant, key],
+            &[],
             &[],
             &[],
         ))

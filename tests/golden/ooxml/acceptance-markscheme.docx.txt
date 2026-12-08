@@ -5969,7 +5969,7 @@
   <w:style w:styleId="Normal3" w:type="paragraph">
     <w:name w:val="Normal 3"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Normal3"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="44" w:before="110"/>
@@ -5978,7 +5978,7 @@
   <w:style w:styleId="Normal4" w:type="paragraph">
     <w:name w:val="Normal 4"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Normal4"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="44" w:before="44"/>
@@ -5987,7 +5987,7 @@
   <w:style w:styleId="Normal5" w:type="paragraph">
     <w:name w:val="Normal 5"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Normal5"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="330" w:before="44"/>
@@ -6009,7 +6009,7 @@
   <w:style w:styleId="Question2" w:type="paragraph">
     <w:name w:val="Question 2"/>
     <w:basedOn w:val="Question"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Question2"/>
     <w:qFormat/>
     <w:pPr>
       <w:numPr>
@@ -6096,13 +6096,13 @@
   <w:style w:styleId="Part" w:type="paragraph">
     <w:name w:val="Part"/>
     <w:basedOn w:val="Question"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Part"/>
     <w:qFormat/>
   </w:style>
   <w:style w:styleId="Part2" w:type="paragraph">
     <w:name w:val="Part 2"/>
     <w:basedOn w:val="Part"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Part2"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:before="220"/>
@@ -6154,6 +6154,10 @@
     <w:name w:val="Mark Code"/>
     <w:basedOn w:val="DefaultParagraphFont"/>
     <w:qFormat/>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+    </w:rPr>
   </w:style>
   <w:style w:styleId="FootnoteReference" w:type="character">
     <w:name w:val="footnote reference"/>
@@ -6249,6 +6253,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
+  <w:defaultTableStyle w:val="FolioTable"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
   <w:updateFields w:val="true"/>
   <w:footnotePr>
@@ -6256,6 +6261,7 @@
     <w:footnote w:id="0"/>
   </w:footnotePr>
   <w:compat>
+    <w:doNotExpandShiftReturn/>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>
 </w:settings>
