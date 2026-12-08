@@ -541,6 +541,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:spacing w:before="70"/>
       <w:jc w:val="left"/>
     </w:pPr>
@@ -594,6 +595,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:spacing w:before="70"/>
       <w:jc w:val="left"/>
     </w:pPr>
@@ -615,6 +617,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
+  <w:autoHyphenation/>
   <w:characterSpacingControl w:val="doNotCompress"/>
   <w:footnotePr>
     <w:numRestart w:val="eachPage"/>
@@ -622,6 +625,7 @@
     <w:footnote w:id="0"/>
   </w:footnotePr>
   <w:compat>
+    <w:doNotExpandShiftReturn/>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>
 </w:settings>
