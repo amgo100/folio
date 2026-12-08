@@ -120,8 +120,43 @@ impl<'a> Cx<'a> {
         })
     }
 
+    /// Whether layout clears a block below a `wrap` float that meets it,
+    /// as the page builder decides (SPEC §7.7).
+    fn clears_wraps(&self, block: &TextBlock) -> bool {
+        let clearing = block.element.namespace.is_none()
+            && matches!(
+                block.element.name.as_str(),
+                "heading" | "raw" | "grid" | "math"
+            )
+            || block.table.is_some();
+        clearing
+            && !matches!(
+                block
+                    .style
+                    .value(self.props, self.props.builtin("wrap-clear")),
+                Some(Value::None)
+            )
+    }
+
     fn block_inner(&mut self, block: &'a TextBlock) {
         let own = block.part.is_none();
+        // A block layout clears below a `wrap` float, by the draft it
+        // writes first; one inside another such block is cleared with it.
+        if own
+            && self.render.floats.open == 0
+            && !self.note_style
+            && !self.enclosing.iter().any(|b| {
+                super::notes::is_margin_note(b)
+                    || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
+            })
+            && self.clears_wraps(block)
+            && !self.enclosing[..self.enclosing.len().saturating_sub(1)]
+                .iter()
+                .any(|outer| self.clears_wraps(outer))
+        {
+            let draft = self.drafts.len();
+            self.render.floats.clearing.push((draft, block.location));
+        }
         // The space `hidden` and `answer-space` keep (SPEC §6.3).
         if let Some(space) = self
             .spaces
@@ -1715,6 +1750,7 @@ pub(super) fn finish(
     let (mut body, table_styles) = super::tables::assemble(cx, blocks, &made.styles);
     keep_spacers(&mut body);
     if let Some(pages) = pages {
+        clear_wraps(cx, &floats, pages, &mut body);
         anchor_floats(cx, &floats, pages, &made.styles, &mut body);
     }
     (
@@ -1788,6 +1824,77 @@ fn keep_with_answers(
             reason: DirectReason::NoStyleEquivalent,
             at: provenance,
         });
+    }
+}
+
+/// Puts a paragraph of a break that clears anchored drawings before each
+/// block layout clears below a `wrap` float (#1066), so Word sets the block
+/// below the float too. Where layout sets the block on a `wrap` float's
+/// page, below the float's top, it may have met the float. The paragraph
+/// is a point high: its empty first line stands beside the float, and its
+/// second, after the break, below it, where Word sets the block after it.
+/// Where no float stands beside it, it adds two points. It keeps with the
+/// block and takes the block's page break, so that it starts the page the
+/// block starts. A paragraph of its own, not a break in the block's first
+/// paragraph: a heading's list number, a display's `m:oMathPara` and a
+/// table take none before them.
+fn clear_wraps(
+    cx: &mut Cx<'_>,
+    floats: &drawing::Floats,
+    pages: &folio_core::layout::Pages,
+    body: &mut Vec<Block>,
+) {
+    if floats.clearing.is_empty() {
+        return;
+    }
+    let wraps: Vec<Location> = floats
+        .list
+        .iter()
+        .filter(|f| matches!(f.kind, drawing::FloatKind::Wrap { .. }))
+        .map(|f| f.location)
+        .collect();
+    if wraps.is_empty() {
+        return;
+    }
+    let mut wanted: HashSet<Location> = wraps.iter().copied().collect();
+    wanted.extend(floats.clearing.iter().map(|(_, l)| *l));
+    let places = drawing::places(pages, &wanted);
+    for (draft, location) in &floats.clearing {
+        let Some(block) = places.get(location) else {
+            continue;
+        };
+        let met = wraps
+            .iter()
+            .filter_map(|w| places.get(w))
+            .any(|float| float.page == block.page && block.at.y >= float.at.y);
+        if !met {
+            continue;
+        }
+        let Some(&at) = cx.sections.block_of.get(*draft) else {
+            continue;
+        };
+        let Some(first) = body.get_mut(at) else {
+            continue;
+        };
+        let mut clear = low(false);
+        clear.format.keep_next = Some(true);
+        clear.content.push(Inline::ClearBreak);
+        // The page break the block starts with, a table's paragraph of its
+        // own for it included, is the paragraph's.
+        if let Block::Paragraph(paragraph) = first
+            && paragraph.format.page_break_before == Some(true)
+        {
+            paragraph.format.page_break_before = Some(false);
+            clear.format.page_break_before = Some(true);
+        }
+        body.insert(at, Block::Paragraph(clear));
+        // The draft's blocks start with it, and those of later drafts
+        // move down one: a range of drafts before it ends before it.
+        for (index, of) in cx.sections.block_of.iter_mut().enumerate().skip(*draft) {
+            if index != *draft && *of >= at {
+                *of += 1;
+            }
+        }
     }
 }
 

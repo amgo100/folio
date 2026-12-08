@@ -375,6 +375,11 @@ pub(super) struct Floats {
     /// before more of it, such as a figure's table before its caption:
     /// Word keeps them with what follows (#1065).
     pub(super) kept: HashMap<usize, Location>,
+    /// The blocks layout clears below a `wrap` float that meets them
+    /// (SPEC §7.7: headings, code, displays and tables without
+    /// `wrap-clear: none`), each by the first draft it writes, in order
+    /// (#1066).
+    pub(super) clearing: Vec<(usize, Location)>,
 }
 
 /// A float the walk met.
