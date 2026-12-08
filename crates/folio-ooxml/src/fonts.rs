@@ -91,6 +91,10 @@ pub struct OfficeFont {
     pub family: String,
     /// Its embedded faces, at most one per slot, in slot order.
     pub faces: Vec<EmbeddedFace>,
+    /// Whether a face of it that the text is set in is not among
+    /// [`Self::faces`], such as a CFF face (#1069), so that recipients
+    /// need the family installed even where other faces are embedded.
+    pub incomplete: bool,
 }
 
 impl OfficeFont {
@@ -100,10 +104,11 @@ impl OfficeFont {
     }
 }
 
-/// Reports each family as embedded or needed.
+/// Reports each family as embedded, or needed where no face of it is
+/// embedded or a face the text uses is not.
 pub fn report(fonts: &[OfficeFont], report: &mut ExportReport) {
     for font in fonts {
-        report.font(&font.family, font.embedded());
+        report.font(&font.family, font.embedded() && !font.incomplete);
     }
 }
 
@@ -404,6 +409,33 @@ mod tests {
         assert_eq!(out[16], 16 ^ 0xFF);
         assert_eq!(&out[32..], &data[32..]);
         assert_eq!(obfuscate(&out, key), data);
+    }
+
+    /// #1069: a family is reported as embedded only where every face its
+    /// text uses is; one with a face left out, such as a CFF face, is a
+    /// font recipients need.
+    #[test]
+    fn reports_partly_embedded_families_as_needed() {
+        let face = EmbeddedFace {
+            slot: FaceSlot::Regular,
+            data: b"font".to_vec(),
+            subset: true,
+        };
+        let font = |family: &str, faces: Vec<EmbeddedFace>, incomplete| OfficeFont {
+            family: family.to_owned(),
+            faces,
+            incomplete,
+        };
+        let mut out = ExportReport::default();
+        report(
+            &[
+                font("Whole", vec![face.clone()], false),
+                font("Part", vec![face], true),
+                font("None", Vec::new(), true),
+            ],
+            &mut out,
+        );
+        assert_eq!(out.fonts_needed().collect::<Vec<_>>(), ["Part", "None"]);
     }
 
     /// Keys depend on the face alone, and look like GUIDs.

@@ -326,6 +326,9 @@ pub struct ParagraphFormat {
     /// The list instance and level it is an item of (SPEC §11.2), which
     /// Word numbers.
     pub numbering: Option<super::numbering::NumRef>,
+    /// Whether Word's automatic hyphenation, where the document turns it
+    /// on, hyphenates it: off is `w:suppressAutoHyphens`.
+    pub hyphenate: Option<bool>,
 }
 
 impl ParagraphFormat {
@@ -355,6 +358,7 @@ impl ParagraphFormat {
             (self.shading.is_some(), "background"),
             (self.end_tab.is_some(), "align-end"),
             (self.numbering.is_some(), "numbering"),
+            (self.hyphenate.is_some(), "hyphenate"),
         ];
         for (set, name) in flags {
             if set {
@@ -437,6 +441,9 @@ impl ParagraphFormat {
             w.start("w:tabs", &[]);
             w.empty("w:tab", &[("w:val", "right"), ("w:pos", &at.to_string())]);
             w.end("w:tabs");
+        }
+        if let Some(hyphenate) = self.hyphenate {
+            on_off(w, "w:suppressAutoHyphens", !hyphenate);
         }
         if self.space_before.is_some() || self.space_after.is_some() || self.line_exact.is_some() {
             let before = self.space_before.map(|v| v.to_string());
@@ -686,12 +693,15 @@ impl Default for Defaults {
 /// Writes `styles.xml`: the defaults in the document's language, `Normal`
 /// (as `styles` defines it, else as Word does), the default paragraph
 /// font, the rest of `styles`, then the built-in styles that `used` names
-/// but `styles` does not define.
+/// but `styles` does not define; each style of a list's items, as
+/// `listed` names them or their styles number them, its own next style
+/// ([`next_style`]).
 pub(crate) fn write(
     defaults: &Defaults,
     language: &str,
     styles: &[ParagraphStyle],
     used: &[String],
+    listed: &[String],
     table_styles: &[super::tables::TableStyle],
 ) -> Vec<u8> {
     let mut w = XmlWriter::new();
@@ -736,7 +746,7 @@ pub(crate) fn write(
     w.empty("w:unhideWhenUsed", &[]);
     w.end("w:style");
     for style in styles.iter().filter(|s| !is_normal(s)) {
-        write_style(&mut w, style, false);
+        write_style_next(&mut w, style, false, next_style(styles, style, listed));
     }
     let mut written: Vec<String> = defined.iter().map(|s| (*s).to_owned()).collect();
     written.push("Normal".into());
@@ -754,7 +764,47 @@ pub(crate) fn write(
     w.finish()
 }
 
+/// The style Word gives the paragraph after one in `style` when Enter
+/// ends it (`w:next`): the style itself where it or a style it is based
+/// on numbers its paragraphs, or `listed` says a paragraph in it names a
+/// list itself, so that Enter in a numbered item (a `Part`) gives the
+/// next item, as Word keeps a paragraph's numbering when the style stays
+/// (SPEC §11.2); else, and for a heading's level, `Normal`.
+pub(crate) fn next_style<'a>(
+    styles: &'a [ParagraphStyle],
+    style: &'a ParagraphStyle,
+    listed: &[String],
+) -> &'a str {
+    if style.kind != StyleKind::Paragraph {
+        return "Normal";
+    }
+    let mut numbered = listed.contains(&style.id);
+    let mut at = style;
+    for _ in 0..64 {
+        // A heading's level; 9 is body text.
+        if at.paragraph.outline_level.is_some_and(|level| level < 9) {
+            return "Normal";
+        }
+        numbered |= at.paragraph.numbering.is_some();
+        match at
+            .based_on
+            .as_deref()
+            .and_then(|b| styles.iter().find(|s| s.id == b))
+        {
+            Some(base) => at = base,
+            None => break,
+        }
+    }
+    if numbered { &style.id } else { "Normal" }
+}
+
+/// Writes a style whose next style is `Normal`.
 pub(crate) fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bool) {
+    write_style_next(w, style, default, "Normal");
+}
+
+/// Writes a style whose next paragraph style is `next`.
+fn write_style_next(w: &mut XmlWriter, style: &ParagraphStyle, default: bool, next: &str) {
     let character = style.kind == StyleKind::Character;
     let mut attrs = vec![("w:type", if character { "character" } else { "paragraph" })];
     if default && !character {
@@ -769,7 +819,7 @@ pub(crate) fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bo
     } else if style.id != "Normal" {
         let based = style.based_on.as_deref().unwrap_or("Normal");
         w.empty("w:basedOn", &[("w:val", based)]);
-        w.empty("w:next", &[("w:val", "Normal")]);
+        w.empty("w:next", &[("w:val", next)]);
     }
     w.empty("w:qFormat", &[]);
     if !character && !style.paragraph.is_empty() {
@@ -840,6 +890,7 @@ mod tests {
             &[variant, key],
             &[],
             &[],
+            &[],
         ))
         .unwrap();
         assert!(xml.contains(r#"<w:basedOn w:val="Question"/>"#), "{xml}");
@@ -879,6 +930,7 @@ mod tests {
             &[chapter, normal, rest],
             &[],
             &[],
+            &[],
         ))
         .unwrap();
         let first = xml.find("<w:style ").unwrap();
@@ -891,5 +943,40 @@ mod tests {
         assert_eq!(xml.matches(r#"w:styleId="Normal""#).count(), 1, "{xml}");
         assert!(xml.contains("<w:pageBreakBefore/>"), "{xml}");
         assert!(xml.contains(r#"<w:pageBreakBefore w:val="0"/>"#), "{xml}");
+    }
+
+    #[test]
+    fn a_list_s_styles_are_their_own_next_style() {
+        let numbered = super::super::numbering::NumRef {
+            instance: 1,
+            level: 0,
+        };
+        let mut question = ParagraphStyle::new("Question", "Question");
+        question.paragraph.numbering = Some(numbered);
+        let mut variant = ParagraphStyle::new("Question2", "Question 2");
+        variant.based_on = Some("Question".into());
+        let part = ParagraphStyle::new("Part", "Part");
+        let mut heading = ParagraphStyle::new("Heading1", "heading 1");
+        heading.paragraph.outline_level = Some(0);
+        heading.paragraph.numbering = Some(numbered);
+        let plain = ParagraphStyle::new("Answer", "Answer");
+        let styles = [question, variant, part, heading, plain];
+        let listed = ["Part".to_owned(), "Heading1".to_owned()];
+        let next: Vec<&str> = styles
+            .iter()
+            .map(|s| next_style(&styles, s, &listed))
+            .collect();
+        assert_eq!(next, ["Question", "Question2", "Part", "Normal", "Normal"]);
+        let xml = String::from_utf8(write(
+            &Defaults::default(),
+            "en-GB",
+            &styles,
+            &[],
+            &listed,
+            &[],
+        ))
+        .unwrap();
+        assert!(xml.contains(r#"<w:next w:val="Part"/>"#), "{xml}");
+        assert!(xml.contains(r#"<w:next w:val="Question2"/>"#), "{xml}");
     }
 }
