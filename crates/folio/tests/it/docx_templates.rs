@@ -628,6 +628,13 @@ fn a_filled_box_keeps_its_padding_above_and_below() {
         "{framed}"
     );
     assert!(framed.contains(r#"w:fill="E8EEF7""#), "{framed}");
+    // Indented by each side's space and width, so that the frame stands
+    // inside the column as Folio's box does (#1100): 11 pt and 1.5 pt at
+    // the start, 11 pt and a quarter at the end.
+    assert!(
+        framed.contains(r#"<w:ind w:left="250" w:right="225"/>"#),
+        "{framed}"
+    );
     let unfilled = style_of(&styles, "Aside");
     assert!(unfilled.contains(r#"<w:top w:val="nil"/>"#), "{unfilled}");
     assert!(

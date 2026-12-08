@@ -299,7 +299,10 @@ pub struct ParagraphFormat {
     /// The height of every line, in twentieths of a point: exactly that
     /// high, as ruled answer lines are.
     pub line_exact: Option<u32>,
-    /// The indent from the start, in twentieths of a point.
+    /// The indent from the start, in twentieths of a point. A frame's
+    /// sides ([`Self::borders`]) indent the paragraph further when it is
+    /// written, by their space and width, so that the frame stands inside
+    /// the column as Folio's box does.
     pub indent_start: Option<i32>,
     /// How far the first line hangs back from the indent, in twentieths of
     /// a point, as a list item's does to leave room for its label.
@@ -471,12 +474,34 @@ impl ParagraphFormat {
             }
             w.empty("w:spacing", &attrs);
         }
-        if self.indent_start.is_some() || self.hanging.is_some() {
-            let left = self.indent_start.map(|v| v.to_string());
+        // Word draws a frame's sides outside the indents, `space` and the
+        // border's width from the text; Folio's box ends at the edge of
+        // its column, its text inside the border and padding. A framed
+        // paragraph is indented by each side's, so that its frame stands
+        // where Folio's box does (#1100); one whose frame has no sides,
+        // as a style based on a framed one says, by none.
+        let inset = |side: Option<FrameSide>| {
+            side.map_or(0, |s| {
+                i32::try_from(s.space * 20 + s.border.width * 20 / 8).unwrap_or(0)
+            })
+        };
+        let (start, end) = match self.borders {
+            Some(borders) => (
+                Some(self.indent_start.unwrap_or(0) + inset(borders.left)),
+                Some(inset(borders.right)),
+            ),
+            None => (self.indent_start, None),
+        };
+        if start.is_some() || self.hanging.is_some() {
+            let left = start.map(|v| v.to_string());
+            let right = end.map(|v| v.to_string());
             let hanging = self.hanging.map(|v| v.to_string());
             let mut attrs: Vec<(&str, &str)> = Vec::new();
             if let Some(left) = &left {
                 attrs.push(("w:left", left));
+            }
+            if let Some(right) = &right {
+                attrs.push(("w:right", right));
             }
             if let Some(hanging) = &hanging {
                 attrs.push(("w:hanging", hanging));
