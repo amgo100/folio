@@ -69,26 +69,30 @@ if ($docs.Count -gt 0) {
       Fail $f.Name "Word did not open it without a repair: $($info.open_error)"
       continue
     }
-    # A failed export, save or re-open is recorded, and the file's other
-    # checks still run.
+    # A step that fails is recorded under `error` with its name, and the
+    # file's other checks still run.
+    $step = "reading it"
     try {
       $info.read = Get-Styles $doc
       $base = Join-Path $Out $f.BaseName
+      $step = "exporting a PDF"
       $doc.SaveAs2("$base.pdf", 17)  # wdFormatPDF
       $copy = "$base.roundtrip.docx"
+      $step = "saving a copy"
       $doc.SaveAs2($copy, 16)  # wdFormatDocumentDefault
       $doc.Close(0)
       $doc = $null
+      $step = "re-opening the copy"
       $doc = Open-Doc $copy
       $info.roundtrip = Get-Styles $doc
       if (($info.read | ConvertTo-Json -Depth 4) -ne ($info.roundtrip | ConvertTo-Json -Depth 4)) {
         Fail $f.Name "Word reads it differently after a save"
       }
     } catch {
-      $info.save_error = "$($_.Exception.Message)"
-      Fail $f.Name "Word could not export, save or re-open it: $($info.save_error)"
+      $info.error = "$step`: $($_.Exception.Message)"
+      Fail $f.Name "Word failed $($info.error)"
     } finally {
-      if ($doc -ne $null) { try { $doc.Close(0) } catch { } }
+      if ($null -ne $doc) { try { $doc.Close(0) } catch { } }
       $doc = $null
     }
     if (-not $SkipRestyle) {
@@ -145,15 +149,19 @@ if ($decks.Count -gt 0) {
       Fail $f.Name "PowerPoint did not open it without a repair: $($info.open_error)"
       continue
     }
+    $step = "reading it"
     try {
       $info.read = Get-Deck $pres
       $dir = Join-Path $Out $f.BaseName
+      $step = "exporting the slides"
       New-Item -ItemType Directory -Force $dir | Out-Null
       foreach ($slide in $pres.Slides) {
         $slide.Export((Join-Path $dir "slide$($slide.SlideIndex).png"), "PNG", 1280, 720)
       }
       $hasEffects = @($info.read | Where-Object { $_.effects.Count -gt 0 }).Count -gt 0
+      $busy = $false
       if ($hasEffects -and -not $SkipVideo) {
+        $step = "playing it into a video"
         # Plays every step: FileName, UseTimingsAndNarrations, DefaultSlideDuration,
         # VertResolution, FramesPerSecond, Quality.
         $pres.CreateVideo((Join-Path $dir "$($f.BaseName).mp4"), -1, 2, 720, 30, 85)
@@ -164,21 +172,28 @@ if ($decks.Count -gt 0) {
         }
         $info.video_status = $pres.CreateVideoStatus
         if ($info.video_status -ne 3) { Fail $f.Name "PowerPoint could not play its animations into a video" }
+        # Still rendering after the deadline: the deck is busy, so it is
+        # neither saved nor closed (PowerPoint is then left running).
+        $busy = $info.video_status -ne 3 -and $info.video_status -ne 4
       }
-      $copy = Join-Path $Out "$($f.BaseName).roundtrip.pptx"
-      $pres.SaveCopyAs($copy)
-      $pres.Close()
-      $pres = $null
-      $pres = $pp.Presentations.Open($copy, -1, 0, 0)
-      $info.roundtrip = Get-Deck $pres
-      if (($info.read | ConvertTo-Json -Depth 6) -ne ($info.roundtrip | ConvertTo-Json -Depth 6)) {
-        Fail $f.Name "PowerPoint reads it differently after a save"
-      }
+      if (-not $busy) {
+        $copy = Join-Path $Out "$($f.BaseName).roundtrip.pptx"
+        $step = "saving a copy"
+        $pres.SaveCopyAs($copy)
+        $pres.Close()
+        $pres = $null
+        $step = "re-opening the copy"
+        $pres = $pp.Presentations.Open($copy, -1, 0, 0)
+        $info.roundtrip = Get-Deck $pres
+        if (($info.read | ConvertTo-Json -Depth 6) -ne ($info.roundtrip | ConvertTo-Json -Depth 6)) {
+          Fail $f.Name "PowerPoint reads it differently after a save"
+        }
+      } else { $pres = $null }
     } catch {
-      $info.save_error = "$($_.Exception.Message)"
-      Fail $f.Name "PowerPoint could not export, save or re-open it: $($info.save_error)"
+      $info.error = "$step`: $($_.Exception.Message)"
+      Fail $f.Name "PowerPoint failed $($info.error)"
     } finally {
-      if ($pres -ne $null) { try { $pres.Close() } catch { } }
+      if ($null -ne $pres) { try { $pres.Close() } catch { } }
       $pres = $null
     }
     $results.files[$f.Name] = $info

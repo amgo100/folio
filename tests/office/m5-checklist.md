@@ -20,7 +20,7 @@ Before you start: close Word and PowerPoint, and check that Source Sans 3 and ST
    $env:FOLIO_OOXML_OUT = "C:\m5\packages"; cargo test -p folio-testkit --test it --locked golden::ooxml
    ```
 
-   Run it on branch `claude/116-docx-acceptance` (PR #1052), which has the fixes of #1058 and #1059. The test must pass. The folder then holds 33 files (26 `.docx`, 7 `.pptx`), named `<corpus project>-<variant>.<ext>`. Copy it to the Windows machine if you wrote it elsewhere. (`python tests/office/check.py --out C:\m5\packages` does the same and checks the files in LibreOffice, if LibreOffice and .NET are installed.)
+   Run it on `main`, or on the branch under test. The test must pass. The folder then holds 33 files (26 `.docx`, 7 `.pptx`), named `<corpus project>-<variant>.<ext>`. Copy it to the Windows machine if you wrote it elsewhere. (`python tests/office/check.py --out C:\m5\packages` does the same and checks the files in LibreOffice, if LibreOffice and .NET are installed.)
 
 2. **Run the probe.** In PowerShell, from the repository:
 
@@ -50,7 +50,7 @@ Before you start: close Word and PowerPoint, and check that Source Sans 3 and ST
 
 Two sessions on Windows 11 with Microsoft 365. The second ran on `claude/116-docx-acceptance` at 6676f0a.
 
-- **Part A:** all 33 packages open in Word and PowerPoint without a repair and read the same after a save. `outputs.json` lists no failures and no `save_error`. Every restyle check passes, character styles included. **M5's exit criterion is met.**
+- **Part A:** all 33 packages open in Word and PowerPoint without a repair and read the same after a save. `outputs.json` lists no failures. Every restyle check passes, character styles included. **M5's exit criterion is met.**
 - **Re-checks of #1058 and #1059:** all pass. Word's Save As keeps every mark at the right margin. `deck-slides` is 32/20/20/12 pt with the footer centred. A master restyle reaches every slide and survives a save and reopen.
 - **Slide shows:** every deck plays to the end, the guide's two decks and the starter included.
 - **Part B failures, filed under #985:**
@@ -65,7 +65,7 @@ Two sessions on Windows 11 with Microsoft 365. The second ran on `claude/116-doc
 - **Not done:** Ctrl+click, and editing an equation by hand.
 - **Not run:** Part C (Keynote).
 
-The notes after the items below give each one's result where it is not a plain pass.
+The notes after the items below give each one's result where it was not a pass. By the session's summary, the items without a note passed; the ticked copy of this list from the session replaces this record when it comes in.
 
 ## B. By eye
 
@@ -87,7 +87,7 @@ When Word asks "This document contains fields that may refer to other files. Upd
 - [ ] **SUVAT display (formula sheet).** The four lines' `=` signs line up; each number (1) to (4) is flush right on its own line.
 - [ ] **Equation editing.** Click into the SUVAT display: Word's equation editor opens and shows the `#(n)` numbering. Change a symbol in one line: the other lines and numbers stay. — *2026-12-08: not done.*
 - [ ] **Next equation number.** After updating fields (Ctrl+A, F9), the next numbered display shows (5).
-- [ ] **Equation bookmarks.** Insert › Bookmark lists `eq_v`, `eq_s`, `eq_v2` and `eq_s2`. The references to `eq_v` and `eq_s2` in the text go to those lines (Ctrl+click), and still do after you edit an equation. — *2026-12-08: bookmarks not followed by Ctrl+click or after an edit; not done.*
+- [ ] **Equation bookmarks.** Insert › Bookmark lists `eq_v`, `eq_s`, `eq_v2` and `eq_s2`. The references to `eq_v` and `eq_s2` in the text go to those lines (Ctrl+click), and still do after you edit an equation. — *2026-12-08: the Ctrl+click and after-edit parts were not done.*
 - [ ] **Bold in formulas.** Bold symbols in formulas (vectors) show bold, and a formula in bold text, where there is one, is bold too.
 - [ ] **Formula colour and size.** A formula in a caption or a footnote takes that text's colour and size. — *2026-12-08: not covered by the corpus, #1070.*
 - [ ] **Footnotes.** Footnotes are at the foot of their page, numbered as in the PDF.
@@ -186,13 +186,13 @@ When Word asks "This document contains fields that may refer to other files. Upd
 
 Only on a machine without Source Sans 3 and STIX Two Text (see the start of A).
 
-- [ ] Word: body text in Source Sans 3, in regular, italic, bold and bold italic; headings in STIX Two Text Bold. (Click into the text: the font box names the font without substituting.) — *2026-12-08: CFF faces are ignored when embedded, #1069 (decision D-1069-1).*
+- [ ] Word: body text in Source Sans 3, in regular, italic, bold and bold italic; headings in STIX Two Text Bold. (Click into the text: the font box names the font without substituting.) — *2026-12-08: CFF faces are ignored when embedded, #1069.*
 - [ ] PowerPoint: the same in the deck.
 - [ ] Neither says the file is damaged. Save a copy (File › Save a copy), close, open the copy: the fonts are still there.
 
 ### Re-checks of #1058 and #1059
 
-- [ ] **Word Save As (#1059).** Open `acceptance-exam.docx`, `acceptance-markscheme.docx`, `gaps-exam.docx`, `gaps-markscheme.docx` and `paper-exam.docx` in turn. For each: File › Save As › Word Document (`.docx`) under a new name, close it, and open the copy. It opens without a repair, and each part's marks such as [2] still stand at the right margin. (The probe does the same save; its `outputs.json` should list no `save_error` for them.)
+- [ ] **Word Save As (#1059).** Open `acceptance-exam.docx`, `acceptance-markscheme.docx`, `gaps-exam.docx`, `gaps-markscheme.docx` and `paper-exam.docx` in turn. For each: File › Save As › Word Document (`.docx`) under a new name, close it, and open the copy. It opens without a repair, and each part's marks such as [2] still stand at the right margin. (The probe does the same save; its `outputs.json` should list no `error` for them.)
 - [ ] **Master text styles (#1058).** In `deck-slides.pptx`, click into a slide's title, a first-level and a second-level body line, and the footer: Home › Font size shows 32, 20, 20 and 12 pt, and the footer is centred.
 - [ ] **Master restyle (#1058).** View › Slide Master; on the master, set the title's colour to red, the "Second level" line's to green and the footer's to blue; close the master view. Every slide's title turns red, every second-level line green and every footer blue.
 
