@@ -663,8 +663,9 @@ fn shapes(part: &str) -> Vec<&str> {
 fn layout_placeholders_inherit_the_masters_text_styles() {
     // #1058: PowerPoint sets a slide placeholder's text in its own
     // defaults (18 pt, left-aligned) unless the layout's placeholder has
-    // a text body, so every layout placeholder, the footer's included,
-    // has an empty one that adds nothing to the master's styles.
+    // a text body, so every layout placeholder has one that adds nothing
+    // to the master's styles: empty, but for the footer's and the slide
+    // number's, which hold the master's text and field (#1099).
     let mut deck = deck();
     deck.footer = vec![
         FooterPiece::Text("Waves \u{b7} ".into()),
