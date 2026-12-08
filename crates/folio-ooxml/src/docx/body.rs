@@ -182,6 +182,7 @@ fn write_paragraph(
                 }
             }
             Inline::PositionTab(tab) => tab.write(w),
+            Inline::ClearBreak => write_clear_break(w),
             Inline::Anchored(anchored) => super::drawing::write_anchored(
                 w,
                 anchored,
@@ -263,6 +264,18 @@ pub enum Inline {
     /// stops (`w:ptab`): a numbered display's formula is centred by one
     /// and its number set flush right by another.
     PositionTab(PositionTab),
+    /// A break after which the text starts on the first line clear of
+    /// anchored drawings wrapped beside it (`w:br w:type="textWrapping"
+    /// w:clear="all"`): a block that Folio clears below a `wrap` float
+    /// starts with one (SPEC §7.7, §11.2).
+    ClearBreak,
+}
+
+/// Writes a break that clears anchored drawings ([`Inline::ClearBreak`]).
+pub(crate) fn write_clear_break(w: &mut XmlWriter) {
+    w.start("w:r", &[]);
+    w.empty("w:br", &[("w:type", "textWrapping"), ("w:clear", "all")]);
+    w.end("w:r");
 }
 
 /// A formula and the format of its runs beyond its paragraph's style: the

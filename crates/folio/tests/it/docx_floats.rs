@@ -587,3 +587,59 @@ fn a_long_table_keeps_with_what_follows_by_its_last_row() {
         .unwrap()..];
     assert!(last.contains("<w:keepNext/>"), "{last}");
 }
+
+/// The `w:br` that clears anchored drawings.
+const CLEAR: &str = r#"<w:br w:type="textWrapping" w:clear="all"/>"#;
+
+/// A heading that meets a `wrap` float is cleared below it in Word too: it
+/// starts with a break that clears it, so Word sets it below the float
+/// (#1066). One with `wrap-clear: none`, and text that wraps, have none.
+#[test]
+fn a_heading_that_meets_a_wrap_float_is_cleared_below_it() {
+    let text = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Short.\n\n= Cleared below\n\nText after the heading.\n";
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
+    let heading = paragraph_starting(&xml, "Cleared below");
+    assert!(heading.contains(CLEAR), "{heading}");
+    // The break comes before the heading's text.
+    assert!(
+        heading.find(CLEAR) < heading.find("Cleared below"),
+        "{heading}"
+    );
+    assert_eq!(xml.matches(CLEAR).count(), 1, "{xml}");
+    // Set beside the float, as layout sets it, it has none.
+    let (xml, _) = compile(&world(
+        "figure { placement: wrap; }\nheading { wrap-clear: none; }\n",
+        text,
+    ));
+    assert!(!xml.contains(CLEAR), "{xml}");
+}
+
+/// A table that meets a `wrap` float has a paragraph of the break alone
+/// before it, as Word holds no break before a table's first row.
+#[test]
+fn a_table_that_meets_a_wrap_float_is_cleared_below_it() {
+    let text = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Short.\n\n#grid(column-tracks: (1fr, 1fr))[\n| length | metre |\n]\n\nAfter.\n";
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
+    let table = xml.find("<w:tbl>").expect(&xml);
+    let before = &xml[..table];
+    let paragraph = &before[before
+        .rfind("<w:p>")
+        .or_else(|| before.rfind("<w:p "))
+        .unwrap()..];
+    assert!(paragraph.contains(CLEAR), "{paragraph}");
+    assert_eq!(xml.matches(CLEAR).count(), 1, "{xml}");
+}
+
+/// A heading far below a `wrap` float met none: no break, which would
+/// add an empty line.
+#[test]
+fn a_heading_below_a_wrap_float_has_no_break() {
+    let text = format!(
+        "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+         Wrapped. {FILLER} {FILLER}\n\n= Far below\n\nText.\n"
+    );
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", &text));
+    assert!(!xml.contains(CLEAR), "{xml}");
+}

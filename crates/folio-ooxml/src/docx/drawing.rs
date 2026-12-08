@@ -610,6 +610,7 @@ fn write_boxed_paragraph(
                 }
             }
             Inline::PositionTab(tab) => tab.write(w),
+            Inline::ClearBreak => super::body::write_clear_break(w),
             Inline::Anchored(_) => {}
         }
     }

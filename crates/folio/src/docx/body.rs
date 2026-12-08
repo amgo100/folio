@@ -120,8 +120,38 @@ impl<'a> Cx<'a> {
         })
     }
 
+    /// Whether layout clears a block below a `wrap` float that meets it,
+    /// as the page builder decides (SPEC §7.7).
+    fn clears_wraps(&self, block: &TextBlock) -> bool {
+        let clearing = block.element.namespace.is_none()
+            && matches!(
+                block.element.name.as_str(),
+                "heading" | "raw" | "grid" | "math"
+            )
+            || block.table.is_some();
+        clearing
+            && !matches!(
+                block
+                    .style
+                    .value(self.props, self.props.builtin("wrap-clear")),
+                Some(Value::None)
+            )
+    }
+
     fn block_inner(&mut self, block: &'a TextBlock) {
         let own = block.part.is_none();
+        // A block layout clears below a `wrap` float, by the draft it
+        // writes first; one inside another such block is cleared with it.
+        if own
+            && self.render.floats.open == 0
+            && self.clears_wraps(block)
+            && !self.enclosing[..self.enclosing.len().saturating_sub(1)]
+                .iter()
+                .any(|outer| self.clears_wraps(outer))
+        {
+            let draft = self.drafts.len();
+            self.render.floats.clearing.push((draft, block.location));
+        }
         // The space `hidden` and `answer-space` keep (SPEC §6.3).
         if let Some(space) = self
             .spaces
@@ -1700,6 +1730,7 @@ pub(super) fn finish(
     let (mut body, table_styles) = super::tables::assemble(cx, blocks, &made.styles);
     keep_spacers(&mut body);
     if let Some(pages) = pages {
+        clear_wraps(cx, &floats, pages, &mut body);
         anchor_floats(cx, &floats, pages, &made.styles, &mut body);
     }
     (
@@ -1708,6 +1739,70 @@ pub(super) fn finish(
         made.styles,
         table_styles,
     )
+}
+
+/// Starts each block layout clears below a `wrap` float with a break that
+/// clears it in Word too (#1066): where layout sets the block's top on the
+/// float's page, at or below the float's top and no further below its
+/// foot than a line, the block met the float and was cleared below it. A
+/// paragraph starts with the break; a table, which holds no break before
+/// its first row, has a paragraph of the break alone before it, set
+/// beside the float. Elsewhere a break would add an empty line, so a block
+/// that met no float has none.
+fn clear_wraps(
+    cx: &mut Cx<'_>,
+    floats: &drawing::Floats,
+    pages: &folio_core::layout::Pages,
+    body: &mut Vec<Block>,
+) {
+    if floats.clearing.is_empty() {
+        return;
+    }
+    let wraps: Vec<Location> = floats
+        .list
+        .iter()
+        .filter(|f| matches!(f.kind, drawing::FloatKind::Wrap { .. }))
+        .map(|f| f.location)
+        .collect();
+    if wraps.is_empty() {
+        return;
+    }
+    let mut wanted: HashSet<Location> = wraps.iter().copied().collect();
+    wanted.extend(floats.clearing.iter().map(|(_, l)| *l));
+    let places = drawing::places(pages, &wanted);
+    // How far below a float's foot a block it cleared may start: its space
+    // before and the float's own below it, with some to spare.
+    let reach = Abs::pt(24.0);
+    for (draft, location) in &floats.clearing {
+        let Some(block) = places.get(location) else {
+            continue;
+        };
+        let met = wraps.iter().filter_map(|w| places.get(w)).any(|float| {
+            float.page == block.page
+                && block.at.y >= float.at.y
+                && block.at.y <= float.at.y + float.size.height + reach
+        });
+        if !met {
+            continue;
+        }
+        let Some(&at) = cx.sections.block_of.get(*draft) else {
+            continue;
+        };
+        match body.get_mut(at) {
+            Some(Block::Paragraph(paragraph)) => paragraph.content.insert(0, Inline::ClearBreak),
+            Some(Block::Table(_)) => {
+                let mut clear = low(false);
+                clear.format.line_exact = None;
+                clear.content.push(Inline::ClearBreak);
+                body.insert(at, Block::Paragraph(clear));
+                // The blocks after it move down one.
+                for of in cx.sections.block_of.iter_mut().filter(|b| **b >= at) {
+                    *of += 1;
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// Keeps the empty paragraph between two tables that meet with the second

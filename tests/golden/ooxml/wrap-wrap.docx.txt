@@ -349,6 +349,9 @@
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
       <w:r>
+        <w:br w:clear="all" w:type="textWrapping"/>
+      </w:r>
+      <w:r>
         <w:t xml:space="preserve">Cleared below the figure</w:t>
       </w:r>
     </w:p>
