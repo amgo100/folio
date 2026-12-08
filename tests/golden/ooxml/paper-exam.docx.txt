@@ -771,7 +771,6 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:suppressAutoHyphens/>
       <w:spacing w:after="330"/>
       <w:jc w:val="right"/>
     </w:pPr>
@@ -782,7 +781,6 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:suppressAutoHyphens/>
       <w:spacing w:after="110"/>
       <w:jc w:val="right"/>
     </w:pPr>

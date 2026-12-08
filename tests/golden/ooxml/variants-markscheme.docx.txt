@@ -376,7 +376,6 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:suppressAutoHyphens/>
       <w:spacing w:after="200"/>
       <w:jc w:val="center"/>
     </w:pPr>

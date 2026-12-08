@@ -497,20 +497,27 @@ fn word_hyphenates_what_folio_hyphenates() {
             .part("word/styles.xml")
             .contains("<w:suppressAutoHyphens/>")
     );
-    // `auto`: justified text hyphenates and other text does not.
-    let gaps = build(&project("gaps"), "exam");
+    // `auto` hyphenates where `justify` is on, as layout does, whatever
+    // the alignment: the acceptance paper's text and title.
+    let acceptance = build(&project("acceptance"), "exam");
     assert!(
-        gaps.part("word/settings.xml")
+        acceptance
+            .part("word/settings.xml")
             .contains("<w:autoHyphenation/>")
     );
-    let styles = gaps.part("word/styles.xml");
-    for (at, _) in styles.match_indices("<w:style ") {
-        let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
-        if style.contains("<w:jc w:val=\"both\"/>") {
-            assert!(!style.contains("<w:suppressAutoHyphens/>"), "{style}");
-        }
-        if style.contains("<w:jc w:val=\"center\"/>") || style.contains("<w:jc w:val=\"right\"/>") {
-            assert!(style.contains("<w:suppressAutoHyphens/>"), "{style}");
-        }
-    }
+    assert!(
+        !acceptance
+            .part("word/styles.xml")
+            .contains("<w:suppressAutoHyphens/>")
+    );
+    // Text with `hyphenate: false` does not: the grid project's cells.
+    let grid = build(&project("grid"), "notes");
+    assert!(
+        grid.part("word/settings.xml")
+            .contains("<w:autoHyphenation/>")
+    );
+    assert!(
+        grid.part("word/styles.xml")
+            .contains("<w:suppressAutoHyphens/>")
+    );
 }

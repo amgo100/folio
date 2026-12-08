@@ -1079,7 +1079,6 @@
     <w:pPr>
       <w:keepNext/>
       <w:keepLines/>
-      <w:suppressAutoHyphens/>
       <w:jc w:val="center"/>
     </w:pPr>
   </w:style>
@@ -1090,7 +1089,6 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepLines/>
-      <w:suppressAutoHyphens/>
       <w:spacing w:after="160" w:before="0"/>
       <w:jc w:val="center"/>
     </w:pPr>
@@ -1112,7 +1110,6 @@
     <w:pPr>
       <w:keepNext/>
       <w:keepLines/>
-      <w:suppressAutoHyphens/>
       <w:spacing w:after="0" w:before="0"/>
       <w:jc w:val="center"/>
     </w:pPr>

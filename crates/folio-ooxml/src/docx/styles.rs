@@ -781,7 +781,8 @@ pub(crate) fn next_style<'a>(
     let mut numbered = listed.contains(&style.id);
     let mut at = style;
     for _ in 0..64 {
-        if at.paragraph.outline_level.is_some() {
+        // A heading's level; 9 is body text.
+        if at.paragraph.outline_level.is_some_and(|level| level < 9) {
             return "Normal";
         }
         numbered |= at.paragraph.numbering.is_some();

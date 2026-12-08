@@ -969,7 +969,6 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:suppressAutoHyphens/>
       <w:jc w:val="right"/>
     </w:pPr>
   </w:style>
@@ -1010,7 +1009,6 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:suppressAutoHyphens/>
       <w:jc w:val="right"/>
     </w:pPr>
   </w:style>

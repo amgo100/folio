@@ -142,8 +142,8 @@ pub(super) fn run_format(
     }
 }
 
-/// The paragraph formatting of a block's style: its space, alignment and
-/// keeps.
+/// The paragraph formatting of a block's style: its space, alignment,
+/// keeps and hyphenation ([`hyphenates`]).
 pub(super) fn paragraph_format(props: &Properties, style: &ComputedStyle) -> ParagraphFormat {
     let value = |name: &str| style.value(props, props.builtin(name));
     let space = |name: &str| match value(name) {
@@ -172,7 +172,19 @@ pub(super) fn paragraph_format(props: &Properties, style: &ComputedStyle) -> Par
         space_before: space("space-before"),
         space_after: space("space-after"),
         align,
+        hyphenate: Some(hyphenates(props, style)),
         ..ParagraphFormat::default()
+    }
+}
+
+/// Whether text in a style hyphenates, as layout decides: as `hyphenate`
+/// says, or for `auto` where `justify` is on (SPEC §7.2), whatever the
+/// alignment.
+pub(super) fn hyphenates(props: &Properties, style: &ComputedStyle) -> bool {
+    let value = |name: &str| style.value(props, props.builtin(name));
+    match value("hyphenate") {
+        Some(Value::Bool(hyphenate)) => *hyphenate,
+        _ => matches!(value("justify"), Some(Value::Bool(true))),
     }
 }
 
@@ -250,6 +262,7 @@ const VERT: Mask = 1 << 10;
 const BREAK: Mask = 1 << 11;
 const FRAME: Mask = 1 << 12;
 const SHADING: Mask = 1 << 13;
+const HYPHENATE: Mask = 1 << 14;
 
 /// The fields of a signature that a property sets.
 pub(super) fn mask_of(property: &str) -> Mask {
@@ -261,7 +274,9 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "font-style" => ITALIC,
         "space-before" => SPACE_BEFORE,
         "space-after" => SPACE_AFTER,
-        "align" | "justify" => ALIGN,
+        "align" => ALIGN,
+        "justify" => ALIGN | HYPHENATE,
+        "hyphenate" => HYPHENATE,
         "keep-with-next" => KEEP_NEXT,
         "keep-together" => KEEP_LINES,
         "baseline-shift" => VERT,
@@ -325,6 +340,9 @@ impl Signature {
         }
         if mask & SHADING != 0 {
             p.shading = f.shading;
+        }
+        if mask & HYPHENATE != 0 {
+            p.hyphenate = f.hyphenate;
         }
         out
     }
@@ -583,9 +601,10 @@ pub(super) struct Flow {
     /// The named master its page is of (`break-before: page(name)` on
     /// the innermost block that names one), which a section carries.
     master: Option<EcoString>,
-    /// Whether the innermost block hyphenates its text (`hyphenate`);
-    /// `None` for `auto`, which hyphenates justified text (SPEC §7.2).
-    hyphenate: Option<bool>,
+    /// Whether the innermost block hyphenates its text, as layout does:
+    /// as `hyphenate` says, or for `auto` where `justify` is on (SPEC
+    /// §7.2), whatever its alignment.
+    hyphenate: bool,
 }
 
 /// The blocks around a paragraph of the body, `enclosing` outermost
@@ -629,12 +648,9 @@ pub(super) fn flow(
             }
         })
         .collect();
-    let hyphenate = enclosing.last().and_then(|block| {
-        match block.style.value(props, props.builtin("hyphenate")) {
-            Some(Value::Bool(hyphenate)) => Some(*hyphenate),
-            _ => None,
-        }
-    });
+    let hyphenate = enclosing
+        .last()
+        .is_some_and(|block| hyphenates(props, &block.style));
     Flow {
         blocks,
         from: from.min(enclosing.len()),
@@ -800,7 +816,9 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
 
 /// Whether each paragraph hyphenates, in `signatures`, where any does,
 /// and whether any does (SPEC §7.2, §11.2): as its innermost block's
-/// `hyphenate` says, or for `auto` where it is justified. Where none does,
+/// `hyphenate` says, or for `auto` where its `justify` is on (outside the
+/// body's flow, as its own style says, else where it is justified). Where
+/// none does,
 /// Word's automatic hyphenation stays off and no paragraph says anything
 /// of it. Ruled lines and kept space, which hold no text, say nothing.
 fn hyphenation(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> bool {
@@ -813,7 +831,8 @@ fn hyphenation(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) -> boo
         let hyphenate = used
             .flow
             .as_ref()
-            .and_then(|f| f.hyphenate)
+            .map(|f| f.hyphenate)
+            .or(paragraph.hyphenate)
             .unwrap_or(paragraph.align == Some(Align::Justify));
         paragraph.hyphenate = Some(hyphenate);
         any |= hyphenate;
