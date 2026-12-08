@@ -866,6 +866,17 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
                     }
                 };
                 match name.as_str() {
+                    // PowerPoint's slide-number placeholder holds one
+                    // number (#1067).
+                    "slide-number" | "page-number"
+                        if out.iter().any(|p| matches!(p, FooterPiece::SlideNumber)) =>
+                    {
+                        warn(
+                            expr.span(),
+                            "a PowerPoint footer shows the slide number once, in its slide-number \
+                             placeholder, so this second one is left out of it",
+                        );
+                    }
                     "slide-number" | "page-number" => out.push(FooterPiece::SlideNumber),
                     "field" => {
                         let field = call.args().items().next().and_then(|arg| match arg {
@@ -888,7 +899,7 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
                             }
                         };
                         match value {
-                            Some(text) => out.push(FooterPiece::Text(text.to_string())),
+                            Some(text) => out.push(FooterPiece::Field(text.to_string())),
                             None => warn(
                                 expr.span(),
                                 "the document gives no such field (`#doc(title: ..)`, \

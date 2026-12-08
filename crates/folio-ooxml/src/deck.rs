@@ -530,6 +530,9 @@ pub struct Deck {
 pub enum FooterPiece {
     /// Text.
     Text(String),
+    /// Text the document gives, such as its title: never divided at a
+    /// separator inside it, nor kept with the slide number (#1067).
+    Field(String),
     /// The slide's number, as PowerPoint's field, which it keeps up to date.
     SlideNumber,
 }
@@ -587,11 +590,11 @@ const FOOTER_IDX: u32 = 9;
 const SLIDE_NUMBER_IDX: u32 = 8;
 
 /// The footer's pieces as its two placeholders show them (SPEC §11.3,
-/// #1067): the slide-number placeholder the number with the words beside
-/// it, up to the nearest separator on each side (`Slide 3 of 20`), and
-/// the footer placeholder the rest, less the separators and spaces at the
-/// edges where the number stood, the text on its two sides joined by a
-/// space.
+/// #1067): the slide-number placeholder the number with the literal text
+/// beside it, up to the nearest separator or field on each side
+/// (`Slide 3 of 20`), and the footer placeholder the rest, less the
+/// separators and spaces at the edges where the number stood, the text on
+/// its two sides joined by the separator that stood before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FooterSplit {
     /// The footer placeholder's text; empty for none.
@@ -613,57 +616,90 @@ fn footer_separator(c: char) -> bool {
 
 impl FooterSplit {
     fn new(footer: &[FooterPiece]) -> Self {
-        let text = |pieces: &[FooterPiece]| -> String {
-            pieces
-                .iter()
-                .filter_map(|p| match p {
-                    FooterPiece::Text(text) => Some(text.as_str()),
-                    FooterPiece::SlideNumber => None,
-                })
-                .collect()
-        };
+        let edge = |c: char| c.is_whitespace() || footer_separator(c);
         let Some(at) = footer
             .iter()
             .position(|p| matches!(p, FooterPiece::SlideNumber))
         else {
             return Self {
-                text: text(footer),
+                text: pieces_text(footer),
                 number: None,
             };
         };
-        let edge = |c: char| c.is_whitespace() || footer_separator(c);
-        let before = text(&footer[..at]);
-        let after = text(&footer[at + 1..]);
-        // The words before the number, after the last separator, and
-        // those after it, before the first.
-        let (rest_before, label_before) = match before.rfind(footer_separator) {
-            Some(i) => before.split_at(i),
-            None => ("", before.as_str()),
-        };
-        let (label_after, rest_after) = match after.find(footer_separator) {
-            Some(i) => after.split_at(i),
-            None => (after.as_str(), ""),
-        };
-        let label_before = label_before.trim_start_matches(edge);
-        let label_after = label_after.trim_end_matches(edge);
-        let mut out = String::new();
-        for rest in [
-            rest_before.trim_end_matches(edge),
-            rest_after.trim_start_matches(edge),
-        ] {
-            if rest.is_empty() {
-                continue;
+        // The label before the number: literal text back to the last
+        // separator or field; the rest before it, and the separator.
+        let mut rest_before = String::new();
+        let mut label_before = String::new();
+        let mut separator = None;
+        for (i, piece) in footer[..at].iter().enumerate().rev() {
+            match piece {
+                FooterPiece::Text(text) => match text.rfind(footer_separator) {
+                    Some(sep) => {
+                        let (rest, label) = text.split_at(sep);
+                        separator = label.chars().next();
+                        label_before.insert_str(0, label);
+                        rest_before = pieces_text(&footer[..i]) + rest;
+                        break;
+                    }
+                    None => label_before.insert_str(0, text),
+                },
+                _ => {
+                    rest_before = pieces_text(&footer[..=i]);
+                    break;
+                }
             }
-            if !out.is_empty() {
-                out.push(' ');
-            }
-            out.push_str(rest);
         }
+        // The label after it: literal text up to the first separator or
+        // field; the rest after it.
+        let mut rest_after = String::new();
+        let mut label_after = String::new();
+        let after = &footer[at + 1..];
+        for (i, piece) in after.iter().enumerate() {
+            match piece {
+                FooterPiece::Text(text) => match text.find(footer_separator) {
+                    Some(sep) => {
+                        let (label, rest) = text.split_at(sep);
+                        separator = separator.or(rest.chars().next());
+                        label_after.push_str(label);
+                        rest_after = rest.to_owned() + &pieces_text(&after[i + 1..]);
+                        break;
+                    }
+                    None => label_after.push_str(text),
+                },
+                _ => {
+                    rest_after = pieces_text(&after[i..]);
+                    break;
+                }
+            }
+        }
+        let rest_before = rest_before.trim_end_matches(edge);
+        let rest_after = rest_after.trim_start_matches(edge);
+        let text = match (rest_before.is_empty(), rest_after.is_empty()) {
+            (false, false) => {
+                let separator = separator.map_or_else(String::new, |c| format!(" {c}"));
+                format!("{rest_before}{separator} {rest_after}")
+            }
+            _ => format!("{rest_before}{rest_after}"),
+        };
         Self {
-            text: out,
-            number: Some((label_before.to_owned(), label_after.to_owned())),
+            text,
+            number: Some((
+                label_before.trim_start_matches(edge).to_owned(),
+                label_after.trim_end_matches(edge).to_owned(),
+            )),
         }
     }
+}
+
+/// The text of a footer's pieces, its slide numbers left out.
+fn pieces_text(pieces: &[FooterPiece]) -> String {
+    pieces
+        .iter()
+        .filter_map(|p| match p {
+            FooterPiece::Text(text) | FooterPiece::Field(text) => Some(text.as_str()),
+            FooterPiece::SlideNumber => None,
+        })
+        .collect()
 }
 
 /// The footer's two placeholders (SPEC §11.3).
@@ -1831,15 +1867,16 @@ impl Deck {
             Some(_) => w.empty("p:spPr", &[]),
             None => {
                 let (width, height) = self.size;
-                // The number at the right, a sixth of the slide wide; the
-                // text across the rest, or the whole foot where the footer
-                // shows no number.
+                // The number at the right, a sixth of the slide wide, and
+                // the text centred between it and as much room on the left,
+                // so that neither covers the other when PowerPoint turns
+                // the number on.
                 let number_width = width / 6;
                 let (x, frame_width) = match place {
-                    FooterPlace::Text if split.number.is_some() => {
-                        (width / 20, width - width / 10 - number_width)
-                    }
-                    FooterPlace::Text => (width / 20, width - width / 10),
+                    FooterPlace::Text => (
+                        width / 20 + number_width,
+                        width - 2 * (width / 20 + number_width),
+                    ),
                     FooterPlace::Number => (width - width / 20 - number_width, number_width),
                 };
                 let frame = Frame {

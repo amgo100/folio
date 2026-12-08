@@ -1377,6 +1377,37 @@ fn what_a_footer_cannot_show_is_warned_of() {
 }
 
 #[test]
+fn a_footer_shows_one_slide_number() {
+    // #1067: PowerPoint's slide-number placeholder holds one number, so a
+    // second is left out with a warning; words beside the number stay
+    // with it, and a title is never split at a separator inside it.
+    let styles = MASTER.replace(
+        "body  { font-size: 20pt; }",
+        "body  { font-size: 20pt; }\n  footer { content: field(doc.title) \" Slide \" slide-number() \" of \" page-number(); }",
+    );
+    let world = world(
+        &styles,
+        "#doc(title: [Waves | Part 1])\n\n== One\n\nText.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("shows the slide number once")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let ftr = &slide[slide.find(r#"type="ftr""#).unwrap()..];
+    let ftr = &ftr[..ftr.find("</p:sp>").unwrap()];
+    assert!(ftr.contains("<a:t>Waves | Part 1</a:t>"), "{ftr}");
+    let number = &slide[slide.find(r#"type="sldNum""#).unwrap()..];
+    let number = &number[..number.find("</p:sp>").unwrap()];
+    assert!(number.contains("<a:t>Slide </a:t>"), "{number}");
+    assert!(number.contains("<a:t> of</a:t>"), "{number}");
+    assert_eq!(number.matches("slidenum").count(), 1, "{number}");
+}
+
+#[test]
 fn a_footer_s_look_and_missing_fields_are_warned_of() {
     let styles = MASTER.replace(
         "body  { font-size: 20pt; }",

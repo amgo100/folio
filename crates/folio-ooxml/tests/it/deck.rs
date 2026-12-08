@@ -491,7 +491,7 @@ fn the_footers_text_and_number_apart() {
                 number.clone(),
                 text(" \u{2013} Year 12?".into()),
             ],
-            Some("Waves Year 12?"),
+            Some("Waves | Year 12?"),
             Some(field.to_owned()),
         ),
         // Words that read with the number stay with it.
@@ -513,6 +513,17 @@ fn the_footers_text_and_number_apart() {
             ],
             Some("Waves"),
             Some(format!("{}{field}", run("Slide "))),
+        ),
+        // A field is never divided at a separator inside it, nor kept
+        // with the number.
+        (
+            vec![
+                FooterPiece::Field("Waves | Part 1".into()),
+                text(" ".into()),
+                number.clone(),
+            ],
+            Some("Waves | Part 1"),
+            Some(field.to_owned()),
         ),
     ] {
         let mut deck = deck();
