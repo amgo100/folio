@@ -666,7 +666,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
+              <w:pStyle w:val="Part2"/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
@@ -2554,7 +2554,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
+              <w:pStyle w:val="Part2"/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
@@ -3789,7 +3789,7 @@
           </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part2"/>
+              <w:pStyle w:val="Part3"/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
@@ -6538,6 +6538,15 @@
     <w:name w:val="Part 2"/>
     <w:basedOn w:val="Part"/>
     <w:next w:val="Part2"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext w:val="0"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Part3" w:type="paragraph">
+    <w:name w:val="Part 3"/>
+    <w:basedOn w:val="Part"/>
+    <w:next w:val="Part3"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:before="220"/>
