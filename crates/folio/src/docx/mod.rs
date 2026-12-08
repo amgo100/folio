@@ -241,6 +241,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
         template,
+        hyphenate: cx.styles.hyphenate(),
         ..Docx::default()
     };
     notes::finish(&mut cx, &mut docx);

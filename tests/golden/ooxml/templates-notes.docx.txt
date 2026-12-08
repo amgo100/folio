@@ -890,6 +890,7 @@
     <w:name w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens/>
       <w:jc w:val="left"/>
     </w:pPr>
   </w:style>
@@ -906,6 +907,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="320"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -923,6 +925,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="100" w:before="160"/>
       <w:jc w:val="both"/>
       <w:outlineLvl w:val="0"/>
@@ -940,6 +943,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="160" w:before="100"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -950,6 +954,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="80" w:before="100"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -960,6 +965,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
@@ -993,6 +999,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:suppressAutoHyphens w:val="0"/>
       <w:spacing w:after="60" w:before="100"/>
       <w:jc w:val="both"/>
     </w:pPr>
@@ -1115,8 +1122,11 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:defaultTabStop w:val="720"/>
+  <w:autoHyphenation/>
+  <w:defaultTableStyle w:val="FolioTable"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
   <w:compat>
+    <w:doNotExpandShiftReturn/>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
   </w:compat>
 </w:settings>
