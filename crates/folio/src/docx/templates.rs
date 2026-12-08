@@ -373,16 +373,33 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
                 }
             })
         };
-        let borders = ParagraphBorders {
-            top: side(&boxed.border.top, boxed.padding.top),
-            left: side(&boxed.border.left, boxed.padding.left),
-            bottom: side(&boxed.border.bottom, boxed.padding.bottom),
-            right: side(&boxed.border.right, boxed.padding.right),
-        };
         let fill = boxed.background.as_ref().map(|paint| {
             let folio_component::Paint::Solid(color) = paint;
             Rgb(color.r, color.g, color.b)
         });
+        // Word shades a paragraph only as far as its borders: above and
+        // below its text, only as far as a border's space. A filled box's
+        // padding above and below is a hairline in the fill's colour, as
+        // far from the text, so that the fill reaches it, as Folio draws
+        // the box, not a strip as tall as the text (#1074).
+        let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
+            side(stroke, padding).or_else(|| {
+                let color = fill?;
+                (padding > Abs::zero()).then(|| FrameSide {
+                    border: Border {
+                        width: HAIRLINE,
+                        color,
+                    },
+                    space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
+                })
+            })
+        };
+        let borders = ParagraphBorders {
+            top: padded(&boxed.border.top, boxed.padding.top),
+            left: side(&boxed.border.left, boxed.padding.left),
+            bottom: padded(&boxed.border.bottom, boxed.padding.bottom),
+            right: side(&boxed.border.right, boxed.padding.right),
+        };
         if borders == ParagraphBorders::default() && fill.is_none() {
             continue;
         }
@@ -418,6 +435,9 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         });
     }
 }
+
+/// The thinnest border Word draws, in eighths of a point.
+const HAIRLINE: u32 = 2;
 
 /// Whether an element's own block is exported as a template of block
 /// properties only: one of that class, or one of a header and a body whose

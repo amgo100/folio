@@ -1011,9 +1011,9 @@
     <w:qFormat/>
     <w:pPr>
       <w:pBdr>
-        <w:top w:val="nil"/>
+        <w:top w:color="E8EEF7" w:space="9" w:sz="2" w:val="single"/>
         <w:left w:color="1F5FA8" w:space="11" w:sz="12" w:val="single"/>
-        <w:bottom w:val="nil"/>
+        <w:bottom w:color="E8EEF7" w:space="9" w:sz="2" w:val="single"/>
         <w:right w:val="nil"/>
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>

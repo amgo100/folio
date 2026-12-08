@@ -231,7 +231,12 @@ fn each_template_exports_by_its_class() {
         framed.contains(r#"<w:left w:val="single" w:sz="12" w:space="11" w:color="1F5FA8"/>"#),
         "{framed}"
     );
-    assert!(framed.contains(r#"<w:top w:val="nil"/>"#), "{framed}");
+    // Its padding above and below a hairline of its fill, which the
+    // shading reaches: a box as tall as Folio's, not a strip (#1074).
+    assert!(
+        framed.contains(r#"<w:top w:val="single" w:sz="2" w:space="9" w:color="E8EEF7"/>"#),
+        "{framed}"
+    );
     assert!(framed.contains(r#"w:fill="E8EEF7""#), "{framed}");
     // The paragraphs in the boxes' tables take the main style, unframed.
     assert!(!style_of(&styles, "Example").contains("<w:pBdr>"));
@@ -589,6 +594,47 @@ fn a_framed_box_frames_its_paragraphs() {
         "{framed}"
     );
     assert!(framed.contains(r#"w:fill="F2F2F2""#), "{framed}");
+}
+
+/// A filled box with padding above and below but no border there, as the
+/// templates corpus's untitled example: the padding a hairline in the
+/// fill's colour as far from the text, so that Word's shading reaches it
+/// and the box is as tall as Folio draws it, not a strip (#1074). A side
+/// without padding, or a box without a fill, gets no such line.
+#[test]
+fn a_filled_box_keeps_its_padding_above_and_below() {
+    let (_, styles, _) = compile(&world(
+        "reply { padding: 3mm 4mm; border-left: 1.5pt solid #1f5fa8; background: #e8eef7; \
+         export-name: \"Reply\"; }\n\
+         render reply { body: slot(); }\n\
+         aside { padding: 3mm 4mm; border-left: 1pt solid #000000; export-name: \"Aside\"; }\n\
+         render aside { body: slot(); }\n",
+        "#element reply() { kind: block\n body: blocks }\n\
+         #element aside() { kind: block\n body: blocks }\n\n\
+         #reply[A stone is dropped from rest.]\n\n#aside[Unfilled.]\n",
+    ));
+    let framed = style_of(&styles, "Reply");
+    // 3 mm is 9 pt (8.5 rounded).
+    for side in ["top", "bottom"] {
+        assert!(
+            framed.contains(&format!(
+                r#"<w:{side} w:val="single" w:sz="2" w:space="9" w:color="E8EEF7"/>"#
+            )),
+            "{framed}"
+        );
+    }
+    assert!(
+        framed.contains(r#"<w:left w:val="single" w:sz="12" w:space="11" w:color="1F5FA8"/>"#),
+        "{framed}"
+    );
+    assert!(framed.contains(r#"<w:right w:val="nil"/>"#), "{framed}");
+    assert!(framed.contains(r#"w:fill="E8EEF7""#), "{framed}");
+    let unfilled = style_of(&styles, "Aside");
+    assert!(unfilled.contains(r#"<w:top w:val="nil"/>"#), "{unfilled}");
+    assert!(
+        unfilled.contains(r#"<w:bottom w:val="nil"/>"#),
+        "{unfilled}"
+    );
 }
 
 /// A rule in a framed box keeps the frame's side and fill past it, and
