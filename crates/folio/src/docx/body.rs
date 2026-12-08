@@ -1887,6 +1887,7 @@ fn anchor_floats(
                 distance,
                 name: float.name.clone(),
                 alt: String::new(),
+                overlap: false,
                 provenance: float.provenance,
             },
             blocks,

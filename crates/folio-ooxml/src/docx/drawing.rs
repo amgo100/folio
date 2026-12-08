@@ -46,6 +46,12 @@ pub struct Anchored {
     pub name: String,
     /// Its description (`docPr`'s `descr`); a picture's is its own.
     pub alt: String,
+    /// Whether Word may let it overlap other drawings where it stands
+    /// (`allowOverlap`). Where not, Word moves it off the drawings it
+    /// meets, sideways as well as down, wherever its position would set
+    /// it: margin notes, which Folio has already set clear of each other
+    /// and must stay in the margin, allow it (#1064).
+    pub overlap: bool,
     /// Where it comes from (SPEC §6.4).
     pub provenance: ProvenanceId,
 }
@@ -81,6 +87,14 @@ pub enum Relative {
     Paragraph,
     /// The line that anchors it (down the page only).
     Line,
+    /// The margin on the inside of the page Word sets it on: the left
+    /// margin of a right-hand page and the right margin of a left-hand
+    /// one, where margins mirror (across the page only).
+    InsideMargin,
+    /// The margin on the outside of the page Word sets it on: the right
+    /// margin of a right-hand page and the left margin of a left-hand
+    /// one, where margins mirror (across the page only).
+    OutsideMargin,
 }
 
 impl Relative {
@@ -90,6 +104,8 @@ impl Relative {
             Relative::Page => "page",
             Relative::Paragraph => "paragraph",
             Relative::Line => "line",
+            Relative::InsideMargin => "insideMargin",
+            Relative::OutsideMargin => "outsideMargin",
         }
     }
 }
@@ -194,6 +210,8 @@ pub struct Frame<'a> {
     pub name: &'a str,
     /// Its description.
     pub alt: &'a str,
+    /// Whether Word may let it overlap other drawings (`allowOverlap`).
+    pub overlap: bool,
 }
 
 impl Anchored {
@@ -208,6 +226,7 @@ impl Anchored {
             distance: self.distance,
             name: &self.name,
             alt: &self.alt,
+            overlap: self.overlap,
         }
     }
 }
@@ -243,7 +262,7 @@ pub fn write_anchor(
             ("behindDoc", "0"),
             ("locked", "0"),
             ("layoutInCell", "1"),
-            ("allowOverlap", "0"),
+            ("allowOverlap", if frame.overlap { "1" } else { "0" }),
         ],
     );
     w.empty("wp:simplePos", &[("x", "0"), ("y", "0")]);
