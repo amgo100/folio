@@ -69,17 +69,27 @@ if ($docs.Count -gt 0) {
       Fail $f.Name "Word did not open it without a repair: $($info.open_error)"
       continue
     }
-    $info.read = Get-Styles $doc
-    $base = Join-Path $Out $f.BaseName
-    $doc.SaveAs2("$base.pdf", 17)  # wdFormatPDF
-    $copy = "$base.roundtrip.docx"
-    $doc.SaveAs2($copy, 16)  # wdFormatDocumentDefault
-    $doc.Close(0)
-    $doc = Open-Doc $copy
-    $info.roundtrip = Get-Styles $doc
-    $doc.Close(0)
-    if (($info.read | ConvertTo-Json -Depth 4) -ne ($info.roundtrip | ConvertTo-Json -Depth 4)) {
-      Fail $f.Name "Word reads it differently after a save"
+    # A failed export, save or re-open is recorded, and the file's other
+    # checks still run.
+    try {
+      $info.read = Get-Styles $doc
+      $base = Join-Path $Out $f.BaseName
+      $doc.SaveAs2("$base.pdf", 17)  # wdFormatPDF
+      $copy = "$base.roundtrip.docx"
+      $doc.SaveAs2($copy, 16)  # wdFormatDocumentDefault
+      $doc.Close(0)
+      $doc = $null
+      $doc = Open-Doc $copy
+      $info.roundtrip = Get-Styles $doc
+      if (($info.read | ConvertTo-Json -Depth 4) -ne ($info.roundtrip | ConvertTo-Json -Depth 4)) {
+        Fail $f.Name "Word reads it differently after a save"
+      }
+    } catch {
+      $info.save_error = "$($_.Exception.Message)"
+      Fail $f.Name "Word could not export, save or re-open it: $($info.save_error)"
+    } finally {
+      if ($doc -ne $null) { try { $doc.Close(0) } catch { } }
+      $doc = $null
     }
     if (-not $SkipRestyle) {
       try { $info.restyle = Test-Restyle $word $f.FullName } catch {
@@ -135,33 +145,41 @@ if ($decks.Count -gt 0) {
       Fail $f.Name "PowerPoint did not open it without a repair: $($info.open_error)"
       continue
     }
-    $info.read = Get-Deck $pres
-    $dir = Join-Path $Out $f.BaseName
-    New-Item -ItemType Directory -Force $dir | Out-Null
-    foreach ($slide in $pres.Slides) {
-      $slide.Export((Join-Path $dir "slide$($slide.SlideIndex).png"), "PNG", 1280, 720)
-    }
-    $hasEffects = @($info.read | Where-Object { $_.effects.Count -gt 0 }).Count -gt 0
-    if ($hasEffects -and -not $SkipVideo) {
-      # Plays every step: FileName, UseTimingsAndNarrations, DefaultSlideDuration,
-      # VertResolution, FramesPerSecond, Quality.
-      $pres.CreateVideo((Join-Path $dir "$($f.BaseName).mp4"), -1, 2, 720, 30, 85)
-      $deadline = (Get-Date).AddMinutes(10)
-      while ($pres.CreateVideoStatus -ne 3 -and $pres.CreateVideoStatus -ne 4) {
-        if ((Get-Date) -gt $deadline) { break }
-        Start-Sleep -Milliseconds 500
+    try {
+      $info.read = Get-Deck $pres
+      $dir = Join-Path $Out $f.BaseName
+      New-Item -ItemType Directory -Force $dir | Out-Null
+      foreach ($slide in $pres.Slides) {
+        $slide.Export((Join-Path $dir "slide$($slide.SlideIndex).png"), "PNG", 1280, 720)
       }
-      $info.video_status = $pres.CreateVideoStatus
-      if ($info.video_status -ne 3) { Fail $f.Name "PowerPoint could not play its animations into a video" }
-    }
-    $copy = Join-Path $Out "$($f.BaseName).roundtrip.pptx"
-    $pres.SaveCopyAs($copy)
-    $pres.Close()
-    $pres = $pp.Presentations.Open($copy, -1, 0, 0)
-    $info.roundtrip = Get-Deck $pres
-    $pres.Close()
-    if (($info.read | ConvertTo-Json -Depth 6) -ne ($info.roundtrip | ConvertTo-Json -Depth 6)) {
-      Fail $f.Name "PowerPoint reads it differently after a save"
+      $hasEffects = @($info.read | Where-Object { $_.effects.Count -gt 0 }).Count -gt 0
+      if ($hasEffects -and -not $SkipVideo) {
+        # Plays every step: FileName, UseTimingsAndNarrations, DefaultSlideDuration,
+        # VertResolution, FramesPerSecond, Quality.
+        $pres.CreateVideo((Join-Path $dir "$($f.BaseName).mp4"), -1, 2, 720, 30, 85)
+        $deadline = (Get-Date).AddMinutes(10)
+        while ($pres.CreateVideoStatus -ne 3 -and $pres.CreateVideoStatus -ne 4) {
+          if ((Get-Date) -gt $deadline) { break }
+          Start-Sleep -Milliseconds 500
+        }
+        $info.video_status = $pres.CreateVideoStatus
+        if ($info.video_status -ne 3) { Fail $f.Name "PowerPoint could not play its animations into a video" }
+      }
+      $copy = Join-Path $Out "$($f.BaseName).roundtrip.pptx"
+      $pres.SaveCopyAs($copy)
+      $pres.Close()
+      $pres = $null
+      $pres = $pp.Presentations.Open($copy, -1, 0, 0)
+      $info.roundtrip = Get-Deck $pres
+      if (($info.read | ConvertTo-Json -Depth 6) -ne ($info.roundtrip | ConvertTo-Json -Depth 6)) {
+        Fail $f.Name "PowerPoint reads it differently after a save"
+      }
+    } catch {
+      $info.save_error = "$($_.Exception.Message)"
+      Fail $f.Name "PowerPoint could not export, save or re-open it: $($info.save_error)"
+    } finally {
+      if ($pres -ne $null) { try { $pres.Close() } catch { } }
+      $pres = $null
     }
     $results.files[$f.Name] = $info
     if ($results.failures.Count -eq $before) { "ok   $($f.Name)" }
