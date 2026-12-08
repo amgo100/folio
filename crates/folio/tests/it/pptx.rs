@@ -279,6 +279,24 @@ fn tables_and_formulas() {
 }
 
 #[test]
+fn footnote_marks_are_raised() {
+    // #1073: a footnote's mark, which the base stylesheet raises with
+    // `baseline-shift`, is PowerPoint's superscript, as in PDF and Word.
+    let world = world(
+        MASTER,
+        "== Motion\n\nIt speeds up#footnote[Uniformly.] at once.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let at = slide.find("<a:t>1</a:t>").expect(slide);
+    let props = &slide[slide[..at].rfind("<a:rPr").unwrap()..at];
+    assert!(props.contains(r#"baseline="30000""#), "{props}");
+    // The text beside it is not raised.
+    assert_eq!(slide.matches("baseline=").count(), 1, "{slide}");
+}
+
+#[test]
 fn formulas_keep_the_spaces_beside_them() {
     let world = world(
         MASTER,

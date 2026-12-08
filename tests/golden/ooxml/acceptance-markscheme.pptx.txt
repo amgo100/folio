@@ -1197,7 +1197,7 @@
               <a:t>You may use a scientific calculator.</a:t>
             </a:r>
             <a:r>
-              <a:rPr lang="en-GB" sz="770"/>
+              <a:rPr baseline="30000" lang="en-GB" sz="770"/>
               <a:t>1</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB" sz="770"/>
@@ -1313,7 +1313,7 @@
                   <a:t> and then accelerates uniformly</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>2</a:t>
                 </a:r>
                 <a:r>
@@ -1351,7 +1351,7 @@
                   <a:t>(a) Calculate her speed at the end of the acceleration.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>3</a:t>
                 </a:r>
                 <a:r>
@@ -1522,7 +1522,7 @@
                   <a:t>A1</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770">
+                  <a:rPr baseline="30000" lang="en-GB" sz="770">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>4</a:t>
@@ -2024,7 +2024,7 @@
                   <a:t> and then accelerates uniformly</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>2</a:t>
                 </a:r>
                 <a:r>
@@ -2062,7 +2062,7 @@
                   <a:t>(a) Calculate her speed at the end of the acceleration.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>3</a:t>
                 </a:r>
                 <a:r>
@@ -2117,7 +2117,7 @@
                   <a:t>A1</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770">
+                  <a:rPr baseline="30000" lang="en-GB" sz="770">
                     <a:noFill/>
                   </a:rPr>
                   <a:t>4</a:t>
@@ -2468,7 +2468,7 @@
                   <a:t> and then accelerates uniformly</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>2</a:t>
                 </a:r>
                 <a:r>
@@ -2506,7 +2506,7 @@
                   <a:t>(a) Calculate her speed at the end of the acceleration.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>3</a:t>
                 </a:r>
                 <a:r>
@@ -2691,7 +2691,7 @@
                   <a:t>A1</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>4</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -3189,7 +3189,7 @@
                   <a:t> and then accelerates uniformly</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>2</a:t>
                 </a:r>
                 <a:r>
@@ -3227,7 +3227,7 @@
                   <a:t>(a) Calculate her speed at the end of the acceleration.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>3</a:t>
                 </a:r>
                 <a:r>
@@ -3276,7 +3276,7 @@
                   <a:t>A1</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>4</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -3623,7 +3623,7 @@
                   <a:t> and then accelerates uniformly</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>2</a:t>
                 </a:r>
                 <a:r>
@@ -3661,7 +3661,7 @@
                   <a:t>(a) Calculate her speed at the end of the acceleration.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>3</a:t>
                 </a:r>
                 <a:r>
@@ -3846,7 +3846,7 @@
                   <a:t>A1</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>4</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -4368,7 +4368,7 @@
                   <a:t> and then accelerates uniformly</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>2</a:t>
                 </a:r>
                 <a:r>
@@ -4406,7 +4406,7 @@
                   <a:t>(a) Calculate her speed at the end of the acceleration.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>3</a:t>
                 </a:r>
                 <a:r>
@@ -4455,7 +4455,7 @@
                   <a:t>A1</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>4</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -4794,7 +4794,7 @@
                   <a:t> and then accelerates uniformly</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>2</a:t>
                 </a:r>
                 <a:r>
@@ -4832,7 +4832,7 @@
                   <a:t>(a) Calculate her speed at the end of the acceleration.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>3</a:t>
                 </a:r>
                 <a:r>
@@ -5017,7 +5017,7 @@
                   <a:t>A1</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>4</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -5533,7 +5533,7 @@
                   <a:t> and then accelerates uniformly</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>2</a:t>
                 </a:r>
                 <a:r>
@@ -5571,7 +5571,7 @@
                   <a:t>(a) Calculate her speed at the end of the acceleration.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>3</a:t>
                 </a:r>
                 <a:r>
@@ -5620,7 +5620,7 @@
                   <a:t>A1</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>4</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -5953,7 +5953,7 @@
                   <a:t> and then accelerates uniformly</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>2</a:t>
                 </a:r>
                 <a:r>
@@ -5991,7 +5991,7 @@
                   <a:t>(a) Calculate her speed at the end of the acceleration.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>3</a:t>
                 </a:r>
                 <a:r>
@@ -6176,7 +6176,7 @@
                   <a:t>A1</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>4</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -6696,7 +6696,7 @@
                   <a:t> and then accelerates uniformly</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>2</a:t>
                 </a:r>
                 <a:r>
@@ -6734,7 +6734,7 @@
                   <a:t>(a) Calculate her speed at the end of the acceleration.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>3</a:t>
                 </a:r>
                 <a:r>
@@ -6783,7 +6783,7 @@
                   <a:t>A1</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>4</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -37128,7 +37128,7 @@
                   <a:t>.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>5</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -37559,7 +37559,7 @@
                   <a:t>.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>5</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -40562,7 +40562,7 @@
                   <a:t>.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>5</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -40981,7 +40981,7 @@
                   <a:t>.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>5</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -43934,7 +43934,7 @@
                   <a:t>.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>5</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -44343,7 +44343,7 @@
                   <a:t>.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>5</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -47282,7 +47282,7 @@
                   <a:t>.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>5</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -47677,7 +47677,7 @@
                   <a:t>.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>5</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -50610,7 +50610,7 @@
                   <a:t>.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>5</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>
@@ -50999,7 +50999,7 @@
                   <a:t>.</a:t>
                 </a:r>
                 <a:r>
-                  <a:rPr lang="en-GB" sz="770"/>
+                  <a:rPr baseline="30000" lang="en-GB" sz="770"/>
                   <a:t>5</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB" sz="770"/>

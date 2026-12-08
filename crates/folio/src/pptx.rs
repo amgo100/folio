@@ -1493,6 +1493,8 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
 /// How far a unit's power is raised, in thousandths of a percent of the
 /// text's size: PowerPoint's own superscript.
 const SUPERSCRIPT: i32 = 30_000;
+/// How far lowered text is lowered: PowerPoint's own subscript.
+const SUBSCRIPT: i32 = -25_000;
 
 /// The formatting a computed style gives text.
 fn run_style(props: &Properties, style: &ComputedStyle) -> TextStyle {
@@ -1529,6 +1531,13 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         Some(Value::Keyword(k)) => Some(matches!(k.as_str(), "italic" | "oblique")),
         _ => None,
     };
+    // Raised and lowered text, such as a footnote's mark, as PowerPoint's
+    // superscript and subscript, as Word's (#1073).
+    let baseline = match value("baseline-shift") {
+        Some(Value::Length(shift)) if shift.to_pt() > 0.0 => Some(SUPERSCRIPT),
+        Some(Value::Length(shift)) if shift.to_pt() < 0.0 => Some(SUBSCRIPT),
+        _ => None,
+    };
     TextStyle {
         font,
         size,
@@ -1537,7 +1546,7 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         italic,
         hidden: false,
         spacing: None,
-        baseline: None,
+        baseline,
     }
 }
 
