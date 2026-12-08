@@ -507,7 +507,7 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658246" simplePos="0">
+              <wp:anchor allowOverlap="0" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658246" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
                 <wp:positionH relativeFrom="outsideMargin">
                   <wp:align>center</wp:align>
@@ -645,7 +645,7 @@
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
-              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658248" simplePos="0">
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="76200" distR="76200" distT="0" layoutInCell="1" locked="0" relativeHeight="251658248" simplePos="0">
                 <wp:simplePos x="0" y="0"/>
                 <wp:positionH relativeFrom="page">
                   <wp:align>outside</wp:align>
@@ -1218,7 +1218,6 @@
   <w:autoHyphenation/>
   <w:evenAndOddHeaders/>
   <w:characterSpacingControl w:val="doNotCompress"/>
-  <w:updateFields w:val="true"/>
   <w:compat>
     <w:doNotExpandShiftReturn/>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>

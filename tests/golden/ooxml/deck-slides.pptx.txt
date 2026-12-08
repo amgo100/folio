@@ -681,7 +681,10 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:endParaRPr lang="en-GB"/>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -700,7 +703,10 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:endParaRPr lang="en-GB"/>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>‹#›</a:t>
+            </a:fld>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -829,7 +835,10 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:endParaRPr lang="en-GB"/>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Waves</a:t>
+            </a:r>
           </a:p>
         </p:txBody>
       </p:sp>
@@ -848,7 +857,10 @@
           <a:bodyPr/>
           <a:lstStyle/>
           <a:p>
-            <a:endParaRPr lang="en-GB"/>
+            <a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">
+              <a:rPr lang="en-GB"/>
+              <a:t>‹#›</a:t>
+            </a:fld>
           </a:p>
         </p:txBody>
       </p:sp>
