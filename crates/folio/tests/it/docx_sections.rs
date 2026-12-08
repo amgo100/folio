@@ -314,6 +314,36 @@ fn running_marks_are_style_references() {
 }
 
 #[test]
+fn a_running_marks_result_reads_the_formulas_of_its_heading() {
+    // The cached result holds the heading as it reads, its formula as its
+    // reading, so the header is right before Word updates the field
+    // (#1031).
+    let world = world(
+        "page header { content: first-mark(heading); }\n",
+        "= Motion with $v = u + a t$ today\n\nText.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    assert!(
+        header.contains(r#"> STYLEREF &quot;heading 1&quot; <"#),
+        "{header}"
+    );
+    let result = header
+        .split(r#"<w:fldChar w:fldCharType="separate"/>"#)
+        .nth(1)
+        .and_then(|r| r.split(r#"<w:fldChar w:fldCharType="end"/>"#).next())
+        .unwrap_or_else(|| panic!("a cached result: {header}"));
+    let text: String = result
+        .split("<w:t xml:space=\"preserve\">")
+        .skip(1)
+        .filter_map(|t| t.split("</w:t>").next())
+        .collect();
+    assert_eq!(text, "Motion with v = u + a t today");
+}
+
+#[test]
 fn a_running_mark_no_style_picks_out_is_left_out() {
     // A level-1 heading that sets no mark shares the style of those that
     // do, so Word could not tell them apart.

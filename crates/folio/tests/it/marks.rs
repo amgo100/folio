@@ -227,8 +227,9 @@ fn a_component_fills_a_footer() {
     );
 }
 
-/// A mark's text leaves out inline objects and keeps no-break spaces, and
-/// a mark function names a valid element.
+/// A mark's text gives an inline formula's reading (D-1031-1), leaves out
+/// other inline objects and keeps no-break spaces, and a mark function
+/// names a valid element.
 #[test]
 fn mark_text_and_names() {
     let marked = world(
@@ -238,7 +239,7 @@ fn mark_text_and_names() {
     );
     let header = furniture(&pages(&marked).pages[0]);
     assert!(!header.contains('\u{fffc}'), "{header:?}");
-    assert!(header.starts_with("Energy"), "{header:?}");
+    assert_eq!(header, "Energy E = m c^2 of 10 kg", "{header:?}");
     let wrong = world(
         "page header { content: first-mark(\"exam.\"); }\n",
         "Text.\n",
