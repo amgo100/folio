@@ -35,8 +35,10 @@
 //!
 //! Each field caches what Folio computed: the reference's text and the
 //! page numbers of Folio's layout of the build, used only for measurement
-//! (SPEC §2.3). The document asks Word to update them on opening
-//! (`w:updateFields`, [`folio_ooxml::docx::fields`]).
+//! (SPEC §2.3). Only `TOC` fields are flagged for Word to update on
+//! opening (`w:dirty`); Word refreshes page references itself when it
+//! paginates, and the numbers of `REF` and `SEQ` fields are Folio's
+//! (#1103, [`folio_ooxml::docx::fields`]).
 
 use std::collections::{HashMap, HashSet};
 

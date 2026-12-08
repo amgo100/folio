@@ -550,3 +550,27 @@ fn each_part_s_text_keeps_with_its_answer_space() {
         .unwrap();
     assert!(part.contains("<w:keepNext/>"), "{part}");
 }
+
+#[test]
+fn a_mark_scheme_part_keeps_with_its_answer() {
+    // #1102: Word sets a part's text on the page of its framed answer, as
+    // Folio's pages do; the answer does not keep with the next part.
+    let world = project("acceptance");
+    let styles = build(&world, "markscheme")
+        .part("word/styles.xml")
+        .to_owned();
+    let style = |id: &str| {
+        let at = styles
+            .find(&format!("w:styleId=\"{id}\""))
+            .unwrap_or_else(|| panic!("no style {id}"));
+        styles[at..at + styles[at..].find("</w:style>").unwrap()].to_owned()
+    };
+    assert!(style("Part").contains("<w:keepNext/>"), "{}", style("Part"));
+    assert!(style("Answer").contains("<w:keepNext w:val=\"0\"/>"));
+    // The paper keeps its parts with their answer lines by #1072's keep,
+    // not by the style.
+    let exam = build(&world, "exam").part("word/styles.xml").to_owned();
+    let at = exam.find("w:styleId=\"Part\"").unwrap();
+    let part = &exam[at..at + exam[at..].find("</w:style>").unwrap()];
+    assert!(!part.contains("<w:keepNext/>"), "{part}");
+}

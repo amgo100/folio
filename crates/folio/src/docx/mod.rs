@@ -248,6 +248,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     notes::finish(&mut cx, &mut docx);
     // Numbered displays in Word's form, once their fields are final.
     math::fold(&mut docx);
+    // Paragraphs' own indents in framed styles, inset by the frame.
+    templates::inset_direct_indents(&mut docx);
     docx.fonts = embed::office_fonts(db, build, &embed::furniture(&docx));
     Some(Made {
         docx,
