@@ -274,6 +274,7 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut Provenanc
                     }
                 }
                 Inline::PositionTab(tab) => tab.write(&mut w),
+                Inline::ClearBreak => super::body::write_clear_break(&mut w),
                 // A footnote's mark: its text, as furniture holds no notes.
                 Inline::Note(mark) => {
                     write_run(&mut w, &mark.text, &mark.format);

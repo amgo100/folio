@@ -130,11 +130,11 @@ fn contents_are_toc_fields() {
     let parts = compile(&world, "markscheme");
     let fields = instructions(&parts.document);
     assert!(
-        fields.contains(&r#"TOC \o "1-1" \u \h \z \p ", ""#.replace('"', "&quot;")),
+        fields.contains(&r#"TOC \o "1-1" \u \h \z"#.replace('"', "&quot;")),
         "{fields:?}"
     );
     assert!(
-        fields.contains(&r#"TOC \c "Figure" \h \z \p ", ""#.replace('"', "&quot;")),
+        fields.contains(&r#"TOC \c "Figure" \h \z"#.replace('"', "&quot;")),
         "{fields:?}"
     );
     // Each entry links to its target, its page a `PAGEREF` field.
@@ -152,10 +152,53 @@ fn contents_are_toc_fields() {
     );
     assert!(parts.styles.contains(r#"w:styleId="TOC1""#));
     assert!(parts.styles.contains(r#"w:styleId="TableofFigures""#));
-    // The cached entries are Folio's (D-65-1).
-    let shown = text(&parts.document);
-    assert!(shown.contains("1\u{a0}Forces, 1"), "{shown}");
-    assert!(shown.contains("Figure\u{a0}2: The answer, 1"), "{shown}");
+    // The cached entries are Folio's, their pages flush right after dot
+    // leaders as Word sets contents without `\p`, which keeps one
+    // character of its separator (D-1063-1).
+    let entries: Vec<String> = parts
+        .document
+        .split("<w:p>")
+        .filter(|p| {
+            p.contains(r#"<w:pStyle w:val="TOC1"/>"#)
+                || p.contains(r#"<w:pStyle w:val="TableofFigures"/>"#)
+        })
+        .map(|p| {
+            assert!(
+                p.contains(r#"<w:tab w:val="right" w:leader="dot" w:pos=""#),
+                "{p}"
+            );
+            tabbed(p)
+        })
+        .collect();
+    assert!(
+        entries.contains(&"1\u{a0}Forces\t1".to_owned()),
+        "{entries:?}"
+    );
+    assert!(
+        entries.contains(&"Figure\u{a0}2: The answer\t1".to_owned()),
+        "{entries:?}"
+    );
+}
+
+/// A paragraph's text, its tabs as `\t`.
+fn tabbed(paragraph: &str) -> String {
+    let mut out = String::new();
+    let mut rest = paragraph;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at..];
+        if let Some(after) = rest.strip_prefix("<w:tab/>") {
+            out.push('\t');
+            rest = after;
+        } else if rest.starts_with("<w:t>") || rest.starts_with("<w:t ") {
+            let open = rest.find('>').unwrap() + 1;
+            let end = rest.find("</w:t>").unwrap();
+            out.push_str(&rest[open..end]);
+            rest = &rest[end..];
+        } else {
+            rest = &rest[1..];
+        }
+    }
+    out
 }
 
 #[test]

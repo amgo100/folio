@@ -866,6 +866,22 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
                     }
                 };
                 match name.as_str() {
+                    // PowerPoint's slide-number placeholder holds one
+                    // number (#1067).
+                    "slide-number" | "page-number"
+                        if out.iter().any(|p| matches!(p, FooterPiece::SlideNumber)) =>
+                    {
+                        // The words that went with it go with it.
+                        while matches!(out.last(), Some(FooterPiece::Text(_))) {
+                            out.pop();
+                        }
+                        warn(
+                            expr.span(),
+                            "a PowerPoint footer shows the slide number once, in its slide-number \
+                             placeholder, so this second one, and the text between the two, are \
+                             left out of it",
+                        );
+                    }
                     "slide-number" | "page-number" => out.push(FooterPiece::SlideNumber),
                     "field" => {
                         let field = call.args().items().next().and_then(|arg| match arg {
@@ -888,7 +904,7 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
                             }
                         };
                         match value {
-                            Some(text) => out.push(FooterPiece::Text(text.to_string())),
+                            Some(text) => out.push(FooterPiece::Field(text.to_string())),
                             None => warn(
                                 expr.span(),
                                 "the document gives no such field (`#doc(title: ..)`, \
@@ -1493,6 +1509,8 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
 /// How far a unit's power is raised, in thousandths of a percent of the
 /// text's size: PowerPoint's own superscript.
 const SUPERSCRIPT: i32 = 30_000;
+/// How far lowered text is lowered: PowerPoint's own subscript.
+const SUBSCRIPT: i32 = -25_000;
 
 /// The formatting a computed style gives text.
 fn run_style(props: &Properties, style: &ComputedStyle) -> TextStyle {
@@ -1529,6 +1547,13 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         Some(Value::Keyword(k)) => Some(matches!(k.as_str(), "italic" | "oblique")),
         _ => None,
     };
+    // Raised and lowered text, such as a footnote's mark, as PowerPoint's
+    // superscript and subscript, as Word's (#1073).
+    let baseline = match value("baseline-shift") {
+        Some(Value::Length(shift)) if shift.to_pt() > 0.0 => Some(SUPERSCRIPT),
+        Some(Value::Length(shift)) if shift.to_pt() < 0.0 => Some(SUBSCRIPT),
+        _ => None,
+    };
     TextStyle {
         font,
         size,
@@ -1537,7 +1562,7 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         italic,
         hidden: false,
         spacing: None,
-        baseline: None,
+        baseline,
     }
 }
 
@@ -3052,6 +3077,15 @@ impl<'a> Cx<'a> {
         // Where the text the step's unreached pauses hide starts, as the
         // text stage recorded the pauses' places (SPEC §10.1).
         let paused_from = self.paused_from(paragraph);
+        // Raised and lowered text takes its paragraph's size, which
+        // PowerPoint's superscript and subscript set smaller themselves,
+        // as a unit's power is written (#1073).
+        let paragraph_size = run_style(self.props, &paragraph.style).size;
+        let raised_size = |style: &mut TextStyle| {
+            if style.baseline.is_some_and(|b| b != 0) && paragraph_size.is_some() {
+                style.size = paragraph_size;
+            }
+        };
         let mut runs: Vec<DeckRun> = Vec::new();
         let mut seen_math: Vec<usize> = Vec::new();
         // The runs before the last formula, which no run after it joins.
@@ -3093,6 +3127,8 @@ impl<'a> Cx<'a> {
                             let computed = self.step_style(object.location, &style.style);
                             let mut style = fonts.refer(&run_style(self.props, computed));
                             shown.apply(&mut style);
+                            // The box stays on the line's baseline.
+                            style.baseline = None;
                             let mut size = style.size.map_or(18.0, |s| f64::from(s) / 100.0);
                             let height = spacer.height.to_pt();
                             if height > size {
@@ -3134,6 +3170,7 @@ impl<'a> Cx<'a> {
                                 let computed = self.step_style(math.location, &style.style);
                                 let mut style = fonts.refer(&run_style(self.props, computed));
                                 shown.apply(&mut style);
+                                raised_size(&mut style);
                                 let set = merge(&style, base);
                                 let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
@@ -3149,8 +3186,11 @@ impl<'a> Cx<'a> {
                                 self.piece(math.span, math.location, &text);
                                 for (text, raised) in pieces {
                                     let mut style = style.clone();
+                                    // A power raised from the baseline of
+                                    // the text around it.
                                     if raised {
-                                        style.baseline = Some(SUPERSCRIPT);
+                                        style.baseline =
+                                            Some(style.baseline.unwrap_or(0) + SUPERSCRIPT);
                                     }
                                     push_run_after(
                                         &mut runs,
@@ -3304,6 +3344,7 @@ impl<'a> Cx<'a> {
                             .then(|| fonts.refer(&run_style(self.props, &style.style)));
                         let mut style = fonts.refer(&run_style(self.props, computed));
                         shown.apply(&mut style);
+                        raised_size(&mut style);
                         if let Some(plain) = plain {
                             let at = source.map_or(paragraph.span, |s| s.span);
                             self.stepped(&style, &plain, base, &piece, at, fonts);
@@ -3452,8 +3493,8 @@ impl<'a> Cx<'a> {
                 self.warn_once(
                     "table-cell-content",
                     cell.span,
-                    "PowerPoint tables hold text only, so a table, picture or formula in a \
-                     table cell is left out"
+                    "PowerPoint tables hold text only, so a table, picture or display \
+                     formula in a table cell is left out"
                         .into(),
                 );
             }
