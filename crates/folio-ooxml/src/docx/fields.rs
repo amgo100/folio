@@ -165,13 +165,15 @@ pub enum Contents {
 
 /// The instruction of a `TOC` field: its entries hyperlinks (`\h`),
 /// without page numbers' tab leaders in web view (`\z`), each entry's
-/// page number after `separator` (`\p ", "`, D-65-1).
-pub fn contents(what: &Contents, separator: &str) -> String {
+/// page number after the tab stop with dot leaders of its paragraph, as
+/// Word sets contents without a `\p` switch, which keeps one character
+/// only (D-1063-1).
+pub fn contents(what: &Contents) -> String {
     let collect = match what {
         Contents::Headings(level) => format!("\\o \"1-{}\" \\u", (*level).clamp(1, 9)),
         Contents::Sequence(identifier) => format!("\\c \"{identifier}\""),
     };
-    format!("TOC {collect} \\h \\z \\p \"{separator}\"")
+    format!("TOC {collect} \\h \\z")
 }
 
 /// Writes a complex field: a run that begins it, a run of its

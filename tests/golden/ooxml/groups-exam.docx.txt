@@ -34,12 +34,15 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="TOC1"/>
+        <w:tabs>
+          <w:tab w:leader="dot" w:pos="6690" w:val="right"/>
+        </w:tabs>
       </w:pPr>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
-        <w:instrText xml:space="preserve"> TOC \o &quot;1-1&quot; \u \h \z \p &quot;, &quot; </w:instrText>
+        <w:instrText xml:space="preserve"> TOC \o &quot;1-1&quot; \u \h \z </w:instrText>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="separate"/>
@@ -60,7 +63,7 @@
         <w:t xml:space="preserve">Horizontal launch</w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">, </w:t>
+        <w:tab/>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -84,6 +87,9 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="TOC1"/>
+        <w:tabs>
+          <w:tab w:leader="dot" w:pos="6690" w:val="right"/>
+        </w:tabs>
       </w:pPr>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -101,7 +107,7 @@
         <w:t xml:space="preserve">Launch at an angle</w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">, </w:t>
+        <w:tab/>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -128,6 +134,9 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="TableofFigures"/>
+        <w:tabs>
+          <w:tab w:leader="dot" w:pos="6690" w:val="right"/>
+        </w:tabs>
       </w:pPr>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -145,7 +154,7 @@
         <w:t xml:space="preserve">Sketch the path of the ball</w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">, </w:t>
+        <w:tab/>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -169,6 +178,9 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="TableofFigures"/>
+        <w:tabs>
+          <w:tab w:leader="dot" w:pos="6690" w:val="right"/>
+        </w:tabs>
       </w:pPr>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -186,7 +198,7 @@
         <w:t xml:space="preserve">Horizontal and vertical motion</w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">, </w:t>
+        <w:tab/>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -210,6 +222,9 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="TableofFigures"/>
+        <w:tabs>
+          <w:tab w:leader="dot" w:pos="6690" w:val="right"/>
+        </w:tabs>
       </w:pPr>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
@@ -227,7 +242,7 @@
         <w:t xml:space="preserve">The launch, with the velocity resolved</w:t>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">, </w:t>
+        <w:tab/>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="begin"/>
