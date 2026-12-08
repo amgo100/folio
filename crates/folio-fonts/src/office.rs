@@ -3,11 +3,10 @@
 //! font that Word, PowerPoint and LibreOffice can install for the document,
 //! or the whole face where its licence forbids subsetting.
 //!
-//! Only faces with TrueType outlines are subset. `subsetter` turns a CFF
-//! face into a CID-keyed one, which FreeType draws but which LibreOffice
-//! 24.2 draws as black polygons when it exports the document to PDF; a CFF
-//! face is embedded whole, name-keyed as it was, which every reader tried
-//! draws.
+//! Only faces with TrueType outlines are made ready: Word and PowerPoint
+//! ignore an embedded face with CFF outlines (#1069), so a CFF face is
+//! refused ([`EmbedError::Cff`]) and the document names it without
+//! embedding it (D-1069-1; converting such faces to TrueType is #1077).
 //!
 //! `subsetter` makes subsets for PDF, which maps characters to glyphs
 //! itself: it drops `cmap` and `OS/2`. An Office application installs an
@@ -81,6 +80,9 @@ pub enum EmbedError {
     /// Its licence forbids embedding it (OS/2 `fsType`), or allows only its
     /// bitmaps, which Office does not embed.
     Restricted,
+    /// Its outlines are CFF, not TrueType, and Word and PowerPoint embed
+    /// only TrueType outlines.
+    Cff,
     /// It could not be subset or read: the reason.
     Malformed(String),
 }
@@ -89,6 +91,9 @@ impl std::fmt::Display for EmbedError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Restricted => f.write_str("its licence forbids embedding it"),
+            Self::Cff => f.write_str(
+                "its outlines are CFF, and Word and PowerPoint embed only TrueType outlines",
+            ),
             Self::Malformed(reason) => write!(f, "it cannot be read for embedding: {reason}"),
         }
     }
@@ -103,26 +108,32 @@ pub struct OfficeFace {
     pub data: Vec<u8>,
     /// Whether it is a subset, rather than the whole face.
     pub subset: bool,
-    /// Whether its outlines are TrueType (`glyf`), rather than CFF.
-    pub truetype: bool,
 }
 
 /// Makes `font` ready to embed in an Office document as the face of
 /// `style` in `family`, with the glyphs of `chars`: a subset of a TrueType
-/// face whose licence allows subsetting, else the whole face. Fonts whose
-/// licence forbids embedding are refused, as are faces that only allow
-/// their bitmaps.
+/// face whose licence allows subsetting, else the whole face. Faces
+/// without TrueType outlines are refused, since Word and PowerPoint ignore
+/// them, as are fonts whose licence forbids embedding and faces that only
+/// allow their bitmaps.
 pub fn office_face(
     font: &Font,
     chars: &[char],
     family: &str,
     style: OfficeStyle,
 ) -> Result<OfficeFace, EmbedError> {
+    let face = font.font_ref();
+    let truetype = face.table_data(Tag::new(b"glyf")).is_some();
+    let cff = [*b"CFF ", *b"CFF2"]
+        .iter()
+        .any(|tag| face.table_data(Tag::new(tag)).is_some());
+    if cff && !truetype {
+        return Err(EmbedError::Cff);
+    }
     let embedding = font.info().embedding;
     if !embedding.allows_embedding() {
         return Err(EmbedError::Restricted);
     }
-    let face = font.font_ref();
     let malformed = |what: &str| EmbedError::Malformed(what.to_owned());
     let os2 = face
         .table_data(Tag::new(b"OS/2"))
@@ -130,7 +141,6 @@ pub fn office_face(
         .ok_or_else(|| malformed("it has no OS/2 table"))?;
     let name = name_table(&face, family, style);
 
-    let truetype = face.table_data(Tag::new(b"glyf")).is_some();
     let subset = |name: Vec<u8>| -> Result<Option<Vec<u8>>, EmbedError> {
         let mut mapped: Vec<(u32, u16)> = chars
             .iter()
@@ -184,11 +194,7 @@ pub fn office_face(
             .ok_or_else(|| malformed("the face is unreadable"))?;
         (assemble(flavor, tables), false)
     };
-    Ok(OfficeFace {
-        data,
-        subset,
-        truetype,
-    })
+    Ok(OfficeFace { data, subset })
 }
 
 /// Makes the `OS/2` weight and selection and the `head` style of a face
@@ -510,19 +516,13 @@ mod tests {
     /// and the same bytes every time.
     #[test]
     fn faces_read_back() {
-        for postscript in [
-            "STIXTwoText-Regular",
-            "SourceSerif4-Regular",
-            "NewCM10-Regular",
-        ] {
+        for postscript in ["STIXTwoText-Regular", "STIXTwoMath-Regular"] {
             let font = bundled_face(postscript);
             let chars: Vec<char> = "Hello, world! ≈ 9.81".chars().collect();
             let face =
                 office_face(&font, &chars, "Folio Test", OfficeStyle::Regular).expect("embeddable");
-            assert_eq!(face.subset, face.truetype, "{postscript}");
-            if face.subset {
-                assert!(face.data.len() < font.data().len() / 2, "{postscript}");
-            }
+            assert!(face.subset, "{postscript}");
+            assert!(face.data.len() < font.data().len() / 2, "{postscript}");
             let again = office_face(&font, &chars, "Folio Test", OfficeStyle::Regular);
             assert_eq!(again.as_ref().map(|f| &f.data), Ok(&face.data));
             let read = FontRef::new(&face.data).expect("a font");
@@ -547,6 +547,55 @@ mod tests {
             assert!(read.hhea().is_ok());
             assert_eq!(checksum(&face.data), 0xB1B0_AFBA, "{postscript}");
         }
+    }
+
+    /// #1069: faces with CFF outlines are refused, whatever their licence,
+    /// since Word and PowerPoint ignore them.
+    #[test]
+    fn cff_faces_are_refused() {
+        for postscript in [
+            "SourceSans3-Regular",
+            "SourceSerif4-Bold",
+            "NewCM10-Regular",
+            "NewCMMath-Regular",
+        ] {
+            let font = bundled_face(postscript);
+            assert_eq!(
+                office_face(&font, &['a'], "F", OfficeStyle::Regular),
+                Err(EmbedError::Cff),
+                "{postscript}"
+            );
+        }
+    }
+
+    /// A TrueType face whose licence forbids subsetting goes in whole,
+    /// under the family it is given.
+    #[test]
+    fn faces_that_forbid_subsetting_go_in_whole() {
+        let stix = bundled_face("STIXTwoText-Regular");
+        let mut data = stix.data().to_vec();
+        let os2 = stix
+            .font_ref()
+            .table_directory
+            .table_records()
+            .iter()
+            .find(|r| r.tag() == Tag::new(b"OS/2"))
+            .map(|r| r.offset() as usize)
+            .expect("an OS/2 table");
+        // fsType: installable, no subsetting.
+        data[os2 + 8..os2 + 10].copy_from_slice(&0x0100u16.to_be_bytes());
+        let font = Font::new(crate::FontData::from(data), 0).expect("a font");
+        let face = office_face(&font, &['a'], "Whole", OfficeStyle::Regular).expect("embeddable");
+        assert!(!face.subset);
+        let read = FontRef::new(&face.data).expect("a font");
+        assert!(read.charmap().map('Z').is_some_and(|g| g.to_u32() != 0));
+        let family = read
+            .localized_strings(StringId::FAMILY_NAME)
+            .english_or_first()
+            .map(|s| s.to_string());
+        assert_eq!(family.as_deref(), Some("Whole"));
+        assert_eq!(checksum(&face.data), 0xB1B0_AFBA);
+        assert!(read.table_data(Tag::new(b"DSIG")).is_none());
     }
 
     /// Characters beyond the Basic Multilingual Plane get a format 12

@@ -357,7 +357,7 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 | Key | Meaning | When left out |
 | --- | --- | --- |
 | `path` | Where each output is written, with the placeholders `{stem}` (the entry file's name without `.fol`), `{variant}`, `{version}` and `{ext}` | `"out/{stem}-{variant}-{version}.{ext}"` |
-| `embed-fonts` | `true` puts the fonts the text uses into every DOCX and PPTX output, so that the file looks the same on a computer that does not have them. A font whose licence forbids embedding is an error that names it. TrueType fonts are cut down to the letters the file uses; other fonts go in whole, which makes the file larger | `false`: the file only names its fonts, and `--report export` lists those the recipients need installed |
+| `embed-fonts` | `true` puts the fonts the text uses into every DOCX and PPTX output, so that the file looks the same on a computer that does not have them. A font whose licence forbids embedding is an error that names it. Only TrueType fonts are embedded, cut down to the letters the file uses where the licence allows; Word and PowerPoint ignore fonts with CFF outlines (most `.otf` files), so those are not embedded, whatever their licence, with a warning, and recipients need them installed | `false`: the file only names its fonts, and `--report export` lists those the recipients need installed |
 
 A placeholder with nothing to fill it is left out with one separator next to it, so the default gives `out/main.pdf` for a project without variants or versions. Two outputs with the same path are an error.
 
