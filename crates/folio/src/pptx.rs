@@ -3452,8 +3452,8 @@ impl<'a> Cx<'a> {
                 self.warn_once(
                     "table-cell-content",
                     cell.span,
-                    "PowerPoint tables hold text only, so a table, picture or formula in a \
-                     table cell is left out"
+                    "PowerPoint tables hold text only, so a table, picture or display \
+                     formula in a table cell is left out"
                         .into(),
                 );
             }
