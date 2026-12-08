@@ -657,6 +657,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal4"/>
+              <w:keepNext/>
             </w:pPr>
             <w:bookmarkStart w:id="1048582" w:name="fig_table"/>
             <w:r>
@@ -672,6 +673,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal4"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Unit</w:t>
@@ -690,6 +692,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal4"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">length</w:t>
@@ -703,6 +706,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal4"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">metre</w:t>
@@ -721,6 +725,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal4"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">mass</w:t>
@@ -734,6 +739,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal4"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">kilogram</w:t>

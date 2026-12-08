@@ -507,3 +507,83 @@ fn a_page_break_inside_a_float_stays_in_it() {
     let after = paragraph_starting(&xml, "After the figure.");
     assert!(!after.contains("<w:pageBreakBefore/>"), "{after}");
 }
+
+/// A figure's table that stays in the flow is kept with the caption after
+/// it: every paragraph of its cells keeps with the next, so Word sets the
+/// table and its caption on one page (#1065).
+#[test]
+fn a_table_in_the_flow_keeps_with_its_caption() {
+    let text = "Before the table.\n\n\
+                #figure(class: \"here\")[#grid(column-tracks: (1fr, 1fr), header-rows: 1)[\n\
+                | Quantity | Unit |\n|---|---|\n| length | metre |\n| mass | kilogram |\n]][Units]\n\n\
+                After the table.\n";
+    let (xml, _) = compile(&world("figure.here { placement: here; }\n", text));
+    assert!(!xml.contains("<wp:anchor"), "{xml}");
+    let start = xml.find("<w:tbl>").expect(&xml);
+    let end = xml.find("</w:tbl>").unwrap();
+    let table = &xml[start..end];
+    // Every cell's paragraph keeps with the next.
+    let cells = table.matches("<w:p>").count() + table.matches("<w:p ").count();
+    assert_eq!(cells, 6, "{table}");
+    assert_eq!(table.matches("<w:keepNext/>").count(), cells, "{table}");
+    // The caption is the paragraph right after the table.
+    let after = &xml[end..];
+    let caption = &after[..after.find("</w:p>").unwrap()];
+    assert!(runs(caption).contains("Units"), "{caption}");
+    // The text after the figure is not kept with it.
+    let rest = paragraph_starting(&xml, "After the table.");
+    assert!(!rest.contains("<w:keepNext/>"), "{rest}");
+}
+
+/// A table with nothing after it in its figure is kept with nothing.
+#[test]
+fn a_table_last_in_its_figure_is_not_kept_with_what_follows() {
+    let text = "#figure(class: \"here\")[#grid(column-tracks: (1fr, 1fr))[\n\
+                | length | metre |\n]]\n\nAfter the table.\n";
+    let (xml, _) = compile(&world(
+        "figure.here { placement: here; keep-together: true; }\n",
+        text,
+    ));
+    let table = &xml[xml.find("<w:tbl>").expect(&xml)..xml.find("</w:tbl>").unwrap()];
+    assert!(!table.contains("<w:keepNext/>"), "{table}");
+}
+
+/// Two tables before a caption are kept with it, through the empty
+/// paragraph between them.
+#[test]
+fn two_tables_keep_with_their_caption() {
+    let text = "#figure(class: \"here\")[#grid(column-tracks: (1fr, 1fr))[\n\
+                | length | metre |\n]\n\n#grid(column-tracks: (1fr, 1fr))[\n\
+                | mass | kilogram |\n]][Units]\n\nAfter.\n";
+    let (xml, _) = compile(&world("figure.here { placement: here; }\n", text));
+    let first = xml.find("</w:tbl>").expect(&xml);
+    let second = first + xml[first..].find("<w:tbl>").expect(&xml);
+    let between = &xml[first..second];
+    assert!(
+        between.contains("<w:p>") || between.contains("<w:p "),
+        "{between}"
+    );
+    assert!(!between.contains(r#"<w:keepNext w:val="0"/>"#), "{between}");
+    assert!(between.contains("<w:keepNext/>"), "{between}");
+}
+
+/// A table layout breaks across pages is kept with what follows by its
+/// last row alone, which Word does not move to a page of its own.
+#[test]
+fn a_long_table_keeps_with_what_follows_by_its_last_row() {
+    let rows: String = (0..60)
+        .map(|i| format!("| Row {i} | value {i} |\n"))
+        .collect();
+    let text = format!(
+        "= Kept\n\n#grid(column-tracks: (1fr, 1fr))[\n{rows}]\n\nAfter the table, in the \
+         section.\n"
+    );
+    let (xml, _) = compile(&world("section { keep-together: true; }\n", &text));
+    let table = &xml[xml.find("<w:tbl>").expect(&xml)..xml.find("</w:tbl>").unwrap()];
+    assert_eq!(table.matches("<w:keepNext/>").count(), 1, "{table}");
+    let last = &table[table
+        .rfind("<w:tr>")
+        .or_else(|| table.rfind("<w:tr "))
+        .unwrap()..];
+    assert!(last.contains("<w:keepNext/>"), "{last}");
+}
