@@ -733,3 +733,46 @@ fn pptx_embeds_the_fonts_its_steps_set() {
         reported(&world, Target::Pptx)
     );
 }
+
+/// #1075: a deck's subsets hold the letters of the master's footer, its
+/// literal words and fields, and the master's slide-number prompt `‹#›`,
+/// which no slide's text has.
+#[test]
+fn pptx_embeds_the_letters_of_the_footer() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n\n\
+                    [output]\nembed-fonts = true\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"STIX Two Text\"; }\n\
+             slide-master \"Plain\" {\n  \
+               body { font: \"STIX Two Text\"; }\n  \
+               footer { content: field(doc.title) \" \\u{b7} Vex \" slide-number(); }\n\
+             }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Quokka])\n\n#slide[\n  A ball.\n]\n",
+        )
+        .unwrap();
+    let (pptx, messages) = compile(&world, Target::Pptx);
+    assert!(messages.is_empty(), "{messages:?}");
+    let master = text(&pptx, "ppt/slideMasters/slideMaster1.xml");
+    assert!(master.contains("Quokka"), "{master}");
+    let faces = embedded_faces(&pptx, Target::Pptx);
+    let names: Vec<_> = faces.iter().map(|f| &f.info().postscript_name).collect();
+    let regular = faces
+        .iter()
+        .find(|f| f.info().family == "STIX Two Text" && f.info().variant.weight == 400)
+        .unwrap_or_else(|| panic!("{names:?}"));
+    for c in "QkVx·‹#›".chars() {
+        assert!(regular.has_char(c), "{c:?}");
+    }
+    // A letter neither the slides nor the footer have.
+    assert!(!regular.has_char('Z'));
+}

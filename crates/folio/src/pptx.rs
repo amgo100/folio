@@ -671,6 +671,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         .filter(|_| template.is_none())
         .map(|m| footer(db, build, m))
         .unwrap_or_default();
+    // The footer's text, in the theme's body font, and the master's
+    // slide-number prompt, which the deck's fonts take too (#1075).
+    let footer_text = notes_font.as_deref().and_then(|family| {
+        let text = footer_text(&footer)?;
+        Some(crate::docx::embed::Extra {
+            family: family.to_owned(),
+            bold: false,
+            italic: false,
+            text,
+            span: master_decl.map(|m| m.span),
+        })
+    });
     let mut made = Made {
         deck: Deck {
             theme,
@@ -688,7 +700,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             },
             footer,
             template: template.map(|(_, read)| read),
-            fonts: crate::docx::embed::deck_fonts(db, build, &slides, &cx.stepped),
+            fonts: crate::docx::embed::deck_fonts(
+                db,
+                build,
+                &slides,
+                cx.stepped.iter().chain(&footer_text),
+            ),
         },
         provenance: cx.provenance,
         groups,
@@ -801,6 +818,23 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
 /// (`slide-number()`, or `page-number()`, which a slide's page number is).
 /// `content: none`, or no footer, gives none; anything else is left out
 /// with a warning.
+/// The text a footer's pieces write, with the slide-number prompt `‹#›`
+/// the master shows where they number the slide; `None` for no footer.
+fn footer_text(pieces: &[FooterPiece]) -> Option<String> {
+    if pieces.is_empty() {
+        return None;
+    }
+    let mut text = String::new();
+    for piece in pieces {
+        match piece {
+            FooterPiece::Text(t) | FooterPiece::Field(t) => text.push_str(t),
+            FooterPiece::SlideNumber => text.push_str("\u{2039}#\u{203a}"),
+            _ => {}
+        }
+    }
+    Some(text)
+}
+
 fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiece> {
     use folio_syntax::ast::{self, AstNode};
     let Some(rule) = master

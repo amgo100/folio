@@ -6,9 +6,10 @@ lang = "en-GB"
 styles = ["styles/handout.fsty"]
 
 # SPEC §2.5, D-113-1: Word and PowerPoint files that embed subsets of the
-# faces their text is set in, here a CFF family (Source Sans 3) for the
-# text and a TrueType one (STIX Two Text) for the headings, in their
-# regular, bold, italic and bold italic faces.
+# faces their text is set in, here a TrueType family (STIX Two Text) for
+# the headings, and a CFF one (Source Sans 3) for the text in its regular,
+# bold, italic and bold italic faces, which the files name without
+# embedding them, with a warning each (D-1069-1).
 [variants.handout]
 targets = ["pdf", "docx"]
 
