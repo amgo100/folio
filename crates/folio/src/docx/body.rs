@@ -1333,11 +1333,18 @@ fn frame_of(
     bool,
 ) {
     let boxed = block_box(props, block);
-    let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
-        Some(folio_ooxml::docx::FrameSide {
-            border: stroke_border(stroke.as_ref()?),
+    let fill = boxed.background.as_ref().map(|paint| {
+        let folio_component::Paint::Solid(color) = paint;
+        Rgb(color.r, color.g, color.b)
+    });
+    // A filled side without a border keeps its padding as a hairline of
+    // the fill, as a template's frame does (#1085).
+    let side = |stroke: &Option<folio_component::Stroke>, padding: Abs| match stroke {
+        Some(stroke) => Some(folio_ooxml::docx::FrameSide {
+            border: stroke_border(stroke),
             space: padding.to_pt().round().clamp(0.0, 31.0) as u32,
-        })
+        }),
+        None => super::templates::padding_side(fill, padding),
     };
     let borders = folio_ooxml::docx::ParagraphBorders {
         top: side(&boxed.border.top, boxed.padding.top),
@@ -1345,10 +1352,6 @@ fn frame_of(
         bottom: side(&boxed.border.bottom, boxed.padding.bottom),
         right: side(&boxed.border.right, boxed.padding.right),
     };
-    let fill = boxed.background.as_ref().map(|paint| {
-        let folio_component::Paint::Solid(color) = paint;
-        Rgb(color.r, color.g, color.b)
-    });
     // Word sets a side's border `space` points from the text, and the
     // border's width beyond it.
     let height = |side: &Option<folio_ooxml::docx::FrameSide>| {

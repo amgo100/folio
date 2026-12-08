@@ -139,6 +139,29 @@ fn answer_space_is_a_framed_space_as_tall_as_layout_makes_it() {
 }
 
 #[test]
+fn a_filled_answer_space_without_borders_keeps_its_padding() {
+    // Word shades a paragraph only as far as its borders: the padding of
+    // a filled box without a border is a hairline of its fill, its space
+    // the padding less the hairline's quarter point (#1085).
+    let world = world(
+        "figure.box { display: answer-space; answer-height: 25mm; \
+         background: #eeeeee; padding: 6pt; }",
+        "Sketch the graph.\n\n#figure(class: \"box\")[A straight line.]\n",
+    );
+    let (document, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let spaces = exact_empty(&paragraphs(&document));
+    assert_eq!(spaces.len(), 1, "{document}");
+    let space = spaces[0];
+    for side in ["top", "left", "bottom", "right"] {
+        let tag =
+            format!("<w:{side} w:val=\"single\" w:sz=\"2\" w:space=\"6\" w:color=\"EEEEEE\"/>");
+        assert!(space.contains(&tag), "{side}: {space}");
+    }
+    assert!(space.contains(r#"w:fill="EEEEEE""#), "{space}");
+}
+
+#[test]
 fn hidden_content_is_empty_space_and_placeholders_their_text() {
     let world = world(
         "figure.hint { display: hidden; }\n\
