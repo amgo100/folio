@@ -152,22 +152,22 @@ Word 16.0 build 20527 on Windows 11, December 2026, through `probe-word.ps1`; Li
 python tests/office/analyse.py <dir>/extended-block.pdf "LibreOffice 24.2.7"
 ```
 
-Word's figures are the same report, made on the Windows machine by the agent that ran the probe, with the words' boxes taken from the XPS export because that machine's `pdftotext` gave none; `analyse.py` itself reads only the PDF, so run it on Word's `extended-block.pdf` where Poppler gives word boxes. The fixture places each note from its anchor paragraph's top (`relativeFrom="paragraph"`) and the page's left edge; the DOCX writer places notes from their anchor line and the margin (§11.2). For a note beside its paragraph's first line both put the box in the same place, and the wrap depends on where the box is, not on what it is placed from. In points from the page's top left. The body runs from 56.7 to 368.5 and the margin column from 382.7 to 538.6, so an extended block reaches 538.6. N2's box runs from the top of its anchor paragraph (205.7 in Word, 203.9 in LibreOffice) for 112pt, into the block, which starts about 50pt below it.
+Word's figures are `analyse.py` run on the PDF Word exported (with Poppler on Linux); they agree to within 0.6pt with the same report made from the XPS export on the Windows machine, whose `pdftotext` gave no word boxes. The fixture places each note from its anchor paragraph's top (`relativeFrom="paragraph"`) and the page's left edge; the DOCX writer places notes from their anchor line and the margin (§11.2). For a note beside its paragraph's first line both put the box in the same place, and the wrap depends on where the box is, not on what it is placed from. In points from the page's top left. The body runs from 56.7 to 368.5 and the margin column from 382.7 to 538.6, so an extended block reaches 538.6. N2's box runs from the top of its anchor paragraph (206.3 in Word, 203.9 in LibreOffice) for 112pt, into the block, which starts about 50pt below it.
 
 | Case | Block reaches (Word / LibreOffice) | Lines under N2 (Word / LibreOffice) |
 | --- | --- | --- |
-| A, section, one column, in front of text | 537.7 / 368.2 | 4 / 0 |
+| A, section, one column, in front of text | 537.6 / 368.2 | 4 / 0 |
 | AS, section, one column, wrapped square | 533.3 / 368.2 | 0 / 0 |
 | AI, negative indent, in front of text | 535.4 / 535.0 | 4 / 4 |
-| AIS, negative indent, wrapped square | 538.4 / 537.6 | 4 / 4 |
-| B, section, two columns, in front of text | 533.7 / 367.2 | 5 / 0 |
-| BS, section, two columns, wrapped square | 531.4 / 367.7 | 0 / 0 |
+| AIS, negative indent, wrapped square | 538.3 / 537.6 | 4 / 4 |
+| B, section, two columns, in front of text | 533.6 / 367.2 | 5 / 0 |
+| BS, section, two columns, wrapped square | 531.3 / 367.7 | 0 / 0 |
 
 Five lines of the block lie beside N2 in every case.
 
 - **Word sets the block as a continuous section across the margin column**, in one column and in two. It reads every section's margins and columns as written (`word.json`: 56.7 and 56.7pt for the block's sections, 56.7 and 226.8pt for the body's).
 - **In front of the text, a note lies over the block's lines** in Word: four lines in one column, five in two.
-- **Wrapped square, it keeps them clear.** In AS and BS the lines beside N2 end at 368.4 and 367.3, a column gap (14.2pt) short of the box at 382.7. Below it they run across the margin column again. The block grows by the lines it loses, from 398.8 to 412.7 in one column and from 377.7 to 412.7 in two. Square wrapping moves none of the body's lines, which never reach the margin. So a note's square wrap is the block's wrap exclusion, and §11.2 specifies it.
+- **Wrapped square, it keeps them clear.** In AS and BS the lines beside N2 end at 368.4 and 367.3, a column gap (14.2pt) short of the box at 382.7. Below it they run across the margin column again. The block grows by the lines it loses, its last line from 399.3 to 413.2 in one column and from 378.3 to 413.2 in two. Square wrapping moves none of the body's lines, which never reach the margin. So a note's square wrap is the block's wrap exclusion, and §11.2 specifies it.
 - **Neither application wraps paragraphs extended by a negative right indent** around a box in the margin. The indent reaches the margin column in both, but in AIS four lines run under N2 as in AI. LibreOffice appears to wrap text around a drawing only where the drawing is inside the body, and Word behaves the same for indented paragraphs. So an extended block is a section, not an indent.
 - **LibreOffice ignores the margins of a continuous section.** The block is set at the body's width, in one column or two (balanced). It never reaches the margin column, and the notes stay clear of it only because it is not extended. A continuous section narrower than the body is ignored too (checked by hand, not in the fixture): LibreOffice keeps the margins of the page the section starts on.
 - N1 and N3 are clear of the block in every case, in both applications, as their anchors place them.
