@@ -427,6 +427,46 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
     }
 }
 
+/// Indents every paragraph whose own start indent (a list's, a nested
+/// item's) stands in for its framed style's by that style's frame too:
+/// Word takes a paragraph's `w:left` for its style's, so the style's
+/// inset by its frame ([`folio_ooxml::docx::ParagraphBorders::inset`])
+/// would be lost and the frame stand out of Folio's box (#1100).
+pub(super) fn inset_direct_indents(docx: &mut folio_ooxml::docx::Docx) {
+    let styles: HashMap<&str, &folio_ooxml::docx::ParagraphStyle> =
+        docx.styles.iter().map(|s| (s.id.as_str(), s)).collect();
+    // The frame a style has, its own or the nearest base's.
+    fn frame(
+        styles: &HashMap<&str, &folio_ooxml::docx::ParagraphStyle>,
+        id: &str,
+    ) -> Option<ParagraphBorders> {
+        let mut id = id;
+        for _ in 0..styles.len() {
+            let style = styles.get(id)?;
+            if let Some(borders) = style.paragraph.borders {
+                return Some(borders);
+            }
+            id = style.based_on.as_deref()?;
+        }
+        None
+    }
+    let mut each = |paragraph: &mut folio_ooxml::docx::Paragraph, _| {
+        if paragraph.format.borders.is_some() {
+            return;
+        }
+        let Some(indent) = &mut paragraph.format.indent_start else {
+            return;
+        };
+        if let Some(borders) = frame(&styles, &paragraph.style) {
+            *indent += borders.inset().0;
+        }
+    };
+    folio_ooxml::docx::paragraphs_mut(&mut docx.body, &mut each);
+    for note in &mut docx.footnotes {
+        folio_ooxml::docx::paragraphs_mut(&mut note.blocks, &mut each);
+    }
+}
+
 /// The thinnest border Word draws, in eighths of a point.
 const HAIRLINE: u32 = 2;
 

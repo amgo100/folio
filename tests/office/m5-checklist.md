@@ -76,8 +76,8 @@ When Word asks "This document contains fields that may refer to other files. Upd
 
 ### `acceptance-exam.docx` (the acceptance paper)
 
-- [ ] **Fields, before the update.** Open it and answer **No** to the field question: references read "Figure N", "Equation N", "Question N" and "page N" with numbers, never "Error!".
-- [ ] **Fields, after the update.** Close, open again, answer **Yes**: the same references still read correctly, and page numbers follow Word's pages.
+- [ ] **Fields on open (#1103).** Open it: Word does not ask to update fields, as the paper has no contents. References read "Figure N", "Equation N", "Question N" and "page N" with numbers, never "Error!", and "Data and formulae … on page 7" reads page 7.
+- [ ] **Fields, after the update.** Ctrl+A, F9: the same references still read correctly, and page numbers follow Word's pages (page 7 stays page 7).
 - [ ] **Links.** Ctrl+click a reference to a question and one to an equation: Word jumps to it. — *2026-12-08: not done.*
 - [ ] **Question layout.** Each question number stands in its cell beside the question's text; parts are list paragraphs below it.
 - [ ] **Part labels.** (a), (b) and (i), (ii) hang to the left, and the lines of a part's text start at one edge.
@@ -170,8 +170,8 @@ When Word asks "This document contains fields that may refer to other files. Upd
 
 ### `groups-exam.docx` and `groups-markscheme.docx` (contents and references)
 
-- [ ] On open, Word offers to update fields. Answer **No** first: the contents and the list of figures show Folio's entries, each as `Title, 4` (title, comma, page), and references read "Figure N", "Question N", "page N". — *2026-12-08: the entries read `Title,1`, #1063.*
-- [ ] Close, open again, answer **Yes**: the entries are still Folio's titles; page numbers follow Word's pages; a figure entry may keep its caption's full stop (D-65-2).
+- [ ] On open, Word offers to update fields (the contents' `TOC` fields are flagged as stale, #1103). Answer **No** first: the contents and the list of figures show Folio's entries, each as `Title, 4` (title, comma, page), and references read "Figure N", "Question N", "page N". — *2026-12-08: the entries read `Title,1`, #1063.*
+- [ ] Close, open again, answer **Yes**: the entries are still Folio's titles; page numbers follow Word's pages, not all page 1 (#1103: the contents are updated on opening through `w:dirty`); the references in the text, "page N" included, keep their numbers; a figure entry may keep its caption's full stop (D-65-2).
 - [ ] A reference to a numbered item (`REF \n`) gives its number without a full stop (`1`, not `1.`).
 - [ ] A page break before the contents is still there after the update.
 - [ ] Ctrl+click an entry and a reference: Word jumps to the target. — *2026-12-08: not done.*

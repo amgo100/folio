@@ -257,11 +257,6 @@ impl Docx {
                 self.mirrored,
                 self.hyphenate,
                 self.even_and_odd,
-                fields::need_update(&self.body)
-                    || self
-                        .footnotes
-                        .iter()
-                        .any(|f| fields::need_update(&f.blocks)),
                 &self.fonts,
                 (!self.footnotes.is_empty()).then_some(&self.footnote_numbering),
                 match template {
@@ -459,8 +454,7 @@ impl Docx {
 }
 
 /// `settings.xml`: mirrored margins, even headers and how footnotes are
-/// numbered where the document has them, `w:updateFields` where it has
-/// fields of references or contents ([`fields::need_update`]), Word's
+/// numbered where the document has them, Word's
 /// automatic hyphenation where the text hyphenates, the
 /// document's default table style, which Word's Insert Table gives a new
 /// table (`w:defaultTableStyle`), and Word 2013 and later compatibility,
@@ -471,7 +465,6 @@ fn settings(
     mirrored: bool,
     hyphenate: bool,
     even_and_odd: bool,
-    update_fields: bool,
     fonts: &[crate::fonts::OfficeFont],
     footnotes: Option<&NoteNumbering>,
     default_table: Option<&str>,
@@ -495,11 +488,9 @@ fn settings(
         w.empty("w:evenAndOddHeaders", &[]);
     }
     w.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
-    // Word offers to update the fields of references and contents
-    // (SPEC §11.2, #108); the schema puts it before `w:footnotePr`.
-    if update_fields {
-        w.empty("w:updateFields", &[("w:val", "true")]);
-    }
+    // No `w:updateFields`: Word updates every field on opening before it
+    // has paginated, so that page references read page 1 (#1103). Only
+    // the `TOC` fields are flagged for an update (`w:dirty`).
     if let Some(numbering) = footnotes {
         numbering.write_settings(&mut w);
     }

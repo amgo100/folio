@@ -116,9 +116,11 @@ fn references_are_fields_to_bookmarks() {
         "{}",
         text(&parts.document)
     );
-    // Word offers to update them.
+    // #1103: Word is not asked to update every field on opening, which
+    // it does before it has paginated, so that a page reference reads
+    // page 1; it refreshes page references when it paginates.
     assert!(
-        parts.settings.contains(r#"<w:updateFields w:val="true"/>"#),
+        !parts.settings.contains("updateFields"),
         "{}",
         parts.settings
     );
@@ -152,6 +154,18 @@ fn contents_are_toc_fields() {
     );
     assert!(parts.styles.contains(r#"w:styleId="TOC1""#));
     assert!(parts.styles.contains(r#"w:styleId="TableofFigures""#));
+    // #1103: Word is asked to update the contents on opening, and only
+    // them: each `TOC` field is flagged as stale, and no other field.
+    assert_eq!(parts.document.matches(r#"w:dirty="true""#).count(), 2);
+    for field in parts
+        .document
+        .split(r#"<w:fldChar w:fldCharType="begin" w:dirty="true"/>"#)
+        .skip(1)
+    {
+        let instruction = &field[field.find("<w:instrText").unwrap()..];
+        assert!(instruction.contains("> TOC "), "{instruction}");
+    }
+    assert!(!parts.settings.contains("updateFields"));
     // The cached entries are Folio's, their pages flush right after dot
     // leaders as Word sets contents without `\p`, which keeps one
     // character of its separator (D-1063-1).

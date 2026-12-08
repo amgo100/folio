@@ -159,6 +159,12 @@ fn a_filled_answer_space_without_borders_keeps_its_padding() {
         assert!(space.contains(&tag), "{side}: {space}");
     }
     assert!(space.contains(r#"w:fill="EEEEEE""#), "{space}");
+    // Inside the column, as Folio's box is: indented by the hairlines'
+    // space and width on both sides (#1100).
+    assert!(
+        space.contains(r#"<w:ind w:left="125" w:right="125"/>"#),
+        "{space}"
+    );
 }
 
 #[test]
