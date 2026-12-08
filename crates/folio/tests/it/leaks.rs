@@ -169,6 +169,26 @@ fn a_deck_that_hides_its_answers_does_not_leak() {
     }
 }
 
+#[test]
+fn a_formula_shown_in_a_table_cell_is_no_leak() {
+    // #1068: a table cell's formulas are Office Math in the PowerPoint
+    // file; the check counts their text as shown, so a formula the slide
+    // shows in a table is no leak where a hidden answer repeats it.
+    // Its Office Math text (`ȧḃ…`) is not its reading (`dot(a) dot(b)…`).
+    const FORMULA: &str = "dot(a) dot(b) dot(c) dot(d) dot(e) dot(f) dot(g) dot(h) dot(i) \
+                           dot(j) dot(k) dot(l) dot(m) dot(n) dot(o) dot(p) dot(q) dot(r) \
+                           dot(s) dot(t) dot(u) dot(v) dot(w) dot(x) dot(y) dot(z) dot(a) \
+                           dot(b) dot(c) dot(d) dot(e)";
+    let world = world(&format!(
+        "#doc(title: [Forces])\n\n#slide[\n= Question one\n\n\
+         #grid(column-tracks: (auto, 1fr))[\n  | Law | ${FORMULA}$ |\n]\n\n\
+         #figure(class: \"answer\")[${FORMULA}$]\n]\n"
+    ));
+    let name = Name::new("exam").unwrap();
+    let found = folio::check_leaks(&world, Target::Pptx, Some(&name), None).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+}
+
 /// A world of a paper whose subject repeats the hidden answer, in strict
 /// mode, in a build mode.
 fn strict(mode: folio::BuildMode) -> World {

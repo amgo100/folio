@@ -254,7 +254,7 @@ fn check_deck(
             }
         }
         // The text boxes, a display formula's and its fallback's, and the
-        // formulas of the title, the body and groups' panels.
+        // formulas of the title, the body, groups' panels and tables' cells.
         let mut bodies: Vec<(&folio_ooxml::deck::TextBody, bool)> = Vec::new();
         for shape in &slide.shapes {
             match shape {
@@ -267,6 +267,16 @@ fn check_deck(
                 }
                 folio_ooxml::deck::Shape::Group { panels, .. } => {
                     bodies.extend(panels.iter().map(|p| (&p.body, false)));
+                }
+                // A table's cells, whose formulas are Office Math as a text
+                // box's are (#1068); their runs are pieces already.
+                folio_ooxml::deck::Shape::Table { table, .. } => {
+                    bodies.extend(table.rows.iter().flat_map(|(_, cells)| cells).filter_map(
+                        |cell| match cell {
+                            folio_ooxml::deck::TableCell::Cell { body, .. } => Some((body, false)),
+                            _ => None,
+                        },
+                    ));
                 }
                 _ => {}
             }
