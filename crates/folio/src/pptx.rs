@@ -1476,12 +1476,7 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
         font: (style.font != base.font)
             .then(|| style.font.clone())
             .flatten(),
-        // Raised and lowered text takes its paragraph's size, which
-        // PowerPoint's superscript and subscript set smaller themselves,
-        // as a unit's power is written (#1073).
-        size: (style.size != base.size && style.baseline.is_none_or(|b| b == 0))
-            .then_some(style.size)
-            .flatten(),
+        size: (style.size != base.size).then_some(style.size).flatten(),
         color: (style.color != base.color).then_some(style.color).flatten(),
         bold: (style.bold.unwrap_or(false) != base.bold.unwrap_or(false))
             .then_some(style.bold)
@@ -3066,6 +3061,15 @@ impl<'a> Cx<'a> {
         // Where the text the step's unreached pauses hide starts, as the
         // text stage recorded the pauses' places (SPEC §10.1).
         let paused_from = self.paused_from(paragraph);
+        // Raised and lowered text takes its paragraph's size, which
+        // PowerPoint's superscript and subscript set smaller themselves,
+        // as a unit's power is written (#1073).
+        let paragraph_size = run_style(self.props, &paragraph.style).size;
+        let raised_size = |style: &mut TextStyle| {
+            if style.baseline.is_some_and(|b| b != 0) && paragraph_size.is_some() {
+                style.size = paragraph_size;
+            }
+        };
         let mut runs: Vec<DeckRun> = Vec::new();
         let mut seen_math: Vec<usize> = Vec::new();
         // The runs before the last formula, which no run after it joins.
@@ -3150,6 +3154,7 @@ impl<'a> Cx<'a> {
                                 let computed = self.step_style(math.location, &style.style);
                                 let mut style = fonts.refer(&run_style(self.props, computed));
                                 shown.apply(&mut style);
+                                raised_size(&mut style);
                                 let set = merge(&style, base);
                                 let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
@@ -3323,6 +3328,7 @@ impl<'a> Cx<'a> {
                             .then(|| fonts.refer(&run_style(self.props, &style.style)));
                         let mut style = fonts.refer(&run_style(self.props, computed));
                         shown.apply(&mut style);
+                        raised_size(&mut style);
                         if let Some(plain) = plain {
                             let at = source.map_or(paragraph.span, |s| s.span);
                             self.stepped(&style, &plain, base, &piece, at, fonts);

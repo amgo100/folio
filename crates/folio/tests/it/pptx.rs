@@ -292,10 +292,28 @@ fn footnote_marks_are_raised() {
     let at = slide.find("<a:t>1</a:t>").expect(slide);
     let props = &slide[slide[..at].rfind("<a:rPr").unwrap()..at];
     assert!(props.contains(r#"baseline="30000""#), "{props}");
-    // At the paragraph's size: PowerPoint sets a superscript smaller.
+    // At the paragraph's size, which the master gives here: PowerPoint
+    // sets a superscript smaller.
     assert!(!props.contains(" sz="), "{props}");
     // The text beside it is not raised.
     assert_eq!(slide.matches("baseline=").count(), 1, "{slide}");
+}
+
+#[test]
+fn a_raised_mark_takes_its_paragraphs_size() {
+    // #1073: a paragraph larger than the master's body gives its mark its
+    // own size, not the master's.
+    let world = world(
+        &format!("{MASTER}\nparagraph {{ font-size: 28pt; }}\n"),
+        "== Motion\n\nIt speeds up#footnote[Uniformly.].\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let at = slide.find("<a:t>1</a:t>").expect(slide);
+    let props = &slide[slide[..at].rfind("<a:rPr").unwrap()..at];
+    assert!(props.contains(r#"baseline="30000""#), "{props}");
+    assert!(props.contains(r#"sz="2800""#), "{props}");
 }
 
 #[test]
