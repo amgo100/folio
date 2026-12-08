@@ -149,7 +149,7 @@ fn every_level_and_the_footer_take_the_masters_styles() {
     let world = world(
         &MASTER.replace(
             "body  { font-size: 20pt; }",
-            "body  { font-size: 20pt; }\n  footer { content: \"Waves \" slide-number(); }",
+            "body  { font-size: 20pt; }\n  footer { content: \"Waves \u{b7} \" slide-number(); }",
         ),
         "== Velocity\n\n- A magnitude.\n  - In metres per second.\n\n\
          == Steps\n\n+ Measure.\n",

@@ -446,11 +446,9 @@ fn a_footer_on_every_slide() {
     let text = master_shapes.iter().find(|s| s.contains(ftr)).unwrap();
     assert!(text.contains("<a:t>Waves</a:t>"), "{text}");
     assert!(!text.contains("slidenum"), "{text}");
-    for layout in ["ppt/slideLayouts/slideLayout1.xml"] {
-        let layout = part(&entries, layout);
-        assert!(layout.contains(ftr), "{layout}");
-        assert!(layout.contains(sld_num), "{layout}");
-    }
+    let layout = part(&entries, "ppt/slideLayouts/slideLayout1.xml");
+    assert!(layout.contains(ftr), "{layout}");
+    assert!(layout.contains(sld_num), "{layout}");
     let second = part(&entries, "ppt/slides/slide2.xml");
     let slide_shapes = shapes(&second);
     let text = slide_shapes
@@ -476,24 +474,45 @@ fn a_footer_on_every_slide() {
 
 #[test]
 fn the_footers_text_and_number_apart() {
-    // #1067: the text around a slide number, less the separators beside
-    // it, is the footer's; a footer of a number alone has no footer text
-    // on the slides, and one of text alone no number.
-    for (footer, text, numbered) in [
-        (vec![FooterPiece::SlideNumber], None, true),
+    // #1067: the number with the words beside it, up to the nearest
+    // separator, is the slide-number placeholder's, and the rest, less
+    // the separators, the footer's; a footer of a number alone has no
+    // footer text on the slides, and one of text alone no number.
+    let field = r#"<a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum"><a:rPr lang="en-GB"/><a:t>1</a:t></a:fld>"#;
+    let run = |text: &str| format!(r#"<a:r><a:rPr lang="en-GB"/><a:t>{text}</a:t></a:r>"#);
+    let text = FooterPiece::Text;
+    let number = FooterPiece::SlideNumber;
+    for (footer, ftr_text, number_text) in [
+        (vec![number.clone()], None, Some(field.to_owned())),
+        (vec![text("Waves".into())], Some("Waves"), None),
         (
-            vec![FooterPiece::Text("Waves".into())],
-            Some("Waves"),
-            false,
+            vec![
+                text("Waves | ".into()),
+                number.clone(),
+                text(" \u{2013} Year 12?".into()),
+            ],
+            Some("Waves Year 12?"),
+            Some(field.to_owned()),
+        ),
+        // Words that read with the number stay with it.
+        (
+            vec![text("Slide ".into()), number.clone(), text(" of 20".into())],
+            None,
+            Some(format!("{}{field}{}", run("Slide "), run(" of 20"))),
+        ),
+        (
+            vec![text("Slide ".into()), number.clone(), text("/20".into())],
+            None,
+            Some(format!("{}{field}{}", run("Slide "), run("/20"))),
         ),
         (
             vec![
-                FooterPiece::Text("Waves | ".into()),
-                FooterPiece::SlideNumber,
-                FooterPiece::Text(" \u{2013} Year 12?".into()),
+                text("Waves".into()),
+                text(" \u{b7} Slide ".into()),
+                number.clone(),
             ],
-            Some("Waves Year 12?"),
-            true,
+            Some("Waves"),
+            Some(format!("{}{field}", run("Slide "))),
         ),
     ] {
         let mut deck = deck();
@@ -503,18 +522,24 @@ fn the_footers_text_and_number_apart() {
         let slide = part(&entries, "ppt/slides/slide1.xml");
         let shapes = shapes(&slide);
         let ftr = shapes.iter().find(|s| s.contains(r#"type="ftr""#));
-        match text {
+        match ftr_text {
             Some(text) => {
                 let ftr = ftr.expect("a footer");
-                assert!(ftr.contains(&format!("<a:t>{text}</a:t>")), "{ftr}");
+                assert!(ftr.contains(&format!("<a:p>{}</a:p>", run(text))), "{ftr}");
             }
             None => assert!(ftr.is_none(), "{slide}"),
         }
-        assert_eq!(
-            shapes.iter().any(|s| s.contains(r#"type="sldNum""#)),
-            numbered,
-            "{slide}"
-        );
+        let sld_num = shapes.iter().find(|s| s.contains(r#"type="sldNum""#));
+        match number_text {
+            Some(paragraph) => {
+                let sld_num = sld_num.expect("a slide number");
+                assert!(
+                    sld_num.contains(&format!("<a:p>{paragraph}</a:p>")),
+                    "{sld_num}"
+                );
+            }
+            None => assert!(sld_num.is_none(), "{slide}"),
+        }
     }
 }
 
