@@ -540,6 +540,7 @@ fn read_paragraph_property(paragraph: &mut ParagraphFormat, name: &str, start: &
         "outlineLvl" => {
             paragraph.outline_level = attr(start, "val").and_then(|v| v.parse::<u8>().ok());
         }
+        "suppressAutoHyphens" => paragraph.hyphenate = Some(!on(start)),
         _ => {}
     }
 }
@@ -624,6 +625,9 @@ pub(crate) struct Placed {
     normal_default: bool,
     /// The id of the document's `Normal` in the file.
     normal: String,
+    /// The id in the file of the document's default table style, the
+    /// template's where it is reused by name.
+    default_table: Option<String>,
 }
 
 impl Placed {
@@ -635,6 +639,12 @@ impl Placed {
     /// The table styles the document defines.
     pub(crate) fn table_styles(&self) -> &[TableStyle] {
         &self.table_styles
+    }
+
+    /// The id in the file of the document's default table style, which a
+    /// table inserted in Word takes (`w:defaultTableStyle`).
+    pub(crate) fn default_table(&self) -> Option<&str> {
+        self.default_table.as_deref()
     }
 }
 
@@ -736,6 +746,11 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             table_styles: docx.table_styles.clone(),
             default_font: true,
             normal_default: true,
+            default_table: docx
+                .table_styles
+                .iter()
+                .find(|s| s.default)
+                .map(|s| s.id.clone()),
             ..Placed::default()
         };
         page_setup(&mut out, template);
@@ -789,7 +804,12 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             placed.ids.insert(style.id.clone(), found.id.clone());
             let (run, paragraph) = &folio_looks[&style.id];
             let (t_run, t_paragraph) = resolve_template(sheet, &found.id);
-            let differences = differences(&themes, run, paragraph, &t_run, &t_paragraph);
+            let differences = differences(
+                &themes,
+                (run, paragraph),
+                (&t_run, &t_paragraph),
+                docx.hyphenate,
+            );
             report.style(
                 &style.name,
                 kind_of(style.kind),
@@ -898,6 +918,11 @@ pub(crate) fn prepare(docx: &Docx, template: &DocxTemplate) -> (Docx, Placed, Ex
             }
         }
     }
+    placed.default_table = docx
+        .table_styles
+        .iter()
+        .find(|s| s.default)
+        .and_then(|s| placed.table_ids.get(&s.id).cloned());
     out.styles = Vec::new();
     out.table_styles = Vec::new();
     page_setup(&mut out, template);
@@ -992,6 +1017,7 @@ fn merge_paragraph(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphF
     out.indent_start = out.indent_start.or(base.indent_start);
     out.align = out.align.or(base.align);
     out.outline_level = out.outline_level.or(base.outline_level);
+    out.hyphenate = out.hyphenate.or(base.hyphenate);
     out
 }
 
@@ -1094,13 +1120,14 @@ fn color(color: Option<super::styles::Color>) -> Rgb {
 }
 
 /// The properties, as stylesheets name them, whose values in the
-/// document's look of a style differ from the template's look of it.
+/// document's look of a style differ from the template's look of it;
+/// `hyphenate` where Word's automatic hyphenation is on, which hyphenates
+/// a paragraph unless its style says `w:suppressAutoHyphens`.
 fn differences(
     themes: &Themes,
-    run: &RunFormat,
-    paragraph: &ParagraphFormat,
-    t_run: &RunFormat,
-    t_paragraph: &ParagraphFormat,
+    (run, paragraph): (&RunFormat, &ParagraphFormat),
+    (t_run, t_paragraph): (&RunFormat, &ParagraphFormat),
+    hyphenate: bool,
 ) -> Vec<String> {
     let mut out = Vec::new();
     let mut check = |differs: bool, name: &str| {
@@ -1156,15 +1183,22 @@ fn differences(
         paragraph.align.unwrap_or(Align::Start) != t_paragraph.align.unwrap_or(Align::Start),
         "align",
     );
+    check(
+        hyphenate && paragraph.hyphenate.unwrap_or(true) != t_paragraph.hyphenate.unwrap_or(true),
+        "hyphenate",
+    );
     out
 }
 
 /// `styles.xml` on a template: the template's part, its `docDefaults` in
-/// the document's language, with the document's own styles after its own.
+/// the document's language, with the document's own styles after its own,
+/// each style of a list's items, as `listed` names them, its own next
+/// style ([`super::styles::next_style`]).
 pub(crate) fn styles_xml(
     template: &DocxTemplate,
     placed: &Placed,
     language: &str,
+    listed: &[String],
 ) -> Option<Vec<u8>> {
     let sheet = template.dotx.styles.as_ref()?;
     let mut extra = XmlWriter::new();
@@ -1185,7 +1219,8 @@ pub(crate) fn styles_xml(
     }
     for style in &placed.styles {
         let default = placed.normal_default && style.based_on.is_none();
-        super::styles::write_style(&mut extra, style, default);
+        let next = super::styles::next_style(&placed.styles, style, listed);
+        super::styles::write_style_next(&mut extra, style, default, next);
     }
     super::tables::write_styles(&mut extra, &placed.table_styles);
     let mut extra = fragment(extra);

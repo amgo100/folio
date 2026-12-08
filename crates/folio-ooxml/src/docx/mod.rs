@@ -231,8 +231,9 @@ impl Docx {
                 listed.push(paragraph.style.clone());
             }
         }
-        let on_template = template
-            .and_then(|(template, placed)| dotx::styles_xml(template, placed, &self.language));
+        let on_template = template.and_then(|(template, placed)| {
+            dotx::styles_xml(template, placed, &self.language, &listed)
+        });
         if template.is_none() {
             dotx::report_own(self, &used, &mut report);
         }
@@ -264,12 +265,13 @@ impl Docx {
                 &self.fonts,
                 (!self.footnotes.is_empty()).then_some(&self.footnote_numbering),
                 match template {
-                    Some((_, placed)) => placed.table_styles(),
-                    None => &self.table_styles[..],
-                }
-                .iter()
-                .find(|s| s.default)
-                .map(|s| s.id.as_str()),
+                    Some((_, placed)) => placed.default_table(),
+                    None => self
+                        .table_styles
+                        .iter()
+                        .find(|s| s.default)
+                        .map(|s| s.id.as_str()),
+                },
             ),
         )?;
         pkg.relate(document, rel_type::SETTINGS, settings);
