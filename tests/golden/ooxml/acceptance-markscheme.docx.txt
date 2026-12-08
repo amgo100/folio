@@ -666,7 +666,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
+              <w:pStyle w:val="Part2"/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
@@ -2554,7 +2554,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
+              <w:pStyle w:val="Part2"/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
@@ -3789,7 +3789,7 @@
           </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part2"/>
+              <w:pStyle w:val="Part3"/>
               <w:numPr>
                 <w:ilvl w:val="1"/>
                 <w:numId w:val="2"/>
@@ -6530,11 +6530,23 @@
     <w:basedOn w:val="Question"/>
     <w:next w:val="Part"/>
     <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+    </w:pPr>
   </w:style>
   <w:style w:styleId="Part2" w:type="paragraph">
     <w:name w:val="Part 2"/>
     <w:basedOn w:val="Part"/>
     <w:next w:val="Part2"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext w:val="0"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Part3" w:type="paragraph">
+    <w:name w:val="Part 3"/>
+    <w:basedOn w:val="Part"/>
+    <w:next w:val="Part3"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:before="220"/>
@@ -6546,6 +6558,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext w:val="0"/>
       <w:pBdr>
         <w:top w:color="000000" w:space="4" w:sz="4" w:val="single"/>
         <w:left w:color="000000" w:space="7" w:sz="4" w:val="single"/>
