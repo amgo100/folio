@@ -478,6 +478,32 @@
         <w:t xml:space="preserve">A margin figure that does not fit below the note before it</w:t>
       </w:r>
       <w:r>
+        <w:t xml:space="preserve"> moves to the top of the next page’s margin, with a marker beside its anchor line, and is numbered with the figures: </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Figure </w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> REF fig_wave \h \* MERGEFORMAT </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">1</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
         <mc:AlternateContent>
           <mc:Choice Requires="wps">
             <w:drawing>
@@ -486,8 +512,8 @@
                 <wp:positionH relativeFrom="outsideMargin">
                   <wp:align>center</wp:align>
                 </wp:positionH>
-                <wp:positionV relativeFrom="line">
-                  <wp:posOffset>0</wp:posOffset>
+                <wp:positionV relativeFrom="margin">
+                  <wp:posOffset>40640</wp:posOffset>
                 </wp:positionV>
                 <wp:extent cx="1224000" cy="1111072"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
@@ -602,32 +628,6 @@
           </mc:Choice>
         </mc:AlternateContent>
       </w:r>
-      <w:r>
-        <w:t xml:space="preserve"> moves to the top of the next page’s margin, with a marker beside its anchor line, and is numbered with the figures: </w:t>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">Figure </w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="begin"/>
-      </w:r>
-      <w:r>
-        <w:instrText xml:space="preserve"> REF fig_wave \h \* MERGEFORMAT </w:instrText>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="separate"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">1</w:t>
-      </w:r>
-      <w:r>
-        <w:fldChar w:fldCharType="end"/>
-      </w:r>
-      <w:r>
-        <w:t xml:space="preserve">.</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
       <w:r>
         <w:t xml:space="preserve">acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time</w:t>
       </w:r>
