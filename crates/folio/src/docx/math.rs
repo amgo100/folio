@@ -19,9 +19,21 @@ use folio_ooxml::docx::{Docx, Inline, Paragraph, paragraphs_mut};
 use folio_ooxml::omml::{LineNumber, NumberPart, PositionTab};
 
 /// Folds every numbered display of the document, in its body, text boxes,
-/// tables and footnotes.
+/// tables and footnotes; headers and footers hold no displays.
 pub(super) fn fold(docx: &mut Docx) {
-    let mut each = |paragraph: &mut Paragraph, _| fold_paragraph(paragraph);
+    let mut each = |paragraph: &mut Paragraph, _| {
+        fold_paragraph(paragraph);
+        // A numbered display left between its tabs would be inline in
+        // Word: whatever [`super::body`] puts in its paragraph, it folds.
+        debug_assert!(
+            !paragraph.content.windows(2).any(|pair| matches!(
+                pair,
+                [Inline::PositionTab(PositionTab::Center), Inline::Math(m)] if m.display
+            )),
+            "a numbered display not folded: {:?}",
+            paragraph.content
+        );
+    };
     paragraphs_mut(&mut docx.body, &mut each);
     for note in &mut docx.footnotes {
         paragraphs_mut(&mut note.blocks, &mut each);
@@ -83,7 +95,9 @@ fn fold_paragraph(paragraph: &mut Paragraph) {
                 parts.push(NumberPart::BookmarkEnd { id: *id });
             }
             // The number's text and field are logged as the formula's
-            // runs: they must come from where it comes from.
+            // runs: they must come from where it comes from. They are set
+            // in the formula's format, as [`super::body`] gives them
+            // none of their own.
             Inline::Run(run) if run.provenance == math.provenance => {
                 parts.push(NumberPart::Text(run.text.clone()));
             }

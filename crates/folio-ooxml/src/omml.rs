@@ -504,7 +504,7 @@ impl Writer<'_, '_> {
                         w.text_element(
                             "w:instrText",
                             &[("xml:space", "preserve")],
-                            &format!(" {instruction} "),
+                            &format!(" {} ", instruction.trim()),
                         );
                     });
                     self.field_char("separate");
