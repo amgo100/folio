@@ -434,7 +434,8 @@ const HAIRLINE: u32 = 2;
 /// border: Word shades a paragraph only as far as its borders, so the
 /// padding is a hairline in the fill's colour, as far from the text less
 /// its own width, which the fill reaches, as Folio draws the box (#1074,
-/// #1085). None without a fill, or for padding under a point.
+/// #1085). None without a fill, or for padding under three quarters of
+/// a point, whose space would round to none.
 pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs) -> Option<FrameSide> {
     let color = fill?;
     let space = (padding.to_pt() - f64::from(HAIRLINE) / 8.0).round();
