@@ -20,7 +20,7 @@ Before you start: close Word and PowerPoint, and check that Source Sans 3 and ST
    $env:FOLIO_OOXML_OUT = "C:\m5\packages"; cargo test -p folio-testkit --test it --locked golden::ooxml
    ```
 
-   The test must pass. The folder then holds 33 files (26 `.docx`, 7 `.pptx`), named `<corpus project>-<variant>.<ext>`. Copy it to the Windows machine if you wrote it elsewhere. (`python tests/office/check.py --out C:\m5\packages` does the same and checks the files in LibreOffice, if LibreOffice and .NET are installed.)
+   Run it on branch `claude/116-docx-acceptance` (PR #1052), which has the fixes of #1058 and #1059. The test must pass. The folder then holds 33 files (26 `.docx`, 7 `.pptx`), named `<corpus project>-<variant>.<ext>`. Copy it to the Windows machine if you wrote it elsewhere. (`python tests/office/check.py --out C:\m5\packages` does the same and checks the files in LibreOffice, if LibreOffice and .NET are installed.)
 
 2. **Run the probe.** In PowerShell, from the repository:
 
@@ -169,10 +169,47 @@ Only on a machine without Source Sans 3 and STIX Two Text (see the start of A).
 - [ ] PowerPoint: the same in the deck.
 - [ ] Neither says the file is damaged. Save a copy (File › Save a copy), close, open the copy: the fonts are still there.
 
-### `lesson-slides.pptx`, `slides-slides.pptx`, `deck-slides.pptx`, `dynamic-slides.pptx`
+### Re-checks of #1058 and #1059
+
+- [ ] **Word Save As (#1059).** Open `acceptance-exam.docx`, `acceptance-markscheme.docx`, `gaps-exam.docx`, `gaps-markscheme.docx` and `paper-exam.docx` in turn. For each: File › Save As › Word Document (`.docx`) under a new name, close it, and open the copy. It opens without a repair, and each part's marks such as [2] still stand at the right margin. (The probe does the same save; its `outputs.json` should list no `save_error` for them.)
+- [ ] **Master text styles (#1058).** In `deck-slides.pptx`, click into a slide's title, a first-level and a second-level body line, and the footer: Home › Font size shows 32, 20, 20 and 12 pt, and the footer is centred.
+- [ ] **Master restyle (#1058).** View › Slide Master; on the master, set the title's colour to red, the "Second level" line's to green and the footer's to blue; close the master view. Every slide's title turns red, every second-level line green and every footer blue.
+
+### `deck-slides.pptx` (the PowerPoint writer)
+
+- [ ] **Theme (#904).** Design › Variants › Colours: choose another colour set. Text and fills in theme colours change with it. Design › Variants › Fonts: choose another font pair. Titles and body text change font.
+- [ ] **Grouped drawing (#905).** An element drawn with a header and a body (a box with a title bar) is one group: clicking it selects the group, and its header and body move together.
+- [ ] **Footer and slide number (#906).** Each slide's footer shows the document's title, and the slide number is right. Insert › Header & Footer lists both as on.
+- [ ] **Layouts (#907).** Home › Layout names a Folio layout for each slide. On a slide with a picture above its text, the text starts below the picture and does not overlap it.
+- [ ] **Notes and pictures (#907).** The speaker notes (View › Notes) hold each slide's notes. A picture in a picture placeholder stays in its frame when you change the slide's layout and back.
+
+### `lesson-slides.pptx` (the acceptance lesson, #104)
+
+- [ ] It opens without a repair and has 51 slides: the lesson's twenty slides once per step, and the sample slides of its live graph (the old A-92-1 count of 52 predates later changes; the golden file has 51).
+- [ ] Slide Show from the start: each step adds what the PDF's step pages add, in order.
+- [ ] Body text fits its placeholder; on a slide where it was too long, the text is shrunk (Format Shape › Text Options › Shrink text on overflow is on), not cut.
+- [ ] The sample slides of the slider-driven graph show the graph at each sample value, with the input's caption.
+- [ ] Speaker notes hold the lesson's notes.
+- [ ] The plot's picture has alt text (right-click › View Alt Text): a description of the plot, not empty.
+- [ ] **Upright quantities (#969, #975).** Quantities such as 9.81 m s⁻² are upright text in the slide's font: the unit's power is a superscript in the same font (not a fallback font), and no box or odd space appears between number and unit. A slider's caption (`dynamic-slides.pptx`) shows its value as plain text, not as an equation.
+- [ ] Formulas are editable equations; inline formulas sit in their line.
+
+### `slides-slides.pptx`, `dynamic-slides.pptx`, `embedfonts-slides.pptx`
 
 - [ ] Each opens without a repair; the slide show plays every step in order (the probe's videos show this too).
-- [ ] `lesson-slides.pptx`: formulas are editable equations; inline formulas sit in their line.
+
+### The guide's and the starter decks
+
+These are not in the packages. Build them from the repository and open each `.pptx` (the build prints where it writes):
+
+```
+cargo run --bin folio -- build --root docs/guide/examples/slides/lesson
+cargo run --bin folio -- build --root docs/guide/examples/slides/explore
+cargo run --bin folio -- new slides C:\m5\starter
+cargo run --bin folio -- build --root C:\m5\starter
+```
+
+- [ ] The three decks open in PowerPoint without a repair, and their slide shows play to the end.
 
 ## C. Optional: Keynote (needs a Mac)
 
