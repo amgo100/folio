@@ -412,8 +412,10 @@ fn deck_package() {
 
 #[test]
 fn a_footer_on_every_slide() {
-    // The master's footer (SPEC §11.3): text and the slide number as a
-    // field, on the master, each layout and each slide.
+    // The master's footer (SPEC §11.3): its text in the footer
+    // placeholder and the slide number, a field, in the slide-number
+    // placeholder, on the master, each layout and each slide, so that
+    // PowerPoint's Header & Footer shows both as on (#1067).
     let mut deck = deck();
     deck.footer = vec![
         FooterPiece::Text("Waves \u{b7} ".into()),
@@ -427,22 +429,111 @@ fn a_footer_on_every_slide() {
         }
     }
     let master = part(&entries, "ppt/slideMasters/slideMaster1.xml");
+    let ftr = r#"<p:ph type="ftr" sz="quarter" idx="9"/>"#;
+    let sld_num = r#"<p:ph type="sldNum" sz="quarter" idx="8"/>"#;
+    assert!(master.contains(ftr), "{master}");
+    assert!(master.contains(sld_num), "{master}");
+    let master_shapes = shapes(&master);
+    let number = master_shapes
+        .iter()
+        .find(|s| s.contains(sld_num))
+        .expect("a slide-number placeholder");
     assert!(
-        master.contains(r#"<p:ph type="ftr" sz="quarter" idx="9"/>"#),
-        "{master}"
+        number.contains("type=\"slidenum\"><a:rPr lang=\"en-GB\"/><a:t>\u{2039}#\u{203a}</a:t>"),
+        "{number}"
     );
-    assert!(master.contains(r#"type="slidenum""#), "{master}");
-    let layout = part(&entries, "ppt/slideLayouts/slideLayout1.xml");
-    assert!(
-        layout.contains(r#"<p:ph type="ftr" sz="quarter" idx="9"/>"#),
-        "{layout}"
-    );
+    assert!(number.contains(r#"<a:lvl1pPr algn="r">"#), "{number}");
+    let text = master_shapes.iter().find(|s| s.contains(ftr)).unwrap();
+    assert!(text.contains("<a:t>Waves</a:t>"), "{text}");
+    assert!(!text.contains("slidenum"), "{text}");
+    for layout in ["ppt/slideLayouts/slideLayout1.xml"] {
+        let layout = part(&entries, layout);
+        assert!(layout.contains(ftr), "{layout}");
+        assert!(layout.contains(sld_num), "{layout}");
+    }
     let second = part(&entries, "ppt/slides/slide2.xml");
-    assert!(second.contains("<a:t>Waves \u{b7} </a:t>"), "{second}");
+    let slide_shapes = shapes(&second);
+    let text = slide_shapes
+        .iter()
+        .find(|s| s.contains(r#"type="ftr""#))
+        .unwrap();
+    // The separator that set the number off goes with it.
+    assert!(text.contains("<a:t>Waves</a:t>"), "{text}");
+    assert!(!text.contains("slidenum"), "{text}");
+    let number = slide_shapes
+        .iter()
+        .find(|s| s.contains(r#"type="sldNum""#))
+        .unwrap();
     assert!(
-        second.contains(r#"type="slidenum"><a:rPr lang="en-GB"/><a:t>2</a:t></a:fld>"#),
-        "{second}"
+        number.contains(r#"<p:ph type="sldNum" sz="quarter" idx="8"/>"#),
+        "{number}"
     );
+    assert!(
+        number.contains(r#"type="slidenum"><a:rPr lang="en-GB"/><a:t>2</a:t></a:fld>"#),
+        "{number}"
+    );
+}
+
+#[test]
+fn the_footers_text_and_number_apart() {
+    // #1067: the text around a slide number, less the separators beside
+    // it, is the footer's; a footer of a number alone has no footer text
+    // on the slides, and one of text alone no number.
+    for (footer, text, numbered) in [
+        (vec![FooterPiece::SlideNumber], None, true),
+        (
+            vec![FooterPiece::Text("Waves".into())],
+            Some("Waves"),
+            false,
+        ),
+        (
+            vec![
+                FooterPiece::Text("Waves | ".into()),
+                FooterPiece::SlideNumber,
+                FooterPiece::Text(" \u{2013} Year 12?".into()),
+            ],
+            Some("Waves Year 12?"),
+            true,
+        ),
+    ] {
+        let mut deck = deck();
+        deck.footer = footer;
+        let written = deck.write(&ZipOptions::default()).unwrap();
+        let entries = entries(&written.bytes);
+        let slide = part(&entries, "ppt/slides/slide1.xml");
+        let shapes = shapes(&slide);
+        let ftr = shapes.iter().find(|s| s.contains(r#"type="ftr""#));
+        match text {
+            Some(text) => {
+                let ftr = ftr.expect("a footer");
+                assert!(ftr.contains(&format!("<a:t>{text}</a:t>")), "{ftr}");
+            }
+            None => assert!(ftr.is_none(), "{slide}"),
+        }
+        assert_eq!(
+            shapes.iter().any(|s| s.contains(r#"type="sldNum""#)),
+            numbered,
+            "{slide}"
+        );
+    }
+}
+
+#[test]
+fn a_deck_without_a_footer_can_have_one() {
+    // #1067: the master and layouts have the footer and slide-number
+    // placeholders whatever the deck's footer, so that PowerPoint's
+    // Header & Footer can turn them on; the slides have neither.
+    let written = deck().write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    let master = part(&entries, "ppt/slideMasters/slideMaster1.xml");
+    assert!(master.contains(r#"type="ftr""#), "{master}");
+    assert!(master.contains(r#"type="sldNum""#), "{master}");
+    let layout = part(&entries, "ppt/slideLayouts/slideLayout1.xml");
+    assert!(layout.contains(r#"type="ftr""#), "{layout}");
+    assert!(layout.contains(r#"type="sldNum""#), "{layout}");
+    let slide = part(&entries, "ppt/slides/slide1.xml");
+    assert!(!slide.contains(r#"type="ftr""#), "{slide}");
+    assert!(!slide.contains(r#"type="sldNum""#), "{slide}");
 }
 
 /// The `p:sp` shapes of a part, each as its text.

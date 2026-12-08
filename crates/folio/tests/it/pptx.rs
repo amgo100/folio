@@ -198,6 +198,7 @@ fn every_level_and_the_footer_take_the_masters_styles() {
         assert!(!slide.contains("<a:solidFill>"), "{name}: {slide}");
         assert!(!slide.contains("algn="), "{name}: {slide}");
         assert!(slide.contains(r#"type="ftr""#), "{name}: {slide}");
+        assert!(slide.contains(r#"type="sldNum""#), "{name}: {slide}");
         assert!(!slide.contains("anchor="), "{name}: {slide}");
     }
     let slide = part(&parts, "ppt/slides/slide1.xml");
@@ -1335,12 +1336,25 @@ fn the_master_footer_is_on_every_slide() {
         master.contains(r#"<p:ph type="ftr" sz="quarter" idx="9"/>"#),
         "{master}"
     );
-    let slide = part(&parts, "ppt/slides/slide2.xml");
-    assert!(slide.contains("<a:t>Waves</a:t>"), "{slide}");
-    assert!(slide.contains("<a:t> \u{b7} </a:t>"), "{slide}");
     assert!(
-        slide.contains(r#"type="slidenum"><a:rPr lang="en-GB"/><a:t>2</a:t>"#),
-        "{slide}"
+        master.contains(r#"<p:ph type="sldNum" sz="quarter" idx="8"/>"#),
+        "{master}"
+    );
+    // The title in the footer placeholder, without the separator, and the
+    // number in the slide-number placeholder (#1067).
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    let ftr = &slide[slide.find(r#"type="ftr""#).unwrap()..];
+    let ftr = &ftr[..ftr.find("</p:sp>").unwrap()];
+    assert!(ftr.contains("<a:t>Waves</a:t>"), "{ftr}");
+    assert!(
+        !ftr.contains("\u{b7}") && !ftr.contains("slidenum"),
+        "{ftr}"
+    );
+    let number = &slide[slide.find(r#"type="sldNum""#).unwrap()..];
+    let number = &number[..number.find("</p:sp>").unwrap()];
+    assert!(
+        number.contains(r#"type="slidenum"><a:rPr lang="en-GB"/><a:t>2</a:t>"#),
+        "{number}"
     );
 }
 

@@ -510,7 +510,9 @@ pub struct Deck {
     /// date is written (SPEC §2.4).
     pub metadata: Metadata,
     /// The footer the master gives every slide, in order (SPEC §11.3):
-    /// empty writes none.
+    /// its text in the footer placeholder and its slide number in the
+    /// slide-number placeholder of each slide; empty writes neither on
+    /// the slides, though the master and layouts have both.
     pub footer: Vec<FooterPiece>,
     /// A template whose master, layouts, theme and images the deck is
     /// written on (SPEC §11.3, `pptx-template`), in place of a master of
@@ -581,6 +583,17 @@ const OTHER_IDX: u32 = 10;
 /// The index of the footer placeholder: below the layouts' named areas
 /// ([`OTHER_IDX`] up) and pictures, so that it is no other placeholder's.
 const FOOTER_IDX: u32 = 9;
+/// The index of the slide-number placeholder, below the footer's.
+const SLIDE_NUMBER_IDX: u32 = 8;
+
+/// The footer's two placeholders (SPEC §11.3).
+#[derive(Debug, Clone, Copy)]
+enum FooterPlace {
+    /// The footer's text (`ftr`).
+    Text,
+    /// The slide's number (`sldNum`).
+    Number,
+}
 /// The id of the slide-number field: fixed, so that the file is the same
 /// on every run (SPEC §2.4).
 const SLIDE_NUMBER_FIELD: &str = "{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}";
@@ -1378,9 +1391,10 @@ impl Deck {
                 language: &self.language,
             },
         );
-        if !self.footer.is_empty() {
-            self.write_footer(&mut w, 4, None);
-        }
+        // The footer's placeholders, which every layout has too, so that
+        // PowerPoint's *Header & Footer* can turn them on (#1067).
+        self.write_footer(&mut w, 4, FooterPlace::Text, None);
+        self.write_footer(&mut w, 5, FooterPlace::Number, None);
         w.end("p:spTree");
         w.end("p:cSld");
         write_color_map(&mut w);
@@ -1446,14 +1460,23 @@ impl Deck {
                 PlaceholderText::Empty(&self.language),
             );
         }
-        if !self.footer.is_empty() {
-            let id = layout.placeholders.len() as u32 + 2;
-            let idx = FOOTER_IDX.to_string();
+        // The footer's placeholders, as the master's (#1067).
+        let id = layout.placeholders.len() as u32 + 2;
+        for (id, kind, idx, name) in [
+            (id, "ftr", FOOTER_IDX, "Footer Placeholder"),
+            (
+                id + 1,
+                "sldNum",
+                SLIDE_NUMBER_IDX,
+                "Slide Number Placeholder",
+            ),
+        ] {
+            let idx = idx.to_string();
             write_placeholder_shape(
                 &mut w,
                 id,
-                &format!("Footer Placeholder {id}"),
-                &[("type", "ftr"), ("sz", "quarter"), ("idx", &idx)],
+                &format!("{name} {id}"),
+                &[("type", kind), ("sz", "quarter"), ("idx", &idx)],
                 None,
                 PlaceholderText::Empty(&self.language),
             );
@@ -1681,9 +1704,15 @@ impl Deck {
             };
             self.write_shape(&mut w, shape_id, &ids, shape, cx)?;
         }
-        if !self.footer.is_empty() {
+        // The footer's text and the slide's number, each in its
+        // placeholder where the footer shows it (#1067).
+        if !self.footer_text().is_empty() {
             let shape_id = next_id();
-            self.write_footer(&mut w, shape_id, Some(number));
+            self.write_footer(&mut w, shape_id, FooterPlace::Text, Some(number));
+        }
+        if self.footer_numbered() {
+            let shape_id = next_id();
+            self.write_footer(&mut w, shape_id, FooterPlace::Number, Some(number));
         }
         w.end("p:spTree");
         w.end("p:cSld");
@@ -1694,21 +1723,96 @@ impl Deck {
         Ok(w.finish())
     }
 
-    /// The footer placeholder (SPEC §11.3): on the master, at the foot of
-    /// the slide, centred, in small text; on a slide (`number`), the
-    /// footer's text, its slide number a field PowerPoint keeps up to date.
-    fn write_footer(&self, w: &mut XmlWriter, id: u32, number: Option<usize>) {
-        let idx = FOOTER_IDX.to_string();
-        let ph: &[(&str, &str)] = &[("type", "ftr"), ("sz", "quarter"), ("idx", &idx)];
-        start_placeholder(w, id, &format!("Footer Placeholder {id}"), ph);
+    /// The text of the footer placeholder (SPEC §11.3): the footer's text
+    /// without its slide numbers, which the slide-number placeholder
+    /// shows, each piece of text that stood beside one trimmed on that
+    /// side of the spaces and separators (` · `, ` | `, ` – `) that set
+    /// the number off, and what is left joined by a space.
+    fn footer_text(&self) -> String {
+        let is_separator = |c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '\u{b7}'
+                        | '\u{2022}'
+                        | '\u{2219}'
+                        | '\u{2027}'
+                        | '|'
+                        | '/'
+                        | '-'
+                        | ':'
+                        | ','
+                        | ';'
+                        | '\u{2013}'
+                        | '\u{2014}'
+                )
+        };
+        // The text between slide numbers, with whether a number stands
+        // before and after it.
+        let mut segments: Vec<(String, bool, bool)> = vec![(String::new(), false, false)];
+        for piece in &self.footer {
+            match piece {
+                FooterPiece::Text(text) => segments.last_mut().expect("a segment").0.push_str(text),
+                FooterPiece::SlideNumber => {
+                    segments.last_mut().expect("a segment").2 = true;
+                    segments.push((String::new(), true, false));
+                }
+            }
+        }
+        let mut out = String::new();
+        for (text, after, before) in &segments {
+            let mut text = text.as_str();
+            if *after {
+                text = text.trim_start_matches(is_separator);
+            }
+            if *before {
+                text = text.trim_end_matches(is_separator);
+            }
+            if text.is_empty() {
+                continue;
+            }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(text);
+        }
+        out
+    }
+
+    /// Whether the footer shows the slide's number.
+    fn footer_numbered(&self) -> bool {
+        self.footer
+            .iter()
+            .any(|p| matches!(p, FooterPiece::SlideNumber))
+    }
+
+    /// One of the footer's placeholders (SPEC §11.3), the footer's text
+    /// or the slide's number: on the master, at the foot of the slide in
+    /// small text, the text centred and the number at the right; on a
+    /// slide (`number`), its text, or its number as a field PowerPoint
+    /// keeps up to date, the rest from the master. So that PowerPoint's
+    /// *Header & Footer* shows each as on, and turns it off, the slide
+    /// number has a placeholder of its own (#1067).
+    fn write_footer(&self, w: &mut XmlWriter, id: u32, place: FooterPlace, number: Option<usize>) {
+        let (kind, idx, name, align) = match place {
+            FooterPlace::Text => ("ftr", FOOTER_IDX, "Footer Placeholder", "ctr"),
+            FooterPlace::Number => ("sldNum", SLIDE_NUMBER_IDX, "Slide Number Placeholder", "r"),
+        };
+        let idx = idx.to_string();
+        let ph: &[(&str, &str)] = &[("type", kind), ("sz", "quarter"), ("idx", &idx)];
+        start_placeholder(w, id, &format!("{name} {id}"), ph);
         match number {
             Some(_) => w.empty("p:spPr", &[]),
             None => {
                 let (width, height) = self.size;
+                let (x, frame_width) = match place {
+                    FooterPlace::Text => (width / 4, width / 2),
+                    FooterPlace::Number => (width - width / 20 - width / 5, width / 5),
+                };
                 let frame = Frame {
-                    x: width / 20,
+                    x,
                     y: height - height * 3 / 40,
-                    width: width - width / 10,
+                    width: frame_width,
                     height: height / 20,
                 };
                 w.start("p:spPr", &[]);
@@ -1718,16 +1822,17 @@ impl Deck {
             }
         }
         w.start("p:txBody", &[]);
-        // A slide's footer takes its anchor from the master's.
+        // A slide's footer takes its anchor, size and alignment from the
+        // master's.
         match number {
-            Some(_) => w.empty("a:bodyPr", &[]),
-            None => w.empty("a:bodyPr", &[("anchor", "ctr")]),
-        }
-        match number {
-            Some(_) => w.empty("a:lstStyle", &[]),
+            Some(_) => {
+                w.empty("a:bodyPr", &[]);
+                w.empty("a:lstStyle", &[]);
+            }
             None => {
+                w.empty("a:bodyPr", &[("anchor", "ctr")]);
                 w.start("a:lstStyle", &[]);
-                w.start("a:lvl1pPr", &[("algn", "ctr")]);
+                w.start("a:lvl1pPr", &[("algn", align)]);
                 w.empty("a:defRPr", &[("sz", "1200")]);
                 w.end("a:lvl1pPr");
                 w.end("a:lstStyle");
@@ -1735,22 +1840,25 @@ impl Deck {
         }
         w.start("a:p", &[]);
         let props = |w: &mut XmlWriter| w.empty("a:rPr", &[("lang", &self.language)]);
-        for piece in &self.footer {
-            match piece {
-                FooterPiece::Text(text) => {
+        match place {
+            FooterPlace::Text => {
+                let text = self.footer_text();
+                if text.is_empty() {
+                    w.empty("a:endParaRPr", &[("lang", &self.language)]);
+                } else {
                     w.start("a:r", &[]);
                     props(w);
-                    w.text_element("a:t", &[], text);
+                    w.text_element("a:t", &[], &text);
                     w.end("a:r");
                 }
-                FooterPiece::SlideNumber => {
-                    w.start("a:fld", &[("id", SLIDE_NUMBER_FIELD), ("type", "slidenum")]);
-                    props(w);
-                    let shown =
-                        number.map_or_else(|| "\u{2039}#\u{203a}".to_owned(), |n| n.to_string());
-                    w.text_element("a:t", &[], &shown);
-                    w.end("a:fld");
-                }
+            }
+            FooterPlace::Number => {
+                w.start("a:fld", &[("id", SLIDE_NUMBER_FIELD), ("type", "slidenum")]);
+                props(w);
+                let shown =
+                    number.map_or_else(|| "\u{2039}#\u{203a}".to_owned(), |n| n.to_string());
+                w.text_element("a:t", &[], &shown);
+                w.end("a:fld");
             }
         }
         w.end("a:p");
