@@ -922,6 +922,7 @@ mod tests {
             &[chapter, normal, rest],
             &[],
             &[],
+            &[],
         ))
         .unwrap();
         let first = xml.find("<w:style ").unwrap();
@@ -934,5 +935,40 @@ mod tests {
         assert_eq!(xml.matches(r#"w:styleId="Normal""#).count(), 1, "{xml}");
         assert!(xml.contains("<w:pageBreakBefore/>"), "{xml}");
         assert!(xml.contains(r#"<w:pageBreakBefore w:val="0"/>"#), "{xml}");
+    }
+
+    #[test]
+    fn a_list_s_styles_are_their_own_next_style() {
+        let numbered = super::super::numbering::NumRef {
+            instance: 1,
+            level: 0,
+        };
+        let mut question = ParagraphStyle::new("Question", "Question");
+        question.paragraph.numbering = Some(numbered);
+        let mut variant = ParagraphStyle::new("Question2", "Question 2");
+        variant.based_on = Some("Question".into());
+        let part = ParagraphStyle::new("Part", "Part");
+        let mut heading = ParagraphStyle::new("Heading1", "heading 1");
+        heading.paragraph.outline_level = Some(0);
+        heading.paragraph.numbering = Some(numbered);
+        let plain = ParagraphStyle::new("Answer", "Answer");
+        let styles = [question, variant, part, heading, plain];
+        let listed = ["Part".to_owned(), "Heading1".to_owned()];
+        let next: Vec<&str> = styles
+            .iter()
+            .map(|s| next_style(&styles, s, &listed))
+            .collect();
+        assert_eq!(next, ["Question", "Question2", "Part", "Normal", "Normal"]);
+        let xml = String::from_utf8(write(
+            &Defaults::default(),
+            "en-GB",
+            &styles,
+            &[],
+            &listed,
+            &[],
+        ))
+        .unwrap();
+        assert!(xml.contains(r#"<w:next w:val="Part"/>"#), "{xml}");
+        assert!(xml.contains(r#"<w:next w:val="Question2"/>"#), "{xml}");
     }
 }
