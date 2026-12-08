@@ -319,6 +319,9 @@ pub struct ParagraphFormat {
     /// twentieths of a point, for text set flush with the end of the line
     /// (a block trailer, SPEC §5.2).
     pub end_tab: Option<u32>,
+    /// Dot leaders before [`ParagraphFormat::end_tab`], as Word's
+    /// contents entries have before their page numbers.
+    pub end_tab_dots: bool,
     /// The outline level, from 0, that makes a heading show in Word's
     /// navigation pane; 9 is body text, which a style based on a heading's
     /// says.
@@ -439,7 +442,13 @@ impl ParagraphFormat {
         }
         if let Some(at) = self.end_tab {
             w.start("w:tabs", &[]);
-            w.empty("w:tab", &[("w:val", "right"), ("w:pos", &at.to_string())]);
+            let at = at.to_string();
+            let mut attrs = vec![("w:val", "right")];
+            if self.end_tab_dots {
+                attrs.push(("w:leader", "dot"));
+            }
+            attrs.push(("w:pos", &at));
+            w.empty("w:tab", &attrs);
             w.end("w:tabs");
         }
         if let Some(hyphenate) = self.hyphenate {
@@ -804,7 +813,12 @@ pub(crate) fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bo
 }
 
 /// Writes a style whose next paragraph style is `next`.
-fn write_style_next(w: &mut XmlWriter, style: &ParagraphStyle, default: bool, next: &str) {
+pub(crate) fn write_style_next(
+    w: &mut XmlWriter,
+    style: &ParagraphStyle,
+    default: bool,
+    next: &str,
+) {
     let character = style.kind == StyleKind::Character;
     let mut attrs = vec![("w:type", if character { "character" } else { "paragraph" })];
     if default && !character {

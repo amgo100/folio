@@ -94,8 +94,69 @@ impl<'a> Cx<'a> {
         super::sections::leave(self, block, entered);
     }
 
+    /// Whether the block written now stands in a block kept together
+    /// (`keep-together`) before more of that block that the body writes:
+    /// a figure's table before its caption, which Word must keep with it
+    /// (#1065). Notes and floats, which leave the body, are no more of it.
+    fn kept_with_more(&self) -> bool {
+        let keep = self.props.builtin("keep-together");
+        let writes = |flow: &TextFlow| match flow {
+            TextFlow::Paragraph(_) => true,
+            TextFlow::Block(b) => {
+                !b.float
+                    && !super::notes::is_margin_note(b)
+                    && !matches!(b.element.name.as_str(), "footnote")
+            }
+        };
+        self.enclosing.windows(2).any(|pair| {
+            let [outer, inner] = pair else {
+                return false;
+            };
+            let at = outer.children.iter().position(|c| {
+                matches!(c, TextFlow::Block(b) if b.location == inner.location && b.part == inner.part)
+            });
+            matches!(outer.style.value(self.props, keep), Some(Value::Bool(true)))
+                && at.is_some_and(|at| outer.children[at + 1..].iter().any(writes))
+        })
+    }
+
+    /// Whether layout clears a block below a `wrap` float that meets it,
+    /// as the page builder decides (SPEC §7.7).
+    fn clears_wraps(&self, block: &TextBlock) -> bool {
+        let clearing = block.element.namespace.is_none()
+            && matches!(
+                block.element.name.as_str(),
+                "heading" | "raw" | "grid" | "math"
+            )
+            || block.table.is_some();
+        clearing
+            && !matches!(
+                block
+                    .style
+                    .value(self.props, self.props.builtin("wrap-clear")),
+                Some(Value::None)
+            )
+    }
+
     fn block_inner(&mut self, block: &'a TextBlock) {
         let own = block.part.is_none();
+        // A block layout clears below a `wrap` float, by the draft it
+        // writes first; one inside another such block is cleared with it.
+        if own
+            && self.render.floats.open == 0
+            && !self.note_style
+            && !self.enclosing.iter().any(|b| {
+                super::notes::is_margin_note(b)
+                    || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
+            })
+            && self.clears_wraps(block)
+            && !self.enclosing[..self.enclosing.len().saturating_sub(1)]
+                .iter()
+                .any(|outer| self.clears_wraps(outer))
+        {
+            let draft = self.drafts.len();
+            self.render.floats.clearing.push((draft, block.location));
+        }
         // The space `hidden` and `answer-space` keep (SPEC §6.3).
         if let Some(space) = self
             .spaces
@@ -108,6 +169,11 @@ impl<'a> Cx<'a> {
             return;
         }
         if own && let Some(TableRole::Grid { .. }) = &block.table {
+            if self.kept_with_more() {
+                // The draft that marks the table, which it writes first.
+                let index = self.drafts.len();
+                self.render.floats.kept.insert(index, block.location);
+            }
             // A float in a table's cell stays in the flow.
             self.render.floats.open += 1;
             super::tables::grid(self, block);
@@ -1370,17 +1436,18 @@ pub(super) fn finish(
     // The boxes of display formulas on the baseline grid, whose height
     // their paragraphs take there ([`super::grid`]).
     wanted.extend(cx.grid.displays());
-    let pages = match wanted.is_empty() && !spaces && floats.list.is_empty() {
-        true => None,
-        false => {
-            // The last layout pass of the page-number fixpoint, which lays
-            // the build out for measurement and reports nothing (SPEC
-            // §2.3).
-            let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
-            let pass = cx.build.pass_of(cx.db, settled);
-            folio_core::layout::pages(cx.db, pass).as_ref()
-        }
-    };
+    let pages =
+        match wanted.is_empty() && !spaces && floats.list.is_empty() && floats.kept.is_empty() {
+            true => None,
+            false => {
+                // The last layout pass of the page-number fixpoint, which lays
+                // the build out for measurement and reports nothing (SPEC
+                // §2.3).
+                let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+                let pass = cx.build.pass_of(cx.db, settled);
+                folio_core::layout::pages(cx.db, pass).as_ref()
+            }
+        };
     let boxes = pages
         .map(|p| drawing::boxes(p, &wanted))
         .unwrap_or_default();
@@ -1415,6 +1482,11 @@ pub(super) fn finish(
         floats.body.is_some_and(|body| index >= body)
             || floated.iter().any(|drafts| drafts.contains(&index))
     };
+    // The drafts of the cells of tables kept with what follows them, and
+    // whether each is kept whole: where layout sets it on one page. One
+    // layout breaks is kept by its last cell alone, as Word keeps a table
+    // whole by its rows and would move a long one to a page of its own.
+    let mut kept: Option<(usize, bool)> = None;
     for (index, draft) in drafts.into_iter().enumerate() {
         // Not into the furniture after the body.
         if floats.body == Some(index) {
@@ -1426,6 +1498,17 @@ pub(super) fn finish(
             _ => None,
         };
         let gridded = index >= in_table && !off_flow(index);
+        // The cells of a table in the flow kept with what follows it
+        // (#1065).
+        if let Some(k) = mark
+            && let Some(location) = floats.kept.get(&index)
+            && !off_flow(index)
+            && kept.is_none_or(|(end, _)| index >= end)
+        {
+            let end = cx.tables.end(k).unwrap_or(index + 1);
+            let whole = pages.is_none_or(|p| drawing::pages_holding(p, *location) <= 1);
+            kept = Some((end, whole));
+        }
         if let Some(k) = mark
             && gridded
         {
@@ -1637,12 +1720,25 @@ pub(super) fn finish(
         if mark.is_some() && (made.starts_page(&draft_style) | std::mem::take(&mut carried)) {
             body.push(Block::Paragraph(low(true)));
         }
+        if let Some((end, whole)) = kept
+            && index < end
+            && mark.is_none()
+            && (whole || index + 1 == end)
+        {
+            for block in &mut body {
+                if let Block::Paragraph(paragraph) = block {
+                    paragraph.format.keep_next = Some(true);
+                }
+            }
+        }
         blocks.push((mark, body));
     }
     // Footnotes and margin notes out of the body (#110).
-    super::notes::take(cx, &mut blocks);
+    super::notes::take(cx, &mut blocks, &floats);
     let (mut body, table_styles) = super::tables::assemble(cx, blocks, &made.styles);
+    keep_spacers(&mut body);
     if let Some(pages) = pages {
+        clear_wraps(cx, &floats, pages, &mut body);
         anchor_floats(cx, &floats, pages, &made.styles, &mut body);
     }
     (
@@ -1651,6 +1747,102 @@ pub(super) fn finish(
         made.styles,
         table_styles,
     )
+}
+
+/// Puts a paragraph of a break that clears anchored drawings before each
+/// block layout clears below a `wrap` float (#1066), so Word sets the block
+/// below the float too. Where layout sets the block on a `wrap` float's
+/// page, below the float's top, it may have met the float. The paragraph
+/// is a point high: its empty first line stands beside the float, and its
+/// second, after the break, below it, where Word sets the block after it.
+/// Where no float stands beside it, it adds two points. It keeps with the
+/// block and takes the block's page break, so that it starts the page the
+/// block starts. A paragraph of its own, not a break in the block's first
+/// paragraph: a heading's list number, a display's `m:oMathPara` and a
+/// table take none before them.
+fn clear_wraps(
+    cx: &mut Cx<'_>,
+    floats: &drawing::Floats,
+    pages: &folio_core::layout::Pages,
+    body: &mut Vec<Block>,
+) {
+    if floats.clearing.is_empty() {
+        return;
+    }
+    let wraps: Vec<Location> = floats
+        .list
+        .iter()
+        .filter(|f| matches!(f.kind, drawing::FloatKind::Wrap { .. }))
+        .map(|f| f.location)
+        .collect();
+    if wraps.is_empty() {
+        return;
+    }
+    let mut wanted: HashSet<Location> = wraps.iter().copied().collect();
+    wanted.extend(floats.clearing.iter().map(|(_, l)| *l));
+    let places = drawing::places(pages, &wanted);
+    for (draft, location) in &floats.clearing {
+        let Some(block) = places.get(location) else {
+            continue;
+        };
+        let met = wraps
+            .iter()
+            .filter_map(|w| places.get(w))
+            .any(|float| float.page == block.page && block.at.y >= float.at.y);
+        if !met {
+            continue;
+        }
+        let Some(&at) = cx.sections.block_of.get(*draft) else {
+            continue;
+        };
+        let Some(first) = body.get_mut(at) else {
+            continue;
+        };
+        let mut clear = low(false);
+        clear.format.keep_next = Some(true);
+        clear.content.push(Inline::ClearBreak);
+        // The page break the block starts with, a table's paragraph of its
+        // own for it included, is the paragraph's.
+        if let Block::Paragraph(paragraph) = first
+            && paragraph.format.page_break_before == Some(true)
+        {
+            paragraph.format.page_break_before = Some(false);
+            clear.format.page_break_before = Some(true);
+        }
+        body.insert(at, Block::Paragraph(clear));
+        // The draft's blocks start with it, and those of later drafts
+        // move down one: a range of drafts before it ends before it.
+        for (index, of) in cx.sections.block_of.iter_mut().enumerate().skip(*draft) {
+            if index != *draft && *of >= at {
+                *of += 1;
+            }
+        }
+    }
+}
+
+/// Keeps the empty paragraph between two tables that meet with the second
+/// where the first is kept with what follows it (#1065): its last row's
+/// paragraphs keep with the next.
+fn keep_spacers(body: &mut [Block]) {
+    let kept = |block: &Block| match block {
+        Block::Table(table) => table.rows.last().is_some_and(|row| {
+            row.cells
+                .iter()
+                .flat_map(|c| &c.content)
+                .any(|b| matches!(b, Block::Paragraph(p) if p.format.keep_next == Some(true)))
+        }),
+        _ => false,
+    };
+    for at in 1..body.len().saturating_sub(1) {
+        let around = kept(&body[at - 1]) && matches!(body[at + 1], Block::Table(_));
+        if let Block::Paragraph(spacer) = &mut body[at]
+            && around
+            && spacer.content.is_empty()
+            && spacer.format.keep_next == Some(false)
+        {
+            spacer.format.keep_next = Some(true);
+        }
+    }
 }
 
 /// A float anchored where layout places it.
