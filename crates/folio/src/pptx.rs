@@ -871,10 +871,15 @@ fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiec
                     "slide-number" | "page-number"
                         if out.iter().any(|p| matches!(p, FooterPiece::SlideNumber)) =>
                     {
+                        // The words that went with it go with it.
+                        while matches!(out.last(), Some(FooterPiece::Text(_))) {
+                            out.pop();
+                        }
                         warn(
                             expr.span(),
                             "a PowerPoint footer shows the slide number once, in its slide-number \
-                             placeholder, so this second one is left out of it",
+                             placeholder, so this second one, and the text between the two, are \
+                             left out of it",
                         );
                     }
                     "slide-number" | "page-number" => out.push(FooterPiece::SlideNumber),

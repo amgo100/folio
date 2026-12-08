@@ -514,6 +514,22 @@ fn the_footers_text_and_number_apart() {
             Some("Waves"),
             Some(format!("{}{field}", run("Slide "))),
         ),
+        // A spaced hyphen is a separator; one inside a word is not.
+        (
+            vec![
+                FooterPiece::Field("Year-12 Waves".into()),
+                text(" - ".into()),
+                number.clone(),
+            ],
+            Some("Year-12 Waves"),
+            Some(field.to_owned()),
+        ),
+        // A field's separator at its edge stays.
+        (
+            vec![FooterPiece::Field("Forces \u{2014}".into()), number.clone()],
+            Some("Forces \u{2014}"),
+            Some(field.to_owned()),
+        ),
         // A field is never divided at a separator inside it, nor kept
         // with the number.
         (

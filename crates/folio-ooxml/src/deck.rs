@@ -527,13 +527,16 @@ pub struct Deck {
 
 /// A piece of the master's footer.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum FooterPiece {
     /// Text.
     Text(String),
     /// Text the document gives, such as its title: never divided at a
     /// separator inside it, nor kept with the slide number (#1067).
     Field(String),
-    /// The slide's number, as PowerPoint's field, which it keeps up to date.
+    /// The slide's number, as PowerPoint's field, which it keeps up to
+    /// date. Its slide-number placeholder holds one: a footer's later
+    /// numbers are left out.
     SlideNumber,
 }
 
@@ -590,11 +593,11 @@ const FOOTER_IDX: u32 = 9;
 const SLIDE_NUMBER_IDX: u32 = 8;
 
 /// The footer's pieces as its two placeholders show them (SPEC §11.3,
-/// #1067): the slide-number placeholder the number with the literal text
-/// beside it, up to the nearest separator or field on each side
+/// #1067): the slide-number placeholder the first number with the literal
+/// text beside it, up to the nearest separator or field on each side
 /// (`Slide 3 of 20`), and the footer placeholder the rest, less the
-/// separators and spaces at the edges where the number stood, the text on
-/// its two sides joined by the separator that stood before it.
+/// literal separators and spaces at the edges where the number stood, the
+/// text on its two sides joined by the separator that stood before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FooterSplit {
     /// The footer placeholder's text; empty for none.
@@ -605,8 +608,7 @@ struct FooterSplit {
 }
 
 /// The characters that set a footer's slide number off from its other
-/// text: a middle dot, bullets, a bar and dashes, not a hyphen or a slash,
-/// which stand inside `3-4` and `3/20`.
+/// text anywhere: a middle dot, bullets, a bar and dashes.
 fn footer_separator(c: char) -> bool {
     matches!(
         c,
@@ -614,9 +616,32 @@ fn footer_separator(c: char) -> bool {
     )
 }
 
+/// Whether a character at the edge of a footer's literal text, where the
+/// number stood, is left out: a space or a separator, a hyphen and a
+/// slash included.
+fn footer_edge(c: char) -> bool {
+    c.is_whitespace() || footer_separator(c) || matches!(c, '-' | '/')
+}
+
+/// The separators of a footer's literal text, with their byte offsets: a
+/// [`footer_separator`] anywhere, and a hyphen or a slash with a space or
+/// the text's edge on both sides (`Waves - 3`, not `3-4` or `3/20`).
+fn footer_separators(text: &str) -> Vec<(usize, char)> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let spaced = |i: usize| {
+        i.checked_sub(1).is_none_or(|j| chars[j].1.is_whitespace())
+            && chars.get(i + 1).is_none_or(|(_, c)| c.is_whitespace())
+    };
+    chars
+        .iter()
+        .enumerate()
+        .filter(|&(i, &(_, c))| footer_separator(c) || (matches!(c, '-' | '/') && spaced(i)))
+        .map(|(_, &at)| at)
+        .collect()
+}
+
 impl FooterSplit {
     fn new(footer: &[FooterPiece]) -> Self {
-        let edge = |c: char| c.is_whitespace() || footer_separator(c);
         let Some(at) = footer
             .iter()
             .position(|p| matches!(p, FooterPiece::SlideNumber))
@@ -626,68 +651,95 @@ impl FooterSplit {
                 number: None,
             };
         };
-        // The label before the number: literal text back to the last
-        // separator or field; the rest before it, and the separator.
-        let mut rest_before = String::new();
-        let mut label_before = String::new();
+        // The text on each side of the number, piece by piece, with
+        // whether a piece is a field's; later numbers are left out.
+        let segments = |pieces: &[FooterPiece]| -> Vec<(String, bool)> {
+            pieces
+                .iter()
+                .filter_map(|p| match p {
+                    FooterPiece::Text(text) => Some((text.clone(), false)),
+                    FooterPiece::Field(text) => Some((text.clone(), true)),
+                    FooterPiece::SlideNumber => None,
+                })
+                .collect()
+        };
+        let mut before = segments(&footer[..at]);
+        let mut after = segments(&footer[at + 1..]);
+        after.reverse();
         let mut separator = None;
-        for (i, piece) in footer[..at].iter().enumerate().rev() {
-            match piece {
-                FooterPiece::Text(text) => match text.rfind(footer_separator) {
-                    Some(sep) => {
-                        let (rest, label) = text.split_at(sep);
-                        separator = label.chars().next();
-                        label_before.insert_str(0, label);
-                        rest_before = pieces_text(&footer[..i]) + rest;
-                        break;
-                    }
-                    None => label_before.insert_str(0, text),
-                },
-                _ => {
-                    rest_before = pieces_text(&footer[..=i]);
+        // The literal text before the number back to the last separator
+        // or field, and after it up to the first.
+        let mut label_before = String::new();
+        while let Some((text, false)) = before.last_mut() {
+            match footer_separators(text).last() {
+                Some(&(i, c)) => {
+                    separator = Some(c);
+                    label_before.insert_str(0, &text[i..]);
+                    text.truncate(i);
                     break;
+                }
+                None => {
+                    label_before.insert_str(0, text);
+                    before.pop();
                 }
             }
         }
-        // The label after it: literal text up to the first separator or
-        // field; the rest after it.
-        let mut rest_after = String::new();
         let mut label_after = String::new();
-        let after = &footer[at + 1..];
-        for (i, piece) in after.iter().enumerate() {
-            match piece {
-                FooterPiece::Text(text) => match text.find(footer_separator) {
-                    Some(sep) => {
-                        let (label, rest) = text.split_at(sep);
-                        separator = separator.or(rest.chars().next());
-                        label_after.push_str(label);
-                        rest_after = rest.to_owned() + &pieces_text(&after[i + 1..]);
-                        break;
-                    }
-                    None => label_after.push_str(text),
-                },
-                _ => {
-                    rest_after = pieces_text(&after[i..]);
+        while let Some((text, false)) = after.last_mut() {
+            match footer_separators(text).first() {
+                Some(&(i, c)) => {
+                    separator = separator.or(Some(c));
+                    label_after.push_str(&text[..i]);
+                    text.replace_range(..i, "");
                     break;
+                }
+                None => {
+                    label_after.push_str(text);
+                    after.pop();
                 }
             }
         }
-        let rest_before = rest_before.trim_end_matches(edge);
-        let rest_after = rest_after.trim_start_matches(edge);
+        // The literal spaces and separators where the number stood; a
+        // field's text is never trimmed.
+        while let Some((text, false)) = before.last_mut() {
+            let kept = text.trim_end_matches(footer_edge).len();
+            text.truncate(kept);
+            match text.is_empty() {
+                true => drop(before.pop()),
+                false => break,
+            }
+        }
+        while let Some((text, false)) = after.last_mut() {
+            let cut = text.len() - text.trim_start_matches(footer_edge).len();
+            text.replace_range(..cut, "");
+            match text.is_empty() {
+                true => drop(after.pop()),
+                false => break,
+            }
+        }
+        let rest_before: String = before.into_iter().map(|(t, _)| t).collect();
+        let rest_after: String = after.into_iter().rev().map(|(t, _)| t).collect();
         let text = match (rest_before.is_empty(), rest_after.is_empty()) {
             (false, false) => {
                 let separator = separator.map_or_else(String::new, |c| format!(" {c}"));
                 format!("{rest_before}{separator} {rest_after}")
             }
-            _ => format!("{rest_before}{rest_after}"),
+            _ => rest_before + &rest_after,
         };
         Self {
             text,
             number: Some((
-                label_before.trim_start_matches(edge).to_owned(),
-                label_after.trim_end_matches(edge).to_owned(),
+                label_before.trim_start_matches(footer_edge).to_owned(),
+                label_after.trim_end_matches(footer_edge).to_owned(),
             )),
         }
+    }
+
+    /// Whether the slide number has words beside it.
+    fn labelled(&self) -> bool {
+        self.number
+            .as_ref()
+            .is_some_and(|(before, after)| !before.is_empty() || !after.is_empty())
     }
 }
 
@@ -1867,11 +1919,14 @@ impl Deck {
             Some(_) => w.empty("p:spPr", &[]),
             None => {
                 let (width, height) = self.size;
-                // The number at the right, a sixth of the slide wide, and
-                // the text centred between it and as much room on the left,
-                // so that neither covers the other when PowerPoint turns
-                // the number on.
-                let number_width = width / 6;
+                // The number at the right, a sixth of the slide wide or a
+                // quarter with words beside it, and the text centred
+                // between it and as much room on the left, so that neither
+                // covers the other when PowerPoint turns the number on.
+                let number_width = match split.labelled() {
+                    true => width / 4,
+                    false => width / 6,
+                };
                 let (x, frame_width) = match place {
                     FooterPlace::Text => (
                         width / 20 + number_width,

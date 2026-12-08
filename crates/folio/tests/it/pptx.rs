@@ -1379,7 +1379,8 @@ fn what_a_footer_cannot_show_is_warned_of() {
 #[test]
 fn a_footer_shows_one_slide_number() {
     // #1067: PowerPoint's slide-number placeholder holds one number, so a
-    // second is left out with a warning; words beside the number stay
+    // second, and the words that lead to it, are left out with a warning;
+    // words beside the number stay
     // with it, and a title is never split at a separator inside it.
     let styles = MASTER.replace(
         "body  { font-size: 20pt; }",
@@ -1403,7 +1404,7 @@ fn a_footer_shows_one_slide_number() {
     let number = &slide[slide.find(r#"type="sldNum""#).unwrap()..];
     let number = &number[..number.find("</p:sp>").unwrap()];
     assert!(number.contains("<a:t>Slide </a:t>"), "{number}");
-    assert!(number.contains("<a:t> of</a:t>"), "{number}");
+    assert!(!number.contains(" of"), "{number}");
     assert_eq!(number.matches("slidenum").count(), 1, "{number}");
 }
 
