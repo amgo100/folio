@@ -383,17 +383,7 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         // the fill reaches, as Folio draws the box: not a strip as tall as
         // the text (#1074).
         let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
-            side(stroke, padding).or_else(|| {
-                let color = fill?;
-                let space = (padding.to_pt() - f64::from(HAIRLINE) / 8.0).round();
-                (space >= 1.0).then(|| FrameSide {
-                    border: Border {
-                        width: HAIRLINE,
-                        color,
-                    },
-                    space: space.min(31.0) as u32,
-                })
-            })
+            side(stroke, padding).or_else(|| padding_side(fill, padding))
         };
         let borders = ParagraphBorders {
             top: padded(&boxed.border.top, boxed.padding.top),
@@ -439,6 +429,24 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
 
 /// The thinnest border Word draws, in eighths of a point.
 const HAIRLINE: u32 = 2;
+
+/// The side of a frame filled with `fill` that has `padding` but no
+/// border: Word shades a paragraph only as far as its borders, so the
+/// padding is a hairline in the fill's colour, as far from the text less
+/// its own width, which the fill reaches, as Folio draws the box (#1074,
+/// #1085). None without a fill, or for padding under three quarters of
+/// a point, whose space would round to none.
+pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs) -> Option<FrameSide> {
+    let color = fill?;
+    let space = (padding.to_pt() - f64::from(HAIRLINE) / 8.0).round();
+    (space >= 1.0).then(|| FrameSide {
+        border: Border {
+            width: HAIRLINE,
+            color,
+        },
+        space: space.min(31.0) as u32,
+    })
+}
 
 /// Whether an element's own block is exported as a template of block
 /// properties only: one of that class, or one of a header and a body whose
