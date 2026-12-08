@@ -50,7 +50,9 @@ pub struct Anchored {
     /// (`allowOverlap`). Where not, Word moves it off the drawings it
     /// meets, sideways as well as down, wherever its position would set
     /// it: margin notes, which Folio has already set clear of each other
-    /// and must stay in the margin, allow it (#1064).
+    /// and must stay in the margin, allow it (#1064), but for one layout
+    /// moved to another page, which Word's own page breaks may set where
+    /// other notes stand (D-1101-1).
     pub overlap: bool,
     /// Where it comes from (SPEC §6.4).
     pub provenance: ProvenanceId,

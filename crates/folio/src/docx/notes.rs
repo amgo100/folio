@@ -174,7 +174,9 @@ pub(super) fn at_anchor(
                     alt: String::new(),
                     // Word moves notes it may not overlap sideways as well
                     // as down, into the text (#1064); Folio's stacking keeps
-                    // them apart where it carries over to Word.
+                    // them apart where it carries over to Word. [`take`]
+                    // lets Word move a note layout moved to another page
+                    // (D-1101-1).
                     overlap: true,
                     provenance: note.provenance,
                 }))));
@@ -526,10 +528,33 @@ pub(super) fn take(
                 }
             }
         }
+        // Word moves a note off the notes it meets only where layout moved
+        // it to another page: there Word's pages, which need not break as
+        // Folio's, may set it where other notes stand, as no stacking of
+        // Folio's holds it apart (D-1101-1). Every other note keeps the
+        // place Folio stacks it in, which Word could move into the text
+        // (#1064).
+        let overlap = !set.is_some_and(|set| set.moved);
+        // A margin figure that `bleed` lets into the body keeps the text
+        // it wraps `wrap-gap` from it, as layout does, on both sides, as
+        // Word's pages need not fall on the sides of Folio's.
+        let distance = match set.filter(|set| set.enters) {
+            Some(_) => {
+                let gap = emu(wrap_gap(cx, note));
+                Distance {
+                    left: gap,
+                    right: gap,
+                    ..Distance::default()
+                }
+            }
+            None => Distance::default(),
+        };
         fill(made, note.provenance, |anchored| {
             if kept {
                 return false;
             }
+            anchored.overlap = overlap;
+            anchored.distance = distance;
             anchored.content = Floated::TextBox(blocks.clone());
             anchored.width = emu(width).max(1);
             anchored.height = emu(height).max(1);
@@ -822,6 +847,22 @@ fn relocate(made: &mut [(Option<usize>, Vec<Block>)], provenance: ProvenanceId, 
     {
         paragraph.content.insert(0, inline);
     }
+}
+
+/// A note's `wrap-gap`, the distance a margin figure that `bleed` lets
+/// into the body keeps from the text beside it (SPEC §7.6).
+fn wrap_gap(cx: &Cx<'_>, note: &Note) -> Abs {
+    cx.collected
+        .notes
+        .iter()
+        .find(|n| n.location == note.location)
+        .and_then(
+            |n| match n.style.value(cx.props, cx.props.builtin("wrap-gap")) {
+                Some(Value::Length(gap)) => Some((*gap).max(Abs::zero())),
+                _ => None,
+            },
+        )
+        .unwrap_or_default()
 }
 
 /// The name of a note's element, as the export report gives it.

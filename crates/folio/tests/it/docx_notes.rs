@@ -474,6 +474,8 @@ struct NoteBox {
     width: i64,
     height: i64,
     overlap: bool,
+    /// Its distance from the text on its left and right, in EMU.
+    distance: (i64, i64),
 }
 
 /// The text boxes of margin notes in a document's body.
@@ -515,6 +517,10 @@ fn note_boxes(document: &str) -> Vec<NoteBox> {
                 width: attr(extent, "cx").unwrap().parse().unwrap(),
                 height: attr(extent, "cy").unwrap().parse().unwrap(),
                 overlap: attr(anchor, "allowOverlap") == Some("1"),
+                distance: (
+                    attr(anchor, "distL").unwrap().parse().unwrap(),
+                    attr(anchor, "distR").unwrap().parse().unwrap(),
+                ),
             });
         }
     }
@@ -610,12 +616,24 @@ fn check_notes_stay_in_the_margin(project: &str, variant: &str, column: f64, ble
     }
     let mm = |mm: f64| (mm * 36_000.0).round() as i64;
     for note in &boxes {
-        assert!(note.overlap, "Word may move {note:?}");
+        // Word may move apart only a note layout moved to another page
+        // (D-1101-1): one that stands from the margins' top on it, never
+        // one Folio stacks by its paragraph.
+        match note.vertical.0.as_str() {
+            "margin" => assert!(!note.overlap, "{project}: {note:?}"),
+            "paragraph" => assert!(note.overlap, "{project}: {note:?}"),
+            _ => {}
+        }
         let bleeds = note.width > mm(column) + 1;
         for left_hand in [false, true] {
             let ((start, end), (body_start, body_end)) =
                 across(note, geometry, mirrored, left_hand);
             if bleeds {
+                // Text it wraps keeps its `wrap-gap` from it on either side.
+                assert!(
+                    note.distance.0 > 0 && note.distance.1 > 0,
+                    "{project}: {note:?}"
+                );
                 // Into the body by its bleed at most, and on the page.
                 assert!(
                     start >= 0 && end <= geometry.0,
@@ -744,6 +762,9 @@ fn a_note_moved_to_the_next_page_stands_on_that_page() {
         anchor.contains(r#"<wp:positionV relativeFrom="margin">"#),
         "{anchor}"
     );
+    // Word may move it off the notes it meets where its pages break
+    // otherwise than Folio's (D-1101-1).
+    assert!(anchor.contains(r#"allowOverlap="0""#), "{anchor}");
 }
 
 #[test]
