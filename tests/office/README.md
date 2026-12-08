@@ -152,7 +152,7 @@ Word 16.0 build 20527 on Windows 11, December 2026, through `probe-word.ps1`; Li
 python tests/office/analyse.py <dir>/extended-block.pdf "LibreOffice 24.2.7"
 ```
 
-Word's figures come from the same report, with the words' boxes read from the XPS export (`pdftotext` on the Windows machine gave no word positions). In points from the page's top left. The body runs from 56.7 to 368.5 and the margin column from 382.7 to 538.6, so an extended block reaches 538.6. N2's box runs from the top of its anchor paragraph (205.7 in Word, 203.9 in LibreOffice) for 112pt, into the block, which starts about 50pt below it.
+Word's figures are the same report, made on the Windows machine by the agent that ran the probe, with the words' boxes taken from the XPS export because that machine's `pdftotext` gave none; `analyse.py` itself reads only the PDF, so run it on Word's `extended-block.pdf` where Poppler gives word boxes. The fixture places each note from its anchor paragraph's top (`relativeFrom="paragraph"`) and the page's left edge; the DOCX writer places notes from their anchor line and the margin (§11.2). For a note beside its paragraph's first line both put the box in the same place, and the wrap depends on where the box is, not on what it is placed from. In points from the page's top left. The body runs from 56.7 to 368.5 and the margin column from 382.7 to 538.6, so an extended block reaches 538.6. N2's box runs from the top of its anchor paragraph (205.7 in Word, 203.9 in LibreOffice) for 112pt, into the block, which starts about 50pt below it.
 
 | Case | Block reaches (Word / LibreOffice) | Lines under N2 (Word / LibreOffice) |
 | --- | --- | --- |
@@ -172,7 +172,7 @@ Five lines of the block lie beside N2 in every case.
 - **LibreOffice ignores the margins of a continuous section.** The block is set at the body's width, in one column or two (balanced). It never reaches the margin column, and the notes stay clear of it only because it is not extended. A continuous section narrower than the body is ignored too (checked by hand, not in the fixture): LibreOffice keeps the margins of the page the section starts on.
 - N1 and N3 are clear of the block in every case, in both applications, as their anchors place them.
 
-In this run the probe could not read the notes' positions: it read them from the text box's text through `TextFrame.TextRange`, which Word gave as null for every note ("You cannot call a method on a null-valued expression"). It now takes them from the shape and its anchor paragraph. Every note's wrap was as written: in front of the text in A, AI and B, square with text on its left in AS, AIS and BS.
+In this run the probe could not read the notes' positions: it read them from the text box's text through `TextFrame.TextRange`, which Word gave as null for every note ("You cannot call a method on a null-valued expression"). It now takes them from the shape and its anchor paragraph; that code has not run in Word yet, and the results above do not depend on it. Every note's wrap was as written: in front of the text in A, AI and B, square with text on its left in AS, AIS and BS.
 
 The same December run measured the other Word fixtures again, with the same results as in November: the column sets above line for line, the baseline grid within 0.1pt, and in `numbering-gaps.docx` the same two "(c)" labels in lists X and Y, with list Z as expected.
 

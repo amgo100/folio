@@ -120,7 +120,9 @@ foreach ($f in Get-ChildItem (Join-Path $here "docx") -Filter *.docx) {
         $a = $sh.Anchor.Paragraphs(1).Range.Duplicate; $a.Collapse(1)
         $note.anchor_y = $a.Information(6)
         if ($sh.RelativeHorizontalPosition -eq 1) { $note.page_x = $sh.Left }
-        if ($sh.RelativeVerticalPosition -eq 2) { $note.page_y = $note.anchor_y + $sh.Top }
+        # Information gives -1 where Word has laid nothing out for the range.
+        if ($note.anchor_y -lt 0) { $note.position_error = "anchor paragraph has no position" }
+        elseif ($sh.RelativeVerticalPosition -eq 2) { $note.page_y = $note.anchor_y + $sh.Top }
       } catch { $note.position_error = "$_" }
       $notes += $note
     }

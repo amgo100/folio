@@ -237,6 +237,9 @@ def extended_report(pdf: Path, who: str) -> None:
     after it ("AN2 note line 3"); a line is the words of one baseline."""
     words = pdf_words(pdf)
     print(f"\n{pdf.name} ({who}); x and y in points from the page's top left")
+    if not words:
+        print("  no words with positions: this pdftotext gives no boxes (Poppler's -bbox)")
+        return
     for page in sorted({w.page for w in words}):
         ws = sorted((w for w in words if w.page == page), key=lambda w: (round(w.y1), w.x0))
         case = next((w.text[4:] for w in ws if w.text.startswith("CASE")), None)
@@ -262,15 +265,22 @@ def extended_report(pdf: Path, who: str) -> None:
                     text.append(row[i])
                 i += 1
 
-        def marker(m: str) -> Word:
-            return next(w for w in text if w.text == f"{case}{m}")
-
-        top, foot = marker("X1").y0 - 0.5, marker("P4").y0 - 0.5
+        found = {m: next((w for w in text if w.text == f"{case}{m}"), None) for m in ("X1", "P4")}
+        missing = [m for m, w in found.items() if w is None]
+        if missing:
+            print(f"  case {case}: {', '.join(case + m for m in missing)} not on the page; skipped")
+            continue
+        top, foot = found["X1"].y0 - 0.5, found["P4"].y0 - 0.5
         body = span([w for w in text if w.y1 < top and not w.text.startswith("CASE")])
         block = [w for w in text if top <= w.y0 < foot]
         reach = span(block)
         print(f"  case {case}: body {body.x0:.1f}-{body.x1:.1f}, block {reach.x0:.1f}-"
               f"{reach.x1:.1f}, {reach.y0:.1f}-{reach.y1:.1f}")
+        # A note's text over a line of the block can merge with it into one
+        # word, hiding the note's tag.
+        lost = [f"{case}N{n}" for n in (1, 2, 3) if f"{case}N{n}" not in notes]
+        if lost:
+            print(f"    {', '.join(lost)} not found: merged with the block's words?")
         for name, nws in sorted(notes.items()):
             b = span(nws)
             beside = [w for w in block if w.y1 > b.y0 and w.y0 < b.y1]
@@ -300,13 +310,16 @@ def extended_word(path: Path) -> None:
               f"{s['right']:.1f}pt, {s['columns']} column(s), from {s['first']}")
     print("  notes (top left of the box on the page)")
     for n in e["notes"]:
-        if "page_x" in n and "page_y" in n:
-            at = f"at {n['page_x']:.1f}, {n['page_y']:.1f}"
+        error = n.get("position_error") or n.get("text_error")
+        if "page_x" in n or "page_y" in n:
+            x, y = n.get("page_x"), n.get("page_y")
+            at = "at " + ", ".join("?" if v is None else f"{v:.1f}" for v in (x, y))
         elif "text_x" in n:  # written by an earlier probe
             at = f"text at {n['text_x']:.1f}, {n['text_y']:.1f}"
         else:
-            error = n.get("position_error") or n.get("text_error", "")
-            at = f"position unknown: {error}".rstrip(": ")
+            at = "position unknown"
+        if error:
+            at += f" ({error})"
         print(f"    {n['name']:6} page {n['anchor_page']}, {WRAP.get(n['wrap'], n['wrap'])}, "
               f"{n['width']:.1f} x {n['height']:.1f}pt, {at}")
 
