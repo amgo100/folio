@@ -39,6 +39,7 @@ pub(super) struct Render<'a> {
 impl<'a> Render<'a> {
     pub(super) fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
         let fonts = folio_core::fonts::fonts(db, build.project(db));
+        db.layout_cache().exporting();
         Self {
             db,
             build,
@@ -51,22 +52,32 @@ impl<'a> Render<'a> {
         }
     }
 
+    /// A box as an SVG drawing with a PNG fallback, and its description,
+    /// through the world's export cache ([`crate::pptx::export_box`]).
     fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
-        let exported = folio_render::export(
+        let this = &*self;
+        let image = crate::pptx::export_box(
+            this.db,
             fragment,
             alt,
-            &RenderFonts(&*self),
+            &RenderFonts(this),
+            &|id| this.face(id).cloned(),
             &mut outlines,
-            &folio_render::ExportOptions::default(),
         );
         self.outlines = outlines;
-        let exported = exported.ok()?;
-        Some(Image::Svg {
-            svg: exported.svg,
-            fallback: exported.png,
-        })
+        image
+    }
+
+    /// The face of a font id, read the first time it is asked for: the
+    /// face exports draw and are keyed by.
+    fn face(&self, id: folio_component::FontId) -> Option<&folio_fonts::Font> {
+        let index = usize::try_from(id.0).ok()?;
+        self.faces
+            .get(index)?
+            .get_or_init(|| self.fonts.faces().get(index)?.font())
+            .as_ref()
     }
 
     /// A box of Folio's layout as a picture of its size, with its
@@ -175,13 +186,7 @@ struct RenderFonts<'r, 'a>(&'r Render<'a>);
 
 impl folio_render::Fonts for RenderFonts<'_, '_> {
     fn font(&self, id: folio_component::FontId) -> Option<folio_render::FontBytes<'_>> {
-        let index = usize::try_from(id.0).ok()?;
-        let font = self
-            .0
-            .faces
-            .get(index)?
-            .get_or_init(|| self.0.fonts.faces().get(index)?.font());
-        let font = font.as_ref()?;
+        let font = self.0.face(id)?;
         Some(folio_render::FontBytes {
             data: font.data(),
             index: font.index(),
@@ -514,4 +519,40 @@ pub(super) fn starts(pages: &folio_core::layout::Pages) -> HashMap<usize, usize>
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pptx::EXPORTS;
+    use crate::{Target, World};
+
+    /// How many boxes the writer exported to make the document of the
+    /// world's build.
+    fn exports(world: &World) -> usize {
+        let db = world.db();
+        let variant = folio_component::Name::new("paper").unwrap();
+        let build = Build::new(db, world.project(), Target::Docx, Some(variant));
+        EXPORTS.with(|n| n.set(0));
+        assert!(crate::pipeline::docx_made(db, build).is_some());
+        EXPORTS.with(|n| n.get())
+    }
+
+    #[test]
+    fn an_edit_away_from_the_pictures_exports_none_again() {
+        let mut world = World::new(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+             compiler = \"0.0.0\"\nlang = \"en\"\n\n\
+             [variants.paper]\ntargets = [\"docx\"]\n",
+        )
+        .unwrap();
+        let main = "= Motion\n\nA ball falls.\n\n\
+                    #draw(alt: \"Two crossed lines.\")[\n#path((0, 0), (1, 1))\n#path((0, 1), (1, 0))\n]\n";
+        world.set_source("main.fol", main).unwrap();
+        let first = exports(&world);
+        assert_eq!(first, 1, "the drawing is exported");
+        let at = main.find("falls").unwrap();
+        world.edit_source("main.fol", at..at, "slowly ").unwrap();
+        assert_eq!(exports(&world), 0);
+    }
 }

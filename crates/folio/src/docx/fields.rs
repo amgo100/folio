@@ -10,7 +10,10 @@
 //!   digits and underscores, at most 40, other characters `_`); a heading
 //!   an outline lists without a label takes a hidden `_Toc` bookmark. A
 //!   captioned figure's bookmark holds its caption's `SEQ` field, so that
-//!   a `REF` to it shows the number; any other holds its first paragraph.
+//!   a `REF` to it shows the number, as a display equation's and its
+//!   numbered lines' hold theirs; a line of a numbered equation array
+//!   has its bookmark around its number in its row (#1040); any other
+//!   holds its first paragraph.
 //! - **References**: a reference to a number is its text with the number
 //!   a `REF` field: of the bookmark around a `SEQ` field (`REF fig_a \h`),
 //!   or of a list item's paragraph (`REF q_ball \n \h`), where Word's
@@ -45,6 +48,7 @@ use folio_ooxml::docx::{BuiltinStyle, Inline, ParagraphFormat, Run, RunFormat};
 use super::Cx;
 use super::body::{Draft, Item};
 use super::numbering::Start;
+use crate::leaks::bookmark_name;
 
 /// What starts the provisional instruction of a field to a bookmark,
 /// before [`finish`] knows what the bookmark holds.
@@ -54,9 +58,6 @@ const PROVISIONAL: &str = "\u{1}bookmark:";
 /// [`finish`] knows whether Word would collect its entries as Folio lists
 /// them.
 const CONTENTS: &str = "\u{1}contents:";
-
-/// The longest bookmark name Word keeps.
-const MAX_NAME: usize = 40;
 
 /// What the bookmarks and the fields that name them keep track of.
 #[derive(Debug, Default)]
@@ -195,24 +196,6 @@ impl State {
         self.pending.push(pending);
         format!("{PROVISIONAL}{}", self.pending.len() - 1)
     }
-}
-
-/// A label as a bookmark's name (SPEC §6.4): letters, digits and
-/// underscores, each other character an underscore, at most 40, starting
-/// with an underscore where the label does not start with a letter, which
-/// a Word bookmark's name must.
-fn bookmark_name(label: &str) -> String {
-    let mut name: String = label
-        .chars()
-        .map(|c| match c.is_alphanumeric() {
-            true => c,
-            false => '_',
-        })
-        .collect();
-    if !name.starts_with(char::is_alphabetic) {
-        name.insert(0, '_');
-    }
-    name.chars().take(MAX_NAME).collect()
 }
 
 /// A name no bookmark of the document has, without regard to case, as
@@ -591,7 +574,8 @@ fn bookmarks(
 /// Places the bookmarks of a display equation and its lines in the
 /// paragraphs `drafts` that hold its lines, in order: a line's, and the
 /// equation's in its first, around its number's `SEQ` field where it has
-/// one.
+/// one; and where its lines are one numbered equation array, each line's
+/// around its number in its row.
 pub(super) fn display(cx: &mut Cx<'_>, location: Location, drafts: std::ops::Range<usize>) {
     if let Some(resolution) = folio_core::pipeline::resolution(cx.db, cx.build) {
         let numbered = cx.drafts[drafts.clone()].iter().any(|d| {
@@ -601,6 +585,50 @@ pub(super) fn display(cx: &mut Cx<'_>, location: Location, drafts: std::ops::Ran
         });
         if numbered {
             note_sequence(cx, resolution, Target::element(location));
+        }
+    }
+    // Lines numbered in one equation array (#1025): each line's bookmark
+    // around its number in its row, a link's target, as the number is
+    // text there (#1040).
+    if let [draft] = drafts.clone().collect::<Vec<_>>()[..] {
+        let array = cx.drafts[draft].items.iter().position(
+            |item| matches!(item, Item::Inline(Inline::Math(m)) if !m.numbers.is_empty()),
+        );
+        if let Some(at) = array {
+            let count = match &cx.drafts[draft].items[at] {
+                Item::Inline(Inline::Math(m)) => m.numbers.len(),
+                _ => 0,
+            };
+            for i in 0..count {
+                let target = Target {
+                    location,
+                    line: u32::try_from(i).ok(),
+                };
+                let Some(name) = cx.fields.names.get(&target).cloned() else {
+                    continue;
+                };
+                if cx.fields.placed.contains_key(&name) {
+                    continue;
+                }
+                let Item::Inline(Inline::Math(math)) = &mut cx.drafts[draft].items[at] else {
+                    continue;
+                };
+                let Some(number) = math.numbers.get_mut(i).and_then(Option::as_mut) else {
+                    continue;
+                };
+                let id = cx.fields.ids;
+                cx.fields.ids += 1;
+                number.bookmark = Some((id, name.clone()));
+                let boxed = cx.render.floats.open > 0 || cx.note_style;
+                cx.fields.placed.insert(
+                    name,
+                    Placed {
+                        kind: Holds::Paragraph,
+                        level: None,
+                        boxed,
+                    },
+                );
+            }
         }
     }
     let lines = drafts.len();
@@ -1054,13 +1082,14 @@ fn matching_end(items: &[Item], begin: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::leaks::MAX_BOOKMARK_NAME;
 
     #[test]
     fn labels_name_bookmarks_as_the_leak_check_compares_them() {
         assert_eq!(bookmark_name("fig:parts"), "fig_parts");
         assert_eq!(bookmark_name("eq.v-2"), "eq_v_2");
         assert_eq!(bookmark_name("2nd"), "_2nd");
-        assert_eq!(bookmark_name(&"a".repeat(50)).len(), MAX_NAME);
+        assert_eq!(bookmark_name(&"a".repeat(50)).len(), MAX_BOOKMARK_NAME);
     }
 
     #[test]

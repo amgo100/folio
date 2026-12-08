@@ -14,7 +14,7 @@ use folio::{Diagnostic, Page, Pages, Registry, Severity, World};
 use folio_component::{Abs, Fragment, Point, Target};
 
 // The prototype column container, shared with the layout golden tests.
-#[path = "../../folio-testkit/src/columns.rs"]
+#[path = "../../../folio-testkit/src/columns.rs"]
 #[allow(dead_code, unreachable_pub)]
 mod columns;
 use columns::Columns;

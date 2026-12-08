@@ -2,9 +2,9 @@
 //! long, up to the parser's limit on how tall a chain makes the tree
 //! (2,048 levels), so the evaluator must stop it at its own nesting limit
 //! (100) on the way down (SPEC §4.4, §8.1; #322). Longer chains are a
-//! syntax error (#380, `folio-syntax`'s `tests/chains.rs`).
+//! syntax error (#380, `folio-syntax`'s `tests/it/chains.rs`).
 
-mod support;
+use crate::support;
 
 use folio_core::eval::Limits;
 

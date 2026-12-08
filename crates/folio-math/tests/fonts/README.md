@@ -1,6 +1,6 @@
 # Test fonts
 
-Math fonts that the math layout's golden test (`tests/golden.rs`) sets its
+Math fonts that the math layout's golden test (`tests/it/golden.rs`) sets its
 corpus in besides the two that Folio bundles (New Computer Modern Math and
 STIX Two Math, in `crates/folio-fonts/bundled/`). SPEC §8.2 names all four.
 They are test fonts only: Folio does not bundle or ship them.

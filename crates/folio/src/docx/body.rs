@@ -926,7 +926,10 @@ impl<'a> Cx<'a> {
             let mut run = folio_ooxml::docx::body::MathRun::new(whole);
             run.numbers = lines
                 .iter()
-                .map(|n| n.as_ref().map(|n| n.to_string()))
+                .map(|n| {
+                    n.as_ref()
+                        .map(|n| folio_ooxml::omml::LineNumber::new(n.as_str()))
+                })
                 .collect();
             paragraphs.push(vec![Item::Inline(Inline::Math(run))]);
         } else if lines.iter().any(Option::is_some) {

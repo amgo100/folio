@@ -22,7 +22,7 @@ compiler = "1.2.0"
 
 /// The TOML blocks of the specification, in order.
 fn spec_blocks() -> Vec<String> {
-    let spec = include_str!("../../../docs/SPEC.md");
+    let spec = include_str!("../../../../docs/SPEC.md");
     let mut blocks = Vec::new();
     let mut lines = spec.lines();
     while let Some(line) = lines.next() {

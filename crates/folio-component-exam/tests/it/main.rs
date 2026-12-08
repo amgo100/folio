@@ -1,0 +1,8 @@
+//! The integration tests of `folio-component-exam`, one module per former test file,
+//! in one executable that links once and runs them side by side
+//! (#1029). Run one module with
+//! `cargo test -p folio-component-exam --test it <module>::`.
+
+mod conformance;
+mod dependency_direction;
+mod paper;

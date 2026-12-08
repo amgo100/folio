@@ -15,7 +15,7 @@ quick-xml.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
-# `tests/picture.rs` exports a drawing of the corpus with `folio-render`
+# `tests/it/picture.rs` exports a drawing of the corpus with `folio-render`
 # and places it in packages (SPEC §9.4).
 folio.workspace = true
 folio-render.workspace = true

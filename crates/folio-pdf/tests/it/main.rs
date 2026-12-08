@@ -1,0 +1,7 @@
+//! The integration tests of `folio-pdf`, one module per former test file,
+//! in one executable that links once and runs them side by side
+//! (#1029). Run one module with
+//! `cargo test -p folio-pdf --test it <module>::`.
+
+mod colour;
+mod third_party;

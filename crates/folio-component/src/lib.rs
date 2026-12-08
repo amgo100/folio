@@ -5,7 +5,7 @@
 //! [`Abs`] and other units).
 //!
 //! Components reach the compiler only through this crate, so it depends on no
-//! other part of the core; `tests/dependency_direction.rs` enforces that. The
+//! other part of the core; `tests/it/dependency_direction.rs` enforces that. The
 //! interface is defined in WebAssembly-compatible terms (SPEC §3.4): plain data
 //! in and out, with no references into core internals, so a WebAssembly tier
 //! can later serve the same interface.

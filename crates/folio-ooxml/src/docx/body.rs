@@ -278,8 +278,9 @@ pub struct MathRun {
     pub format: RunFormat,
     /// The equation numbers of a display's lines, by line, where it is
     /// numbered line by line in one paragraph: each set flush right after
-    /// a `#` in its line's row ([`crate::omml::write_numbered`]).
-    pub numbers: Vec<Option<String>>,
+    /// a `#` in its line's row, with its line's bookmark around it where
+    /// it has one ([`crate::omml::write_numbered`]).
+    pub numbers: Vec<Option<crate::omml::LineNumber>>,
 }
 
 impl MathRun {

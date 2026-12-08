@@ -1,6 +1,6 @@
 // The base stylesheet's rules (`base.fsty`), compiled: written by the
 // test `base_rules` of `folio-core` (see `base.rs`), not by hand.
-// `FOLIO_BLESS=1 cargo test -p folio-core --test base_rules` writes it
+// `FOLIO_BLESS=1 cargo test -p folio-core --test it base_rules::` writes it
 // again.
 
 #![allow(clippy::all)]
