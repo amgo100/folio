@@ -54,6 +54,7 @@ Word and PowerPoint (Microsoft 365) on Windows 11, through `probe-outputs.ps1` o
 | `docx/columns-balance.docx` | Column sets closed by continuous section breaks: mid-page (set A, and again with widow control off as set AW), across a page break (B), three columns with a rule (C), and at the end of the document followed by an empty continuous section (D) | §13.2 |
 | `docx/columns-end.docx` | Control: a column set at the end of the document with no section after it (E) | §13.2 |
 | `docx/baseline-grid.docx` | Body text with exact 13pt leading on a 13pt grid. Blocks that are whole grid lines tall, padded to whole lines, or not; 8pt and 12pt text in 13pt lines; a two-column section; a page that starts with a heading (page break before); then auto spacing with Word's document grid, and exact spacing with no grid; last, a heading pushed to the top of a page by a natural page break | §7.3 |
+| `docx/extended-block.docx` | On a page with a 5.5cm margin column on the right, an extended block reaching across the margin column, between body paragraphs, with three margin notes as text boxes in the margin column, each level with the top of its anchor paragraph: N1 clear above the block, N2 reaching about five lines into it, N3 below it. One page per case: the block as a continuous section with a narrower right margin, in one column (A, AS) and two (B, BS), and as paragraphs with a negative right indent in the body's section (AI, AIS); the notes in front of the text (A, AI, B) or wrapped square with the text on their left (AS, AIS, BS) | §7.1, §7.6, §11.2 |
 | `docx/numbering-gaps.docx` | An exam with hidden questions and parts, exported three ways (lists X, Y and Z); chapter-numbered figure captions with `STYLEREF` and `SEQ \s 1`; `SEQ` resets with `\r n`; a gapped chapter number | §11.2 |
 | `pptx/effects.pptx` | Entrances and exits (slide 1), emphasis effects (2), paragraph-level effects (3), a custom motion path (4), simultaneous swaps of three shape pairs (5), and a swap of two pictures (6) | §10.2, §10.4 |
 | `pptx/motion-chain.pptx` | A projectile (12 m/s at 50°, played over 4 s) as one motion path (slide 1), as 8 chained segments written relative to the launch point (2) or to each segment's start (3), and as 4 (4) and 16 (5) segments | §10.3 |
@@ -77,7 +78,7 @@ powershell -File tests/office/probe-powerpoint.ps1 -Out <dir>
 python tests/office/analyse.py <dir>
 ```
 
-The Word probe exports each document to XPS, whose glyph origins give exact baselines, and to PDF for viewing. It reads list labels and field results before and after a field update, and inserts a question in two places. The PowerPoint probe reads every shape and effect back through the object model, exports the slides as PNG, saves a copy and reads that again.
+The Word probe exports each document to XPS, whose glyph origins give exact baselines, and to PDF for viewing; `analyse.py` reads the PDF of `extended-block.docx` with Poppler's `pdftotext -bbox` for the words' boxes, so it needs Poppler where it runs (the probe's output directory can be copied to Linux to analyse). For that file the probe also records each section's margins and columns and each note's wrap and position as Word reads them. It reads list labels and field results before and after a field update, and inserts a question in two places. The PowerPoint probe reads every shape and effect back through the object model, exports the slides as PNG, saves a copy and reads that again.
 
 ## Results
 
@@ -155,6 +156,38 @@ Ball centre in the video against the physical position, in points on a 960 × 54
 - PowerPoint moves along a path at uniform speed in path units, which are fractions of the slide's width and height. On a 16:9 slide vertical travel therefore counts for more than horizontal travel. This model matches every slide to within the measurement noise of about 1.5pt; uniform speed in points does not (12.9pt mean on slide 1).
 - Paths are relative to the shape's original position, not to where the previous effect left it. Slide 3, written relative to each segment's start, ends 570pt from the landing point.
 - The writer can predict the deviation. For this flight it is 43.9, 12.5, 3.2, 0.8 and 0.2pt for 1, 4, 8, 16 and 32 segments, falling with the square of the number of segments.
+
+### Extended blocks and margin notes (§7.1, §7.6, §11.2): revised
+
+Word 16.0 build 20527 on Windows 11, December 2026, through `probe-word.ps1`; LibreOffice 24.2.7 on Linux, December 2026, with Carlito for Calibri, through `soffice --headless --convert-to pdf` as `check.py` runs it, then
+
+```
+python tests/office/analyse.py <dir>/extended-block.pdf "LibreOffice 24.2.7"
+```
+
+Word's figures are `analyse.py` run on the PDF Word exported (with Poppler on Linux); they agree to within 0.6pt with the same report made from the XPS export on the Windows machine, whose `pdftotext` gave no word boxes. The fixture places each note from its anchor paragraph's top (`relativeFrom="paragraph"`) and the page's left edge; the DOCX writer places notes from their anchor line and the margin (§11.2). For a note beside its paragraph's first line both put the box in the same place, and the wrap depends on where the box is, not on what it is placed from. In points from the page's top left. The body runs from 56.7 to 368.5 and the margin column from 382.7 to 538.6, so an extended block reaches 538.6. N2's box runs from the top of its anchor paragraph (206.3 in Word, 203.9 in LibreOffice) for 112pt, into the block, which starts about 50pt below it.
+
+| Case | Block reaches (Word / LibreOffice) | Lines under N2 (Word / LibreOffice) |
+| --- | --- | --- |
+| A, section, one column, in front of text | 537.6 / 368.2 | 4 / 0 |
+| AS, section, one column, wrapped square | 533.3 / 368.2 | 0 / 0 |
+| AI, negative indent, in front of text | 535.4 / 535.0 | 4 / 4 |
+| AIS, negative indent, wrapped square | 538.3 / 537.6 | 4 / 4 |
+| B, section, two columns, in front of text | 533.6 / 367.2 | 5 / 0 |
+| BS, section, two columns, wrapped square | 531.3 / 367.7 | 0 / 0 |
+
+Five lines of the block lie beside N2 in every case.
+
+- **Word sets the block as a continuous section across the margin column**, in one column and in two. It reads every section's margins and columns as written (`word.json`: 56.7 and 56.7pt for the block's sections, 56.7 and 226.8pt for the body's).
+- **In front of the text, a note lies over the block's lines** in Word: four lines in one column, five in two.
+- **Wrapped square, it keeps them clear.** In AS and BS the lines beside N2 end at 368.4 and 367.3, a column gap (14.2pt) short of the box at 382.7. Below it they run across the margin column again. The block grows by the lines it loses, its last line from 399.3 to 413.2 in one column and from 378.3 to 413.2 in two. Square wrapping moves none of the body's lines, which never reach the margin. So a note's square wrap is the block's wrap exclusion, and §11.2 specifies it.
+- **Neither application wraps paragraphs extended by a negative right indent** around a box in the margin. The indent reaches the margin column in both, but in AIS four lines run under N2 as in AI. LibreOffice appears to wrap text around a drawing only where the drawing is inside the body, and Word behaves the same for indented paragraphs. So an extended block is a section, not an indent.
+- **LibreOffice ignores the margins of a continuous section.** The block is set at the body's width, in one column or two (balanced). It never reaches the margin column, and the notes stay clear of it only because it is not extended. A continuous section narrower than the body is ignored too (checked by hand, not in the fixture): LibreOffice keeps the margins of the page the section starts on.
+- N1 and N3 are clear of the block in every case, in both applications, as their anchors place them.
+
+In this run the probe could not read the notes' positions: it read them from the text box's text through `TextFrame.TextRange`, which Word gave as null for every note ("You cannot call a method on a null-valued expression"). It now takes them from the shape and its anchor paragraph; that code has not run in Word yet, and the results above do not depend on it. Every note's wrap was as written: in front of the text in A, AI and B, square with text on its left in AS, AIS and BS.
+
+The same December run measured the other Word fixtures again, with the same results as in November: the column sets above line for line, the baseline grid within 0.1pt, and in `numbering-gaps.docx` the same two "(c)" labels in lists X and Y, with list Z as expected.
 
 ## Notes for the writers
 

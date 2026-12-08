@@ -4,6 +4,7 @@ probe-word.ps1 and probe-powerpoint.ps1 wrote to one output directory.
 Standard library only. Usage:
 
     python tests/office/analyse.py <probe output directory>
+    python tests/office/analyse.py <extended-block.pdf> [<application>]
 
 For PowerPoint: how each effect of effects.pptx was read, before and after
 a save; which branch each equation of math-a14.pptx took; and for each
@@ -12,16 +13,25 @@ physical position. For Word: the list labels and field results Word gave numberi
 for each column set of columns-balance.docx and columns-end.docx,
 the lines per column and the last baseline of each column on the set's
 last page; and for baseline-grid.docx, the baseline of every line that starts a
-paragraph or is off the 13pt grid, with its distance from the grid.
+paragraph or is off the 13pt grid, with its distance from the grid; for
+extended-block.docx, the margins and columns of each section and the wrap
+of each margin note as Word read them, and from the PDF Word exported, how
+far the body and the extended block reach and which of the block's lines
+reach under each note. Given a PDF of extended-block.docx from another
+application (LibreOffice), it reports the last of these alone. Reading a
+PDF needs Poppler's `pdftotext` on PATH.
 """
 
 from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 import sys
 import zipfile
 from dataclasses import dataclass
+from html import unescape
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -178,6 +188,140 @@ def numbering_report(path: Path) -> None:
         r = n[f"insert_{case}"]
         print(f"  question inserted at the {case.replace('-', ' ')} instance: "
               f"gets {r['inserted']}, question 4 then shows {r['question4']}")
+
+
+# --- Extended blocks (extended-block.docx) -----------------------------------
+
+
+@dataclass
+class Word:
+    page: int
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    text: str
+
+
+def pdf_words(path: Path) -> list[Word]:
+    """The words of a PDF with their boxes in points, through Poppler's
+    `pdftotext -bbox`."""
+    html = subprocess.run(["pdftotext", "-bbox", str(path), "-"], check=True,
+                          capture_output=True, encoding="utf-8").stdout
+    out = []
+    for number, page in enumerate(html.split("<page ")[1:], start=1):
+        for m in re.finditer(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" '
+                             r'yMax="([\d.]+)">([^<]*)</word>', page):
+            x0, y0, x1, y1 = map(float, m.groups()[:4])
+            out.append(Word(number, x0, y0, x1, y1, unescape(m.group(5))))
+    return out
+
+
+@dataclass
+class Box:
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+
+
+def span(ws: list[Word]) -> Box:
+    return Box(min(w.x0 for w in ws), min(w.y0 for w in ws),
+               max(w.x1 for w in ws), max(w.y1 for w in ws))
+
+
+def extended_report(pdf: Path, who: str) -> None:
+    """For each case page of extended-block.docx: how far the body and the
+    block reach, where the margin notes are, and which of the block's lines
+    reach under note N2. Words of a note are its tag and the three words
+    after it ("AN2 note line 3"); a line is the words of one baseline."""
+    words = pdf_words(pdf)
+    print(f"\n{pdf.name} ({who}); x and y in points from the page's top left")
+    if not words:
+        print("  no words with positions: this pdftotext gives no boxes (Poppler's -bbox)")
+        return
+    for page in sorted({w.page for w in words}):
+        ws = sorted((w for w in words if w.page == page), key=lambda w: (round(w.y1), w.x0))
+        case = next((w.text[4:] for w in ws if w.text.startswith("CASE")), None)
+        if case is None:
+            continue
+        notes: dict[str, list[Word]] = {}
+        text: list[Word] = []
+        rows: dict[int, list[Word]] = {}
+        for w in ws:
+            rows.setdefault(round(w.y1), []).append(w)
+        for row in rows.values():
+            row.sort(key=lambda w: w.x0)
+            i = 0
+            while i < len(row):
+                # A note's line is its tag, "note", "line" and a number; a
+                # line of the block on the same baseline may interleave.
+                if re.fullmatch(rf"{case}N\d", row[i].text):
+                    rest = [w for w in row[i + 1:] if w.text in ("note", "line")
+                            or w.text.isdigit()][:3]
+                    notes.setdefault(row[i].text, []).extend([row[i], *rest])
+                    row = [w for w in row if w not in rest]
+                else:
+                    text.append(row[i])
+                i += 1
+
+        found = {m: next((w for w in text if w.text == f"{case}{m}"), None) for m in ("X1", "P4")}
+        missing = [m for m, w in found.items() if w is None]
+        if missing:
+            print(f"  case {case}: {', '.join(case + m for m in missing)} not on the page; skipped")
+            continue
+        top, foot = found["X1"].y0 - 0.5, found["P4"].y0 - 0.5
+        body = span([w for w in text if w.y1 < top and not w.text.startswith("CASE")])
+        block = [w for w in text if top <= w.y0 < foot]
+        reach = span(block)
+        print(f"  case {case}: body {body.x0:.1f}-{body.x1:.1f}, block {reach.x0:.1f}-"
+              f"{reach.x1:.1f}, {reach.y0:.1f}-{reach.y1:.1f}")
+        # A note's text over a line of the block can merge with it into one
+        # word, hiding the note's tag.
+        lost = [f"{case}N{n}" for n in (1, 2, 3) if f"{case}N{n}" not in notes]
+        if lost:
+            print(f"    {', '.join(lost)} not found: merged with the block's words?")
+        for name, nws in sorted(notes.items()):
+            b = span(nws)
+            beside = [w for w in block if w.y1 > b.y0 and w.y0 < b.y1]
+            under = sorted({round(w.y1) for w in beside if w.x1 > b.x0})
+            clear = sorted({round(w.y1) for w in beside} - set(under))
+            right = max((w.x1 for w in beside), default=float("nan"))
+            print(f"    {name}: {b.x0:.1f}-{b.x1:.1f}, {b.y0:.1f}-{b.y1:.1f}; block lines "
+                  f"beside it {len(clear) + len(under)}, reaching under it {len(under)}"
+                  + (f" (furthest right {right:.1f})" if beside else ""))
+
+
+WRAP = {0: "square", 1: "tight", 2: "through", 3: "in front of text", 4: "top and bottom",
+        5: "behind text", 7: "inline"}
+
+
+def extended_word(path: Path) -> None:
+    """The sections and margin notes of extended-block.docx as Word read
+    them through COM (probe-word.ps1)."""
+    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    e = data["files"].get("extended-block")
+    if e is None or "sections" not in e:
+        return
+    print(f"\nextended-block.docx (Word {data['word']}): sections")
+    for s in e["sections"]:
+        start = {0: "continuous", 2: "new page"}.get(s["start"], s["start"])
+        print(f"  {s['index']:2}: page {s['page']}, {start}, margins {s['left']:.1f} and "
+              f"{s['right']:.1f}pt, {s['columns']} column(s), from {s['first']}")
+    print("  notes (top left of the box on the page)")
+    for n in e["notes"]:
+        error = n.get("position_error") or n.get("text_error")
+        if "page_x" in n or "page_y" in n:
+            x, y = n.get("page_x"), n.get("page_y")
+            at = "at " + ", ".join("?" if v is None else f"{v:.1f}" for v in (x, y))
+        elif "text_x" in n:  # written by an earlier probe
+            at = f"text at {n['text_x']:.1f}, {n['text_y']:.1f}"
+        else:
+            at = "position unknown"
+        if error:
+            at += f" ({error})"
+        print(f"    {n['name']:6} page {n['anchor_page']}, {WRAP.get(n['wrap'], n['wrap'])}, "
+              f"{n['width']:.1f} x {n['height']:.1f}pt, {at}")
 
 
 # --- PowerPoint ---------------------------------------------------------------
@@ -348,6 +492,10 @@ def motion_report(out: Path) -> None:
 
 def main() -> None:
     out = Path(sys.argv[1])
+    if out.suffix == ".pdf":
+        # A PDF of extended-block.docx from another application.
+        extended_report(out, sys.argv[2] if len(sys.argv) > 2 else "PDF")
+        return
     if (out / "powerpoint.json").exists():
         data = json.loads((out / "powerpoint.json").read_text(encoding="utf-8-sig"))
         effects_report(data)
@@ -371,6 +519,14 @@ def main() -> None:
         [("set E (end of document, no section after)", "E01", None, 2)],
     )
     grid_report(out / "baseline-grid.xps")
+    extended_word(out / "word.json")
+    pdf = out / "extended-block.pdf"
+    if not pdf.exists():
+        print(f"\nno {pdf.name}: run probe-word.ps1 from this commit")
+    elif shutil.which("pdftotext") is None:
+        print(f"\n{pdf.name}: install Poppler's pdftotext to read it")
+    else:
+        extended_report(pdf, "Word")
 
 
 if __name__ == "__main__":
