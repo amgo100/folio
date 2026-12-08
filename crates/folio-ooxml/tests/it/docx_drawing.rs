@@ -64,6 +64,7 @@ fn docx() -> Docx {
         },
         name: "figure".into(),
         alt: String::new(),
+        overlap: false,
         provenance: ProvenanceId(1),
     };
     let wrapped = Anchored {
@@ -80,6 +81,7 @@ fn docx() -> Docx {
         },
         name: "figure".into(),
         alt: "A wave".into(),
+        overlap: false,
         provenance: ProvenanceId(4),
     };
     Docx::of_paragraphs(vec![
@@ -207,6 +209,7 @@ fn styles_only_text_boxes_name_are_written() {
         distance: Distance::default(),
         name: "figure".into(),
         alt: String::new(),
+        overlap: false,
         provenance: ProvenanceId(0),
     };
     let docx = Docx::of_paragraphs(vec![paragraph(vec![Inline::Anchored(Box::new(boxed))])]);

@@ -389,3 +389,135 @@ fn no_run_holds_a_space_only_text_before_a_tab() {
         }
     }
 }
+
+/// The start tag and body of a style of `styles.xml`.
+fn style_of<'a>(styles: &'a str, id: &str) -> &'a str {
+    let at = styles
+        .find(&format!("w:styleId=\"{id}\""))
+        .unwrap_or_else(|| panic!("no style {id}"));
+    &styles[at..at + styles[at..].find("</w:style>").unwrap()]
+}
+
+#[test]
+fn word_keeps_folio_s_lines_mark_codes_tables_and_lists() {
+    // The M5 check in Word (#1063).
+    let world = project("acceptance");
+    let built = build(&world, "markscheme");
+    let settings = built.part("word/settings.xml");
+    let styles = built.part("word/styles.xml");
+    // A justified line that ends in a line break is not spread.
+    assert!(
+        settings.contains("<w:compat><w:doNotExpandShiftReturn/><w:compatSetting "),
+        "{settings}"
+    );
+    // A mark code is regular, as in the PDF (D-103-2 makes slides' bold).
+    let mark_code = style_of(styles, "MarkCode");
+    assert!(!mark_code.contains("<w:b/>"), "{mark_code}");
+    // Word's Insert Table gives Folio's default table style.
+    assert!(
+        settings.contains("<w:defaultTableStyle w:val=\"FolioTable\"/>"),
+        "{settings}"
+    );
+    let table = style_of(styles, "FolioTable");
+    let tag = &styles[..styles.find(table).unwrap() + table.find('>').unwrap()];
+    assert!(tag[tag.rfind("<w:style ").unwrap()..].contains("w:default=\"1\""));
+    let at = |name: &str| settings.find(name).unwrap_or_else(|| panic!("no {name}"));
+    assert!(at("<w:defaultTabStop ") < at("<w:defaultTableStyle "));
+    assert!(at("<w:defaultTableStyle ") < at("<w:characterSpacingControl "));
+    // Enter in a numbered part or question gives the next one; a heading
+    // is followed by plain text.
+    for id in ["Part", "Question2"] {
+        let style = style_of(styles, id);
+        assert!(
+            style.contains(&format!("<w:next w:val=\"{id}\"/>")),
+            "{style}"
+        );
+    }
+    assert!(style_of(styles, "MarkerNote").contains("<w:next w:val=\"Normal\"/>"));
+}
+
+#[test]
+fn enter_in_a_list_item_continues_the_list_but_not_after_a_heading() {
+    let world = project("variants");
+    let built = build(&world, "exam");
+    let styles = built.part("word/styles.xml");
+    let document = built.document();
+    // Each style of an enumerated item is its own next style.
+    let mut numbered = 0;
+    for paragraph in paragraphs(document) {
+        if item(paragraph, styles).is_none() {
+            continue;
+        }
+        let Some(id) = value(paragraph, "pStyle") else {
+            continue;
+        };
+        if id.starts_with("Heading") {
+            continue;
+        }
+        numbered += 1;
+        let style = style_of(styles, &id);
+        assert!(
+            style.contains(&format!("<w:next w:val=\"{id}\"/>")),
+            "{style}"
+        );
+    }
+    assert!(numbered > 0, "{document}");
+    for (at, _) in styles.match_indices("w:styleId=\"Heading") {
+        let style = &styles[at..at + styles[at..].find("</w:style>").unwrap()];
+        assert!(style.contains("<w:next w:val=\"Normal\"/>"), "{style}");
+    }
+}
+
+#[test]
+fn a_baseline_grid_is_word_s_document_grid_without_its_snapping() {
+    // Exact lines and padding carry the grid (SPEC §7.3): a grid type
+    // would round the lines of auto spacing up to it, as Folio does not.
+    let world = project("grid");
+    let built = build(&world, "notes");
+    let document = built.document();
+    assert!(
+        document.contains("<w:docGrid w:linePitch=\"280\"/>"),
+        "{document}"
+    );
+    assert!(!document.contains("w:type=\"lines"), "{document}");
+}
+
+#[test]
+fn word_hyphenates_what_folio_hyphenates() {
+    // `hyphenate: true` on the document: every paragraph hyphenates, so
+    // Word's automatic hyphenation is on and no style turns it off.
+    let tables = build(&project("tables"), "results");
+    let settings = tables.part("word/settings.xml");
+    assert!(
+        settings.contains("<w:defaultTabStop w:val=\"720\"/><w:autoHyphenation/>"),
+        "{settings}"
+    );
+    assert!(
+        !tables
+            .part("word/styles.xml")
+            .contains("<w:suppressAutoHyphens/>")
+    );
+    // `auto` hyphenates where `justify` is on, as layout does, whatever
+    // the alignment: the acceptance paper's text and title.
+    let acceptance = build(&project("acceptance"), "exam");
+    assert!(
+        acceptance
+            .part("word/settings.xml")
+            .contains("<w:autoHyphenation/>")
+    );
+    assert!(
+        !acceptance
+            .part("word/styles.xml")
+            .contains("<w:suppressAutoHyphens/>")
+    );
+    // Text with `hyphenate: false` does not: the grid project's cells.
+    let grid = build(&project("grid"), "notes");
+    assert!(
+        grid.part("word/settings.xml")
+            .contains("<w:autoHyphenation/>")
+    );
+    assert!(
+        grid.part("word/styles.xml")
+            .contains("<w:suppressAutoHyphens/>")
+    );
+}

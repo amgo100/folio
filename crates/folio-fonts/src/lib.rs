@@ -20,9 +20,9 @@
 //!   itself are written once and never changed, so they are the only files
 //!   that are memory-mapped (SPEC §2.5, §14.2); a file copied into the
 //!   cache by hand is read into memory.
-//! - **Embedding in Office files** ([`office_face`]): subsets of faces,
-//!   made with `subsetter`, as fonts Word and PowerPoint install for a
-//!   document, where the licence allows.
+//! - **Embedding in Office files** ([`office_face`]): subsets of TrueType
+//!   faces, made with `subsetter`, as fonts Word and PowerPoint install for
+//!   a document, where the licence allows; CFF faces are refused.
 //! - **Lookup** ([`FontBook`]): faces by family name and the variant
 //!   closest to a requested weight, style and stretch.
 //!
