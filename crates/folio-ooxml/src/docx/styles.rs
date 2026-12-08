@@ -804,7 +804,12 @@ pub(crate) fn write_style(w: &mut XmlWriter, style: &ParagraphStyle, default: bo
 }
 
 /// Writes a style whose next paragraph style is `next`.
-fn write_style_next(w: &mut XmlWriter, style: &ParagraphStyle, default: bool, next: &str) {
+pub(crate) fn write_style_next(
+    w: &mut XmlWriter,
+    style: &ParagraphStyle,
+    default: bool,
+    next: &str,
+) {
     let character = style.kind == StyleKind::Character;
     let mut attrs = vec![("w:type", if character { "character" } else { "paragraph" })];
     if default && !character {
