@@ -140,6 +140,76 @@ fn placeholders_restyle_from_the_master() {
 }
 
 #[test]
+fn every_level_and_the_footer_take_the_masters_styles() {
+    // #1058: every layout placeholder has a text body, so PowerPoint
+    // applies the master's text styles; the master's body style and its
+    // prompt cover every level, and nothing on a slide repeats what the
+    // master gives (its sizes, its title colour, the footer's size and
+    // alignment).
+    let world = world(
+        &MASTER.replace(
+            "body  { font-size: 20pt; }",
+            "body  { font-size: 20pt; }\n  footer { content: \"Waves \" slide-number(); }",
+        ),
+        "== Velocity\n\n- A magnitude.\n  - In metres per second.\n\n\
+         == Steps\n\n+ Measure.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+
+    let layouts: Vec<&(String, String)> = parts
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slideLayouts/slideLayout") && n.ends_with(".xml"))
+        .collect();
+    assert_eq!(layouts.len(), 2);
+    for (name, layout) in layouts {
+        let shapes: Vec<&str> = layout.split("<p:sp>").skip(1).collect();
+        assert!(
+            shapes.iter().any(|s| s.contains(r#"type="ftr""#)),
+            "{layout}"
+        );
+        for shape in shapes {
+            assert!(
+                shape.contains(r#"<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-GB"/></a:p></p:txBody>"#),
+                "{name}: {shape}"
+            );
+        }
+    }
+    let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
+    assert!(master.contains("<a:lvl9pPr "), "{master}");
+    assert!(
+        master.contains(r#"<a:pPr lvl="1"/><a:r><a:rPr lang="en-GB"/><a:t>Second level</a:t>"#),
+        "{master}"
+    );
+    assert!(
+        master.contains(r#"<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1200"/>"#),
+        "{master}"
+    );
+
+    for (name, slide) in parts
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
+    {
+        // No size and no colour: the master's styles give them all.
+        let sized = slide
+            .match_indices(" sz=\"")
+            .any(|(at, m)| slide[at + m.len()..].starts_with(|c: char| c.is_ascii_digit()));
+        assert!(!sized, "{name}: {slide}");
+        assert!(!slide.contains("<a:solidFill>"), "{name}: {slide}");
+        assert!(!slide.contains("algn="), "{name}: {slide}");
+        assert!(slide.contains(r#"type="ftr""#), "{name}: {slide}");
+        assert!(!slide.contains("anchor="), "{name}: {slide}");
+    }
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(
+        slide.contains(
+            r#"<a:pPr lvl="1"/><a:r><a:rPr lang="en-GB"/><a:t>In metres per second.</a:t>"#
+        ),
+        "{slide}"
+    );
+}
+
+#[test]
 fn layouts_by_name() {
     let styles = format!("{MASTER}\nheading[level=2].only {{ slide-layout: \"Title Only\"; }}\n");
     let world = world(
