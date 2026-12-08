@@ -683,3 +683,123 @@ fn a_note_in_a_later_paragraph_of_an_element_stands_by_that_paragraph() {
     assert_eq!(note.vertical.0, "paragraph", "{document}");
     assert!(note.vertical.1 < 12 * 12_700, "{document}");
 }
+
+/// The paragraph of the body that holds the text box of the note whose
+/// text is `note`, with the box's anchor.
+fn holder(document: &str, note: &str) -> (String, String) {
+    // The body with each anchored box a marker of the note it holds.
+    let mut body = String::new();
+    let mut rest = document;
+    let mut found = None;
+    while let Some(at) = rest.find("<wp:anchor ") {
+        body.push_str(&rest[..at]);
+        let end = rest[at..].find("</wp:anchor>").unwrap() + at;
+        let anchor = &rest[at..end];
+        if anchor.contains(note) {
+            found = Some((body.len(), anchor.to_owned()));
+        }
+        body.push_str("[note]");
+        rest = &rest[end..];
+    }
+    body.push_str(rest);
+    let (at, anchor) = found.expect(document);
+    let start = body[..at].rfind("<w:p>").unwrap();
+    let end = body[at..].find("</w:p>").unwrap() + at;
+    (body[start..end].to_owned(), anchor)
+}
+
+/// Small pages whose margin column holds one of the long notes.
+const SMALL: &str = "page { page-size: 105mm 148mm; margin-top: 10mm; margin-bottom: 10mm; \
+                     margin-inner: 10mm; margin-outer: 40mm; margin-column: outer, width 32mm, \
+                     gap 4mm; }\ndoc { font-size: 9pt; }\n";
+
+/// A note long enough to fill most of [`SMALL`]'s margin column.
+fn long_note() -> String {
+    format!(
+        "A note long enough to fill a good part of the margin column of this small page, {}done.",
+        "line after line after line after line after line after line after line, ".repeat(4)
+    )
+}
+
+#[test]
+fn a_note_moved_to_the_next_page_stands_on_that_page() {
+    // The second and the third note move on to the second page (SPEC
+    // §7.6), where the paragraphs after them start.
+    let note = long_note();
+    let filler = "Text that fills the page, line after line, so that the first page ends soon \
+                  after the notes and the next paragraphs start on the second page.";
+    let text = format!(
+        "{filler}#sidenote[{note}] {filler}#sidenote[{note}] {filler}#sidenote[The third note, \
+         moved on.]\n\n{}",
+        (0..8)
+            .map(|i| format!("Paragraph {i}. {filler}\n\n"))
+            .collect::<String>()
+    );
+    let (parts, _) = compile(&world(SMALL, &text));
+    let document = part(&parts, "word/document.xml");
+    // In a paragraph of the second page, from the margins' top.
+    let (paragraph, anchor) = holder(document, "The third note, moved on.");
+    assert!(paragraph.contains("Paragraph "), "{paragraph}");
+    assert!(
+        anchor.contains(r#"<wp:positionV relativeFrom="margin">"#),
+        "{anchor}"
+    );
+}
+
+#[test]
+fn a_note_moved_from_a_paragraph_that_runs_on_stands_on_the_next_page() {
+    // The third note's anchor is on the first page, in a paragraph that
+    // runs on to the second, where layout sets the note.
+    let note = long_note();
+    let filler = "Text that fills the page, line after line, so that the first page ends soon after the notes.";
+    let long = [filler; 5].join(" ");
+    let more = [filler; 9].join(" ");
+    let text = format!(
+        "{filler}#sidenote[{note}] {filler}#sidenote[{note}] {long} Near the foot.#sidenote[The \
+         third note, moved on.] {more}\n\n{}",
+        (0..4)
+            .map(|i| format!("Paragraph {i}. {filler}\n\n"))
+            .collect::<String>()
+    );
+    let (parts, _) = compile(&world(SMALL, &text));
+    let document = part(&parts, "word/document.xml");
+    let (paragraph, anchor) = holder(document, "The third note, moved on.");
+    assert!(paragraph.contains("Paragraph 0."), "{paragraph}");
+    assert!(
+        anchor.contains(r#"<wp:positionV relativeFrom="margin">"#),
+        "{anchor}"
+    );
+}
+
+/// A note moved on to a page where no paragraph of the body starts, here
+/// one a table fills, stays by its anchor in Word, which the export report
+/// lists (#1076).
+#[test]
+fn a_moved_note_with_no_paragraph_on_its_page_is_reported() {
+    let note = long_note();
+    let filler = "Text that fills the page, line after line, so that the first page ends soon \
+                  after the notes.";
+    let rows: String = (0..60)
+        .map(|i| format!("| Row {i} | value {i} |\n"))
+        .collect();
+    let text = format!(
+        "{filler}#sidenote[{note}] {filler}#sidenote[{note}] {filler}#sidenote[The third note, \
+         moved on.]\n\n#grid[\n{rows}]\n\nAfter the table.\n"
+    );
+    let world = world(SMALL, &text);
+    let key = folio::BuildKey {
+        variant: Some(Name::new("notes").unwrap()),
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    assert!(
+        reports[0].items.iter().any(|item| matches!(
+            &item.item,
+            folio::ReportItem::Unsupported { property, element, .. }
+                if property == "margin-column" && element == "sidenote"
+        )),
+        "{:#?}",
+        reports[0].items
+    );
+}

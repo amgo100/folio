@@ -230,3 +230,82 @@ fn a_token_can_name_the_template() {
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert!(part(&parts, "word/styles.xml").contains("SchoolQuestion"));
 }
+
+/// A document on the template with numbered items, a table and justified
+/// text whose headings do not hyphenate (#1078).
+fn world_of_lists() -> World {
+    let mut world = world(
+        "doc { docx-template: \"../templates/school.dotx\"; justify: true; }\n\
+         heading { hyphenate: false; }\n",
+        Some(school()),
+    );
+    world
+        .set_source(
+            "main.fol",
+            "= Newton's laws\n\nA resultant force accelerates a body.\n\n\
+             + First law\n+ Second law\n+ Third law\n\n\
+             #grid[\n| Law | Statement |\n|---|---|\n| First | Inertia |\n]\n",
+        )
+        .unwrap();
+    world
+}
+
+#[test]
+fn on_a_template_list_styles_continue_and_new_tables_take_the_default_style() {
+    let world = world_of_lists();
+    let (parts, diagnostics) = compile(&world, "sheet", Target::Docx);
+    assert!(
+        diagnostics.iter().all(|(s, ..)| *s != Severity::Error),
+        "{diagnostics:?}"
+    );
+    let body = part(&parts, "word/document.xml");
+    let styles = part(&parts, "word/styles.xml");
+    let settings = part(&parts, "word/settings.xml");
+    // The enumerated items' style is its own next style.
+    let item = body
+        .split("<w:p>")
+        .find(|p| p.contains("<w:numPr>") && p.contains("First law"))
+        .unwrap_or_else(|| panic!("{body}"));
+    let at = item.find(r#"<w:pStyle w:val=""#).unwrap() + r#"<w:pStyle w:val=""#.len();
+    let id = &item[at..at + item[at..].find('"').unwrap()];
+    let style = &styles[styles.find(&format!(r#"w:styleId="{id}""#)).unwrap()..];
+    let style = &style[..style.find("</w:style>").unwrap()];
+    assert!(
+        style.contains(&format!(r#"<w:next w:val="{id}"/>"#)),
+        "{style}"
+    );
+    // Word's Insert Table gives the document's default table style,
+    // although the template has a default table style of its own
+    // (`TableNormal`).
+    assert!(body.contains("<w:tblStyle "), "{body}");
+    assert!(
+        settings.contains(r#"<w:defaultTableStyle w:val="FolioTable"/>"#),
+        "{settings}"
+    );
+    assert!(styles.contains(r#"w:styleId="FolioTable""#), "{styles}");
+    assert!(settings.contains("<w:autoHyphenation/>"), "{settings}");
+}
+
+#[test]
+fn a_reused_style_that_hyphenates_otherwise_is_reported() {
+    let world = world_of_lists();
+    let key = folio::BuildKey {
+        target: Target::Docx,
+        variant: Some(Name::new("sheet").unwrap()),
+        version: None,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    let heading = reports[0]
+        .items
+        .iter()
+        .find_map(|item| match &item.item {
+            folio::ReportItem::Style {
+                name, differences, ..
+            } if name == "heading 1" => Some(differences.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{:?}", reports[0].items));
+    // Word hyphenates the template's `heading 1`, which says nothing of
+    // it; Folio's headings do not hyphenate.
+    assert!(heading.iter().any(|d| d == "hyphenate"), "{heading:?}");
+}
