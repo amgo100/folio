@@ -1490,9 +1490,35 @@ fn leaf_height(leaf: &Leaf) -> Abs {
     }
 }
 
-/// The text of a running mark from its paragraph's text: without the
-/// placeholders of inline objects (formulas, images, footnote anchors),
-/// and with runs of breakable spaces made one, no-break spaces kept.
+/// A paragraph's text with each inline formula's reading in place of the
+/// object character of its first chunk, and its other chunks' left as
+/// they are, for a running mark, which shows a formula's text (D-1031-1).
+fn with_formulas(paragraph: &TextParagraph, maths: &[TextMath]) -> String {
+    let text = paragraph.shaped.text();
+    let mut out = String::with_capacity(text.len());
+    let mut objects = paragraph.objects.iter().peekable();
+    for (at, c) in text.char_indices() {
+        while objects.next_if(|o| o.at < at).is_some() {}
+        let object = objects.next_if(|o| o.at == at);
+        match object.and_then(|o| o.math.as_ref()) {
+            Some(chunk) if c == folio_text::OBJECT => {
+                if chunk.chunk == 0
+                    && let Some(math) = maths.get(chunk.formula)
+                {
+                    let reading = math.formula.reading(&math.settings.number).to_string();
+                    out.push_str(&reading.replace(folio_text::OBJECT, ""));
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// The text of a running mark from its paragraph's text, formulas as
+/// their readings ([`with_formulas`]): without the placeholders of other
+/// inline objects (images, footnote anchors), and with runs of breakable
+/// spaces made one, no-break spaces kept.
 fn mark_text(text: &str) -> EcoString {
     let breakable = |c: char| {
         c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}' | '\u{2060}')
@@ -2620,9 +2646,8 @@ impl Builder<'_> {
         if !sets {
             return None;
         }
-        let paragraph = first_paragraph(block)?;
-        let text = self.text.paragraphs.get(paragraph)?.shaped.text();
-        let text = mark_text(text);
+        let paragraph = self.text.paragraphs.get(first_paragraph(block)?)?;
+        let text = mark_text(&with_formulas(paragraph, &self.text.maths));
         Some(
             Mark::new(block.element.clone(), text, block.location, true)
                 .with_number(block.number.clone()),
