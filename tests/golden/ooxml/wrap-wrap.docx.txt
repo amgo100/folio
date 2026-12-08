@@ -346,6 +346,17 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:keepNext/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+      </w:pPr>
+      <w:r>
+        <w:br w:clear="all" w:type="textWrapping"/>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
         <w:pStyle w:val="Heading1"/>
       </w:pPr>
       <w:r>

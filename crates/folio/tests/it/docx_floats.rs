@@ -587,3 +587,70 @@ fn a_long_table_keeps_with_what_follows_by_its_last_row() {
         .unwrap()..];
     assert!(last.contains("<w:keepNext/>"), "{last}");
 }
+
+/// The `w:br` that clears anchored drawings.
+const CLEAR: &str = r#"<w:br w:type="textWrapping" w:clear="all"/>"#;
+
+/// The body's paragraph just before the one whose own text starts with
+/// `start`.
+fn paragraph_before<'a>(xml: &'a str, start: &str) -> &'a str {
+    let all = paragraphs(xml);
+    let at = all
+        .iter()
+        .position(|p| own_text(p).starts_with(start))
+        .unwrap_or_else(|| panic!("no paragraph starts with {start:?}: {xml}"));
+    all[at.checked_sub(1).expect("a paragraph before it")]
+}
+
+/// A heading that meets a `wrap` float is cleared below it in Word too: a
+/// paragraph a point high that holds a break clearing anchored drawings
+/// stands before it, kept with it, so Word sets it below the float
+/// (#1066). One with `wrap-clear: none` has none.
+#[test]
+fn a_heading_that_meets_a_wrap_float_is_cleared_below_it() {
+    let text = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Short.\n\n= Cleared below\n\nText after the heading.\n";
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
+    let clear = paragraph_before(&xml, "Cleared below");
+    assert!(clear.contains(CLEAR), "{clear}");
+    assert!(clear.contains("<w:keepNext/>"), "{clear}");
+    assert!(
+        clear.contains(r#"w:line="20" w:lineRule="exact""#),
+        "{clear}"
+    );
+    assert_eq!(own_text(clear), "", "{clear}");
+    assert!(!paragraph_starting(&xml, "Cleared below").contains(CLEAR));
+    assert_eq!(xml.matches(CLEAR).count(), 1, "{xml}");
+    // Set beside the float, as layout sets it, it has none.
+    let (xml, _) = compile(&world(
+        "figure { placement: wrap; }\nheading { wrap-clear: none; }\n",
+        text,
+    ));
+    assert!(!xml.contains(CLEAR), "{xml}");
+}
+
+/// A table that meets a `wrap` float has the paragraph of the break before
+/// it, as Word holds no break before a table's first row.
+#[test]
+fn a_table_that_meets_a_wrap_float_is_cleared_below_it() {
+    let text = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Short.\n\n#grid(column-tracks: (1fr, 1fr))[\n| length | metre |\n]\n\nAfter.\n";
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
+    let table = xml.find("<w:tbl>").expect(&xml);
+    let before = &xml[..table];
+    let paragraph = &before[before
+        .rfind("<w:p>")
+        .or_else(|| before.rfind("<w:p "))
+        .unwrap()..];
+    assert!(paragraph.contains(CLEAR), "{paragraph}");
+    assert_eq!(xml.matches(CLEAR).count(), 1, "{xml}");
+}
+
+/// A heading before a `wrap` float, and one in a note, have no break.
+#[test]
+fn a_heading_before_a_wrap_float_has_no_break() {
+    let text = "= Before\n\n#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Wrapped.#footnote[$ x^2 $]\n";
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
+    assert!(!xml.contains(CLEAR), "{xml}");
+}
