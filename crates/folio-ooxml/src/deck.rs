@@ -1001,10 +1001,15 @@ fn write_run(w: &mut XmlWriter, run: &DeckRun, language: &str) {
     }
 }
 
-/// The text style a list of levels (`a:lvl1pPr` …) gives, for the master's
-/// text styles.
-fn write_levels(w: &mut XmlWriter, style: &TextStyle, bullets: bool, levels: u8) {
-    for level in 1..=levels {
+/// The levels of a list of text styles: DrawingML's nine.
+const LEVELS: u8 = 9;
+
+/// The text style a list of levels (`a:lvl1pPr` … `a:lvl9pPr`) gives, for
+/// the master's text styles: every level, as PowerPoint writes them, so
+/// that a paragraph at any level takes its size and colour from the
+/// master rather than PowerPoint's defaults.
+fn write_levels(w: &mut XmlWriter, style: &TextStyle, bullets: bool) {
+    for level in 1..=LEVELS {
         let name = format!("a:lvl{level}pPr");
         let margin = (i64::from(level) * 457_200 - 228_600).to_string();
         let mut attrs: Vec<(&str, &str)> = vec![("algn", "l")];
@@ -1355,7 +1360,11 @@ impl Deck {
             "Title Placeholder 1",
             &[("type", "title")],
             Some(title),
-            Some(("ctr", "Click to edit Master title style", &self.language)),
+            PlaceholderText::Prompt {
+                anchor: "ctr",
+                lines: &["Click to edit Master title style"],
+                language: &self.language,
+            },
         );
         write_placeholder_shape(
             &mut w,
@@ -1363,7 +1372,11 @@ impl Deck {
             "Text Placeholder 2",
             &[("type", "body"), ("idx", "1")],
             Some(body),
-            Some(("t", "Click to edit Master text styles", &self.language)),
+            PlaceholderText::Prompt {
+                anchor: "t",
+                lines: &BODY_PROMPT,
+                language: &self.language,
+            },
         );
         if !self.footer.is_empty() {
             self.write_footer(&mut w, 4, None);
@@ -1388,23 +1401,17 @@ impl Deck {
             &mut w,
             &base_style(&self.master.title, FontRef::Major),
             false,
-            1,
         );
         w.end("p:titleStyle");
         w.start("p:bodyStyle", &[]);
-        write_levels(
-            &mut w,
-            &base_style(&self.master.body, FontRef::Minor),
-            true,
-            5,
-        );
+        write_levels(&mut w, &base_style(&self.master.body, FontRef::Minor), true);
         w.end("p:bodyStyle");
         w.start("p:otherStyle", &[]);
         let other = TextStyle {
             size: Some(1800),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &other, false, 1);
+        write_levels(&mut w, &other, false);
         w.end("p:otherStyle");
         w.end("p:txStyles");
         w.end("p:sldMaster");
@@ -1430,7 +1437,14 @@ impl Deck {
             let id = i as u32 + 2;
             let (ph, name) = placeholder_attrs(&placeholder.kind, &mut others, &mut pictures);
             let attrs: Vec<(&str, &str)> = ph.iter().map(|(k, v)| (*k, v.as_str())).collect();
-            write_placeholder_shape(&mut w, id, &name, &attrs, Some(placeholder.frame), None);
+            write_placeholder_shape(
+                &mut w,
+                id,
+                &name,
+                &attrs,
+                Some(placeholder.frame),
+                PlaceholderText::Empty(&self.language),
+            );
         }
         if !self.footer.is_empty() {
             let id = layout.placeholders.len() as u32 + 2;
@@ -1441,7 +1455,7 @@ impl Deck {
                 &format!("Footer Placeholder {id}"),
                 &[("type", "ftr"), ("sz", "quarter"), ("idx", &idx)],
                 None,
-                None,
+                PlaceholderText::Empty(&self.language),
             );
         }
         w.end("p:spTree");
@@ -1476,7 +1490,7 @@ impl Deck {
                 width: w_ * 3 / 4,
                 height: h / 3,
             }),
-            None,
+            PlaceholderText::None,
         );
         write_placeholder_shape(
             &mut w,
@@ -1489,7 +1503,11 @@ impl Deck {
                 width: w_ * 4 / 5,
                 height: h * 11 / 24,
             }),
-            Some(("t", "Click to edit Master text styles", &self.language)),
+            PlaceholderText::Prompt {
+                anchor: "t",
+                lines: &BODY_PROMPT,
+                language: &self.language,
+            },
         );
         w.end("p:spTree");
         w.end("p:cSld");
@@ -1499,7 +1517,7 @@ impl Deck {
             size: Some(1200),
             ..base_style(&TextStyle::default(), FontRef::Minor)
         };
-        write_levels(&mut w, &notes, false, 1);
+        write_levels(&mut w, &notes, false);
         w.end("p:notesStyle");
         w.end("p:notesMaster");
         w.finish()
@@ -1517,7 +1535,7 @@ impl Deck {
             "Slide Image Placeholder 1",
             &[("type", "sldImg")],
             None,
-            None,
+            PlaceholderText::None,
         );
         start_placeholder(
             &mut w,
@@ -2411,16 +2429,45 @@ fn start_placeholder(w: &mut XmlWriter, id: u32, name: &str, ph: &[(&str, &str)]
     w.end("p:nvSpPr");
 }
 
-/// A placeholder shape of a master or layout: its frame, and for the
-/// master's the prompt text PowerPoint shows in an empty one, with the
-/// text's anchor (`ctr`, `t`).
+/// The text of a master's or layout's placeholder shape.
+enum PlaceholderText<'a> {
+    /// No text body: a placeholder that holds no text, such as a notes
+    /// page's slide image.
+    None,
+    /// An empty text body, in the language given, that adds nothing to
+    /// what the placeholder inherits: a layout's placeholders, as
+    /// PowerPoint writes them. Without one, PowerPoint sets a slide's text
+    /// in its own defaults rather than the master's text styles (#1058).
+    Empty(&'a str),
+    /// The prompt PowerPoint shows in an empty placeholder of a master,
+    /// one paragraph per level from the first, with the text's anchor
+    /// (`ctr`, `t`) and language. A body's prompt names each level of the
+    /// master's body style, so that its levels are there to edit.
+    Prompt {
+        anchor: &'a str,
+        lines: &'a [&'a str],
+        language: &'a str,
+    },
+}
+
+/// The prompts of a master's body placeholder, a line per level of its
+/// text styles, as PowerPoint's own masters have them.
+const BODY_PROMPT: [&str; 5] = [
+    "Click to edit Master text styles",
+    "Second level",
+    "Third level",
+    "Fourth level",
+    "Fifth level",
+];
+
+/// A placeholder shape of a master or layout: its frame and its text.
 fn write_placeholder_shape(
     w: &mut XmlWriter,
     id: u32,
     name: &str,
     ph: &[(&str, &str)],
     frame: Option<Frame>,
-    prompt: Option<(&str, &str, &str)>,
+    text: PlaceholderText<'_>,
 ) {
     start_placeholder(w, id, name, ph);
     match frame {
@@ -2432,19 +2479,40 @@ fn write_placeholder_shape(
         }
         None => w.empty("p:spPr", &[]),
     }
-    if let Some((anchor, text, language)) = prompt {
-        w.start("p:txBody", &[]);
-        w.start("a:bodyPr", &[("vert", "horz"), ("anchor", anchor)]);
-        w.empty("a:normAutofit", &[]);
-        w.end("a:bodyPr");
-        w.empty("a:lstStyle", &[]);
-        w.start("a:p", &[]);
-        w.start("a:r", &[]);
-        w.empty("a:rPr", &[("lang", language)]);
-        w.text_element("a:t", &[], text);
-        w.end("a:r");
-        w.end("a:p");
-        w.end("p:txBody");
+    match text {
+        PlaceholderText::None => {}
+        PlaceholderText::Empty(language) => {
+            w.start("p:txBody", &[]);
+            w.empty("a:bodyPr", &[]);
+            w.empty("a:lstStyle", &[]);
+            w.start("a:p", &[]);
+            w.empty("a:endParaRPr", &[("lang", language)]);
+            w.end("a:p");
+            w.end("p:txBody");
+        }
+        PlaceholderText::Prompt {
+            anchor,
+            lines,
+            language,
+        } => {
+            w.start("p:txBody", &[]);
+            w.start("a:bodyPr", &[("vert", "horz"), ("anchor", anchor)]);
+            w.empty("a:normAutofit", &[]);
+            w.end("a:bodyPr");
+            w.empty("a:lstStyle", &[]);
+            for (level, line) in lines.iter().enumerate() {
+                w.start("a:p", &[]);
+                if level > 0 {
+                    w.empty("a:pPr", &[("lvl", &level.to_string())]);
+                }
+                w.start("a:r", &[]);
+                w.empty("a:rPr", &[("lang", language)]);
+                w.text_element("a:t", &[], line);
+                w.end("a:r");
+                w.end("a:p");
+            }
+            w.end("p:txBody");
+        }
     }
     w.end("p:sp");
 }

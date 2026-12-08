@@ -445,6 +445,110 @@ fn a_footer_on_every_slide() {
     );
 }
 
+/// The `p:sp` shapes of a part, each as its text.
+fn shapes(part: &str) -> Vec<&str> {
+    part.split("<p:sp>")
+        .skip(1)
+        .map(|s| &s[..s.find("</p:sp>").expect("a closed shape")])
+        .collect()
+}
+
+#[test]
+fn layout_placeholders_inherit_the_masters_text_styles() {
+    // #1058: PowerPoint sets a slide placeholder's text in its own
+    // defaults (18 pt, left-aligned) unless the layout's placeholder has
+    // a text body, so every layout placeholder, the footer's included,
+    // has an empty one that adds nothing to the master's styles.
+    let mut deck = deck();
+    deck.footer = vec![
+        FooterPiece::Text("Waves \u{b7} ".into()),
+        FooterPiece::SlideNumber,
+    ];
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    let layouts: Vec<&(String, Vec<u8>)> = entries
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slideLayouts/slideLayout") && n.ends_with(".xml"))
+        .collect();
+    assert_eq!(layouts.len(), 2);
+    for (name, _) in layouts {
+        let layout = part(&entries, name);
+        let shapes = shapes(&layout);
+        assert!(
+            shapes.iter().any(|s| s.contains(r#"type="ftr""#)),
+            "{layout}"
+        );
+        for shape in shapes {
+            assert!(shape.contains("<p:ph "), "{name}: {shape}");
+            assert!(
+                shape.contains(
+                    r#"<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-GB"/></a:p></p:txBody>"#
+                ),
+                "{name}: {shape}"
+            );
+        }
+    }
+
+    let master = part(&entries, "ppt/slideMasters/slideMaster1.xml");
+    // The body's prompt has a paragraph for each of the five levels
+    // PowerPoint's master view edits, so that its second level is there
+    // to change.
+    let body = shapes(&master)
+        .into_iter()
+        .find(|s| s.contains(r#"type="body""#))
+        .unwrap();
+    assert!(
+        body.contains(
+            r#"<a:p><a:r><a:rPr lang="en-GB"/><a:t>Click to edit Master text styles</a:t>"#
+        ),
+        "{body}"
+    );
+    for (level, text) in [
+        (1, "Second level"),
+        (2, "Third level"),
+        (3, "Fourth level"),
+        (4, "Fifth level"),
+    ] {
+        let paragraph =
+            format!(r#"<a:p><a:pPr lvl="{level}"/><a:r><a:rPr lang="en-GB"/><a:t>{text}</a:t>"#);
+        assert!(body.contains(&paragraph), "{body}");
+    }
+    // The footer's size and alignment are the master footer's own.
+    let footer = shapes(&master)
+        .into_iter()
+        .find(|s| s.contains(r#"type="ftr""#))
+        .unwrap();
+    assert!(
+        footer.contains(
+            r#"<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1200"/></a:lvl1pPr></a:lstStyle>"#
+        ),
+        "{footer}"
+    );
+    // Each text style has all nine levels.
+    for style in ["titleStyle", "bodyStyle", "otherStyle"] {
+        let start = master.find(&format!("<p:{style}>")).unwrap();
+        let end = master.find(&format!("</p:{style}>")).unwrap();
+        let levels = &master[start..end];
+        for level in 1..=9 {
+            assert!(
+                levels.contains(&format!("<a:lvl{level}pPr ")),
+                "{style}: {levels}"
+            );
+        }
+        assert!(!levels.contains("<a:lvl10pPr"), "{style}: {levels}");
+    }
+
+    // A slide's footer takes everything from the master.
+    let slide = part(&entries, "ppt/slides/slide1.xml");
+    let footer = shapes(&slide)
+        .into_iter()
+        .find(|s| s.contains(r#"type="ftr""#))
+        .unwrap();
+    let text = &footer[footer.find("<p:txBody>").unwrap()..];
+    assert!(!text.contains("sz=") && !text.contains("algn="), "{footer}");
+    assert!(text.contains("<a:lstStyle/>"), "{footer}");
+}
+
 #[test]
 fn a_group_of_panels_and_lines() {
     // SPEC §5.3: a header-and-body template's grouped shapes: panels with
