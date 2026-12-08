@@ -12,9 +12,9 @@
 //!
 //! Text beside the body's paragraphs, such as headers and footers and a
 //! deck's footer (#1075), and the runs of a deck that a step restyles or
-//! emphasises (#1038), is set
-//! in the face its family has for its weight and style. Every subset has
-//! the digits, since Office computes the numbers of fields itself.
+//! emphasises (#1038), is set in the face its family has for its weight
+//! and style. Every subset has the digits, since Office computes the
+//! numbers of fields itself.
 //!
 //! Only text the file holds counts (#1034): not the content that a space
 //! of `hidden` or `answer-space` only measures ([`Measured`]), and in a

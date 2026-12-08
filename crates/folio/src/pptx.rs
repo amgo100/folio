@@ -811,6 +811,23 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
     }
 }
 
+/// The text a footer's pieces write, and the slide-number prompt `‹#›`,
+/// which the master's slide-number placeholder shows whenever there is a
+/// footer; `None` for no footer.
+fn footer_text(pieces: &[FooterPiece]) -> Option<String> {
+    if pieces.is_empty() {
+        return None;
+    }
+    let mut text = String::from("\u{2039}#\u{203a}");
+    for piece in pieces {
+        match piece {
+            FooterPiece::Text(t) | FooterPiece::Field(t) => text.push_str(t),
+            _ => {}
+        }
+    }
+    Some(text)
+}
+
 /// The master's footer (SPEC §11.3): what its `footer` placeholder's
 /// `content` holds, `footer { content: field(doc.title) " · "
 /// slide-number(); }`: text, the document's title or subject
@@ -818,23 +835,6 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
 /// (`slide-number()`, or `page-number()`, which a slide's page number is).
 /// `content: none`, or no footer, gives none; anything else is left out
 /// with a warning.
-/// The text a footer's pieces write, with the slide-number prompt `‹#›`
-/// the master shows where they number the slide; `None` for no footer.
-fn footer_text(pieces: &[FooterPiece]) -> Option<String> {
-    if pieces.is_empty() {
-        return None;
-    }
-    let mut text = String::new();
-    for piece in pieces {
-        match piece {
-            FooterPiece::Text(t) | FooterPiece::Field(t) => text.push_str(t),
-            FooterPiece::SlideNumber => text.push_str("\u{2039}#\u{203a}"),
-            _ => {}
-        }
-    }
-    Some(text)
-}
-
 fn footer(db: &dyn Db, build: Build<'_>, master: &SlideMaster) -> Vec<FooterPiece> {
     use folio_syntax::ast::{self, AstNode};
     let Some(rule) = master

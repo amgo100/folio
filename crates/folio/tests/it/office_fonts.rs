@@ -736,7 +736,7 @@ fn pptx_embeds_the_fonts_its_steps_set() {
 
 /// #1075: a deck's subsets hold the letters of the master's footer, its
 /// literal words and fields, and the master's slide-number prompt `‹#›`,
-/// which no slide's text has.
+/// which no slide's text has, with or without a slide number.
 #[test]
 fn pptx_embeds_the_letters_of_the_footer() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -775,4 +775,27 @@ fn pptx_embeds_the_letters_of_the_footer() {
     }
     // A letter neither the slides nor the footer have.
     assert!(!regular.has_char('Z'));
+
+    // The master shows `‹#›` in its slide-number placeholder whenever
+    // there is a footer.
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"STIX Two Text\"; }\n\
+             slide-master \"Plain\" {\n  \
+               body { font: \"STIX Two Text\"; }\n  \
+               footer { content: field(doc.title); }\n\
+             }\n",
+        )
+        .unwrap();
+    let (pptx, messages) = compile(&world, Target::Pptx);
+    assert!(messages.is_empty(), "{messages:?}");
+    let master = text(&pptx, "ppt/slideMasters/slideMaster1.xml");
+    assert!(master.contains("\u{2039}#\u{203a}"), "{master}");
+    let faces = embedded_faces(&pptx, Target::Pptx);
+    assert!(
+        faces
+            .iter()
+            .any(|f| f.info().family == "STIX Two Text" && "Q‹#›".chars().all(|c| f.has_char(c)))
+    );
 }
