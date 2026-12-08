@@ -149,7 +149,7 @@ fn every_level_and_the_footer_take_the_masters_styles() {
     let world = world(
         &MASTER.replace(
             "body  { font-size: 20pt; }",
-            "body  { font-size: 20pt; }\n  footer { content: \"Waves \" slide-number(); }",
+            "body  { font-size: 20pt; }\n  footer { content: \"Waves \u{b7} \" slide-number(); }",
         ),
         "== Velocity\n\n- A magnitude.\n  - In metres per second.\n\n\
          == Steps\n\n+ Measure.\n",
@@ -198,6 +198,7 @@ fn every_level_and_the_footer_take_the_masters_styles() {
         assert!(!slide.contains("<a:solidFill>"), "{name}: {slide}");
         assert!(!slide.contains("algn="), "{name}: {slide}");
         assert!(slide.contains(r#"type="ftr""#), "{name}: {slide}");
+        assert!(slide.contains(r#"type="sldNum""#), "{name}: {slide}");
         assert!(!slide.contains("anchor="), "{name}: {slide}");
     }
     let slide = part(&parts, "ppt/slides/slide1.xml");
@@ -1415,12 +1416,25 @@ fn the_master_footer_is_on_every_slide() {
         master.contains(r#"<p:ph type="ftr" sz="quarter" idx="9"/>"#),
         "{master}"
     );
-    let slide = part(&parts, "ppt/slides/slide2.xml");
-    assert!(slide.contains("<a:t>Waves</a:t>"), "{slide}");
-    assert!(slide.contains("<a:t> \u{b7} </a:t>"), "{slide}");
     assert!(
-        slide.contains(r#"type="slidenum"><a:rPr lang="en-GB"/><a:t>2</a:t>"#),
-        "{slide}"
+        master.contains(r#"<p:ph type="sldNum" sz="quarter" idx="8"/>"#),
+        "{master}"
+    );
+    // The title in the footer placeholder, without the separator, and the
+    // number in the slide-number placeholder (#1067).
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    let ftr = &slide[slide.find(r#"type="ftr""#).unwrap()..];
+    let ftr = &ftr[..ftr.find("</p:sp>").unwrap()];
+    assert!(ftr.contains("<a:t>Waves</a:t>"), "{ftr}");
+    assert!(
+        !ftr.contains("\u{b7}") && !ftr.contains("slidenum"),
+        "{ftr}"
+    );
+    let number = &slide[slide.find(r#"type="sldNum""#).unwrap()..];
+    let number = &number[..number.find("</p:sp>").unwrap()];
+    assert!(
+        number.contains(r#"type="slidenum"><a:rPr lang="en-GB"/><a:t>2</a:t>"#),
+        "{number}"
     );
 }
 
@@ -1440,6 +1454,38 @@ fn what_a_footer_cannot_show_is_warned_of() {
     );
     let slide = part(&parts, "ppt/slides/slide1.xml");
     assert!(slide.contains("<a:t>Page </a:t>"), "{slide}");
+}
+
+#[test]
+fn a_footer_shows_one_slide_number() {
+    // #1067: PowerPoint's slide-number placeholder holds one number, so a
+    // second, and the words that lead to it, are left out with a warning;
+    // words beside the number stay
+    // with it, and a title is never split at a separator inside it.
+    let styles = MASTER.replace(
+        "body  { font-size: 20pt; }",
+        "body  { font-size: 20pt; }\n  footer { content: field(doc.title) \" Slide \" slide-number() \" of \" page-number(); }",
+    );
+    let world = world(
+        &styles,
+        "#doc(title: [Waves | Part 1])\n\n== One\n\nText.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("shows the slide number once")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let ftr = &slide[slide.find(r#"type="ftr""#).unwrap()..];
+    let ftr = &ftr[..ftr.find("</p:sp>").unwrap()];
+    assert!(ftr.contains("<a:t>Waves | Part 1</a:t>"), "{ftr}");
+    let number = &slide[slide.find(r#"type="sldNum""#).unwrap()..];
+    let number = &number[..number.find("</p:sp>").unwrap()];
+    assert!(number.contains("<a:t>Slide </a:t>"), "{number}");
+    assert!(!number.contains(" of"), "{number}");
+    assert_eq!(number.matches("slidenum").count(), 1, "{number}");
 }
 
 #[test]

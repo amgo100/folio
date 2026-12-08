@@ -507,3 +507,150 @@ fn a_page_break_inside_a_float_stays_in_it() {
     let after = paragraph_starting(&xml, "After the figure.");
     assert!(!after.contains("<w:pageBreakBefore/>"), "{after}");
 }
+
+/// A figure's table that stays in the flow is kept with the caption after
+/// it: every paragraph of its cells keeps with the next, so Word sets the
+/// table and its caption on one page (#1065).
+#[test]
+fn a_table_in_the_flow_keeps_with_its_caption() {
+    let text = "Before the table.\n\n\
+                #figure(class: \"here\")[#grid(column-tracks: (1fr, 1fr), header-rows: 1)[\n\
+                | Quantity | Unit |\n|---|---|\n| length | metre |\n| mass | kilogram |\n]][Units]\n\n\
+                After the table.\n";
+    let (xml, _) = compile(&world("figure.here { placement: here; }\n", text));
+    assert!(!xml.contains("<wp:anchor"), "{xml}");
+    let start = xml.find("<w:tbl>").expect(&xml);
+    let end = xml.find("</w:tbl>").unwrap();
+    let table = &xml[start..end];
+    // Every cell's paragraph keeps with the next.
+    let cells = table.matches("<w:p>").count() + table.matches("<w:p ").count();
+    assert_eq!(cells, 6, "{table}");
+    assert_eq!(table.matches("<w:keepNext/>").count(), cells, "{table}");
+    // The caption is the paragraph right after the table.
+    let after = &xml[end..];
+    let caption = &after[..after.find("</w:p>").unwrap()];
+    assert!(runs(caption).contains("Units"), "{caption}");
+    // The text after the figure is not kept with it.
+    let rest = paragraph_starting(&xml, "After the table.");
+    assert!(!rest.contains("<w:keepNext/>"), "{rest}");
+}
+
+/// A table with nothing after it in its figure is kept with nothing.
+#[test]
+fn a_table_last_in_its_figure_is_not_kept_with_what_follows() {
+    let text = "#figure(class: \"here\")[#grid(column-tracks: (1fr, 1fr))[\n\
+                | length | metre |\n]]\n\nAfter the table.\n";
+    let (xml, _) = compile(&world(
+        "figure.here { placement: here; keep-together: true; }\n",
+        text,
+    ));
+    let table = &xml[xml.find("<w:tbl>").expect(&xml)..xml.find("</w:tbl>").unwrap()];
+    assert!(!table.contains("<w:keepNext/>"), "{table}");
+}
+
+/// Two tables before a caption are kept with it, through the empty
+/// paragraph between them.
+#[test]
+fn two_tables_keep_with_their_caption() {
+    let text = "#figure(class: \"here\")[#grid(column-tracks: (1fr, 1fr))[\n\
+                | length | metre |\n]\n\n#grid(column-tracks: (1fr, 1fr))[\n\
+                | mass | kilogram |\n]][Units]\n\nAfter.\n";
+    let (xml, _) = compile(&world("figure.here { placement: here; }\n", text));
+    let first = xml.find("</w:tbl>").expect(&xml);
+    let second = first + xml[first..].find("<w:tbl>").expect(&xml);
+    let between = &xml[first..second];
+    assert!(
+        between.contains("<w:p>") || between.contains("<w:p "),
+        "{between}"
+    );
+    assert!(!between.contains(r#"<w:keepNext w:val="0"/>"#), "{between}");
+    assert!(between.contains("<w:keepNext/>"), "{between}");
+}
+
+/// A table layout breaks across pages is kept with what follows by its
+/// last row alone, which Word does not move to a page of its own.
+#[test]
+fn a_long_table_keeps_with_what_follows_by_its_last_row() {
+    let rows: String = (0..60)
+        .map(|i| format!("| Row {i} | value {i} |\n"))
+        .collect();
+    let text = format!(
+        "= Kept\n\n#grid(column-tracks: (1fr, 1fr))[\n{rows}]\n\nAfter the table, in the \
+         section.\n"
+    );
+    let (xml, _) = compile(&world("section { keep-together: true; }\n", &text));
+    let table = &xml[xml.find("<w:tbl>").expect(&xml)..xml.find("</w:tbl>").unwrap()];
+    assert_eq!(table.matches("<w:keepNext/>").count(), 1, "{table}");
+    let last = &table[table
+        .rfind("<w:tr>")
+        .or_else(|| table.rfind("<w:tr "))
+        .unwrap()..];
+    assert!(last.contains("<w:keepNext/>"), "{last}");
+}
+
+/// The `w:br` that clears anchored drawings.
+const CLEAR: &str = r#"<w:br w:type="textWrapping" w:clear="all"/>"#;
+
+/// The body's paragraph just before the one whose own text starts with
+/// `start`.
+fn paragraph_before<'a>(xml: &'a str, start: &str) -> &'a str {
+    let all = paragraphs(xml);
+    let at = all
+        .iter()
+        .position(|p| own_text(p).starts_with(start))
+        .unwrap_or_else(|| panic!("no paragraph starts with {start:?}: {xml}"));
+    all[at.checked_sub(1).expect("a paragraph before it")]
+}
+
+/// A heading that meets a `wrap` float is cleared below it in Word too: a
+/// paragraph a point high that holds a break clearing anchored drawings
+/// stands before it, kept with it, so Word sets it below the float
+/// (#1066). One with `wrap-clear: none` has none.
+#[test]
+fn a_heading_that_meets_a_wrap_float_is_cleared_below_it() {
+    let text = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Short.\n\n= Cleared below\n\nText after the heading.\n";
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
+    let clear = paragraph_before(&xml, "Cleared below");
+    assert!(clear.contains(CLEAR), "{clear}");
+    assert!(clear.contains("<w:keepNext/>"), "{clear}");
+    assert!(
+        clear.contains(r#"w:line="20" w:lineRule="exact""#),
+        "{clear}"
+    );
+    assert_eq!(own_text(clear), "", "{clear}");
+    assert!(!paragraph_starting(&xml, "Cleared below").contains(CLEAR));
+    assert_eq!(xml.matches(CLEAR).count(), 1, "{xml}");
+    // Set beside the float, as layout sets it, it has none.
+    let (xml, _) = compile(&world(
+        "figure { placement: wrap; }\nheading { wrap-clear: none; }\n",
+        text,
+    ));
+    assert!(!xml.contains(CLEAR), "{xml}");
+}
+
+/// A table that meets a `wrap` float has the paragraph of the break before
+/// it, as Word holds no break before a table's first row.
+#[test]
+fn a_table_that_meets_a_wrap_float_is_cleared_below_it() {
+    let text = "#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Short.\n\n#grid(column-tracks: (1fr, 1fr))[\n| length | metre |\n]\n\nAfter.\n";
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
+    let table = xml.find("<w:tbl>").expect(&xml);
+    let before = &xml[..table];
+    let paragraph = &before[before
+        .rfind("<w:p>")
+        .or_else(|| before.rfind("<w:p "))
+        .unwrap()..];
+    assert!(paragraph.contains(CLEAR), "{paragraph}");
+    assert_eq!(xml.matches(CLEAR).count(), 1, "{xml}");
+}
+
+/// A heading before a `wrap` float, and one in a note, have no break.
+#[test]
+fn a_heading_before_a_wrap_float_has_no_break() {
+    let text = "= Before\n\n#figure[#image(\"box-60.svg\", alt: \"A box\", width: 40mm)][Beside] \
+                Wrapped.#footnote[$ x^2 $]\n";
+    let (xml, _) = compile(&world("figure { placement: wrap; }\n", text));
+    assert!(!xml.contains(CLEAR), "{xml}");
+}
