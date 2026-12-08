@@ -628,12 +628,46 @@ fn a_filled_box_keeps_its_padding_above_and_below() {
         "{framed}"
     );
     assert!(framed.contains(r#"w:fill="E8EEF7""#), "{framed}");
+    // Indented by each side's space and width, so that the frame stands
+    // inside the column as Folio's box does (#1100): 11 pt and 1.5 pt at
+    // the start, 11 pt and a quarter at the end.
+    assert!(
+        framed.contains(r#"<w:ind w:left="250" w:right="225"/>"#),
+        "{framed}"
+    );
     let unfilled = style_of(&styles, "Aside");
     assert!(unfilled.contains(r#"<w:top w:val="nil"/>"#), "{unfilled}");
     assert!(
         unfilled.contains(r#"<w:bottom w:val="nil"/>"#),
         "{unfilled}"
     );
+}
+
+/// A list item in a framed box: its own indent stands in for its style's,
+/// so it is inset by the frame too, as the style's paragraphs are (#1100).
+#[test]
+fn list_items_in_a_frame_are_inset_by_it() {
+    let (document, _, _) = compile(&world(
+        "reply { padding: 3mm 4mm; border-left: 1.5pt solid #1f5fa8; background: #e8eef7; \
+         export-name: \"Reply\"; }\n\
+         render reply { body: slot(); }\n",
+        "#element reply() { kind: block\n body: blocks }\n\n\
+         - Outside.\n\n#reply[- Inside.]\n",
+    ));
+    let left = |text: &str| {
+        let at = document
+            .find(text)
+            .unwrap_or_else(|| panic!("{text}: {document}"));
+        let start = document[..at].rfind("<w:p>").unwrap();
+        let paragraph = &document[start..at];
+        let ind = paragraph
+            .split("<w:ind w:left=\"")
+            .nth(1)
+            .unwrap_or_else(|| panic!("an indent: {paragraph}"));
+        ind[..ind.find('"').unwrap()].parse::<i32>().unwrap()
+    };
+    // 11 pt of space and a 1.5 pt border at the start.
+    assert_eq!(left("Inside."), left("Outside.") + 250, "{document}");
 }
 
 /// A rule in a framed box keeps the frame's side and fill past it, and

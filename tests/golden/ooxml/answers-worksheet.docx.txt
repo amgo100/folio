@@ -82,6 +82,7 @@
           <w:right w:color="808080" w:space="4" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="1701" w:lineRule="exact"/>
+        <w:ind w:left="90" w:right="90"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -484,6 +485,7 @@
           <w:right w:color="808080" w:space="4" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="1417" w:lineRule="exact"/>
+        <w:ind w:left="90" w:right="90"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -523,6 +525,7 @@
           <w:right w:color="808080" w:space="4" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="2635" w:lineRule="exact"/>
+        <w:ind w:left="90" w:right="90"/>
       </w:pPr>
     </w:p>
     <w:p>
@@ -550,6 +553,7 @@
           <w:right w:color="808080" w:space="4" w:sz="4" w:val="single"/>
         </w:pBdr>
         <w:spacing w:line="1589" w:lineRule="exact"/>
+        <w:ind w:left="90" w:right="90"/>
       </w:pPr>
     </w:p>
     <w:sectPr>

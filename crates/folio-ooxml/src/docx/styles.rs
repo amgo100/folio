@@ -280,6 +280,24 @@ pub struct ParagraphBorders {
     pub right: Option<FrameSide>,
 }
 
+impl ParagraphBorders {
+    /// How far its sides stand out from the text at the start and the
+    /// end, in twentieths of a point: each side's space and width, as
+    /// they are written ([`ParagraphFormat`]'s `w:pBdr`). A framed
+    /// paragraph is indented by them, so that its frame stands inside the
+    /// column as Folio's box does (#1100).
+    pub fn inset(&self) -> (i32, i32) {
+        let side = |side: Option<FrameSide>| {
+            side.map_or(0, |s| {
+                let width = s.border.width.clamp(2, 96);
+                // Eighths of a point in twentieths, rounded.
+                (s.space.min(31) * 20 + (width * 5).div_ceil(2)) as i32
+            })
+        };
+        (side(self.left), side(self.right))
+    }
+}
+
 /// The formatting of a paragraph: each field `None` (or `false`) where it
 /// says nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -299,7 +317,10 @@ pub struct ParagraphFormat {
     /// The height of every line, in twentieths of a point: exactly that
     /// high, as ruled answer lines are.
     pub line_exact: Option<u32>,
-    /// The indent from the start, in twentieths of a point.
+    /// The indent from the start, in twentieths of a point. A frame's
+    /// sides ([`Self::borders`]) indent the paragraph further when it is
+    /// written, by their space and width, so that the frame stands inside
+    /// the column as Folio's box does.
     pub indent_start: Option<i32>,
     /// How far the first line hangs back from the indent, in twentieths of
     /// a point, as a list item's does to leave room for its label.
@@ -471,12 +492,29 @@ impl ParagraphFormat {
             }
             w.empty("w:spacing", &attrs);
         }
-        if self.indent_start.is_some() || self.hanging.is_some() {
-            let left = self.indent_start.map(|v| v.to_string());
+        // Word draws a frame's sides outside the indents, `space` and the
+        // border's width from the text; Folio's box ends at the edge of
+        // its column, its text inside the border and padding. A framed
+        // paragraph is indented by each side's, so that its frame stands
+        // where Folio's box does (#1100); one whose frame has no sides,
+        // as a style based on a framed one says, by none.
+        let (start, end) = match self.borders {
+            Some(borders) => {
+                let (left, right) = borders.inset();
+                (Some(self.indent_start.unwrap_or(0) + left), Some(right))
+            }
+            None => (self.indent_start, None),
+        };
+        if start.is_some() || self.hanging.is_some() {
+            let left = start.map(|v| v.to_string());
+            let right = end.map(|v| v.to_string());
             let hanging = self.hanging.map(|v| v.to_string());
             let mut attrs: Vec<(&str, &str)> = Vec::new();
             if let Some(left) = &left {
                 attrs.push(("w:left", left));
+            }
+            if let Some(right) = &right {
+                attrs.push(("w:right", right));
             }
             if let Some(hanging) = &hanging {
                 attrs.push(("w:hanging", hanging));

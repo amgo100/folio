@@ -1018,6 +1018,7 @@
       </w:pBdr>
       <w:shd w:color="auto" w:fill="E8EEF7" w:val="clear"/>
       <w:spacing w:after="160" w:before="160"/>
+      <w:ind w:left="250" w:right="225"/>
     </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">
