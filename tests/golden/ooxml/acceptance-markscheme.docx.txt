@@ -6684,7 +6684,6 @@
   <w:autoHyphenation/>
   <w:defaultTableStyle w:val="FolioTable"/>
   <w:characterSpacingControl w:val="doNotCompress"/>
-  <w:updateFields w:val="true"/>
   <w:footnotePr>
     <w:footnote w:id="-1"/>
     <w:footnote w:id="0"/>

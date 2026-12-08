@@ -39,7 +39,7 @@
         </w:tabs>
       </w:pPr>
       <w:r>
-        <w:fldChar w:fldCharType="begin"/>
+        <w:fldChar w:dirty="true" w:fldCharType="begin"/>
       </w:r>
       <w:r>
         <w:instrText xml:space="preserve"> TOC \o &quot;1-1&quot; \u \h \z </w:instrText>
@@ -946,7 +946,6 @@
   <w:defaultTabStop w:val="720"/>
   <w:autoHyphenation/>
   <w:characterSpacingControl w:val="doNotCompress"/>
-  <w:updateFields w:val="true"/>
   <w:compat>
     <w:doNotExpandShiftReturn/>
     <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
