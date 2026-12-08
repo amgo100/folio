@@ -35,7 +35,8 @@ Each file is then
   must have a page.
 
 With `--restyle`, each DOCX also goes through the restyle check (SPEC
-§11.2, M5's exit): each main paragraph style is changed in turn in
+§11.2, M5's exit): each main paragraph and character style is changed in
+turn in
 LibreOffice, through its Python bridge, and every paragraph in the style or
 a style based on it must take the change, except where a style between
 them or the text's own formatting sets the property, and no other may
@@ -166,14 +167,15 @@ def libreoffice(soffice, pdfinfo, path, work):
 
 
 # The restyle check (SPEC §11.2, M5's exit, issue #116), in LibreOffice.
-# Each main paragraph style a DOCX uses (a style in use that is not a
-# numbered variant "Question 2" whose parent is "Question", and the parent
-# of each variant in use) is changed in
+# Each main paragraph and character style a DOCX uses (a style in use
+# that is not a numbered variant "Question 2" whose parent is "Question",
+# and the parent of each variant in use) is changed in
 # turn, as a teacher would in the style pane: underline on and font colour
 # #123456. Then every text portion of every paragraph (body, table cells,
 # text boxes, footnotes, headers and footers) must read as LibreOffice's
 # model of inheritance predicts: a portion in a paragraph of the style, or
-# of a style whose parents include it, takes each new value unless a style
+# of a style whose parents include it (for a character style: a portion in
+# the style or one based on it), takes each new value unless a style
 # between them, its character style or its own direct formatting sets that
 # property; every other portion keeps its values.
 RESTYLE = {"CharColor": 0x123456, "CharUnderline": 1}  # SINGLE
@@ -319,16 +321,23 @@ def restyle_check(desktop, path):
         paras = families.getByName("ParagraphStyles")
         chars = families.getByName("CharacterStyles")
         before = restyle_read(doc)
-        # Each style in use and its parents, nearest first.
-        chains = {}
-        for _, name, _, _ in before:
+
+        def parents(family, name):
+            """`name`'s parents in `family`, nearest first."""
             chain, seen = [], {name}
-            parent = paras.getByName(name).ParentStyle
-            while parent and parent not in seen:
+            parent = family.getByName(name).ParentStyle
+            while parent and parent not in seen and family.hasByName(parent):
                 chain.append(parent)
                 seen.add(parent)
-                parent = paras.getByName(parent).ParentStyle
-            chains[name] = chain
+                parent = family.getByName(parent).ParentStyle
+            return chain
+
+        # Each style in use and its parents: paragraph styles, and the
+        # character styles of the text portions.
+        chains = {name: parents(paras, name) for _, name, _, _ in before}
+        cchains = {c: parents(chars, c) for _, _, _, portions in before
+                   for _, cstyles, _ in portions for c in cstyles
+                   if c and chars.hasByName(c)}
 
         def sets(family, name, i):
             return family.getByName(name).getPropertyState(
@@ -337,51 +346,60 @@ def restyle_check(desktop, path):
         def char_sets(names, i):
             """Whether character styles `names`, or their parents, set
             property `i`."""
-            seen = set()
-            todo = list(names)
-            while todo:
-                name = todo.pop()
-                if not name or name in seen or not chars.hasByName(name):
-                    continue
-                seen.add(name)
-                if sets(chars, name, i):
-                    return True
-                todo.append(chars.getByName(name).ParentStyle)
-            return False
+            return any(sets(chars, c, i) for n in names if n in cchains
+                       for c in [n] + cchains[n])
 
-        def display(name):
-            return paras.getByName(name).DisplayName
+        def between(chain, name, style):
+            """The styles from `name` up to `style`, `style` left out."""
+            return [name] + chain[:chain.index(style)] if name != style \
+                else []
 
-        main = []
-        for name, chain in chains.items():
-            words = display(name).rsplit(" ", 1)
-            variant = (len(words) == 2 and words[1].isdigit() and chain
-                       and display(chain[0]) in (words[0], ) + (
-                           ("Default Paragraph Style", "Standard")
-                           if words[0] == "Normal" else ()))
-            if not variant:
-                main.append(name)
-            elif chain[0] not in main:
-                main.append(chain[0])
-        main = sorted(set(main), key=display)
-        failures = []
+        def display(family, name):
+            return family.getByName(name).DisplayName
+
+        def mains(family, chains):
+            """The main styles among `chains`, and failures for variants
+            not based on their main style."""
+            main = []
+            for name, chain in chains.items():
+                words = display(family, name).rsplit(" ", 1)
+                variant = (len(words) == 2 and words[1].isdigit() and chain
+                           and display(family, chain[0]) in (words[0], ) + (
+                               ("Default Paragraph Style", "Standard")
+                               if words[0] == "Normal" else ()))
+                if not variant:
+                    main.append(name)
+                elif chain[0] not in main:
+                    main.append(chain[0])
+            main = sorted(set(main), key=lambda n: display(family, n))
+            # A numbered name beside a style in use of the plain name is a
+            # variant, and must be based on it (Word's Normal is
+            # LibreOffice's Default Paragraph Style).
+            names = {display(family, n) for n in chains}
+            names |= {display(family, c[0]) for c in chains.values() if c}
+            if names & {"Default Paragraph Style", "Standard"}:
+                names.add("Normal")
+            wrong = []
+            for name in main:
+                words = display(family, name).rsplit(" ", 1)
+                if (len(words) == 2 and words[1].isdigit()
+                        and words[0] in names and words[0] != "Heading"):
+                    wrong.append(f"{display(family, name)}: a variant not "
+                                 f"based on {words[0]}")
+            return main, wrong
+
+        main, failures = mains(paras, chains)
+        cmain, wrong = mains(chars, cchains)
+        failures += wrong
+        names = ([display(paras, n) for n in main]
+                 + [display(chars, n) for n in cmain])
         direct_set = sum(sum(flags) for _, _, _, portions in before
-                     for _, _, flags in portions)
-        # A numbered name beside a style in use of the plain name is a
-        # variant, and must be based on it (Word's Normal is LibreOffice's
-        # Default Paragraph Style).
-        names = {display(n) for n in chains}
-        names |= {display(c[0]) for c in chains.values() if c}
-        if names & {"Default Paragraph Style", "Standard"}:
-            names.add("Normal")
-        for name in main:
-            words = display(name).rsplit(" ", 1)
-            if (len(words) == 2 and words[1].isdigit() and words[0] in names
-                    and words[0] != "Heading"):
-                failures.append(f"{display(name)}: a variant not based on "
-                                f"{words[0]}")
-        for name in main:
-            style = paras.getByName(name)
+                         for _, _, flags in portions)
+        work = [(True, n) for n in main] + [(False, n) for n in cmain]
+        for is_para, name in work:
+            family = paras if is_para else chars
+            label = display(family, name)
+            style = family.getByName(name)
             for p, value in RESTYLE.items():
                 style.setPropertyValue(p, value)
             after = restyle_read(doc)
@@ -393,31 +411,38 @@ def restyle_check(desktop, path):
             paras = families.getByName("ParagraphStyles")
             chars = families.getByName("CharacterStyles")
             if len(after) != len(before):
-                failures.append(f"{display(name)}: {len(after)} paragraphs "
+                failures.append(f"{label}: {len(after)} paragraphs "
                                 f"after the change, {len(before)} before")
                 continue
             for (where, pstyle, text, old_ps), (_, _, _, new_ps) in zip(
                     before, after):
-                family = pstyle == name or name in chains[pstyle]
-                between = ([pstyle] + chains[pstyle][
-                    :chains[pstyle].index(name)] if pstyle != name
-                    else [pstyle]) if family else []
-                for (values, cstyle, direct), (new, _, _) in zip(old_ps,
-                                                                 new_ps):
+                in_para = is_para and (pstyle == name
+                                       or name in chains[pstyle])
+                for (values, cstyles, direct), (new, _, _) in zip(old_ps,
+                                                                  new_ps):
+                    fam = [c for c in cstyles if c in cchains
+                           and (c == name or name in cchains[c])]
+                    reached = in_para if is_para else bool(fam)
                     for i, value in enumerate(RESTYLE.values()):
-                        kept = (not family or direct[i]
-                                or char_sets(cstyle, i)
-                                or any(sets(paras, s, i) for s in between
-                                       if s != name))
-                        want = values[i] if kept else value
+                        if not reached or direct[i]:
+                            over = True
+                        elif is_para:
+                            # A character style, or a paragraph style
+                            # between, sets it.
+                            over = char_sets(cstyles, i) or any(
+                                sets(paras, s, i) for s in
+                                between(chains[pstyle], pstyle, name))
+                        else:
+                            over = any(sets(chars, s, i) for c in fam
+                                       for s in between(cchains[c], c, name))
+                        want = values[i] if over else value
                         if new[i] != want:
                             failures.append(
-                                f"{display(name)}: {where}, "
-                                f"{display(pstyle)} '{text}': "
+                                f"{label}: {where}, "
+                                f"{display(paras, pstyle)} '{text}': "
                                 f"{list(RESTYLE)[i]} {new[i]:#x}, "
                                 f"expected {want:#x}")
-        return ([display(n) for n in main], failures,
-                direct_set)
+        return names, failures, direct_set
     finally:
         if doc is not None:
             doc.close(True)

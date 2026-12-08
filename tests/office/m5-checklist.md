@@ -2,7 +2,7 @@
 
 One session on Windows with Word and PowerPoint (Microsoft 365) closes M5's exit check (#116, SPEC §15): every DOCX and PPTX file Folio writes opens without a repair, and changing a main style in Word restyles all its instances. Part A is scripted and takes about half an hour, mostly unattended. Part B is the checks by eye that the milestone's pull requests asked for, grouped by file. Part C is optional and needs a Mac.
 
-What Linux already covers (`python tests/office/check.py --require-validator --restyle`, see the README): every package reads, passes the Open XML SDK validator and opens in LibreOffice, and changing each main paragraph style in LibreOffice restyles exactly the paragraphs it should. Word is what is left.
+What Linux already covers (`python tests/office/check.py --require-validator --restyle`, see the README): every package reads, passes the Open XML SDK validator and opens in LibreOffice, and changing each main paragraph and character style in LibreOffice restyles exactly the text it should. Word is what is left.
 
 ## A. Scripted (about 30 minutes)
 
@@ -28,7 +28,7 @@ Before you start: close Word and PowerPoint, and check that Source Sans 3 and ST
    powershell -ExecutionPolicy Bypass -File tests\office\probe-outputs.ps1 -In C:\m5\packages -Out C:\m5\results
    ```
 
-   Word and PowerPoint stay hidden; do not use them while it runs. For each DOCX it opens the file without a repair, records its styles, pages, pictures and equations, exports a PDF, saves a copy and reads it again, then runs the restyle check: each main style in turn (`Question`, `Part`, `Answer`, `Normal`, `Heading 1`, …) is underlined and coloured #123456, and every paragraph in that style or a style based on it must change and no other may. For each PPTX it records the slides and effects, exports PNGs, plays the deck into a video and reads a saved copy again. It prints `ok` or `FAIL` per file and ends with `wrote C:\m5\results`.
+   Word and PowerPoint stay hidden; do not use them while it runs. For each DOCX it opens the file without a repair, records its styles, pages, pictures and equations, exports a PDF, saves a copy and reads it again, then runs the restyle check: each main paragraph and character style in turn (`Question`, `Part`, `Answer`, `Normal`, `Heading 1`, `Example`, `Mark Code`, `Key Term`, …) is underlined and coloured #123456. All text in that style or a style based on it must change, in each property no style between them sets (the variants `Example 2`–`4` under `Example`, `Part` under `Question`), and no other text may. This covers the Word check of the style mapping asked for in #106 (PR #990). For each PPTX it records the slides and effects, exports PNGs, plays the deck into a video and reads a saved copy again. It prints `ok` or `FAIL` per file and ends with `wrote C:\m5\results`.
 
    If it stops with an error, send the last screen of output. A file that hangs Word: end `WINWORD.EXE` in Task Manager, move the file out of `C:\m5\packages`, run again, and say which file.
 
@@ -62,7 +62,7 @@ When Word asks "This document contains fields that may refer to other files. Upd
 - [ ] **Marks.** Each part's marks, such as [2], sit flush with the right margin.
 - [ ] **Answer lines.** Every ruled answer line is drawn (count a part's lines against the PDF), and the lines of one part are on one page.
 - [ ] **Justified lines.** A line of a justified answer that ends in a line break is not stretched across the page.
-- [ ] **Restyle by hand.** In the Styles pane (Home › Styles, the small arrow), right-click **Question** › Modify › Format › Font colour red › OK: every question's text turns red and nothing else does. Do the same for **Part** (blue): every part turns blue, the questions stay red. Close without saving.
+- [ ] **Restyle by hand.** In the Styles pane (Home › Styles, the small arrow), right-click **Question** › Modify › Format › Font colour red › OK: every question's text turns red, and so does every part, as **Part** is based on **Question**; the title, the instructions and the headings stay as they were. Then Modify **Part** (blue): every part turns blue and the questions stay red. Close without saving.
 - [ ] **SUVAT display (formula sheet).** The four lines' `=` signs line up; each number (1) to (4) is flush right on its own line.
 - [ ] **Equation editing.** Click into the SUVAT display: Word's equation editor opens and shows the `#(n)` numbering. Change a symbol in one line: the other lines and numbers stay.
 - [ ] **Next equation number.** After updating fields (Ctrl+A, F9), the next numbered display shows (5).
@@ -91,7 +91,7 @@ When Word asks "This document contains fields that may refer to other files. Upd
 ### `templates-notes.docx` (render templates)
 
 - [ ] **Example boxes.** Each example is a framed box (border and fill) or a one-cell table with a header and a body, as in the PDF.
-- [ ] **Restyle by hand.** Modify **Example** (red): the text of every example turns red, nothing else does.
+- [ ] **Restyle by hand.** Modify **Example** (red): the text of every example turns red, including the examples in `Example 2`, `Example 3` and `Example 4` (in the Styles pane, *Show Preview* names a paragraph's style), unless such a variant has a colour of its own; nothing else changes.
 - [ ] **Trailer tab.** A line with text at the right margin (a trailer) is flush right even in an indented paragraph.
 - [ ] **Framed answer lines.** Ruled lines inside a framed element: each line is drawn once; consecutive lines are not merged into one rule.
 
@@ -158,6 +158,7 @@ When Word asks "This document contains fields that may refer to other files. Upd
 
 - [ ] Text uses the template's look (its fonts, colours and its `Normal`), and the template's header and footer appear.
 - [ ] Modify the template's **Normal** (red): all plain text turns red.
+- [ ] Modify the character style **Key Term** (in `wordtemplate-worksheet.docx`, **KEY TERM**) to green: every key term in the text changes, and nothing else.
 - [ ] Where the template has its own `TOC 1` or `Table of Figures`, the document's contents use those styles.
 
 ### `embedfonts-handout.docx` and `embedfonts-slides.pptx` (embedded fonts)
