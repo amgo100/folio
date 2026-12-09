@@ -6488,6 +6488,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
       <w:keepLines/>
       <w:spacing w:after="200" w:before="0"/>
       <w:jc w:val="center"/>
@@ -6522,6 +6523,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
       <w:spacing w:after="80" w:before="80"/>
     </w:pPr>
   </w:style>
