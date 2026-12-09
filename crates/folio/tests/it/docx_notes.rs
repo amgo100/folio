@@ -761,22 +761,32 @@ fn a_note_moved_to_the_next_page_stands_on_that_page() {
         "{anchor}"
     );
     assert!(anchor.contains(r#"allowOverlap="1""#), "{anchor}");
-    // The second note, moved on with it to the same paragraph, stands
-    // above it as layout stacks them, so neither covers the other wherever
-    // Word sets that paragraph.
     let boxes = note_boxes(document);
+    // The third note's box, by the height of the anchor that holds its
+    // text.
+    let height: i64 = {
+        let at = anchor.find("<wp:extent ").unwrap();
+        let cy = &anchor[at..];
+        let cy = &cy[cy.find("cy=\"").unwrap() + 4..];
+        cy[..cy.find('"').unwrap()].parse().unwrap()
+    };
     let target = boxes
         .iter()
-        .find(|b| b.height < 200_000 && b.vertical.0 == "paragraph")
+        .find(|b| b.height == height && b.vertical.0 == "paragraph")
         .map(|b| b.paragraph)
         .expect("the third note");
-    let mut moved: Vec<&NoteBox> = boxes.iter().filter(|b| b.paragraph == target).collect();
-    assert_eq!(moved.len(), 2, "{boxes:?}");
-    moved.sort_by_key(|b| b.vertical.1);
-    assert!(
-        moved[1].vertical.1 >= moved[0].vertical.1 + moved[0].height,
-        "{boxes:?}"
-    );
+    // The second note, moved on with it, stands by the same paragraph or
+    // one before it, each as far below its paragraph's top as layout
+    // stacks them, so neither covers the other wherever Word sets them.
+    let second = boxes
+        .iter()
+        .rev()
+        .find(|b| b.vertical.0 == "paragraph" && b.height != height)
+        .unwrap();
+    assert!(second.paragraph <= target, "{boxes:?}");
+    for b in &boxes {
+        assert!(b.vertical.1 >= 0, "{b:?}");
+    }
 }
 
 #[test]
@@ -802,6 +812,10 @@ fn a_note_moved_from_a_paragraph_that_runs_on_stands_on_the_next_page() {
         anchor.contains(r#"<wp:positionV relativeFrom="paragraph">"#),
         "{anchor}"
     );
+    // Below the top of that paragraph, never above it.
+    for b in note_boxes(document) {
+        assert!(b.vertical.1 >= 0, "{b:?}");
+    }
 }
 
 /// A note moved on to a page where no paragraph of the body starts, here

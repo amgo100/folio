@@ -503,28 +503,40 @@ pub(super) fn take(
                 Position::Offset(Relative::Paragraph, emu(place.at.y - paragraph.at.y))
             });
         // A note layout sets on another page than its anchor's line,
-        // moved on from a full column (SPEC §7.6), goes to the first
-        // paragraph that starts on that page (#1076), as far below that
-        // paragraph's top as layout sets it there (D-1101-1): so it keeps
+        // moved on from a full column (SPEC §7.6), goes to a paragraph that
+        // starts on that page (#1076), as far below that paragraph's top
+        // as layout sets it there (D-1101-1): so it keeps
         // its place among the notes layout sets on that page, each by its
         // own paragraph, whatever page Word's own breaks put them on, and
         // never stands over the notes before it. With none, it stays by
         // its anchor, which the export report lists.
         let mut moved = None;
         if let Some(set) = set.filter(|set| set.moved && !kept) {
-            let target = set
+            // The paragraphs that can anchor it: of the body, starting on
+            // its page with a box of their own there.
+            let candidates: Vec<(usize, usize, Abs)> = set
                 .starting
                 .iter()
                 .filter(|p| Some(**p) != note.paragraph.map(|(p, _)| p))
-                .filter_map(|p| Some((*p, first_draft.get(p).copied()?)))
-                .find(|&(_, draft)| anchorable(made, &tables, draft));
-            moved = target.map(|(_, draft)| draft);
+                .filter_map(|p| {
+                    let draft = first_draft.get(p).copied()?;
+                    let start = starts.get(p).filter(|s| s.page == set.place.page)?;
+                    anchorable(made, &tables, draft).then_some((*p, draft, start.at.y))
+                })
+                .collect();
+            // The last that starts at or above its top, so that it stands
+            // below that paragraph's top, never above it; else the first,
+            // the note at its top.
+            let target = candidates
+                .iter()
+                .rev()
+                .find(|(_, _, top)| *top <= set.place.at.y)
+                .or(candidates.first())
+                .copied();
+            moved = target.map(|(_, draft, _)| draft);
             match target {
-                Some((paragraph, _)) => {
-                    let below = starts
-                        .get(&paragraph)
-                        .filter(|start| start.page == set.place.page)
-                        .map_or(Abs::zero(), |start| set.place.at.y - start.at.y);
+                Some((_, _, top)) => {
+                    let below = (set.place.at.y - top).max(Abs::zero());
                     vertical = Position::Offset(Relative::Paragraph, emu(below));
                 }
                 None => {
