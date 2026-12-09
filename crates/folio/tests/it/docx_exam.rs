@@ -574,3 +574,24 @@ fn a_mark_scheme_part_keeps_with_its_answer() {
     let part = &exam[at..at + exam[at..].find("</w:style>").unwrap()];
     assert!(!part.contains("<w:keepNext/>"), "{part}");
 }
+
+#[test]
+fn a_question_s_stem_keeps_with_its_first_part() {
+    // #1111: Word does not end a page on a question's stem and start the
+    // next with its part (a), in the paper or the mark scheme.
+    let world = project("acceptance");
+    for variant in ["exam", "markscheme"] {
+        let built = build(&world, variant);
+        let styles = built.part("word/styles.xml");
+        let stem = paragraphs(built.document())
+            .into_iter()
+            .find(|p| text_of(p).starts_with("A ball is kicked"))
+            .unwrap_or_else(|| panic!("no stem in {variant}"));
+        let id = value(stem, "pStyle").unwrap();
+        let style = style_of(styles, &id);
+        assert!(
+            style.contains("<w:keepNext/>") || stem.contains("<w:keepNext/>"),
+            "{variant}: {style}"
+        );
+    }
+}
