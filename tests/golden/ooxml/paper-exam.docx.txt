@@ -573,7 +573,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Question5"/>
               <w:keepNext/>
             </w:pPr>
             <w:r>
@@ -768,6 +768,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
       <w:spacing w:after="110" w:before="110"/>
     </w:pPr>
   </w:style>
@@ -789,6 +790,15 @@
     <w:pPr>
       <w:spacing w:after="110"/>
       <w:jc w:val="right"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Question5" w:type="paragraph">
+    <w:name w:val="Question 5"/>
+    <w:basedOn w:val="Question"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="110" w:before="110"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Part" w:type="paragraph">
