@@ -625,3 +625,32 @@ fn every_block_of_a_stem_keeps_with_the_first_part() {
         }
     }
 }
+
+#[test]
+fn a_table_in_a_stem_keeps_whole_with_the_first_part() {
+    // #1116: Word keeps a table with the paragraph after it when every
+    // paragraph in its rows keeps with the next and no row splits: Q6's
+    // table of measurements stays with its part (a).
+    let world = project("acceptance");
+    for variant in ["exam", "markscheme"] {
+        let built = build(&world, variant);
+        let document = built.document();
+        // The table of measurements, nested in the question's own table.
+        let cell = document
+            .find("Slit separation")
+            .unwrap_or_else(|| panic!("{variant}: no table of measurements"));
+        let start = document[..cell].rfind("<w:tbl>").unwrap();
+        let table = &document[start..cell + document[cell..].find("</w:tbl>").unwrap()];
+        let rows: Vec<&str> = table.split("<w:tr>").skip(1).collect();
+        assert_eq!(rows.len(), 4, "{variant}: {table}");
+        for row in &rows {
+            assert!(row.contains("<w:cantSplit/>"), "{variant}: {row}");
+            for paragraph in row.split("<w:p>").skip(1) {
+                assert!(
+                    paragraph.contains("<w:keepNext/>"),
+                    "{variant}: {paragraph}"
+                );
+            }
+        }
+    }
+}

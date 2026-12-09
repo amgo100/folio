@@ -67,6 +67,10 @@ struct TableDraft {
     rows: Vec<RowDraft>,
     /// The index of the draft after its last cell's.
     end: usize,
+    /// Whether it keeps with what follows it (`keep-with-next`), as Word
+    /// keeps a table: every paragraph in its rows kept with the next, and
+    /// its rows whole (#1116).
+    keep_next: bool,
 }
 
 struct RowDraft {
@@ -324,13 +328,24 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         value(props, &block.style, "row-breakable"),
         Some(Value::Bool(true))
     );
+    // A grid kept with what follows it is kept whole with it in Word, as
+    // a table is: its rows unbroken and every paragraph in them kept with
+    // the next (#1116).
+    let keep_next = matches!(
+        value(props, &block.style, "keep-with-next"),
+        Some(Value::Bool(true))
+    );
+    if keep_next {
+        let id = cx.id(block.span, block.location);
+        cx.report_direct("keep-with-next", block, DirectReason::NoStyleEquivalent, id);
+    }
     let mut rows_out = Vec::with_capacity(rows);
     let mut header_rule_direct = false;
     let (width, depth) = (cx.width, cx.depth);
     for (r, owners) in owner.iter().enumerate() {
         let mut row = RowDraft {
             header: r < header_rows,
-            cant_split: !breakable,
+            cant_split: !breakable || keep_next,
             min_height: layout
                 .row_mins
                 .get(r)
@@ -456,6 +471,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         columns: widths,
         rows: rows_out,
         end: cx.drafts.len(),
+        keep_next,
     });
 }
 
@@ -752,6 +768,16 @@ fn blocks(
             })
             .collect();
         placed.table = outer;
+        let mut rows: Vec<Row> = rows;
+        if draft.keep_next {
+            for row in &mut rows {
+                for cell in &mut row.cells {
+                    folio_ooxml::docx::paragraphs_mut(&mut cell.content, &mut |p, _| {
+                        p.format.keep_next = Some(true);
+                    });
+                }
+            }
+        }
         out.push(Block::Table(Table {
             style: ids[k].clone(),
             columns: draft.columns,
@@ -883,5 +909,6 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         columns: vec![width],
         rows,
         end: cx.drafts.len(),
+        keep_next: false,
     });
 }
