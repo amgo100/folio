@@ -174,9 +174,8 @@ pub(super) fn at_anchor(
                     alt: String::new(),
                     // Word moves notes it may not overlap sideways as well
                     // as down, into the text (#1064); Folio's stacking keeps
-                    // them apart where it carries over to Word. [`take`]
-                    // lets Word move a note layout moved to another page
-                    // (D-1101-1).
+                    // them apart where it carries over to Word, a note moved
+                    // to another page included (D-1101-1).
                     overlap: true,
                     provenance: note.provenance,
                 }))));
@@ -434,7 +433,7 @@ pub(super) fn take(
     for note in &mut boxes {
         note.anchor = note.anchor.filter(|a| shared.get(a) == Some(&1));
     }
-    let found = places(cx, &boxes, floats);
+    let found = places(cx, &boxes, floats, &shared);
     let mirrored = mirrored(cx);
     let fallback = column(cx);
     // The drafts no moved note is anchored at: notes' own, floats' set
@@ -465,7 +464,7 @@ pub(super) fn take(
             first_draft.entry(paragraph).or_insert(draft);
         }
     }
-    let (places, paragraphs) = (found.notes, found.paragraphs);
+    let (places, paragraphs, starts) = (found.notes, found.paragraphs, found.starts);
     for note in &boxes {
         let kept = holds_table_drafts(made, &note.drafts);
         let blocks: Vec<Block> = match kept {
@@ -504,20 +503,42 @@ pub(super) fn take(
                 Position::Offset(Relative::Paragraph, emu(place.at.y - paragraph.at.y))
             });
         // A note layout sets on another page than its anchor's line,
-        // moved on from a full column (SPEC §7.6), goes to the first
-        // paragraph that starts on that page, where layout sets it from
-        // the margins' top, as floats are (#1076); with none, it stays by
+        // moved on from a full column (SPEC §7.6), goes to a paragraph that
+        // starts on that page (#1076), as far below that paragraph's top
+        // as layout sets it there (D-1101-1): so it keeps
+        // its place among the notes layout sets on that page, each by its
+        // own paragraph, whatever page Word's own breaks put them on, and
+        // never stands over the notes before it. With none, it stays by
         // its anchor, which the export report lists.
         let mut moved = None;
         if let Some(set) = set.filter(|set| set.moved && !kept) {
-            moved = set
+            // The paragraphs that can anchor it: of the body, starting on
+            // its page with a box of their own there.
+            let candidates: Vec<(usize, usize, Abs)> = set
                 .starting
                 .iter()
                 .filter(|p| Some(**p) != note.paragraph.map(|(p, _)| p))
-                .filter_map(|p| first_draft.get(p).copied())
-                .find(|&draft| anchorable(made, &tables, draft));
-            match moved {
-                Some(_) => vertical = Position::Offset(Relative::Margin, emu(set.place.at.y)),
+                .filter_map(|p| {
+                    let draft = first_draft.get(p).copied()?;
+                    let start = starts.get(p).filter(|s| s.page == set.place.page)?;
+                    anchorable(made, &tables, draft).then_some((*p, draft, start.at.y))
+                })
+                .collect();
+            // The last that starts at or above its top, so that it stands
+            // below that paragraph's top, never above it; else the first,
+            // the note at its top.
+            let target = candidates
+                .iter()
+                .rev()
+                .find(|(_, _, top)| *top <= set.place.at.y)
+                .or(candidates.first())
+                .copied();
+            moved = target.map(|(_, draft, _)| draft);
+            match target {
+                Some((_, _, top)) => {
+                    let below = (set.place.at.y - top).max(Abs::zero());
+                    vertical = Position::Offset(Relative::Paragraph, emu(below));
+                }
                 None => {
                     let element = note_element(cx, note);
                     cx.omitted.push(folio_ooxml::docx::Omitted {
@@ -528,13 +549,6 @@ pub(super) fn take(
                 }
             }
         }
-        // Word moves a note off the notes it meets only where layout moved
-        // it to another page: there Word's pages, which need not break as
-        // Folio's, may set it where other notes stand, as no stacking of
-        // Folio's holds it apart (D-1101-1). Every other note keeps the
-        // place Folio stacks it in, which Word could move into the text
-        // (#1064).
-        let overlap = !set.is_some_and(|set| set.moved);
         // A margin figure that `bleed` lets into the body keeps the text
         // it wraps `wrap-gap` from it, as layout does, on both sides, as
         // Word's pages need not fall on the sides of Folio's.
@@ -553,7 +567,6 @@ pub(super) fn take(
             if kept {
                 return false;
             }
-            anchored.overlap = overlap;
             anchored.distance = distance;
             anchored.content = Floated::TextBox(blocks.clone());
             anchored.width = emu(width).max(1);
@@ -659,6 +672,9 @@ struct Found {
     paragraphs: HashMap<Location, Place>,
     /// The floats it sets out of the flow, which Word gets as text boxes.
     floated: HashSet<Location>,
+    /// Where it sets the paragraphs that start the pages of moved notes,
+    /// by their index in the text stage, where each has a box of its own.
+    starts: HashMap<usize, Place>,
 }
 
 /// The page the anchor of a note stands on: that of the line of its
@@ -698,8 +714,15 @@ fn anchor_page(
 }
 
 /// The places layout gives margin notes, and the places of the
-/// paragraphs that anchor them.
-fn places(cx: &Cx<'_>, boxes: &[Note], floats: &super::drawing::Floats) -> Found {
+/// paragraphs that anchor them and of those that start their pages, of
+/// the paragraphs not `shared` with others (by how many share each
+/// location).
+fn places(
+    cx: &Cx<'_>,
+    boxes: &[Note],
+    floats: &super::drawing::Floats,
+    shared: &HashMap<Location, usize>,
+) -> Found {
     let mut wanted: HashSet<Location> = boxes.iter().map(|n| n.location).collect();
     wanted.extend(boxes.iter().filter_map(|n| n.anchor));
     wanted.extend(floats.list.iter().map(|f| f.location));
@@ -761,11 +784,30 @@ fn places(cx: &Cx<'_>, boxes: &[Note], floats: &super::drawing::Floats) -> Found
                 },
             ))
         })
+        .collect::<HashMap<Location, NotePlace>>();
+    // The paragraphs a moved note may be anchored at, with a box of their
+    // own.
+    let candidates: HashMap<Location, usize> = notes
+        .values()
+        .filter(|set| set.moved)
+        .flat_map(|set| set.starting.iter().copied())
+        .filter_map(|p| {
+            let location = cx.collected.paragraphs.get(p)?.location;
+            (shared.get(&location) == Some(&1)).then_some((location, p))
+        })
         .collect();
+    let starts = match candidates.is_empty() {
+        true => HashMap::new(),
+        false => super::drawing::places(pages, &candidates.keys().copied().collect())
+            .into_iter()
+            .filter_map(|(location, place)| Some((*candidates.get(&location)?, place)))
+            .collect(),
+    };
     Found {
         notes,
         paragraphs,
         floated,
+        starts,
     }
 }
 

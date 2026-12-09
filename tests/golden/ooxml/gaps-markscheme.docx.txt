@@ -927,6 +927,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
       <w:spacing w:after="110" w:before="110"/>
     </w:pPr>
   </w:style>
