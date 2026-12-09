@@ -616,14 +616,11 @@ fn check_notes_stay_in_the_margin(project: &str, variant: &str, column: f64, ble
     }
     let mm = |mm: f64| (mm * 36_000.0).round() as i64;
     for note in &boxes {
-        // Word may move apart only a note layout moved to another page
-        // (D-1101-1): one that stands from the margins' top on it, never
-        // one Folio stacks by its paragraph.
-        match note.vertical.0.as_str() {
-            "margin" => assert!(!note.overlap, "{project}: {note:?}"),
-            "paragraph" => assert!(note.overlap, "{project}: {note:?}"),
-            _ => {}
-        }
+        // Word moves no note, as it would move one into the text (#1064,
+        // #1110), and none stands from the margins' top, which holds only
+        // where Word's pages break as Folio's (D-1101-1).
+        assert!(note.overlap, "{project}: {note:?}");
+        assert_ne!(note.vertical.0, "margin", "{project}: {note:?}");
         let bleeds = note.width > mm(column) + 1;
         for left_hand in [false, true] {
             let ((start, end), (body_start, body_end)) =
@@ -755,16 +752,31 @@ fn a_note_moved_to_the_next_page_stands_on_that_page() {
     );
     let (parts, _) = compile(&world(SMALL, &text));
     let document = part(&parts, "word/document.xml");
-    // In a paragraph of the second page, from the margins' top.
+    // In a paragraph of the second page, below its top as layout sets it
+    // there (D-1101-1), and Word may not move it.
     let (paragraph, anchor) = holder(document, "The third note, moved on.");
     assert!(paragraph.contains("Paragraph "), "{paragraph}");
     assert!(
-        anchor.contains(r#"<wp:positionV relativeFrom="margin">"#),
+        anchor.contains(r#"<wp:positionV relativeFrom="paragraph">"#),
         "{anchor}"
     );
-    // Word may move it off the notes it meets where its pages break
-    // otherwise than Folio's (D-1101-1).
-    assert!(anchor.contains(r#"allowOverlap="0""#), "{anchor}");
+    assert!(anchor.contains(r#"allowOverlap="1""#), "{anchor}");
+    // The second note, moved on with it to the same paragraph, stands
+    // above it as layout stacks them, so neither covers the other wherever
+    // Word sets that paragraph.
+    let boxes = note_boxes(document);
+    let target = boxes
+        .iter()
+        .find(|b| b.height < 200_000 && b.vertical.0 == "paragraph")
+        .map(|b| b.paragraph)
+        .expect("the third note");
+    let mut moved: Vec<&NoteBox> = boxes.iter().filter(|b| b.paragraph == target).collect();
+    assert_eq!(moved.len(), 2, "{boxes:?}");
+    moved.sort_by_key(|b| b.vertical.1);
+    assert!(
+        moved[1].vertical.1 >= moved[0].vertical.1 + moved[0].height,
+        "{boxes:?}"
+    );
 }
 
 #[test]
@@ -787,7 +799,7 @@ fn a_note_moved_from_a_paragraph_that_runs_on_stands_on_the_next_page() {
     let (paragraph, anchor) = holder(document, "The third note, moved on.");
     assert!(paragraph.contains("Paragraph 0."), "{paragraph}");
     assert!(
-        anchor.contains(r#"<wp:positionV relativeFrom="margin">"#),
+        anchor.contains(r#"<wp:positionV relativeFrom="paragraph">"#),
         "{anchor}"
     );
 }
