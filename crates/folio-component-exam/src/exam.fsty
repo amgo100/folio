@@ -77,10 +77,15 @@ answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
   // Folio's pages do (#1102), as the paper's keeps it with its answer
   // lines (#1072).
   @variant markscheme { part:has(answer) > paragraph { keep-with-next: true; } }
-  // A question's own text keeps with its first part, in the paper and the
-  // mark scheme, so that Word does not end a page on a question's stem
-  // and start the next with its part (a) (#1111).
-  question:has(part) > paragraph { keep-with-next: true; }
+  // A question's own blocks keep with what follows them, in the paper and
+  // the mark scheme, so that Word does not end a page on a question's stem
+  // and start the next with its part (a) (#1111): its text, displays,
+  // figures, tables, lists and drawings alike, as any of them may stand
+  // last before its first part (#1114).
+  question:has(part) > paragraph, question:has(part) > math,
+  question:has(part) > figure, question:has(part) > grid,
+  question:has(part) > list, question:has(part) > enum,
+  question:has(part) > terms, question:has(part) > draw { keep-with-next: true; }
   markscheme-note { export-name: "Marker Note"; }
 }
 

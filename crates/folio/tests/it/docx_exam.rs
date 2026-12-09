@@ -595,3 +595,33 @@ fn a_question_s_stem_keeps_with_its_first_part() {
         );
     }
 }
+
+#[test]
+fn every_block_of_a_stem_keeps_with_the_first_part() {
+    // #1114: a display formula (Q7) or a figure (Q5) standing last before
+    // a question's part (a) keeps with it too, in the paper and the mark
+    // scheme.
+    let world = project("acceptance");
+    for variant in ["exam", "markscheme"] {
+        let built = build(&world, variant);
+        let styles = built.part("word/styles.xml");
+        let all = paragraphs(built.document());
+        for first_part in [
+            "Calculate the frequency of the first harmonic.",
+            "Determine the frequency of the sound.",
+        ] {
+            let at = all
+                .iter()
+                .position(|p| text_of(p).contains(first_part))
+                .unwrap_or_else(|| panic!("{variant}: no {first_part:?}"));
+            // The stem's blocks back to the question's start keep with
+            // what follows them; the last of them stands just before.
+            let before = all[at - 1];
+            let id = value(before, "pStyle").unwrap();
+            assert!(
+                before.contains("<w:keepNext/>") || style_of(styles, &id).contains("<w:keepNext/>"),
+                "{variant}, before {first_part:?}: {before}"
+            );
+        }
+    }
+}
