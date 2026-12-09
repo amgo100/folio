@@ -77,6 +77,10 @@ answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
   // Folio's pages do (#1102), as the paper's keeps it with its answer
   // lines (#1072).
   @variant markscheme { part:has(answer) > paragraph { keep-with-next: true; } }
+  // A question's own text keeps with its first part, in the paper and the
+  // mark scheme, so that Word does not end a page on a question's stem
+  // and start the next with its part (a) (#1111).
+  question:has(part) > paragraph { keep-with-next: true; }
   markscheme-note { export-name: "Marker Note"; }
 }
 

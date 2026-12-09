@@ -151,7 +151,7 @@
         <w:fldChar w:fldCharType="separate"/>
       </w:r>
       <w:r>
-        <w:t xml:space="preserve">6</w:t>
+        <w:t xml:space="preserve">7</w:t>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="end"/>
@@ -189,7 +189,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
+              <w:pStyle w:val="Question3"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A cyclist rides along a straight, level road. She passes a marker post at </w:t>
@@ -832,7 +832,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Question4"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -871,7 +871,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
+              <w:pStyle w:val="Question3"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A ball is kicked from level ground with a velocity of </w:t>
@@ -1462,7 +1462,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Question4"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -1501,7 +1501,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
+              <w:pStyle w:val="Question3"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A child pulls a sledge across level snow with a rope, as shown in </w:t>
@@ -1570,7 +1570,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question4"/>
+              <w:pStyle w:val="Question5"/>
             </w:pPr>
             <w:r>
               <w:drawing>
@@ -1618,7 +1618,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question5"/>
+              <w:pStyle w:val="Question6"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Figure </w:t>
@@ -2245,7 +2245,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Question4"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -2284,7 +2284,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
+              <w:pStyle w:val="Question3"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A student makes a resistor from a wire of length </w:t>
@@ -3032,7 +3032,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Question4"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -3071,7 +3071,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
+              <w:pStyle w:val="Question3"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A microphone connected to an oscilloscope detects the sound from a loudspeaker. </w:t>
@@ -3112,7 +3112,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question4"/>
+              <w:pStyle w:val="Question5"/>
             </w:pPr>
             <w:r>
               <w:drawing>
@@ -3154,7 +3154,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question5"/>
+              <w:pStyle w:val="Question6"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Figure </w:t>
@@ -3582,7 +3582,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Question4"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -3621,7 +3621,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question6"/>
+              <w:pStyle w:val="Question7"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Light from a laser passes through two narrow slits, and the fringes are seen on a screen. The table gives the measurements.</w:t>
@@ -4175,7 +4175,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question3"/>
+        <w:pStyle w:val="Question4"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -4214,7 +4214,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
+              <w:pStyle w:val="Question3"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A string of length </w:t>
@@ -4370,7 +4370,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question7"/>
+              <w:pStyle w:val="Question8"/>
             </w:pPr>
             <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:oMathParaPr>
@@ -4864,7 +4864,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Question8"/>
+        <w:pStyle w:val="Question9"/>
       </w:pPr>
       <w:r>
         <w:rPr>
@@ -6451,17 +6451,17 @@
       <w:spacing w:after="0" w:before="0"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Question" w:type="paragraph">
-    <w:name w:val="Question"/>
-    <w:basedOn w:val="Normal"/>
+  <w:style w:styleId="Question3" w:type="paragraph">
+    <w:name w:val="Question 3"/>
+    <w:basedOn w:val="Question"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="110" w:before="110"/>
+      <w:keepNext/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Question3" w:type="paragraph">
-    <w:name w:val="Question 3"/>
+  <w:style w:styleId="Question4" w:type="paragraph">
+    <w:name w:val="Question 4"/>
     <w:basedOn w:val="Question"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -6470,8 +6470,8 @@
       <w:jc w:val="right"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Question4" w:type="paragraph">
-    <w:name w:val="Question 4"/>
+  <w:style w:styleId="Question5" w:type="paragraph">
+    <w:name w:val="Question 5"/>
     <w:basedOn w:val="Question"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -6482,8 +6482,8 @@
       <w:jc w:val="center"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Question5" w:type="paragraph">
-    <w:name w:val="Question 5"/>
+  <w:style w:styleId="Question6" w:type="paragraph">
+    <w:name w:val="Question 6"/>
     <w:basedOn w:val="Question"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -6497,17 +6497,27 @@
       <w:iCs/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Question6" w:type="paragraph">
-    <w:name w:val="Question 6"/>
+  <w:style w:styleId="Question7" w:type="paragraph">
+    <w:name w:val="Question 7"/>
     <w:basedOn w:val="Question"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext/>
       <w:spacing w:after="220"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Question7" w:type="paragraph">
-    <w:name w:val="Question 7"/>
+  <w:style w:styleId="Question" w:type="paragraph">
+    <w:name w:val="Question"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="110" w:before="110"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Question8" w:type="paragraph">
+    <w:name w:val="Question 8"/>
     <w:basedOn w:val="Question"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -6515,8 +6525,8 @@
       <w:spacing w:after="80" w:before="80"/>
     </w:pPr>
   </w:style>
-  <w:style w:styleId="Question8" w:type="paragraph">
-    <w:name w:val="Question 8"/>
+  <w:style w:styleId="Question9" w:type="paragraph">
+    <w:name w:val="Question 9"/>
     <w:basedOn w:val="Question"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
