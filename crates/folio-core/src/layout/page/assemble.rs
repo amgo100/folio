@@ -817,4 +817,12 @@ pub(super) fn decorate(fragment: &mut Fragment, block: &BlockBox, starts: bool, 
             Point::new(w - half(s), h),
         );
     }
+    // Its template's backdrop, fitted to this slice (`backdrop-break:
+    // clone`; `slice` draws so too until #1212), behind its content
+    // (SPEC §5.3).
+    if let Some(backdrop) = &block.backdrop {
+        for (at, item) in super::super::math::backdrop(backdrop, size) {
+            fragment.push(at, item);
+        }
+    }
 }

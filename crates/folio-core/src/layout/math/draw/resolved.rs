@@ -32,6 +32,9 @@ use folio_syntax::Span;
 pub struct ResolvedDrawing {
     /// The size of its box: its marks and labels, nothing around them.
     pub size: Size,
+    /// Where the point `(0, 0)` of the drawing's own coordinates lies,
+    /// measured as its geometry is: from the start of its baseline.
+    pub offset: Point,
     /// Its primitives, in document order. A group's primitives stand in
     /// their places; each names the groups that hold it
     /// ([`ResolvedItem::groups`]).

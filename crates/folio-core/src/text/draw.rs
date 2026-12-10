@@ -20,7 +20,8 @@ use crate::eval::{self, Content, Element};
 use crate::locate::Origin;
 use crate::locate::StyledChildren;
 use crate::style::{
-    Child, ComputedStyle, NodeName, StyledNode, TemplateDrawing, content_elements, styled_children,
+    Backdrop, BoxGeometry, BoxLen, BoxPoint, Child, ComputedStyle, NodeName, StyledNode,
+    TemplateDrawing, content_elements, styled_children,
 };
 
 /// The width of a generated drawing, such as a plot, that `width` does not
@@ -122,6 +123,34 @@ pub struct TextDrawing {
     /// its element, as a template's rules are, so writers that tag output
     /// by meaning make it an artifact rather than a figure.
     pub decorative: bool,
+}
+
+/// A template's backdrop for a block (SPEC §5.3): primitives whose points
+/// are in the block's border box, with their looks resolved, which layout
+/// fits to each slice of the block and draws behind its content.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct TextBackdrop {
+    /// Its primitives, in drawing order.
+    pub items: EcoVec<BackdropItem>,
+}
+
+/// A primitive of a backdrop.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct BackdropItem {
+    /// Its geometry in the border box: ratios of the box and lengths, `y`
+    /// up from its foot.
+    pub geometry: BoxGeometry<Abs>,
+    /// How it looks.
+    pub look: Look,
+    /// Its primitive in the template.
+    pub span: Span,
+    /// The element whose block it decorates: its shapes are that
+    /// element's, which the variant shows or hides with it (SPEC §6.4).
+    pub location: Location,
+    /// Its element's name: `shape`, `path` or `arrow`.
+    pub element: QualifiedName,
+    /// Its classes.
+    pub classes: EcoVec<EcoString>,
 }
 
 /// A primitive of a drawing, with its look.
@@ -443,6 +472,95 @@ impl Collector<'_> {
         out.object_with(&drawing.style, element, location, None, None);
         if let Some(object) = out.objects.last_mut() {
             object.drawing = Some(Arc::new(drawing_object));
+        }
+    }
+
+    /// Records the backdrop of `element`'s block (SPEC §5.3): each
+    /// primitive with its look resolved from the style its template's
+    /// expansion gave it. Warns, once per build, that `backdrop-break:
+    /// slice` draws as `clone` (#1212), and that Word and PowerPoint draw no
+    /// backdrop yet (#1144).
+    pub(super) fn backdrop(
+        &mut self,
+        element: &Element,
+        style: &ComputedStyle,
+        backdrop: &Backdrop,
+    ) {
+        let mut items = EcoVec::new();
+        for drawn in &backdrop.items {
+            let name = QualifiedName::unqualified(drawn.name.clone());
+            let primitive = Element {
+                name: name.clone(),
+                kind: ElementKind::Block,
+                fields: eval::Dict::new(),
+                label: None,
+                span: drawn.span,
+                location: element.location,
+                origin: Origin::ROOT,
+            };
+            let look = self.look(&primitive, &drawn.style, Some(drawn.nth));
+            items.push(BackdropItem {
+                geometry: drawn.geometry.clone(),
+                look,
+                span: drawn.span,
+                location: element.location,
+                element: name,
+                classes: drawn.classes.clone(),
+            });
+        }
+        if items.is_empty() {
+            return;
+        }
+        // Layout leaves out a primitive that reaches further around its box
+        // than a page's largest side allows; say so where it is far out.
+        if let Some(far) = items.iter().find(|item| reaches_far(&item.geometry)) {
+            self.report_once(
+                "backdrop-far".into(),
+                Diagnostic::warning(
+                    far.span,
+                    "this backdrop primitive reaches far outside its box, and is left out \
+                     where it would make the drawing more than 14400pt across",
+                )
+                .with_hint("keep a backdrop's ratios between -100% and 200% of its box"),
+            );
+        }
+        let slice = !matches!(
+            self.value(style, "backdrop-break"),
+            Some(Value::Keyword(k)) if k.as_str() == "clone"
+        );
+        if slice {
+            self.report_once(
+                "backdrop-slice".into(),
+                Diagnostic::warning(
+                    backdrop
+                        .items
+                        .first()
+                        .map_or(element.span, |drawn| drawn.span),
+                    "`backdrop-break: slice` is not implemented yet, so a block broken across \
+                     pages draws its whole backdrop on each page, as `clone` does",
+                )
+                .with_hint("set `backdrop-break: clone` to say so; slicing is #1212"),
+            );
+        }
+        if matches!(
+            self.build.target(self.db),
+            folio_component::Target::Docx | folio_component::Target::Pptx
+        ) && self.reported.insert("backdrop-office".into())
+        {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    element.span,
+                    "Word and PowerPoint draw no backdrop yet, so this element's backdrop is \
+                     left out there, unless the element is written as a picture; its text is \
+                     written as it is",
+                )
+                .with_hint("backdrops in Office files are #1144"),
+            );
+        }
+        // The element's own block, which the caller has just opened.
+        if let Some(block) = self.blocks.last_mut() {
+            block.backdrop = Some(Arc::new(TextBackdrop { items }));
         }
     }
 
@@ -1182,6 +1300,25 @@ fn blank(element: &Element) -> bool {
                 || matches!(node, eval::Node::Text { text, .. } if text.trim().is_empty())
         }),
         _ => true,
+    }
+}
+
+/// Whether a backdrop primitive reaches more than its box's size outside
+/// it, or more than half a page's largest side: a coordinate's ratio
+/// outside -100% to 200%, or its length past 7200pt either way.
+fn reaches_far(geometry: &BoxGeometry<Abs>) -> bool {
+    let far =
+        |l: &BoxLen<Abs>| !(-1.0..=2.0).contains(&l.ratio.get()) || l.length.to_pt().abs() > 7200.0;
+    let point = |(x, y): &BoxPoint<Abs>| far(x) || far(y);
+    match geometry {
+        BoxGeometry::Rect(a, b) => point(a) || point(b),
+        BoxGeometry::Circle(c, r) => point(c) || far(r),
+        BoxGeometry::Ellipse(c, rx, ry) => point(c) || far(rx) || far(ry),
+        BoxGeometry::Polygon(ps)
+        | BoxGeometry::Polyline(ps)
+        | BoxGeometry::Arrow(ps)
+        | BoxGeometry::Path { points: ps, .. } => ps.iter().any(point),
+        BoxGeometry::Group => false,
     }
 }
 

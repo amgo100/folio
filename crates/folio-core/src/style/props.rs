@@ -748,6 +748,16 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     let mut prop =
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
     prop("template", Any, Value::Auto, Layout);
+    // SPEC §5.3: how a block broken across pages draws its template's
+    // backdrop: `slice` (not implemented yet: drawn as `clone`, #1212) or
+    // `clone`, the whole backdrop fitted to each slice. Paint only: a
+    // backdrop changes no size and no break.
+    prop(
+        "backdrop-break",
+        kw(&["slice", "clone"]),
+        Value::Keyword(n("slice")),
+        Paint,
+    );
 
     // SPEC §7.1: the horizontal span a block is laid out in, the body or
     // the body with the margin column on one side or both. Blocks and

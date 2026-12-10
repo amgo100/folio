@@ -1,0 +1,27 @@
+#doc(title: [Circular motion: key ideas], subject: "Year 12 physics")
+
+#element callout(title: content = none) {
+  kind: block
+  body: blocks
+}
+
+= Circular motion
+
+An object moving in a circle at a steady speed is accelerating, because the direction of its velocity changes all the time.
+
+#callout(title: [Remember])[
+  The resultant force on an object in uniform circular motion points to the centre of the circle. It does not do work on the object, so its speed stays the same.
+
+  - The centripetal acceleration is $a = v^2 / r$.
+  - The resultant force is $F = m v^2 / r$.
+  - The angular speed is $omega = v / r$.
+]
+
+The same reasoning applies to a satellite in a circular orbit, where gravity provides the centripetal force.
+
+#callout(title: [Worked reasoning])[
+  #for i in range(1, 9) [
+    Step #i: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to $m v^2 / r$. Check the units of every term before you substitute numbers, and state the direction of the resultant force.
+
+  ]
+]
