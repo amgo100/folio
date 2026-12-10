@@ -534,3 +534,86 @@ fn a_package_outside_the_project_is_read_by_the_loader() {
     );
     assert!(world.source_paths().all(|p| !p.as_str().starts_with('@')));
 }
+
+#[test]
+fn a_package_may_not_take_the_project_s_namespace() {
+    let world = world_with(
+        "",
+        &[(
+            "house/folio-package.toml",
+            &PACKAGE.replace("@school/house", "@school/project"),
+        )],
+    );
+    let mut world = world;
+    world
+        .set_manifest(&manifest("").replace("@school/house", "@school/project"))
+        .unwrap();
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/project` has the namespace `project`, which holds the elements \
+             the project declares"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
+/// A package's formatting mode is not checked yet, which a warning says.
+#[test]
+fn a_package_s_formatting_has_no_effect_yet() {
+    let package = PACKAGE.replace("style = ", "formatting = \"strict\"\nstyle = ");
+    let world = world_with("", &[("house/folio-package.toml", &package)]);
+    assert_eq!(
+        diagnostics(&world),
+        ["package `formatting` has no effect yet: a package's formatting mode is not checked"]
+    );
+}
+
+/// The loader leaves out a package whose directory holds the project, and
+/// the project's own files under an outside package's root, with warnings.
+#[test]
+fn the_loader_warns_of_paths_it_cannot_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("notes");
+    write(
+        &root,
+        "folio.toml",
+        &manifest("").replace("path = \"house\"", "path = \"..\""),
+    );
+    write(&root, "main.fol", "Text.\n");
+    write(&root, "styles/main.fsty", "");
+    let mut loader = folio::loader::Loader::new(&root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    let messages: Vec<&str> = warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["package `@school/house` is not read: its directory `..` holds the project"]
+    );
+
+    let house = dir.path().join("house-style");
+    write(&house, "folio-package.toml", PACKAGE);
+    write(&house, "lib.fol", LIB);
+    write(&house, "blocks/inline.fol", INLINE);
+    write(&house, "house.fsty", SHEET);
+    write(
+        &root,
+        "folio.toml",
+        &manifest("").replace("path = \"house\"", "path = \"../house-style\""),
+    );
+    write(&root, "@school/house/notes.fol", "Shadowed.\n");
+    let mut loader = folio::loader::Loader::new(&root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    let messages: Vec<&str> = warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "the project's files under `@school/house` are left out: that path holds the files \
+             of the package of the same name"
+        ]
+    );
+    assert!(world.source("@school/house/notes.fol").is_none());
+}

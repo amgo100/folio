@@ -166,10 +166,14 @@ pub fn file_elements(db: &dyn Db, file: SourceFile) -> EcoVec<Declared> {
 #[salsa::tracked(returns(ref))]
 pub fn project_elements(db: &dyn Db, project: Project) -> ProjectElements {
     let entry = project.manifest(db).project.entry.v.clone();
-    let declared = declared_from(db, project, entry, |_, _| true);
+    let packages = crate::package::packages(db, project);
+    // A package's files are its own; `build_files` reports an import of
+    // one.
+    let declared = declared_from(db, project, entry, |_, dep| {
+        crate::package::package_of(packages, &dep.path).is_none()
+    });
     let registry = project.components(db);
     let components = &project.manifest(db).components;
-    let packages = crate::package::packages(db, project);
     // An unqualified name would resolve to two elements.
     let clash = |name: &Name| {
         registry

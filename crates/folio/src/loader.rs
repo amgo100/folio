@@ -431,7 +431,19 @@ impl Loader {
         let mut files = self.read_files(warnings)?;
         let packages = self.read_packages(world, warnings);
         // A package outside the project has its files under a root that
-        // starts with `@`, which a file of the project cannot take.
+        // starts with `@`; the project's own files there are left out.
+        for package in &packages {
+            if files.iter().any(|file| is_under(&file.path, &package.root)) {
+                warnings.push(
+                    warning(format!(
+                        "the project's files under `{}` are left out: that path holds the files \
+                         of the package of the same name",
+                        package.root
+                    ))
+                    .with_hint("rename the directory in the project"),
+                );
+            }
+        }
         files.retain(|file| !packages.iter().any(|p| is_under(&file.path, &p.root)));
         let mut changed = BTreeSet::new();
         let found: BTreeSet<String> = files
@@ -505,7 +517,7 @@ impl Loader {
             let ComponentSource::Path(path) = &decl.source else {
                 continue;
             };
-            if !path.v.as_str().starts_with("..") {
+            if !folio_core::package::leaves_project(&path.v) {
                 continue;
             }
             let Some(root) = folio_core::package::package_root(&decl.name.v, &path.v) else {
@@ -514,6 +526,19 @@ impl Loader {
             let Ok(dir) = self.root.join(path.v.as_str()).canonicalize() else {
                 continue;
             };
+            // A directory that holds the project would read it again, and
+            // whatever else is around it.
+            if self.canonical.starts_with(&dir) {
+                warnings.push(
+                    warning(format!(
+                        "package `{}` is not read: its directory `{}` holds the project",
+                        decl.name.v,
+                        path.v.as_str()
+                    ))
+                    .with_hint("a package is a directory of its own, beside the project"),
+                );
+                continue;
+            }
             let files = scan_package(root.as_str(), &dir, warnings);
             out.push(OutsidePackage {
                 root: root.as_str().to_owned(),

@@ -71,7 +71,7 @@ impl Package {
 /// name for an unscoped one (`@house`). `None` for a path that names the
 /// project directory itself.
 pub fn package_root(name: &ComponentName, path: &RelativePath) -> Option<ProjectPath> {
-    if !path.as_str().starts_with("..") {
+    if !leaves_project(path) {
         return ProjectPath::new(path.as_str());
     }
     let name = name.as_str();
@@ -79,6 +79,13 @@ pub fn package_root(name: &ComponentName, path: &RelativePath) -> Option<Project
         Some(_) => ProjectPath::new(name),
         None => ProjectPath::new(&format!("@{name}")),
     }
+}
+
+/// Whether a package's path leaves the project: whether it starts with a
+/// `..` segment, which a normalised relative path has only at its start.
+pub fn leaves_project(path: &RelativePath) -> bool {
+    let path = path.as_str();
+    path == ".." || path.starts_with("../")
 }
 
 /// Whether a path is `dir` or under it.
@@ -115,6 +122,23 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
             continue;
         }
         let at = decl.name.span;
+        // The namespace of the project's own elements (SPEC §4.3).
+        if decl.name.v.namespace().as_str() == crate::eval::PROJECT {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    at,
+                    eco_format!(
+                        "package `{}` has the namespace `{}`, which holds the elements the \
+                         project declares",
+                        decl.name.v,
+                        crate::eval::PROJECT
+                    ),
+                )
+                .with_hint("give the package another name"),
+            );
+            continue;
+        }
         let Some(root) = package_root(&decl.name.v, &path.v) else {
             diag::report(
                 db,
@@ -215,6 +239,18 @@ fn read_package(
             .with_hint("declare the package in `[components]` by the name its manifest gives"),
         );
         return None;
+    }
+
+    // A package's formatting mode is read, and not yet checked (SPEC §5.5).
+    if !manifest.formatting.span.is_detached() {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                manifest.formatting.span,
+                "package `formatting` has no effect yet: a package's formatting mode is not \
+                 checked",
+            ),
+        );
     }
 
     // The elements: those of the entry file and the files it imports and

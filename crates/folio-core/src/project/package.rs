@@ -417,16 +417,16 @@ fn initial_of(text: &str, ty: &PropertyType) -> Option<folio_component::Value> {
             Err(_) => number(text).map(|v| V::Number(Scalar::new(v))),
         },
         PropertyType::Length => {
-            let units: [(&str, fn(f64) -> V); 5] = [
-                ("pt", |v| V::Length(Abs::pt(v))),
-                ("mm", |v| V::Length(Abs::mm(v))),
-                ("cm", |v| V::Length(Abs::cm(v))),
-                ("in", |v| V::Length(Abs::inches(v))),
-                ("em", |v| V::Em(Em::new(v))),
-            ];
-            units
+            let (value, unit) = ["pt", "mm", "cm", "in", "em"]
                 .iter()
-                .find_map(|(unit, make)| text.strip_suffix(unit).and_then(number).map(make))
+                .find_map(|unit| Some((number(text.strip_suffix(unit)?)?, *unit)))?;
+            Some(match unit {
+                "pt" => V::Length(Abs::pt(value)),
+                "mm" => V::Length(Abs::mm(value)),
+                "cm" => V::Length(Abs::cm(value)),
+                "in" => V::Length(Abs::inches(value)),
+                _ => V::Em(Em::new(value)),
+            })
         }
         PropertyType::Ratio => text
             .strip_suffix('%')
@@ -481,11 +481,11 @@ fn read_words(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageWords> {
             continue;
         };
         let mut words: Vec<(Spanned<Lang>, EcoString)> = Vec::new();
-        for (lang, text) in entry.entries() {
-            let lang = match Lang::parse(lang.name) {
-                Ok(tag) => cx.spanned(tag, lang.span.clone()),
+        for (tag, text) in entry.entries() {
+            let lang = match Lang::parse(tag.name) {
+                Ok(lang) => cx.spanned(lang, tag.span.clone()),
                 Err(invalid) => {
-                    cx.invalid(lang.span.clone(), invalid);
+                    cx.invalid(tag.span.clone(), invalid);
                     continue;
                 }
             };
@@ -497,7 +497,7 @@ fn read_words(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageWords> {
                 .any(|(l, _)| l.v.as_str().eq_ignore_ascii_case(lang.v.as_str()))
             {
                 cx.error(
-                    key.span.clone(),
+                    tag.span.clone(),
                     eco_format!(
                         "the word for `{}` in `{}` is given twice",
                         name.v,
