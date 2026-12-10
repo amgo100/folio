@@ -383,6 +383,7 @@ enum Drawn {
 /// the page's lines (`Page::lines`, in drawing order). A container breaks
 /// its lines at its regions' widths, so a line is known by where its text
 /// starts, not by its number.
+#[allow(clippy::too_many_arguments)]
 fn container_floats(
     text: &Text,
     page: &Page,
