@@ -105,10 +105,16 @@ impl Containers {
         leaf.style.value(props, id).cloned()
     }
 
-    /// Whether a block of `style` sets a property of container `index`'s
-    /// component to other than its initial value: such a block is one the
-    /// container sees (#1197).
-    pub(super) fn sets_any(&self, index: usize, style: &ComputedStyle) -> bool {
+    /// Whether a block of `style`, inside a block of `parent`, sets a
+    /// property of container `index`'s component: to other than its initial
+    /// value and its parent's, which an inherited property takes. Such a
+    /// block is one the container sees (#1197).
+    pub(super) fn sets_any(
+        &self,
+        index: usize,
+        style: &ComputedStyle,
+        parent: &ComputedStyle,
+    ) -> bool {
         let (Some(props), Some(host)) = (self.props.as_deref(), self.list.get(index)) else {
             return false;
         };
@@ -119,7 +125,10 @@ impl Containers {
                     namespace.clone(),
                     decl.name.clone(),
                 ))
-                .and_then(|id| style.value(props, id).map(|v| *v != props.get(id).initial))
+                .and_then(|id| {
+                    let value = style.value(props, id)?;
+                    Some(*value != props.get(id).initial && Some(value) != parent.value(props, id))
+                })
                 .unwrap_or(false)
         })
     }

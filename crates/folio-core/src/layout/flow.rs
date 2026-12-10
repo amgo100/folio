@@ -3363,11 +3363,13 @@ impl Builder<'_> {
         &self,
         index: usize,
         children: &[TextFlow],
+        parent: &ComputedStyle,
         out: &mut HashMap<Location, ComputedStyle>,
     ) {
         for child in children {
             let TextFlow::Block(b) = child else { continue };
-            if b.float {
+            // A float that leaves the flow adds no leaf to it.
+            if b.float && self.floats {
                 continue;
             }
             let boxed = BlockBox::of(&b.style, self.props, b.span, Abs::zero(), Abs::zero());
@@ -3396,10 +3398,16 @@ impl Builder<'_> {
                 && boxed.grid_snap == GridSnap::Auto
                 && b.table.is_none()
                 && self.containers.find(&b.style, self.props).is_none()
-                && !self.containers.sets_any(index, &b.style)
-                && b.children.iter().any(|c| matches!(c, TextFlow::Block(_)));
+                && !self.containers.sets_any(index, &b.style, parent)
+                && b.children.iter().any(|c| matches!(c, TextFlow::Block(_)))
+                // Not an element a render template shows, whose pieces are
+                // blocks of its own instance.
+                && !b
+                    .children
+                    .iter()
+                    .any(|c| matches!(c, TextFlow::Block(c) if c.location == b.location));
             if plain {
-                self.seen_blocks(index, &b.children, out);
+                self.seen_blocks(index, &b.children, &b.style, out);
             } else {
                 out.insert(b.location, b.style.clone());
             }
@@ -3470,7 +3478,7 @@ impl Builder<'_> {
         // looking through those that draw no box of their own and hold
         // blocks, such as sections; each by the leaf it starts at.
         let mut seen = HashMap::new();
-        self.seen_blocks(index, &block.children, &mut seen);
+        self.seen_blocks(index, &block.children, &block.style, &mut seen);
         let mut blocks: Vec<(usize, Option<Location>, Option<ComputedStyle>)> = Vec::new();
         let mut last: Option<Option<Location>> = None;
         for (i, item) in builder.items.iter().enumerate() {
