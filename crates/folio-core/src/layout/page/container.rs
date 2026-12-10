@@ -610,8 +610,8 @@ impl LayoutCx for Cx<'_> {
     }
 
     fn measure(&mut self, _flow: &ChildFlow) -> IntrinsicSizes {
-        // The width the content was built for, until containers are sized
-        // inside `auto` tracks (SPEC §7.4).
+        // The width the content was built for: tracks are sized before
+        // layout, through `grid::Measurer` (SPEC §3.3, §7.4).
         IntrinsicSizes::new(self.leaf.width, self.leaf.width)
     }
 

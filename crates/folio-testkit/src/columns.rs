@@ -15,15 +15,15 @@
 //! nothing through `crate::`; the layout golden tests draw a document with
 //! it.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ecow::EcoVec;
 use folio_component::{
     Abs, Body, ChildFlow, Component, ComponentManifest, ComponentName, ContainerDecl,
     ContainerResult, ContainerState, ContentKind, Declarations, ElementKind, ElementSchema,
-    FloatArea, FloatEdge, FlowPiece, FlowPosition, Fragment, LayoutContainer, LayoutCx, Name,
-    Point, PropertyDecl, PropertyType, Regions, Size, Target, Value,
+    FloatArea, FloatEdge, FlowPiece, FlowPosition, Fragment, IntrinsicSizes, LayoutContainer,
+    LayoutCx, Name, Point, PropertyDecl, PropertyType, Regions, Size, Target, Value,
 };
 
 /// The most columns a set has.
@@ -58,6 +58,12 @@ impl Columns {
             .map(|b| b.clone())
             .unwrap_or_default()
     }
+
+    /// How many times the container has measured a set, for tests of its
+    /// sizing in `auto` table tracks (#1122).
+    pub fn measured(&self) -> usize {
+        self.set.measured.load(Ordering::SeqCst)
+    }
 }
 
 /// The column set container.
@@ -66,6 +72,8 @@ struct ColumnSet {
     broken: Arc<AtomicBool>,
     /// The costs of the column breaks made, for tests.
     breaks: Arc<Mutex<Vec<(f64, Abs)>>>,
+    /// How many sets it has measured, for tests.
+    measured: Arc<AtomicUsize>,
 }
 
 fn name(text: &str) -> Name {
@@ -103,6 +111,23 @@ impl Component for Columns {
 }
 
 impl LayoutContainer for ColumnSet {
+    /// As wide as its columns at the content's widths, with the gaps
+    /// between them: the core measures the content as one column.
+    fn measure(&self, flow: &ChildFlow, cx: &mut dyn LayoutCx) -> IntrinsicSizes {
+        self.measured.fetch_add(1, Ordering::SeqCst);
+        let count = match flow.trigger {
+            Value::Int(n) => n.clamp(1, MAX_COLUMNS),
+            _ => 1,
+        };
+        let gap = match cx.value(flow, "gap") {
+            Some(Value::Length(gap)) => gap.max(Abs::zero()),
+            _ => GAP,
+        };
+        let one = cx.measure(flow);
+        let gaps = gap * (count - 1) as f64;
+        IntrinsicSizes::new(one.min * count as f64 + gaps, one.max * count as f64 + gaps)
+    }
+
     fn layout(
         &self,
         flow: &ChildFlow,

@@ -45,16 +45,20 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ecow::EcoVec;
-use folio_component::{Abs, Location};
+use folio_component::{
+    Abs, ChildFlow, FlowPiece, FlowPosition, Fragment, IntrinsicSizes, LayoutCx, Location, Size,
+    Value,
+};
 use folio_syntax::Span;
 
 use super::cache::Cache;
+use super::container::Containers;
 use super::master::{BlockBox, length};
 use super::math::Maths;
 use super::paragraph::Measures;
 use super::paragraph::ObjectMetrics;
 use crate::hash::Fx;
-use crate::style::Properties;
+use crate::style::{ComputedStyle, Properties};
 pub use crate::style::{Grow, Place, Track, parse_tracks, place};
 use crate::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow, TextParagraph};
 
@@ -263,10 +267,56 @@ pub(super) struct Measurer<'a> {
     /// The grids earlier builds laid out, and the build's paragraphs,
     /// which key them (#831); `None` lays every grid out.
     pub(super) memo: Option<(&'a Cache, &'a [TextParagraph], &'a Maths)>,
+    /// The layout containers of the components in use, which measure the
+    /// content of the elements in cells that open them (SPEC §3.3, §7.4).
+    pub(super) containers: &'a Containers,
+    /// The measures of those elements, by location and width, so that a
+    /// container measures each once per layout (#1122).
+    pub(super) measured: HashMap<(Location, Abs), Measures>,
+}
+
+/// The widest measure, in points, a container may give: what the style
+/// stage allows any length (`style::value::check_property`).
+const MAX_MEASURE: f64 = 1_000_000.0;
+
+/// The core's services to a layout container measuring an element in a
+/// cell (SPEC §3.3, #1122): the core's measure of its content as one
+/// column and the element's computed values. Nothing is laid out while
+/// tracks are sized, so a region it asks for takes nothing.
+struct MeasureCx<'a> {
+    core: IntrinsicSizes,
+    containers: &'a Containers,
+    index: usize,
+    style: &'a ComputedStyle,
+}
+
+impl LayoutCx for MeasureCx<'_> {
+    fn flow_into(
+        &mut self,
+        _flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        size: Size,
+        _force: bool,
+    ) -> FlowPiece {
+        FlowPiece::new(
+            Fragment::new(Size::new(size.width, Abs::zero())),
+            from.cloned(),
+            true,
+        )
+    }
+
+    fn measure(&mut self, _flow: &ChildFlow) -> IntrinsicSizes {
+        self.core
+    }
+
+    fn value(&self, _flow: &ChildFlow, property: &str) -> Option<Value> {
+        self.containers.value_of(self.index, self.style, property)
+    }
 }
 
 /// What a grid's layout depends on (#831): the grid's block and width, the
-/// paragraphs of its cells, and the natural widths of its displays. The
+/// paragraphs of its cells, the natural widths of its displays, and the
+/// layout containers that measure its cells (#1122). The
 /// stylesheet's values are in the blocks' and paragraphs' computed
 /// styles, and the fonts in their shaped text.
 #[derive(Clone, Eq, PartialEq)]
@@ -277,6 +327,9 @@ pub(super) struct GridKey {
     /// images, which its measures read.
     paragraphs: Vec<(usize, TextParagraph, EcoVec<ObjectMetrics>)>,
     displays: Vec<(Location, Option<Abs>)>,
+    /// How many layout containers measured its cells: none in the test
+    /// hooks, which lay out without the components' containers.
+    containers: usize,
 }
 
 impl GridKey {
@@ -294,6 +347,7 @@ impl GridKey {
             paragraph.location.hash(&mut hasher);
         }
         self.displays.hash(&mut hasher);
+        self.containers.hash(&mut hasher);
         hasher.finish()
     }
 }
@@ -312,6 +366,7 @@ impl Measurer<'_> {
                 width,
                 paragraphs: Vec::new(),
                 displays: Vec::new(),
+                containers: self.containers.len(),
             };
             self.reads(grid, paragraphs, maths, &mut key);
             (cache, key)
@@ -439,6 +494,47 @@ impl Measurer<'_> {
         }
     }
 
+    /// The measures container `index`, opened by `trigger`, gives the
+    /// content of `block` in a grid `width` wide, from `core`, the core's
+    /// measures of it as one column: memoised for the layout.
+    fn container_measures(
+        &mut self,
+        block: &TextBlock,
+        width: Abs,
+        index: usize,
+        trigger: Value,
+        core: Measures,
+    ) -> Measures {
+        if let Some(m) = self.measured.get(&(block.location, width)) {
+            return *m;
+        }
+        let Some(container) = self.containers.get(index) else {
+            return core;
+        };
+        let mut cx = MeasureCx {
+            core: IntrinsicSizes::new(core.min, core.max),
+            containers: self.containers,
+            index,
+            style: &block.style,
+        };
+        let flow = ChildFlow::new(block.location, trigger, 0);
+        let sizes = container.measure(&flow, &mut cx);
+        // Widths no page could hold are a faulty container's: the core's
+        // own measures stand in for them (SPEC §3.5).
+        let sane = |w: Abs| w.to_pt().is_finite() && w.to_pt().abs() <= MAX_MEASURE;
+        let m = if sane(sizes.min) && sane(sizes.max) {
+            let min = sizes.min.max(Abs::zero());
+            Measures {
+                min,
+                max: sizes.max.max(min),
+            }
+        } else {
+            core
+        };
+        self.measured.insert((block.location, width), m);
+        m
+    }
+
     fn block_measures(&mut self, block: &TextBlock, width: Abs) -> Measures {
         let boxed = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         let inset = boxed.inset();
@@ -489,6 +585,14 @@ impl Measurer<'_> {
             for child in &block.children {
                 let m = self.flow_measures(child, width);
                 grow(m);
+            }
+            // An element that opens a layout container is as wide as its
+            // container measures it, from the core's measure of its content
+            // as one column (SPEC §3.3, #1122).
+            if !block.children.is_empty()
+                && let Some((index, trigger)) = self.containers.find(&block.style, self.props)
+            {
+                out = self.container_measures(block, width, index, trigger, out);
             }
         }
         Measures {
