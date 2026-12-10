@@ -18,4 +18,4 @@ errorbar > path.cut-head { head: none; }
 // The names of an axis of categories stand below their places.
 plot label.category { label-side: below; }
 // A fit's curve is dashed and drawn even where its series has no line.
-fit { stroke: 0.8pt dashed; dash: dashed; symbol: none; }
+fit { stroke: 0.8pt dashed; stroke-width: 0.8pt; dash: dashed; symbol: none; }

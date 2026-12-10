@@ -107,12 +107,17 @@ pub(crate) fn fit(model: Model, points: &[(f64, f64)]) -> Option<Fitted> {
             vec![ym - a * xm, a]
         }
         Model::Quadratic => {
-            // In u = x - mean, then back in x.
+            // In u = (x - mean) / spread, so that the equations stay well
+            // scaled whatever the x values' size, then back in x.
             let xm = points.iter().map(|p| p.0).sum::<f64>() / n;
+            let spread = points
+                .iter()
+                .map(|p| (p.0 - xm).abs())
+                .fold(0.0_f64, f64::max);
             let mut s = [0.0_f64; 5];
             let mut t = [0.0_f64; 3];
             for &(x, y) in points {
-                let u = x - xm;
+                let u = (x - xm) / spread;
                 let mut power = 1.0;
                 for (k, sk) in s.iter_mut().enumerate() {
                     *sk += power;
@@ -129,6 +134,8 @@ pub(crate) fn fit(model: Model, points: &[(f64, f64)]) -> Option<Fitted> {
                 [s[2], s[1], s[0], t[0]],
             ];
             let [p, q, r] = solve3(m)?;
+            // y = p u² + q u + r with u = (x - xm) / spread.
+            let (p, q) = (p / (spread * spread), q / spread);
             vec![p * xm * xm - q * xm + r, q - 2.0 * p * xm, p]
         }
         Model::Exponential => unreachable!("fitted above"),
@@ -200,7 +207,23 @@ pub(crate) fn significant(value: f64, digits: usize) -> String {
     let decimals = digits as i32 - 1 - exponent;
     if (-4..6).contains(&exponent) {
         if decimals >= 0 {
-            format!("{:.*}", decimals as usize, value)
+            let text = format!("{:.*}", decimals as usize, value);
+            // Rounding may carry into a new digit: 9.996 → 10.0, not 10.00.
+            let mut next = 1.0;
+            for _ in 0..exponent.abs() {
+                next = if exponent >= 0 {
+                    next * 10.0
+                } else {
+                    next / 10.0
+                };
+            }
+            let next = next * 10.0;
+            match text.trim_start_matches('-').parse::<f64>() {
+                Ok(rounded) if rounded >= next && decimals > 0 => {
+                    format!("{:.*}", decimals as usize - 1, value)
+                }
+                _ => text,
+            }
         } else {
             // Rounded to tens, hundreds and so on.
             let mut unit = 1.0;
@@ -224,7 +247,7 @@ pub(crate) fn significant(value: f64, digits: usize) -> String {
 /// A quantity's symbol as native maths writes it: a single character as
 /// it is, letters and digits each a variable, else as text.
 pub(crate) fn symbol(quantity: &str) -> String {
-    if quantity.chars().count() == 1 {
+    if quantity.chars().count() == 1 && quantity.chars().all(char::is_alphanumeric) {
         return quantity.into();
     }
     if quantity.chars().all(char::is_alphanumeric) {
@@ -236,9 +259,17 @@ pub(crate) fn symbol(quantity: &str) -> String {
 
 /// The equation of a fitted model in native maths, in the quantities `y`
 /// and `x`, its coefficients to `digits` significant figures: `v = 4.90 t`,
-/// `y = 2.00 x^2 - 3.10 x + 0.500`. A term whose coefficient rounds to
-/// zero is left out.
-pub(crate) fn equation(fitted: &Fitted, y: &str, x: &str, digits: usize) -> String {
+/// `y = 2.00 x^2 - 3.10 x + 0.500`. A term that is less than a part in
+/// `10^digits` of the largest term anywhere in `domain` is left out, as
+/// the error of the arithmetic is: `y = 2.00 x`, not `y = 2.00 x - 1.11
+/// times 10^(-16)`.
+pub(crate) fn equation(
+    fitted: &Fitted,
+    y: &str,
+    x: &str,
+    digits: usize,
+    domain: (f64, f64),
+) -> String {
     let (x, y) = (symbol(x), symbol(y));
     if let (Model::Exponential, [a, k]) = (fitted.model, fitted.coefficients.as_slice()) {
         return format!(
@@ -252,11 +283,29 @@ pub(crate) fn equation(fitted: &Fitted, y: &str, x: &str, digits: usize) -> Stri
         1 => format!(" {x}"),
         k => format!(" {x}^{k}"),
     };
+    let reach = domain.0.abs().max(domain.1.abs());
+    let size = |k: usize, c: f64| {
+        let mut size = c.abs();
+        for _ in 0..k {
+            size *= reach;
+        }
+        size
+    };
+    let largest = fitted
+        .coefficients
+        .iter()
+        .enumerate()
+        .map(|(k, &c)| size(k, c))
+        .fold(0.0_f64, f64::max);
+    let mut floor = largest;
+    for _ in 0..digits.clamp(1, 15) {
+        floor /= 10.0;
+    }
     let mut out = format!("{y} =");
     let mut first = true;
     for (k, &c) in fitted.coefficients.iter().enumerate().rev() {
         let text = significant(c.abs(), digits);
-        if text.chars().all(|ch| ch == '0' || ch == '.') {
+        if c == 0.0 || size(k, c) < floor {
             continue;
         }
         let term = match (first, c < 0.0) {
@@ -337,9 +386,26 @@ mod tests {
             "{f:?}"
         );
         assert!(close(f.at(2.0), decay[2].1));
-        assert_eq!(equation(&f, "N", "t", 3), "N = 3.00 e^(-0.500 t)");
+        assert_eq!(
+            equation(&f, "N", "t", 3, (0.0, 4.0)),
+            "N = 3.00 e^(-0.500 t)"
+        );
         // A value at or below zero has no logarithm.
         assert!(fit(Model::Exponential, &[(0.0, 1.0), (1.0, 0.0)]).is_none());
+    }
+
+    #[test]
+    fn a_quadratic_over_large_x() {
+        let points: Vec<_> = (0..6)
+            .map(|k| {
+                let x = 2000.0 * k as f64;
+                (x, 1e-6 * x * x + 0.5 * x + 3.0)
+            })
+            .collect();
+        let q = fit(Model::Quadratic, &points).unwrap();
+        for (c, e) in q.coefficients.iter().zip([3.0, 0.5, 1e-6]) {
+            assert!((c - e).abs() <= 1e-6 * (1.0 + e.abs()), "{q:?}");
+        }
     }
 
     #[test]
@@ -362,16 +428,28 @@ mod tests {
             model: Model::Quadratic,
             coefficients: vec![0.5, -3.1, 2.0],
         };
-        assert_eq!(equation(&f, "y", "x", 3), "y = 2.00 x^2 - 3.10 x + 0.500");
+        assert_eq!(
+            equation(&f, "y", "x", 3, (0.0, 3.0)),
+            "y = 2.00 x^2 - 3.10 x + 0.500"
+        );
+        // The error of the arithmetic is no term.
         let f = Fitted {
             model: Model::Linear,
-            coefficients: vec![0.0001, 4.9],
+            coefficients: vec![-1.11e-16, 2.0000000000000004],
         };
-        assert_eq!(equation(&f, "v", "t", 2), "v = 4.9 t + 0.00010");
+        assert_eq!(equation(&f, "y", "x", 3, (0.1, 0.7)), "y = 2.00 x");
+        let f = Fitted {
+            model: Model::Linear,
+            coefficients: vec![0.0833, 4.85],
+        };
+        assert_eq!(equation(&f, "v", "t", 3, (0.0, 3.5)), "v = 4.85 t + 0.0833");
         let f = Fitted {
             model: Model::Proportional,
             coefficients: vec![0.0, -4.9],
         };
-        assert_eq!(equation(&f, "E_k", "v", 2), "\"E_k\" = -4.9 v");
+        assert_eq!(equation(&f, "E_k", "v", 2, (0.0, 1.0)), "\"E_k\" = -4.9 v");
+        assert_eq!(symbol("("), "\"(\"");
+        assert_eq!(significant(9.996, 3), "10.0");
+        assert_eq!(significant(0.09996, 3), "0.100");
     }
 }

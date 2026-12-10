@@ -633,9 +633,10 @@ fn has_class(instance: &Instance, class: &str) -> bool {
 /// The curves of a plot's fits (SPEC §13.3): each the least-squares fit of
 /// its model to the data series whose class its `of` names, over the x
 /// values of that data or its own `domain`, cut off at the plot's edges.
-/// A curve is drawn inside its series, wrapped in a `fit`, so that a
-/// variant that hides the series hides its fit; inside the fit itself
-/// where the fit, but not its series, is for some variants. With
+/// A curve is wrapped in a `fit` and drawn inside the fit itself, so that
+/// its steps, styles and variants show it; inside its series where the
+/// series is for some variants, so that a variant that hides the series
+/// hides its fit. With
 /// `show-equation`, its equation stands beside it as a formula in the axes'
 /// quantities, its coefficients to `digits` significant figures.
 #[allow(clippy::too_many_arguments)]
@@ -686,28 +687,42 @@ fn fit_curves(
             _ => fits::Model::Linear,
         };
         let Some(fitted) = fits::fit(model, &points) else {
-            out.problem(
-                Some(fi),
-                if model == fits::Model::Exponential && points.iter().any(|p| p.1 <= 0.0) {
-                    format!(
-                        "an exponential fit takes the logarithms of the values, so every value of \
-                         `{of}` must be above zero"
-                    )
-                } else {
-                    format!(
-                        "this fit needs at least {} points of `{of}` at different x values",
-                        model.needs()
-                    )
-                },
-            );
+            let mut xs: Vec<f64> = points.iter().map(|p| p.0).collect();
+            xs.sort_by(f64::total_cmp);
+            xs.dedup();
+            let message = if model == fits::Model::Exponential && points.iter().any(|p| p.1 <= 0.0)
+            {
+                format!(
+                    "an exponential fit takes the logarithms of the values, so every value of \
+                     `{of}` must be above zero"
+                )
+            } else if model == fits::Model::Proportional && xs == [0.0] {
+                format!("a fit through the origin needs a point of `{of}` away from x = 0")
+            } else if xs.len() < model.needs() {
+                let needs = match model.needs() {
+                    1 => "a point".to_string(),
+                    n => format!("{n} points"),
+                };
+                format!("this fit needs {needs} of `{of}` at different x values")
+            } else {
+                format!("the values of `{of}` are too large for this fit")
+            };
+            out.problem(Some(fi), message);
             continue;
         };
         let (a, b) = match f.field("domain") {
-            Some(Value::Array(d)) => match d.as_slice() {
-                [a, b] => number(a).zip(number(b)),
-                _ => None,
-            },
-            _ => None,
+            None | Some(Value::None) => None,
+            Some(Value::Array(d)) if matches!(d.as_slice(), [a, b] if number(a).is_some() && number(b).is_some()) => {
+                number(&d[0]).zip(number(&d[1]))
+            }
+            Some(_) => {
+                out.problem(
+                    Some(fi),
+                    "a fit's `domain` is the x values its curve spans, two numbers such as \
+                     `(0, 6)`, so it spans the data's instead",
+                );
+                None
+            }
         }
         .unwrap_or_else(|| {
             let lo = points.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
@@ -746,6 +761,7 @@ fn fit_curves(
                 &quantity(y, "y"),
                 &quantity(x, "x"),
                 digits,
+                (a, b),
             ))
         });
         let (fit_some, series_some) = (cx.in_some_variants(fi), cx.in_some_variants(si));
@@ -753,11 +769,25 @@ fn fit_curves(
             out.problem(
                 Some(fi),
                 "this fit and the series it fits are each for some variants; the fit is drawn \
-                 where its series is shown, so hide it with its series",
+                 wherever its series is shown, so hide it with its series",
             );
         }
-        let inside = if fit_some && !series_some { fi } else { si };
-        let mut pieces = pieces(&samples, xs, ys).into_iter().peekable();
+        // Inside its series where the series is for some variants, so that
+        // a variant that hides the series hides its fit; else inside the
+        // fit itself, so that its own steps, styles and variants show it.
+        let inside = if series_some { si } else { fi };
+        // A straight line is one segment, cut off at the plot's edges: it
+        // may cross the plot from below to above.
+        let pieces = match model {
+            fits::Model::Linear | fits::Model::Proportional => match (samples[0], samples[1]) {
+                (Some(p), Some(q)) => clip(p, q, xs, ys)
+                    .map(|(p, q)| vec![vec![p, q]])
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            },
+            _ => pieces(&samples, xs, ys),
+        };
+        let mut pieces = pieces.into_iter().peekable();
         if pieces.peek().is_none() {
             out.problem(Some(fi), "this fit's curve lies outside the plot");
         }
@@ -2365,7 +2395,8 @@ mod tests {
             .iter()
             .find(|i| i.element.as_ref().is_some_and(|e| e.as_str() == FIT))
             .unwrap();
-        assert_eq!(curve.within, Some(0));
+        // Inside the fit itself, which its own steps and styles reach.
+        assert_eq!(curve.within, Some(1));
         let label = curve.label.as_ref().unwrap();
         assert_eq!(
             label.pieces.as_slice(),
@@ -2381,6 +2412,39 @@ mod tests {
             .find(|i| i.element.as_ref().is_some_and(|e| e.as_str() == FIT))
             .unwrap();
         assert!(curve.label.is_none());
+
+        // A straight line from below the plot to above it crosses it.
+        let crossing = plot(
+            vec![("x", arr([n(0.0), n(7.0)])), ("y", arr([n(0.0), n(12.0)]))],
+            vec![
+                {
+                    let mut m = instance(
+                        "series",
+                        vec![(
+                            "data",
+                            arr([
+                                arr([n(1.0), n(1.0)]),
+                                arr([n(3.0), n(5.0)]),
+                                arr([n(5.0), n(9.0)]),
+                            ]),
+                        )],
+                    );
+                    m.fields.push((Name::new("class").unwrap(), arr([s("m")])));
+                    m
+                },
+                instance(
+                    "fit",
+                    vec![("of", s("m")), ("domain", arr([n(0.0), n(7.0)]))],
+                ),
+            ],
+        );
+        let g = draw(&crossing, &mut Funcs(vec![], 0));
+        assert!(g.problems.is_empty(), "{:?}", g.problems);
+        assert!(
+            g.items
+                .iter()
+                .any(|i| i.element.as_ref().is_some_and(|e| e.as_str() == FIT))
+        );
 
         let lost = plot(vec![], vec![instance("fit", vec![("of", s("nothing"))])]);
         let g = draw(&lost, &mut Funcs(vec![], 0));
