@@ -10,10 +10,13 @@
 //! has lost: an arrow is a line with a stealth head here, where in
 //! fragments it is a line and the outline of its head.
 //!
-//! Every length and point is in points, in the drawing's own box: the
-//! origin is its top-left corner and `y` grows downwards, as in a
-//! fragment. The box is [`ResolvedDrawing::size`] large, its labels
-//! included. A colour holds its opacity as its alpha (§9.2, `opacity`
+//! Every length and point is in points, from the start of the drawing's
+//! baseline, which is the bottom-left corner of its box, with `y` growing
+//! downwards, as the fragments a drawing lowers to are placed in its line:
+//! the box, [`ResolvedDrawing::size`] large with its labels, runs from
+//! `0` to `size.width` across and from `-size.height` to `0` down the
+//! page. A writer that wants the top-left corner as its origin adds
+//! `size.height` to every `y`. A colour holds its opacity as its alpha (§9.2, `opacity`
 //! fades both the line and the fill).
 
 use ecow::{EcoString, EcoVec};
@@ -112,13 +115,16 @@ pub enum ResolvedKind {
         /// The point.
         at: Point,
     },
-    /// An axis from one end to the other, with its ticks.
+    /// An axis from one end to the other, with its ticks: an axis has
+    /// exactly two points, its ends (SPEC §9.1).
     Axis {
         /// Its start.
         from: Point,
         /// Its end.
         to: Point,
-        /// Its ticks, in order.
+        /// Its ticks, in order, each with its number's label. Their marks
+        /// are drawn only where the axis has a line
+        /// ([`ResolvedStyle::stroke`]).
         ticks: EcoVec<ResolvedTick>,
         /// How far a tick's mark reaches on each side of the axis.
         tick_length: Abs,

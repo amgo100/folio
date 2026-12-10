@@ -1149,10 +1149,19 @@ mod tests {
         assert_eq!(item.provenance.element.to_string(), "arrow");
         assert_eq!(item.provenance.classes.as_slice(), ["force"]);
         assert_eq!(resolved.alt.as_deref(), Some("a force"));
-        // Points are in the drawing's box: the arrow runs along its middle,
-        // left to right, the head's half-width above and below it.
+        // Points are measured from the drawing's baseline, its bottom-left
+        // corner: the arrow runs left to right across the box, which
+        // reaches from `-height` to `0` down the page.
         assert!(points[0].x < points[1].x);
         assert!((points[0].y.to_pt() - points[1].y.to_pt()).abs() < 1e-9);
+        let height = resolved.size.height.to_pt();
+        for point in points {
+            assert!(point.x.to_pt() >= 0.0 && point.x <= resolved.size.width);
+            assert!(
+                point.y.to_pt() <= 0.0 && point.y.to_pt() >= -height,
+                "{point:?}"
+            );
+        }
     }
 
     #[test]
