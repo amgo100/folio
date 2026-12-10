@@ -208,10 +208,18 @@ impl Lockfile {
         }
     }
 
-    /// Removes the lock of a component. Returns whether there was one.
+    /// Removes the lock of a component, and the bindings that name it,
+    /// which a lockfile may not keep without the lock. Returns whether
+    /// there was a lock.
     pub fn remove_component(&mut self, name: &str) -> bool {
         let before = self.components.len();
         self.components.retain(|c| c.name.v.as_str() != name);
+        self.bindings
+            .elements
+            .retain(|b| b.component.v.as_str() != name);
+        self.bindings
+            .properties
+            .retain(|b| b.component.v.as_str() != name);
         self.components.len() != before
     }
 

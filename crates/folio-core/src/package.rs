@@ -256,6 +256,11 @@ fn check_pin(db: &dyn Db, project: Project, package: &Package, at: DiagSpan) {
         );
         return;
     }
+    // Watch mode keeps no output, and hashing reads every file of the
+    // package; the builds that write output check the files.
+    if *project.mode(db) == BuildMode::Watch {
+        return;
+    }
     let hash = package_hash(db, project, package.root.clone());
     if hash != locked.hash.v.0 {
         diag::report(
@@ -282,10 +287,12 @@ fn check_pin(db: &dyn Db, project: Project, package: &Package, at: DiagSpan) {
 /// the order of their paths, its path relative to the root, a zero byte,
 /// its length as eight bytes, least significant first, and its contents. A
 /// source counts as its text, without the byte order mark the loader leaves
-/// out; a file that cannot be read counts as empty.
+/// out; a file that cannot be read, or a source the loader could not take,
+/// counts as [`UNREADABLE`] in place of its length and contents.
 #[salsa::tracked(returns(copy))]
 pub fn package_hash(db: &dyn Db, project: Project, root: ProjectPath) -> [u8; 32] {
-    let mut files: std::collections::BTreeMap<&str, &[u8]> = std::collections::BTreeMap::new();
+    let mut files: std::collections::BTreeMap<&str, Option<&[u8]>> =
+        std::collections::BTreeMap::new();
     fn relative<'a>(path: &'a ProjectPath, root: &ProjectPath) -> Option<&'a str> {
         path.as_str()
             .strip_prefix(root.as_str())
@@ -294,28 +301,40 @@ pub fn package_hash(db: &dyn Db, project: Project, root: ProjectPath) -> [u8; 32
     let sources = project.sources(db);
     for (path, file) in sources {
         if let Some(rel) = relative(path, &root) {
-            files.insert(rel, file.source(db).text().as_bytes());
+            files.insert(rel, Some(file.source(db).text().as_bytes()));
+        }
+    }
+    let unreadable = project.unreadable(db);
+    for path in unreadable.keys() {
+        if let Some(rel) = relative(path, &root) {
+            files.insert(rel, None);
         }
     }
     let data = project.files(db);
     for (path, file) in data {
         if let Some(rel) = relative(path, &root) {
-            let bytes: &[u8] = match file.content(db).try_load() {
-                Ok(bytes) => bytes,
-                Err(_) => &[],
-            };
-            files.insert(rel, bytes);
+            files.insert(rel, file.content(db).try_load().ok().map(|b| &b[..]));
         }
     }
     let mut buf = Vec::new();
     for (rel, bytes) in files {
         buf.extend_from_slice(rel.as_bytes());
         buf.push(0);
-        buf.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
-        buf.extend_from_slice(bytes);
+        match bytes {
+            Some(bytes) => {
+                buf.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+                buf.extend_from_slice(bytes);
+            }
+            None => buf.extend_from_slice(&UNREADABLE),
+        }
     }
     folio_fonts::FontHash::of(&buf).0
 }
+
+/// What a file of a package that cannot be read counts as in its hash
+/// ([`package_hash`]), in place of its length and contents: a length no
+/// file has.
+pub const UNREADABLE: [u8; 8] = u64::MAX.to_le_bytes();
 
 /// What `folio components update` locks (SPEC §3.6, §4.1): the name,
 /// version and hash of each package the project uses, in declaration

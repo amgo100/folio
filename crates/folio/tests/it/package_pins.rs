@@ -153,3 +153,33 @@ fn a_component_by_version_says_there_is_no_registry() {
     assert_eq!(found.severity, Severity::Error);
     assert!(found.hints[0].starts_with("components are not resolved from a registry yet"));
 }
+
+/// Watch mode keeps no output and checks a package's version only.
+#[test]
+fn watch_mode_checks_versions_only() {
+    let text = locked(&world(None, BuildMode::Build));
+    let mut world = world(Some(&text), BuildMode::Watch);
+    world
+        .set_source("house/lib.fol", &format!("{LIB}// A comment.\n"))
+        .unwrap();
+    assert!(pin_diagnostics(&world).is_empty());
+    world
+        .set_file(
+            "house/folio-package.toml",
+            PACKAGE.replace("1.0.0", "2.0.0").into_bytes(),
+        )
+        .unwrap();
+    assert_eq!(pin_diagnostics(&world).len(), 1);
+}
+
+/// Removing a component's lock removes the bindings that name it, which a
+/// lockfile may not keep without the lock.
+#[test]
+fn removing_a_lock_removes_its_bindings() {
+    let text = locked(&world(None, BuildMode::Build));
+    let text = format!("{text}\n[bindings.elements]\ncallout = \"@school/house\"\n");
+    let mut lock = Lockfile::parse(&text, World::LOCKFILE).unwrap();
+    assert!(lock.remove_component("@school/house"));
+    assert!(lock.bindings.elements.is_empty());
+    Lockfile::parse(&lock.to_text(), World::LOCKFILE).unwrap();
+}
