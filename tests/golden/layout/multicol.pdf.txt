@@ -1,6 +1,6 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 4 page(s)
-page 1 419.53 × 595.28, 5 line(s)
+page 1 419.53 × 595.28, 42 line(s)
   box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 17.83..420.94
     box (0.00, 0.00) 328.82 × 458.98 main.fol:1:2 baselines 17.83..420.94
       box (0.00, 0.00) 328.82 × 24.44 main.fol:1:2 baselines 17.83..17.83 keep penalty 10000
@@ -80,7 +80,7 @@ page 1 419.53 × 595.28, 5 line(s)
               text (4.89, 9.70) SourceSerif4-Regular 8.00 w 323.93 95 glyph(s) "Near the surface of the Earth the acceleration of free fall is about 9.81 metres per second per"
               text (0.00, 25.87) SourceSerif4-Regular 8.00 w 27.64 7 glyph(s) "second."
     shape (0.00, 473.01) M(0.00, 0.00) L(109.61, 0.00) stroke #000000ff 0.50 Butt Miter
-page 2 419.53 × 595.28, 0 line(s)
+page 2 419.53 × 595.28, 44 line(s)
   box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 12.43..253.04
     box (0.00, 0.00) 328.82 × 503.82 main.fol:1:2 baselines 12.43..253.04
       box (0.00, 0.00) 328.82 × 503.82 main.fol:13:1 baselines 12.43..253.04
@@ -173,7 +173,7 @@ page 2 419.53 × 595.28, 0 line(s)
                       text (0.00, 125.08) SourceSerif4-Regular 10.00 w 155.91 32 glyph(s) "ond, so it lands about 35 metres"
                       text (0.00, 141.29) SourceSerif4-Regular 10.00 w 24.57 5 glyph(s) "away."
             shape (0.00, 0.00) M(164.41, 0.00) L(164.41, 503.82) stroke #7a7a7aff 0.40 Butt Miter main.fol:17:2
-page 3 419.53 × 595.28, 9 line(s)
+page 3 419.53 × 595.28, 64 line(s)
   box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 10.36..474.70
     box (0.00, 0.00) 328.82 × 504.57 main.fol:1:2 baselines 10.36..474.70
       box (0.00, 0.00) 328.82 × 141.43 main.fol:13:1 baselines 10.36..136.83
@@ -350,7 +350,7 @@ page 3 419.53 × 595.28, 9 line(s)
                       box (0.00, 0.00) 88.55 × 28.43 main.fol:86:1 baselines 10.57..25.41
                         text (0.00, 10.57) SourceSerif4-Bold 9.00 w 88.55 20 glyph(s) "Acceleration of free"
                         text (0.00, 25.41) SourceSerif4-Bold 9.00 w 13.85 4 glyph(s) "fall"
-page 4 419.53 × 595.28, 0 line(s)
+page 4 419.53 × 595.28, 10 line(s)
   box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 9.32..148.68
     box (0.00, 0.00) 328.82 × 151.69 main.fol:1:2 baselines 9.32..148.68
       box (0.00, 0.00) 328.82 × 151.69 main.fol:57:1 baselines 9.32..148.68
