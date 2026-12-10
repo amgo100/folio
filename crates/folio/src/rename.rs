@@ -23,13 +23,13 @@
 //! its old name. Files the loader leaves out, hidden ones, are not read,
 //! though an editor may have one open.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
 use ecow::EcoString;
 use folio_syntax::ast;
-use folio_syntax::{LinkedNode, Side, SyntaxKind, is_valid_label_literal_id};
+use folio_syntax::{LinkedNode, Side, Span, SyntaxKind, is_valid_label_literal_id};
 
 use folio_core::eval::{Element, Node, Value};
 
@@ -93,9 +93,10 @@ pub fn label_at(world: &World, path: &str, byte: usize) -> Option<(EcoString, Ra
             };
             // LaTeX math may write several labels: the one at the cursor.
             let tex = leaf.kind() == SyntaxKind::TexText;
-            written(&leaf)
-                .into_iter()
-                .find(|(_, range, _)| !tex || (range.start <= byte && byte <= range.end))
+            written(&leaf).into_iter().find(|(_, range, _)| {
+                // `\label{` and `}` stand for the name.
+                !tex || (range.start.saturating_sub(7) <= byte && byte <= range.end + 1)
+            })
         })
         .map(|(name, range, _)| (name, range))
 }
@@ -220,15 +221,36 @@ pub fn rename_label(world: &World, from: &str, to: &str) -> Result<Rename, Renam
             ));
         }
         let (given, read) = document_labels(world)?;
-        if given.contains(to) {
+        if given.contains_key(to) {
             return Err(RenameError::InUse(to.into(), None));
         }
         let found = occurrences(world, from);
-        // A definition in a file no build reads defines nothing.
-        let defined = found.iter().any(|o| {
-            matches!(o.kind, OccurrenceKind::Label | OccurrenceKind::Id) && read.contains(&o.path)
-        });
-        if given.contains(from) && !defined {
+        // Every element that has the label, in every build, has it from a
+        // place the rename edits: written in it or after it, in a file a
+        // build reads.
+        let snapshot = world.snapshot();
+        let from_written = |span: &Span| {
+            let Some(at) = crate::diag::locate(&snapshot, (*span).into()) else {
+                return false;
+            };
+            let Some(source) = world.source(&at.path) else {
+                return false;
+            };
+            found.iter().any(|o| {
+                matches!(o.kind, OccurrenceKind::Label | OccurrenceKind::Id)
+                    && o.path == at.path
+                    && read.contains(&o.path)
+                    && (at.bytes.start <= o.range.start && o.range.end <= at.bytes.end
+                        || o.range.start > at.bytes.end
+                            && source.text()[at.bytes.end..o.range.start - 1]
+                                .trim()
+                                .is_empty())
+            })
+        };
+        if given
+            .get(from)
+            .is_some_and(|spans| !spans.iter().all(from_written))
+        {
             return Err(RenameError::Computed(from.into()));
         }
         for occurrence in found {
@@ -251,27 +273,34 @@ pub fn rename_label(world: &World, from: &str, to: &str) -> Result<Rename, Renam
 /// they were given; and the sources the builds read. A document that
 /// cannot be evaluated, or holds a construct that failed to (an `error`
 /// marker), refuses the rename: the labels its scripts give are not known.
-type Labels = (BTreeSet<EcoString>, BTreeSet<EcoString>);
+/// Each label is listed with the elements that have it, by span: for a
+/// formula's line, the formula's element.
+type Labels = (BTreeMap<EcoString, Vec<Span>>, BTreeSet<EcoString>);
 
 /// See [`Labels`].
 fn document_labels(world: &World) -> Result<Labels, RenameError> {
-    fn in_element(element: &Element, out: &mut BTreeSet<EcoString>) {
+    type Out = BTreeMap<EcoString, Vec<Span>>;
+    fn in_element(element: &Element, out: &mut Out) {
         // A failed construct may have given labels: none is known.
         if element.name.namespace.is_none() && element.name.name.as_str() == "error" {
-            out.insert(ERROR.into());
+            out.entry(ERROR.into()).or_default();
         }
-        out.extend(element.label.clone());
+        if let Some(label) = &element.label {
+            out.entry(label.clone()).or_default().push(element.span);
+        }
         for (_, value) in element.fields.iter() {
-            in_value(value, out);
+            in_value(value, element.span, out);
         }
     }
-    fn in_value(value: &Value, out: &mut BTreeSet<EcoString>) {
+    fn in_value(value: &Value, owner: Span, out: &mut Out) {
         match value {
             Value::Content(content) => {
                 for node in content.nodes() {
                     match node {
                         Node::Element(child) => in_element(child, out),
-                        Node::Slot(slot) => in_value(&Value::Content(slot.body.clone()), out),
+                        Node::Slot(slot) => {
+                            in_value(&Value::Content(slot.body.clone()), owner, out)
+                        }
                         _ => {}
                     }
                 }
@@ -279,11 +308,13 @@ fn document_labels(world: &World) -> Result<Labels, RenameError> {
             // The labels of a display's lines.
             Value::Math(formula) => {
                 for line in formula.lines() {
-                    out.extend(line.label.as_ref().map(|l| l.name.clone()));
+                    if let Some(label) = &line.label {
+                        out.entry(label.name.clone()).or_default().push(owner);
+                    }
                 }
             }
-            Value::Array(items) => items.iter().for_each(|v| in_value(v, out)),
-            Value::Dict(dict) => dict.iter().for_each(|(_, v)| in_value(v, out)),
+            Value::Array(items) => items.iter().for_each(|v| in_value(v, owner, out)),
+            Value::Dict(dict) => dict.iter().for_each(|(_, v)| in_value(v, owner, out)),
             _ => {}
         }
     }
@@ -298,7 +329,7 @@ fn document_labels(world: &World) -> Result<Labels, RenameError> {
         .map(|build| (build.variant, build.version))
         .collect();
     keys.dedup();
-    let mut out = BTreeSet::new();
+    let mut out = BTreeMap::new();
     for (variant, version) in keys {
         let document = crate::stage(world, || {
             folio_core::model::document(
@@ -314,7 +345,7 @@ fn document_labels(world: &World) -> Result<Labels, RenameError> {
             _ => return Err(RenameError::Unevaluated),
         }
     }
-    if out.remove(ERROR) {
+    if out.remove(ERROR).is_some() {
         return Err(RenameError::Unevaluated);
     }
     Ok((out, read))
@@ -455,7 +486,11 @@ fn labels_its_own(label: &LinkedNode<'_>) -> bool {
                     .parent()
                     .is_some_and(|p| p.kind() == SyntaxKind::Args)
         }
-        SyntaxKind::Markup | SyntaxKind::Math | SyntaxKind::Equation => true,
+        SyntaxKind::Markup | SyntaxKind::Equation => true,
+        // A line's label, not one in a math call's argument.
+        SyntaxKind::Math => parent
+            .parent()
+            .is_some_and(|p| p.kind() == SyntaxKind::Equation),
         _ => false,
     }
 }
@@ -600,6 +635,20 @@ mod tests {
         assert!(occurrences(&tex, "eq:c").is_empty());
         assert!(occurrences(&tex, "eq:d").is_empty());
         assert_eq!(occurrences(&tex, "eq:b").len(), 1);
+        // A label written in one variant and made by a script in another
+        // is not renamed: the other's element would keep it.
+        let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n\
+                        [variants.markscheme]\ntargets = [\"pdf\"]\n";
+        let mut mixed = World::builder().build(manifest, None).unwrap();
+        let main = "#in-variant(\"exam\")[#figure[A] <q1>]\n\n\
+                    #in-variant(\"markscheme\")[#figure(id: \"q\" + str(1))[B]]\n\nSee @q1.\n";
+        mixed.set_source("main.fol", main).unwrap();
+        let at = main.find("@q1").unwrap() + 1;
+        assert_eq!(
+            rename(&mixed, "main.fol", at, "q:one"),
+            Err(RenameError::Computed("q1".into()))
+        );
         // LaTeX math's labels are definitions.
         let main = "$:tex E = m c^2 \\label{eq:e} $\n\nSee @eq:e.\n";
         let tex = world_of(&[("main.fol", main)]);

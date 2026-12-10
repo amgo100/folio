@@ -56,6 +56,13 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
             .as_ref()
             .and_then(|general| general.position_encodings.as_deref()),
     );
+    let prepares_renames = params
+        .capabilities
+        .text_document
+        .as_ref()
+        .and_then(|t| t.rename.as_ref())
+        .and_then(|r| r.prepare_support)
+        .unwrap_or(false);
     let capabilities = lsp::ServerCapabilities {
         position_encoding: Some(encoding.kind()),
         text_document_sync: Some(lsp::TextDocumentSyncCapability::Options(
@@ -72,10 +79,15 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
                 ..lsp::CodeActionOptions::default()
             },
         )),
-        rename_provider: Some(lsp::OneOf::Right(lsp::RenameOptions {
-            prepare_provider: Some(true),
-            work_done_progress_options: lsp::WorkDoneProgressOptions::default(),
-        })),
+        // Rename options only for a client that prepares renames.
+        rename_provider: Some(if prepares_renames {
+            lsp::OneOf::Right(lsp::RenameOptions {
+                prepare_provider: Some(true),
+                work_done_progress_options: lsp::WorkDoneProgressOptions::default(),
+            })
+        } else {
+            lsp::OneOf::Left(true)
+        }),
         execute_command_provider: Some(lsp::ExecuteCommandOptions {
             commands: vec![PREVIEW_COMMAND.into(), PROMOTE_COMMAND.into()],
             ..lsp::ExecuteCommandOptions::default()
