@@ -124,6 +124,8 @@ struct Listed {
 struct Locked {
     version: String,
     hash: String,
+    /// Whether the package still has the locked version and hash.
+    current: bool,
 }
 
 /// The version of [`Document`]'s shape.
@@ -132,11 +134,12 @@ const VERSION: u32 = 1;
 /// Lists the components available to the project.
 fn list(args: &ListArgs) -> ExitCode {
     let color = args.color.enabled();
-    let world = match open(args.root.as_deref(), color) {
-        Ok(world) => world,
+    let (world, warnings) = match open(args.root.as_deref(), color, !args.json) {
+        Ok(opened) => opened,
         Err(status) => return status,
     };
-    let (_, problems) = folio::loader::package_pins(&world);
+    let mut problems = warnings;
+    problems.extend(folio::loader::component_problems(&world));
     let failed = problems.iter().any(|d| d.severity == Severity::Error);
     let listed: Vec<Listed> = folio::loader::components(&world)
         .into_iter()
@@ -150,7 +153,11 @@ fn list(args: &ListArgs) -> ExitCode {
             disabled: c.disabled,
             formatting: c.formatting,
             path: c.path,
-            locked: c.locked.map(|(version, hash)| Locked { version, hash }),
+            locked: c.locked.map(|(version, hash, current)| Locked {
+                version,
+                hash,
+                current,
+            }),
             elements: c.elements,
             properties: c.properties,
         })
@@ -182,7 +189,13 @@ fn list(args: &ListArgs) -> ExitCode {
                 notes.push(format!("path {path}"));
             }
             match (&c.locked, c.kind) {
-                (Some(locked), _) => notes.push(format!("locked at {}", locked.version)),
+                (Some(locked), _) if locked.current => {
+                    notes.push(format!("locked at {}", locked.version));
+                }
+                (Some(locked), _) => notes.push(format!(
+                    "locked at {}, but changed since (`folio components update` locks it again)",
+                    locked.version
+                )),
                 (None, "package") => notes.push("not locked".into()),
                 _ => {}
             }
@@ -199,8 +212,13 @@ fn list(args: &ListArgs) -> ExitCode {
     }
 }
 
-/// Reads the project in `root` into a world, printing why it cannot be.
-fn open(root: Option<&Path>, color: bool) -> Result<World, ExitCode> {
+/// Reads the project in `root` into a world, printing why it cannot be,
+/// with the warnings of reading its files: printed too when `print_all`.
+fn open(
+    root: Option<&Path>,
+    color: bool,
+    print_all: bool,
+) -> Result<(World, Vec<Diagnostic>), ExitCode> {
     let fail = |message: String| {
         print(&TextFiles::new(), &[error(message)], color);
         ExitCode::from(FAILURE)
@@ -225,8 +243,10 @@ fn open(root: Option<&Path>, color: bool) -> Result<World, ExitCode> {
     };
     let mut warnings = Vec::new();
     project::load(&root, &mut world, &mut warnings).map_err(fail)?;
-    print(&world, &warnings, color);
-    Ok(world)
+    if print_all {
+        print(&world, &warnings, color);
+    }
+    Ok((world, warnings))
 }
 
 fn update(args: &UpdateArgs) -> ExitCode {
@@ -235,36 +255,14 @@ fn update(args: &UpdateArgs) -> ExitCode {
         print(&TextFiles::new(), &[error(message)], color);
         ExitCode::from(FAILURE)
     };
+    let (world, _) = match open(args.root.as_deref(), color, true) {
+        Ok(opened) => opened,
+        Err(status) => return status,
+    };
     let root = match project::find_root(args.root.as_deref()) {
         Ok(root) => root,
         Err(message) => return fail(message),
     };
-    let manifest = match std::fs::read_to_string(root.join(MANIFEST)) {
-        Ok(text) => text,
-        Err(e) => return fail(format!("cannot read {MANIFEST}: {e}")),
-    };
-    let lockfile = match project::read_lockfile(&root) {
-        Ok(text) => text,
-        Err(e) => return fail(format!("cannot read {LOCKFILE}: {e}")),
-    };
-    let mut world = match World::builder().build(&manifest, lockfile.as_deref()) {
-        Ok(world) => world,
-        Err(errors) => {
-            let mut files = TextFiles::new();
-            files.insert(World::MANIFEST, MANIFEST, manifest);
-            if let Some(lockfile) = lockfile {
-                files.insert(World::LOCKFILE, LOCKFILE, lockfile);
-            }
-            let errors: Vec<Diagnostic> = errors.into_iter().map(Diagnostic::from).collect();
-            print(&files, &errors, color);
-            return ExitCode::from(FAILURE);
-        }
-    };
-    let mut warnings = Vec::new();
-    if let Err(message) = project::load(&root, &mut world, &mut warnings) {
-        return fail(message);
-    }
-    print(&world, &warnings, color);
 
     let (pins, problems) = folio::loader::package_pins(&world);
     if !problems.is_empty() {

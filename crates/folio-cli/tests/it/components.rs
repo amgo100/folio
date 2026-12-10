@@ -205,7 +205,9 @@ fn components_are_listed() {
     assert!(output.status.success(), "{}", stderr(&output));
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
-        text.contains("exam 0.0.0: first-party; interface 1; namespace exam; targets pdf"),
+        text.contains(
+            "exam 0.0.0: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict\n"
+        ),
         "{text}"
     );
     assert!(
@@ -234,6 +236,7 @@ fn components_are_listed() {
     let exam = components.iter().find(|c| c["name"] == "exam").unwrap();
     assert_eq!(exam["kind"], "first-party");
     assert_eq!(exam["disabled"], false);
+    assert_eq!(exam["targets"], serde_json::json!(["pdf", "docx", "pptx"]));
 
     // Locked, and with the exam switched off.
     folio(&root, &["components", "update"]);
@@ -253,6 +256,50 @@ fn components_are_listed() {
         .find(|c| c["name"] == "@school/house")
         .unwrap();
     assert_eq!(house["locked"]["version"], "1.0.0");
+    assert_eq!(house["locked"]["current"], true);
+
+    // Changed since: the lock is not current.
+    write(
+        &dir.path().join("house"),
+        "lib.fol",
+        "#element callout() {\n  kind: block\n}\n// More.\n",
+    );
+    let output = folio(&root, &["components"]);
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        text.contains("locked at 1.0.0, but changed since"),
+        "{text}"
+    );
+}
+
+/// A declared component the compiler cannot host is reported, and the
+/// command fails.
+#[test]
+fn an_unhosted_component_is_reported() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    let manifest = fs::read_to_string(root.join("folio.toml")).unwrap();
+    fs::write(
+        root.join("folio.toml"),
+        manifest.replace(
+            "[components]\n",
+            "[components]\ncircuits = { version = \"1.0\" }\n",
+        ),
+    )
+    .unwrap();
+    let output = folio(&root, &["components", "--json"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let messages: Vec<&str> = document["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["message"].as_str())
+        .collect();
+    assert!(
+        messages.contains(&"component `circuits` cannot be loaded"),
+        "{messages:?}"
+    );
 }
 
 /// A package with errors is left out, its errors are in the document, and

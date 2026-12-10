@@ -1383,6 +1383,23 @@ pub fn package_bindings(world: &World) -> Vec<NameBinding> {
 
 pub use folio_core::package::NameBinding;
 
+/// The problems found hosting the components of a world's project (its
+/// packages among them), other than those about package pins
+/// ([`folio_core::package::PIN_CODE`]): a declared component the compiler
+/// cannot host, a package with errors, a namespace two components share.
+pub fn component_problems(world: &World) -> Vec<Diagnostic> {
+    let db = world.db();
+    let project = world.project();
+    folio_core::db::component_host(db, project);
+    let mut seen = std::collections::HashSet::new();
+    folio_core::db::component_host::accumulated::<folio_core::diag::Reported>(db, project)
+        .into_iter()
+        .map(|reported| reported.0.clone())
+        .filter(|d| d.code.as_deref() != Some(folio_core::package::PIN_CODE))
+        .filter(|d| seen.insert(d.clone()))
+        .collect()
+}
+
 /// A component available to a project, as `folio components` lists it
 /// (SPEC §12.1): a first-party component, enabled or disabled, another
 /// registered component the project declares, or a package.
@@ -1409,8 +1426,11 @@ pub struct ComponentInfo {
     pub formatting: &'static str,
     /// For a package, the path the project declares it by.
     pub path: Option<String>,
-    /// The version and `sha256:` hash `folio.lock` locks it at, if it does.
-    pub locked: Option<(String, String)>,
+    /// The version and `sha256:` hash `folio.lock` locks it at, if it
+    /// does, and whether the lock is current: whether the package still
+    /// has that version and the hash of its files (always for a component
+    /// that is not a package).
+    pub locked: Option<(String, String, bool)>,
     /// How many elements it declares.
     pub elements: usize,
     /// How many stylesheet properties it declares.
@@ -1429,7 +1449,7 @@ pub fn components(world: &World) -> Vec<ComponentInfo> {
     let project = world.project();
     let manifest = world.manifest();
     let lockfile = world.lockfile();
-    let info = |c: &Registered, kind: &'static str, path: Option<String>| {
+    let info = |c: &Registered, kind: &'static str, path: Option<String>, current: bool| {
         let mapped = |t: &Target| {
             c.manifest.targets.contains(t)
                 || c.declarations
@@ -1457,7 +1477,7 @@ pub fn components(world: &World) -> Vec<ComponentInfo> {
             path,
             locked: lockfile
                 .component(c.name().as_str())
-                .map(|l| (l.version.v.to_string(), l.hash.v.to_string())),
+                .map(|l| (l.version.v.to_string(), l.hash.v.to_string(), current)),
             elements: c.elements().count(),
             properties: c.declarations.properties.len(),
         }
@@ -1465,14 +1485,14 @@ pub fn components(world: &World) -> Vec<ComponentInfo> {
     let mut out = Vec::new();
     for c in project.components(db).components() {
         if is_first_party(c.name()) {
-            out.push(info(c, "first-party", None));
+            out.push(info(c, "first-party", None, true));
         } else if manifest
             .components
             .declared
             .iter()
             .any(|d| &d.name.v == c.name())
         {
-            out.push(info(c, "native", None));
+            out.push(info(c, "native", None, true));
         }
     }
     for package in folio_core::package::packages(db, project) {
@@ -1485,7 +1505,14 @@ pub fn components(world: &World) -> Vec<ComponentInfo> {
                 ComponentSource::Path(path) => Some(path.v.as_str().to_owned()),
                 ComponentSource::Version(_) => None,
             });
-        out.push(info(&package.registered, "package", path));
+        let current = lockfile
+            .component(package.manifest.name.v.as_str())
+            .is_some_and(|l| {
+                l.version.v == package.manifest.version.v
+                    && l.hash.v.0
+                        == folio_core::package::package_hash(db, project, package.root.clone())
+            });
+        out.push(info(&package.registered, "package", path, current));
     }
     out
 }
