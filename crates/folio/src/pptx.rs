@@ -2995,8 +2995,11 @@ impl<'a> Cx<'a> {
         let paragraph = self.collected.paragraphs.get(index)?;
         let full = run_style(self.props, &paragraph.style);
         let mut placed = Vec::new();
+        // The formulas the paragraph that holds the drawing has collected
+        // so far stay its own.
+        let outer = std::mem::take(&mut self.inline_math);
         let runs = self.runs(paragraph, &TextStyle::default(), fonts, None, &mut placed);
-        let math = std::mem::take(&mut self.inline_math);
+        let math = std::mem::replace(&mut self.inline_math, outer);
         if !placed.is_empty() {
             return None;
         }
@@ -4224,8 +4227,10 @@ fn place(
         let kind = match item.kind {
             FreeKind::Native(native) => {
                 // The drawing's own box: the innermost of its location, as
-                // its block may share it, scaled as the block's is.
-                let own = laid.map(|(frame, _, fragment)| {
+                // its block may share it, measured in the whole box, scaled
+                // as the block's is.
+                let own = boxes.get(&location).map(|(origin, size, fragment)| {
+                    let frame = frame_of(*origin, *size);
                     let (at, size) = innermost(fragment, location, folio_component::Point::zero())
                         .unwrap_or((folio_component::Point::zero(), fragment.size));
                     Frame {
@@ -4240,6 +4245,8 @@ fn place(
                         slide.shapes.push(Shape::Drawing { frame, drawing });
                         continue;
                     }
+                    // No box of its own and nothing to say for it: nothing.
+                    (None, _) if native.alt.is_empty() => continue,
                     (_, outcome) => {
                         if let Some(Err(fallback)) = outcome {
                             render.pictures.push(fallback);

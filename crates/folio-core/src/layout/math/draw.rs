@@ -495,8 +495,6 @@ fn lay_out(
     (lower_drawing(resolved), problems)
 }
 
-/// A drawing's fragments, from the drawing resolved: each visible
-/// primitive's marks in order, then its labels, drawn above the baseline.
 /// What a resolved drawing draws, from the top-left corner of its box: its
 /// fragments as the targets that draw fragments place them, for a writer
 /// that needs its picture without the page it stands on, such as the
@@ -510,6 +508,8 @@ pub fn drawing_items(resolved: &ResolvedDrawing) -> Vec<(Point, FragmentItem)> {
         .collect()
 }
 
+/// A drawing's fragments, from the drawing resolved: each visible
+/// primitive's marks in order, then its labels, drawn above the baseline.
 fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
     let mut items: EcoVec<(Point, FragmentItem)> = EcoVec::new();
     for item in resolved.items.iter().filter(|i| !i.hidden) {

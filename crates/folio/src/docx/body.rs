@@ -783,6 +783,10 @@ impl<'a> Cx<'a> {
         use folio_ooxml::docx::{Color, FontRef};
         use folio_ooxml::shapes::{Look, Piece};
         let paragraph = self.collected.paragraphs.get(index)?;
+        // A note's anchor is the body's: a label with one is a picture.
+        if !paragraph.notes.is_empty() {
+            return None;
+        }
         let start = super::numbering::Start {
             skip: 0,
             field: None,
@@ -796,6 +800,7 @@ impl<'a> Cx<'a> {
         };
         let mut format = ParagraphFormat::default();
         let items = self.runs(&context, &mut format);
+        let defaults = self.defaults.run.clone();
         let fallback_font = match &self.defaults.run.font {
             Some(FontRef::Family(family)) => family.clone(),
             _ => "Calibri".to_owned(),
@@ -805,9 +810,10 @@ impl<'a> Cx<'a> {
                 Some(FontRef::Family(family)) => family.clone(),
                 _ => fallback_font.clone(),
             },
-            // From half-points.
-            size: run.size.map_or(1100, |s| s * 50),
-            color: match run.color {
+            // From half-points, the document's default where the run says
+            // nothing, as its colour.
+            size: run.size.or(defaults.size).map_or(1100, |s| s * 50),
+            color: match run.color.or(defaults.color) {
                 Some(Color::Rgb(rgb) | Color::Scheme(_, rgb)) => rgb,
                 None => Rgb(0, 0, 0),
             },
@@ -911,17 +917,27 @@ impl<'a> Cx<'a> {
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
-                            items.push(match drawing.native {
-                                true => Item::Native(Box::new(
-                                    self.native(object, drawing, provenance, alt),
-                                )),
-                                false => Item::Laid {
-                                    location: object.location,
-                                    alt,
-                                    provenance,
-                                    cropped: false,
+                            // In a float's or a margin note's text box it
+                            // is a picture, as Word nests no text box in
+                            // another.
+                            items.push(
+                                match drawing.native
+                                    && !self
+                                        .enclosing
+                                        .iter()
+                                        .any(|b| b.float || super::notes::is_margin_note(b))
+                                {
+                                    true => Item::Native(Box::new(
+                                        self.native(object, drawing, provenance, alt),
+                                    )),
+                                    false => Item::Laid {
+                                        location: object.location,
+                                        alt,
+                                        provenance,
+                                        cropped: false,
+                                    },
                                 },
-                            });
+                            );
                         }
                     }
                 }
