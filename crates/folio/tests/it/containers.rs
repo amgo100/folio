@@ -984,7 +984,7 @@ fn a_figure_in_a_column_floats_to_the_top_of_its_column() {
     assert!(caption.y > before.y, "{caption:?}");
     let column_two: Vec<_> = page_runs(&pages.pages[page])
         .into_iter()
-        .filter(|(p, t)| p.x > Abs::mm(74.0) && t.starts_with("Paragraph") || t.contains("energy"))
+        .filter(|(p, t)| p.x > Abs::mm(74.0) && t.chars().count() > 3 && !t.contains("Caption"))
         .map(|(p, _)| p.y)
         .collect();
     assert!(
@@ -1122,4 +1122,29 @@ fn a_footnote_in_a_column_float_is_set() {
         .unwrap();
     let all: String = pages(&world).pages.iter().map(page_text).collect();
     assert_eq!(all.matches("A note in the caption.").count(), 1, "{all}");
+}
+
+/// A figure that starts a set at the top of a later page is set, in the
+/// container's area or the page's (#1121 review).
+#[test]
+fn a_figure_that_starts_a_set_at_a_page_top_is_set() {
+    for class in ["box top", "box top page-area"] {
+        let main = format!(
+            "Before the set.\n\n#cols.set(class: \"two page\")[\n\
+             #figure(class: \"{class}\")[][Caption of the figure]\n\n{}\n\n]\n",
+            prose(3, 200)
+        );
+        let mut world = world(&main);
+        world
+            .set_source(
+                "main.fsty",
+                &format!("{SHEET}{FIGURES}.page {{ break-before: page; }}\n"),
+            )
+            .unwrap();
+        let pages = pages(&world);
+        let (page, _) = find(&pages, "Caption of the figure");
+        assert_eq!(page, 1, "{class}");
+        let all: String = pages.pages.iter().map(page_text).collect();
+        assert_eq!(all.matches("Caption of the figure").count(), 1, "{class}");
+    }
 }

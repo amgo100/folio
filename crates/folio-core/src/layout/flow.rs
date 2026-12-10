@@ -2401,6 +2401,14 @@ impl Builder<'_> {
     /// read the same (#831): the root's, or those of the root's only
     /// block, in the build's own flow, without test hooks that size
     /// objects.
+    /// Whether this is a layout container's child flow, whose outermost box
+    /// is the container's content box, of no element instance.
+    fn in_container(&self) -> bool {
+        self.stack
+            .first()
+            .is_some_and(|(_, l)| *l == Location::DETACHED)
+    }
+
     fn memoises(&self) -> bool {
         // A root that holds one block, such as a document of one section,
         // has that block's children as its top-level blocks.
@@ -2411,9 +2419,7 @@ impl Builder<'_> {
         self.floats
             && !self.in_note
             && !self.in_cell
-            // Not a layout container's child flow, whose outermost box is
-            // the container's content box, of no element instance.
-            && self.stack.first().is_none_or(|(_, l)| *l != Location::DETACHED)
+            && !self.in_container()
             && self.stack.len() == depth
             && self.sizes.inline.is_none()
             && self.sizes.block.is_none()
@@ -2823,6 +2829,11 @@ impl Builder<'_> {
             .space_at
             .contains_key(&(block.location, block.part.clone()))
         {
+            return None;
+        }
+        // A `wrap` float inside a layout container stays in its flow: the
+        // text it wraps is the column's (SPEC §3.3, §7.7).
+        if matches!(place, FloatPlace::Wrap(_)) && self.in_container() {
             return None;
         }
         let class: EcoString = match value("float-order") {

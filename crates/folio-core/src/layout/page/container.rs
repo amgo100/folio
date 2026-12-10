@@ -15,7 +15,7 @@ use std::sync::Arc;
 use super::super::container::{ContainerLeaf, Containers};
 use super::super::flow::{Caches, Float, Flow, Note};
 use super::super::master::BaselineGrid;
-use super::floats::{Edges, Waiting};
+use super::floats::{Edges, Limits, Waiting};
 use super::run::{PageRequest, layout_page};
 use super::{CellAt, State};
 
@@ -70,7 +70,9 @@ pub(in crate::layout) struct Laid {
 /// regions to `note_grid`, the page's grid of notes (SPEC §7.3). `top`
 /// where the leaf starts a page whose top drops the spaces before it (any
 /// page but the document's first as it starts the flow): the child flow's
-/// start drops the spaces before its first leaf there too.
+/// start drops the spaces before its first leaf there too. `limits` is
+/// what the page's master gives floats, which the floats placed in the
+/// container's regions keep to.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::layout) fn lay_container(
     leaf: &ContainerLeaf,
@@ -82,6 +84,7 @@ pub(in crate::layout) fn lay_container(
     resume: Option<&ContainerState>,
     page_notes: bool,
     top: bool,
+    limits: Limits,
     grid: Option<BaselineGrid>,
     note_grid: Option<Abs>,
 ) -> Option<Laid> {
@@ -90,7 +93,7 @@ pub(in crate::layout) fn lay_container(
         .and_then(|s| earliest(s, len))
         .map_or(State::START, |p| decode(&p, len));
     let laid = lay_from(
-        leaf, caches, width, room, full, must, resume, page_notes, top, grid, note_grid,
+        leaf, caches, width, room, full, must, resume, page_notes, top, limits, grid, note_grid,
     )?;
     let to = laid
         .resume
@@ -126,6 +129,7 @@ fn lay_from(
     resume: Option<&ContainerState>,
     page_notes: bool,
     top: bool,
+    limits: Limits,
     grid: Option<BaselineGrid>,
     note_grid: Option<Abs>,
 ) -> Option<Laid> {
@@ -139,6 +143,7 @@ fn lay_from(
         lost: false,
         in_regions: !page_notes,
         top,
+        limits,
         edges: Some(Edges::default()),
         grid,
         note_grid,
@@ -221,6 +226,7 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         lost: false,
         in_regions: true,
         top: false,
+        limits: Limits::DEFAULT,
         edges: None,
         grid: None,
         note_grid: None,
@@ -273,6 +279,9 @@ struct Cx<'a> {
     /// Whether the child flow's start drops the spaces before its first
     /// leaf, as the top of the page the container's leaf starts does.
     top: bool,
+    /// What the page's master gives floats, which its regions' floats keep
+    /// to (SPEC §7.5).
+    limits: Limits,
     /// The float areas the container offers in its regions, `None` where
     /// the child flow's floats stay in it (SPEC §3.3, D-1121-1).
     edges: Option<Edges>,
@@ -366,7 +375,7 @@ impl LayoutCx for Cx<'_> {
             body: leaf.body,
             reserve: None,
             floats: &waiting,
-            limits: super::floats::Limits::DEFAULT,
+            limits: self.limits,
             margin: None,
             margin_right: false,
             margin_gap: Abs::zero(),

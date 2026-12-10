@@ -387,14 +387,18 @@ impl<'a> FloatSet<'a> {
     /// D-1121-1), whose content starts `top` below the top of the body,
     /// each with how far below that it left the child flow: placed at the
     /// top or foot of the body where they fit, in what the body's content
-    /// may fill, `space`, else waiting, as floats anchored there are.
+    /// may fill, `space`, else waiting, as floats anchored there are;
+    /// without `place`, all waiting.
     pub(in crate::layout) fn hand(
         &mut self,
         floats: &[(&'a Arc<Float>, Abs)],
         k: usize,
         top: Abs,
         space: Abs,
+        place: bool,
     ) {
+        // No space at all: every area is too small, so each float waits.
+        let space = if place { space } else { -Abs::inf() };
         for &(float, y) in floats {
             self.join(float, 0, Some(k), 0, top + y, space);
         }
