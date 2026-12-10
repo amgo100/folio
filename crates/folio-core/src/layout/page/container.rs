@@ -56,7 +56,10 @@ pub(in crate::layout) struct Laid {
 /// flow out itself from there, so that layout always ends (SPEC §3.3).
 /// With `grid`, the page's baseline grid as it stands from the region's
 /// top, the child flow's lines snap to it, and the notes set in its
-/// regions to `note_grid`, the page's grid of notes (SPEC §7.3).
+/// regions to `note_grid`, the page's grid of notes (SPEC §7.3). `top`
+/// where the leaf starts a page whose top drops the spaces before it (any
+/// page but the document's first as it starts the flow): the child flow's
+/// start drops the spaces before its first leaf there too.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::layout) fn lay_container(
     leaf: &ContainerLeaf,
@@ -67,6 +70,7 @@ pub(in crate::layout) fn lay_container(
     must: bool,
     resume: Option<&ContainerState>,
     page_notes: bool,
+    top: bool,
     grid: Option<BaselineGrid>,
     note_grid: Option<Abs>,
 ) -> Option<Laid> {
@@ -75,7 +79,7 @@ pub(in crate::layout) fn lay_container(
         .and_then(|s| earliest(s, len))
         .map_or(State::START, |p| decode(&p, len));
     let laid = lay_from(
-        leaf, caches, width, room, full, must, resume, page_notes, grid, note_grid,
+        leaf, caches, width, room, full, must, resume, page_notes, top, grid, note_grid,
     )?;
     let to = laid
         .resume
@@ -110,6 +114,7 @@ fn lay_from(
     must: bool,
     resume: Option<&ContainerState>,
     page_notes: bool,
+    top: bool,
     grid: Option<BaselineGrid>,
     note_grid: Option<Abs>,
 ) -> Option<Laid> {
@@ -122,6 +127,7 @@ fn lay_from(
         reports: EcoVec::new(),
         lost: false,
         in_regions: !page_notes,
+        top,
         grid,
         note_grid,
         pieces: Vec::new(),
@@ -190,6 +196,7 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         reports: EcoVec::new(),
         lost: false,
         in_regions: true,
+        top: false,
         grid: None,
         note_grid: None,
         pieces: Vec::new(),
@@ -238,6 +245,9 @@ struct Cx<'a> {
     /// Whether the footnotes of the child flow are set at the foot of each
     /// region it fills, rather than at the foot of the page.
     in_regions: bool,
+    /// Whether the child flow's start drops the spaces before its first
+    /// leaf, as the top of the page the container's leaf starts does.
+    top: bool,
     /// The page's baseline grid, from the top of the regions (SPEC §7.3).
     grid: Option<BaselineGrid>,
     /// The page's grid of notes, which the notes set in its regions stand
@@ -325,6 +335,7 @@ impl LayoutCx for Cx<'_> {
             note: false,
             places_notes: self.in_regions,
             outer_right: true,
+            drops_start: self.top,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {
@@ -368,8 +379,15 @@ impl LayoutCx for Cx<'_> {
         };
         self.items.extend(state.item..end.min(flow.items.len()));
         let next = (next.item < flow.items.len()).then(|| encode(&next));
-        // The column's content, from the left of the content box.
-        let inner = out.fragment;
+        // The column's content, from the left of the content box, as tall
+        // as the part it holds rather than the region; the region where the
+        // part overflows it, so the group still holds what it draws.
+        let mut inner = out.fragment;
+        if out.overflow.is_none() {
+            inner.size.height = out.used;
+        } else {
+            inner.size.height = inner.size.height.max(out.used);
+        }
         let mut fragment = Fragment::new(Size::new(size.width, out.used));
         fragment.first_baseline = inner.first_baseline;
         fragment.last_baseline = inner.last_baseline;
