@@ -528,7 +528,8 @@ pub struct NameBinding {
     pub component: ComponentName,
 }
 
-/// The bindings `folio components update` records (SPEC §3.6, D-1150-1):
+/// The bindings `folio components update` records (SPEC §3.6, D-1150-1 =
+/// A):
 /// when the project declares a package, every unqualified element and
 /// property name of every component in use, first-party and packages,
 /// that exactly one of them has, bound to it; and every binding the
