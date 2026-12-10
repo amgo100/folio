@@ -33,6 +33,7 @@
 #![forbid(unsafe_code)]
 
 pub mod columns;
+pub mod conformance;
 pub mod corpus;
 pub mod fuzz;
 pub mod fuzz_image;

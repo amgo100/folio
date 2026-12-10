@@ -52,6 +52,17 @@ use super::{EPSILON, State};
 /// waiting for a later one.
 pub(super) const DEFER: f64 = 10.0;
 
+/// The float areas a layout container offers in its regions (SPEC §3.3,
+/// §7.5): whether floats of its child flow may stand at the top of a
+/// region, and at its foot. A float the container's areas cannot take, or
+/// one with `float-area: page` or `placement: page`, is handed back to the
+/// page builder (D-1121-1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub(in crate::layout) struct Edges {
+    pub(in crate::layout) top: bool,
+    pub(in crate::layout) bottom: bool,
+}
+
 /// A float waiting for a page: the float, and how many pages it has
 /// waited after the page of its anchor.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -200,6 +211,10 @@ pub(in crate::layout) struct FloatSet<'a> {
     retry: Vec<usize>,
     /// Those placed when tried again, whose notes join the page.
     retried: Vec<usize>,
+    /// In a region of a layout container, the floats handed back to the
+    /// page builder (D-1121-1): each with the boundary of the run it left
+    /// the flow at and how far below the region's top that stands.
+    pub(in crate::layout) handed: Vec<(Arc<Float>, usize, Abs)>,
 }
 
 impl<'a> FloatSet<'a> {
@@ -215,6 +230,7 @@ impl<'a> FloatSet<'a> {
             offset: Abs::zero(),
             retry: Vec::new(),
             retried: Vec::new(),
+            handed: Vec::new(),
         };
         for waiting in page.floats {
             let height = page.region.height;
@@ -295,6 +311,10 @@ impl<'a> FloatSet<'a> {
             return;
         };
         for (index, float) in floats.iter().enumerate() {
+            if self.hands_back(float) {
+                self.handed.push((float.clone(), k, top));
+                continue;
+            }
             if let FloatPlace::Wrap(rules) = float.place {
                 self.wrap(float, rules, k, index, top, space);
                 continue;
@@ -331,6 +351,56 @@ impl<'a> FloatSet<'a> {
                 }
             }
             self.join(float, 0, Some(k), index, y, space);
+        }
+    }
+
+    /// Whether `float`, in a region of a layout container, goes back to the
+    /// page builder rather than to the container's areas: it asks for the
+    /// page's (`float-area: page`) or for a page of floats, or the
+    /// container offers no area (D-1121-1).
+    fn hands_back(&self, float: &Float) -> bool {
+        let Some(edges) = self.page.container_floats else {
+            return false;
+        };
+        float.page_area
+            || float.place == FloatPlace::Page
+            || match float.place {
+                FloatPlace::Top => !edges.top,
+                FloatPlace::Bottom => !edges.bottom,
+                FloatPlace::Auto => !edges.top && !edges.bottom,
+                _ => false,
+            }
+    }
+
+    /// The floats handed back to the page builder from the region's first
+    /// `end` leaves, each with how far below the region's top it left the
+    /// flow (D-1121-1).
+    pub(in crate::layout) fn handed_before(&self, end: usize) -> EcoVec<(Arc<Float>, Abs)> {
+        self.handed
+            .iter()
+            .filter(|(_, k, _)| *k <= end)
+            .map(|(float, _, y)| (float.clone(), *y))
+            .collect()
+    }
+
+    /// Adds the floats a layout container's leaf `k` hands back (SPEC §3.3,
+    /// D-1121-1), whose content starts `top` below the top of the body,
+    /// each with how far below that it left the child flow: placed at the
+    /// top or foot of the body where they fit, in what the body's content
+    /// may fill, `space`, else waiting, as floats anchored there are;
+    /// without `place`, all waiting.
+    pub(in crate::layout) fn hand(
+        &mut self,
+        floats: &[(&'a Arc<Float>, Abs)],
+        k: usize,
+        top: Abs,
+        space: Abs,
+        place: bool,
+    ) {
+        // No space at all: every area is too small, so each float waits.
+        let space = if place { space } else { -Abs::inf() };
+        for &(float, y) in floats {
+            self.join(float, 0, Some(k), 0, top + y, space);
         }
     }
 
@@ -551,9 +621,17 @@ impl<'a> FloatSet<'a> {
         };
         let limits = self.page.limits;
         let after = self.placed_rank(&float.class);
+        let edges = self.page.container_floats;
         for &area in areas {
             // A float never stands above an earlier one of its class.
             if rank(area) < after {
+                continue;
+            }
+            // In a container's region, only where the container offers an
+            // area (SPEC §3.3).
+            if edges
+                .is_some_and(|e| area == Area::Top && !e.top || area == Area::Bottom && !e.bottom)
+            {
                 continue;
             }
             self.entries[i].area = Some(area);
@@ -812,6 +890,8 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         note: false,
         places_notes: true,
         outer_right: page.outer_right,
+        drops_start: false,
+        container_floats: None,
     };
     let (out, _, _) = layout_page(&request);
     let fragment = &out.fragment;
@@ -850,6 +930,8 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         note: false,
         places_notes: true,
         outer_right: page.outer_right,
+        drops_start: false,
+        container_floats: None,
     };
     let (out, _, _) = layout_page(&request);
     let fragment = &out.fragment;

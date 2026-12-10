@@ -790,6 +790,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // floats is forced.
     prop("float-order", Any, Value::Auto, Layout);
     prop("max-defer", Int, Value::Int(2), Layout);
+    // SPEC §7.5, D-1121-1: where a float inside a layout container goes,
+    // the container's float areas (the top or foot of its column) or the
+    // page body's.
+    prop(
+        "float-area",
+        kw(&["container", "page"]),
+        word("container"),
+        Layout,
+    );
     // SPEC §7.6: margin notes. How far above its anchor's line a note may
     // move to make room for the next (`auto`: as far as the column's top,
     // D-81-3), and the narrowest margin column it is set in: in a narrower

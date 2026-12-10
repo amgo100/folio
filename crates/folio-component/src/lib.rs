@@ -55,6 +55,7 @@
 
 mod aggregate;
 mod component;
+pub mod conformance;
 mod container;
 mod draw;
 mod element;
