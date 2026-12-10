@@ -495,7 +495,9 @@ impl State {
 
 /// A line on a page as its builder records it: its leaf counted from the
 /// page's first, the line of its paragraph, and for a line of a cell of a
-/// band, the path to it ([`CellLine::path`](run::CellLine::path)).
+/// band, the path to it ([`CellLine::path`](run::CellLine::path)); for a
+/// line of a layout container's child flow, the path `(0, leaf)` into the
+/// child flow, and on from there (SPEC §3.3).
 type PageLine = (usize, usize, Option<EcoVec<(usize, usize)>>);
 
 /// A page as its builder made it: it does not depend on where in the flow
@@ -2454,6 +2456,7 @@ fn build_pages(
             outer_right: !page_master.inner_right,
             drops_start: false,
             container_floats: None,
+            column_breaks: false,
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         unextended.extend(out.unextended.iter().copied());
@@ -2984,7 +2987,25 @@ fn place(
         if let Some((i, sources)) = flow.cells.get(at)
             && *i == k
         {
-            cells(sources, &mut paragraphs);
+            match (&flow.items[k].leaf, sources.as_slice()) {
+                // A layout container's child flow, of which the page sets
+                // the leaves `inner` names.
+                (super::flow::Leaf::Container(_), [source]) => {
+                    let set = inner.iter().find(|(i, _)| *i == k - first);
+                    for &c in set.map(|(_, set)| set.as_slice()).unwrap_or(&[]) {
+                        if let Some(Origin::Paragraph(p)) = source.origins.get(c) {
+                            paragraphs.push(*p);
+                        }
+                        let at = source.cells.partition_point(|(i, _)| *i < c);
+                        if let Some((i, nested)) = source.cells.get(at)
+                            && *i == c
+                        {
+                            cells(nested, &mut paragraphs);
+                        }
+                    }
+                }
+                _ => cells(sources, &mut paragraphs),
+            }
         }
         let item = &flow.items[k];
         for (_, location) in &item.stack {

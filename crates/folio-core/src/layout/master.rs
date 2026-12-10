@@ -493,8 +493,12 @@ impl Rules {
 /// Whether a block starts a new page (`break-before`).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub enum BreakBefore {
-    /// Where it falls: `auto`, and `column` in a body of one column.
+    /// Where it falls: `auto`.
     Auto,
+    /// In the next region of the layout container whose child flow holds
+    /// it, such as the next column (`column`, SPEC §13.2): where it falls
+    /// in the page's own flow.
+    Column,
     /// On a new page.
     Page,
     /// On a new odd page, after a blank even one if need be.
@@ -566,8 +570,7 @@ impl BlockBox {
                     "page" => BreakBefore::Page,
                     "odd-page" => BreakBefore::OddPage,
                     "even-page" => BreakBefore::EvenPage,
-                    // A column break needs columns, which a column set
-                    // makes (§13.2).
+                    "column" => BreakBefore::Column,
                     _ => BreakBefore::Auto,
                 },
                 Some(Value::Call(name, args)) if name.as_str() == "page" => match args.first() {

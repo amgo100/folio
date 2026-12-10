@@ -15,6 +15,7 @@ use std::sync::Arc;
 use super::super::container::{ContainerLeaf, Containers};
 use super::super::flow::{Caches, Float, Flow, Note};
 use super::super::master::BaselineGrid;
+use super::PageLine;
 use super::floats::{Edges, Limits, Waiting};
 use super::run::{PageRequest, layout_page};
 use super::{CellAt, State};
@@ -56,6 +57,10 @@ pub(in crate::layout) struct Laid {
     /// its anchor line's baseline from the top of its fragment, which the
     /// page's margin column sets (SPEC §3.3, §7.6).
     pub(in crate::layout) margin: EcoVec<(Arc<Note>, Abs)>,
+    /// The lines of the child flow it places, each its leaf of the child
+    /// flow, its line and the path into a band's cell, in the order the
+    /// container's fragment holds them (`Page::lines`).
+    pub(in crate::layout) lines: EcoVec<PageLine>,
 }
 
 /// Lays out `leaf` from `resume` (its start when `None`) in a region
@@ -145,6 +150,7 @@ fn lay_from(
         in_regions: !page_notes,
         top,
         limits,
+        columns: false,
         edges: Some(Edges::default()),
         grid,
         note_grid,
@@ -178,6 +184,7 @@ fn lay_from(
         }
     }
     cx.edges = Some(edges);
+    cx.columns = true;
     let result = container.layout(&flow, &regions, resume, &mut cx);
     let laid = match result {
         ContainerResult::Done(fragment) => Some((fragment, None)),
@@ -206,6 +213,7 @@ fn lay_from(
                     ),
                 )]),
                 lost: false,
+                columns: false,
                 ..cx
             };
             Some(fallback(cx, &flow, from.as_ref(), size))
@@ -228,6 +236,7 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         in_regions: true,
         top: false,
         limits: Limits::DEFAULT,
+        columns: false,
         edges: None,
         grid: None,
         note_grid: None,
@@ -296,6 +305,10 @@ struct Cx<'a> {
     /// What the page's master gives floats, which its regions' floats keep
     /// to (SPEC §7.5).
     limits: Limits,
+    /// Whether the container arranges the child flow's regions, so that a
+    /// column break ends one: not where the core sets the flow as one
+    /// column itself (SPEC §3.3, §13.2).
+    columns: bool,
     /// The float areas the container offers in its regions, `None` where
     /// the child flow's floats stay in it (SPEC §3.3, D-1121-1).
     edges: Option<Edges>,
@@ -317,6 +330,7 @@ struct PieceMarks {
     baselines: EcoVec<Abs>,
     floats: EcoVec<(Arc<Float>, Abs)>,
     margin: EcoVec<(Arc<Note>, Abs)>,
+    lines: EcoVec<PageLine>,
 }
 
 impl Cx<'_> {
@@ -346,6 +360,7 @@ impl Cx<'_> {
             baselines: baselines.into_iter().collect(),
             floats: marks.floats,
             margin: marks.margin,
+            lines: marks.lines,
             fragment,
             resume,
             items: items.into_iter().collect(),
@@ -401,6 +416,7 @@ impl LayoutCx for Cx<'_> {
             outer_right: true,
             drops_start: self.top,
             container_floats: self.edges,
+            column_breaks: self.columns,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {
@@ -466,6 +482,11 @@ impl LayoutCx for Cx<'_> {
                 baselines: out.baselines.clone(),
                 floats: out.handed.clone(),
                 margin: out.margin.clone(),
+                lines: out
+                    .lines
+                    .iter()
+                    .map(|(k, line, path)| (state.item + k, *line, path.clone()))
+                    .collect(),
             },
         ));
         FlowPiece::new(fragment, next, false)
@@ -507,6 +528,7 @@ fn piece_marks(
             .extend(marks.floats.iter().map(|(f, at)| (f.clone(), y + *at)));
         out.margin
             .extend(marks.margin.iter().map(|(n, at)| (n.clone(), y + *at)));
+        out.lines.extend(marks.lines.iter().cloned());
         return;
     }
     for (pos, item) in &fragment.items {
