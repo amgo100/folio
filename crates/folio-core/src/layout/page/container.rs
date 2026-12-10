@@ -57,9 +57,9 @@ pub(in crate::layout) struct Laid {
 /// With `grid`, the page's baseline grid as it stands from the region's
 /// top, the child flow's lines snap to it, and the notes set in its
 /// regions to `note_grid`, the page's grid of notes (SPEC §7.3). `top`
-/// where the leaf starts a page that is not the document's first: the
-/// child flow's start drops the spaces before its first leaf there, as the
-/// page's top does.
+/// where the leaf starts a page whose top drops the spaces before it (any
+/// page but the document's first as it starts the flow): the child flow's
+/// start drops the spaces before its first leaf there too.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::layout) fn lay_container(
     leaf: &ContainerLeaf,
@@ -380,9 +380,14 @@ impl LayoutCx for Cx<'_> {
         self.items.extend(state.item..end.min(flow.items.len()));
         let next = (next.item < flow.items.len()).then(|| encode(&next));
         // The column's content, from the left of the content box, as tall
-        // as the part it holds rather than the region.
+        // as the part it holds rather than the region; the region where the
+        // part overflows it, so the group still holds what it draws.
         let mut inner = out.fragment;
-        inner.size.height = out.used;
+        if out.overflow.is_none() {
+            inner.size.height = out.used;
+        } else {
+            inner.size.height = inner.size.height.max(out.used);
+        }
         let mut fragment = Fragment::new(Size::new(size.width, out.used));
         fragment.first_baseline = inner.first_baseline;
         fragment.last_baseline = inner.last_baseline;

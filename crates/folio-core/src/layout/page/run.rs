@@ -78,8 +78,8 @@ pub(in crate::layout) struct PageRequest<'a> {
     pub(in crate::layout) outer_right: bool,
     /// Whether the flow's start drops the spaces before its first leaf, as
     /// a page's top does, where the page starts there: the child flow of a
-    /// layout container whose leaf starts a page that is not the
-    /// document's first (SPEC §3.3).
+    /// layout container whose leaf starts a page whose top drops the spaces
+    /// before it (SPEC §3.3).
     pub(in crate::layout) drops_start: bool,
 }
 
