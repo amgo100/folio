@@ -474,188 +474,53 @@
               <w:pStyle w:val="Normal3"/>
             </w:pPr>
             <w:r>
-              <mc:AlternateContent>
-                <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
-                  <w:drawing>
-                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658244" simplePos="0">
-                      <wp:simplePos x="0" y="0"/>
-                      <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-101600</wp:posOffset>
-                      </wp:positionH>
-                      <wp:positionV relativeFrom="paragraph">
-                        <wp:posOffset>-114300</wp:posOffset>
-                      </wp:positionV>
-                      <wp:extent cx="4248000" cy="1422108"/>
-                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                      <wp:wrapNone/>
-                      <wp:docPr descr="" id="4" name="callout backdrop"/>
-                      <wp:cNvGraphicFramePr/>
-                      <a:graphic>
-                        <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
-                          <wpg:wgp>
-                            <wpg:cNvGrpSpPr/>
-                            <wpg:grpSpPr>
-                              <a:xfrm>
-                                <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="1422108"/>
-                                <a:chOff x="0" y="0"/>
-                                <a:chExt cx="4248000" cy="1422108"/>
-                              </a:xfrm>
-                            </wpg:grpSpPr>
-                            <wps:wsp>
-                              <wps:cNvPr id="5" name="shape.frame"/>
-                              <wps:cNvSpPr/>
-                              <wps:spPr>
-                                <a:xfrm>
-                                  <a:off x="0" y="76200"/>
-                                  <a:ext cx="4248000" cy="1345908"/>
-                                </a:xfrm>
-                                <a:custGeom>
-                                  <a:avLst/>
-                                  <a:gdLst/>
-                                  <a:ahLst/>
-                                  <a:cxnLst/>
-                                  <a:rect b="b" l="0" r="r" t="0"/>
-                                  <a:pathLst>
-                                    <a:path h="1345908" w="4248000">
-                                      <a:moveTo>
-                                        <a:pt x="50800" y="1345908"/>
-                                      </a:moveTo>
-                                      <a:lnTo>
-                                        <a:pt x="4197200" y="1345908"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="4248000" y="1295108"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="4248000" y="50800"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="4197200" y="0"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="50800" y="0"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="50800"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="1295108"/>
-                                      </a:lnTo>
-                                      <a:close/>
-                                    </a:path>
-                                  </a:pathLst>
-                                </a:custGeom>
-                                <a:solidFill>
-                                  <a:srgbClr val="E8EEF7"/>
-                                </a:solidFill>
-                                <a:ln cap="flat" w="10160">
-                                  <a:solidFill>
-                                    <a:srgbClr val="1F5FA8"/>
-                                  </a:solidFill>
-                                  <a:prstDash val="solid"/>
-                                  <a:miter lim="800000"/>
-                                </a:ln>
-                              </wps:spPr>
-                              <wps:bodyPr/>
-                            </wps:wsp>
-                            <wps:wsp>
-                              <wps:cNvPr id="6" name="shape.tab"/>
-                              <wps:cNvSpPr/>
-                              <wps:spPr>
-                                <a:xfrm>
-                                  <a:off x="50800" y="-50800"/>
-                                  <a:ext cx="1512200" cy="88900"/>
-                                </a:xfrm>
-                                <a:custGeom>
-                                  <a:avLst/>
-                                  <a:gdLst/>
-                                  <a:ahLst/>
-                                  <a:cxnLst/>
-                                  <a:rect b="b" l="0" r="r" t="0"/>
-                                  <a:pathLst>
-                                    <a:path h="88900" stroke="0" w="1512200">
-                                      <a:moveTo>
-                                        <a:pt x="0" y="88900"/>
-                                      </a:moveTo>
-                                      <a:lnTo>
-                                        <a:pt x="1436000" y="88900"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="1512200" y="0"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="0"/>
-                                      </a:lnTo>
-                                      <a:close/>
-                                    </a:path>
-                                  </a:pathLst>
-                                </a:custGeom>
-                                <a:solidFill>
-                                  <a:srgbClr val="1F5FA8"/>
-                                </a:solidFill>
-                                <a:ln>
-                                  <a:noFill/>
-                                </a:ln>
-                              </wps:spPr>
-                              <wps:bodyPr/>
-                            </wps:wsp>
-                          </wpg:wgp>
-                        </a:graphicData>
-                      </a:graphic>
-                    </wp:anchor>
-                  </w:drawing>
-                </mc:Choice>
-                <mc:Fallback>
-                  <w:drawing>
-                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658244" simplePos="0">
-                      <wp:simplePos x="0" y="0"/>
-                      <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-101600</wp:posOffset>
-                      </wp:positionH>
-                      <wp:positionV relativeFrom="paragraph">
-                        <wp:posOffset>-114300</wp:posOffset>
-                      </wp:positionV>
-                      <wp:extent cx="4248000" cy="1422108"/>
-                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                      <wp:wrapNone/>
-                      <wp:docPr descr="" id="4" name="callout backdrop"/>
-                      <wp:cNvGraphicFramePr/>
-                      <a:graphic>
-                        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                          <pic:pic>
-                            <pic:nvPicPr>
-                              <pic:cNvPr descr="" id="4" name="callout backdrop"/>
-                              <pic:cNvPicPr/>
-                            </pic:nvPicPr>
-                            <pic:blipFill>
-                              <a:blip r:embed="rId7">
-                                <a:extLst>
-                                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
-                                  </a:ext>
-                                </a:extLst>
-                              </a:blip>
-                              <a:stretch>
-                                <a:fillRect/>
-                              </a:stretch>
-                            </pic:blipFill>
-                            <pic:spPr>
-                              <a:xfrm>
-                                <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="1422108"/>
-                              </a:xfrm>
-                              <a:prstGeom prst="rect">
-                                <a:avLst/>
-                              </a:prstGeom>
-                            </pic:spPr>
-                          </pic:pic>
-                        </a:graphicData>
-                      </a:graphic>
-                    </wp:anchor>
-                  </w:drawing>
-                </mc:Fallback>
-              </mc:AlternateContent>
+              <w:drawing>
+                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658244" simplePos="0">
+                  <wp:simplePos x="0" y="0"/>
+                  <wp:positionH relativeFrom="column">
+                    <wp:posOffset>-101600</wp:posOffset>
+                  </wp:positionH>
+                  <wp:positionV relativeFrom="paragraph">
+                    <wp:posOffset>-114300</wp:posOffset>
+                  </wp:positionV>
+                  <wp:extent cx="4248000" cy="1422108"/>
+                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                  <wp:wrapNone/>
+                  <wp:docPr descr="" id="4" name="callout backdrop"/>
+                  <wp:cNvGraphicFramePr/>
+                  <a:graphic>
+                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                      <pic:pic>
+                        <pic:nvPicPr>
+                          <pic:cNvPr descr="" id="4" name="callout backdrop"/>
+                          <pic:cNvPicPr/>
+                        </pic:nvPicPr>
+                        <pic:blipFill>
+                          <a:blip r:embed="rId7">
+                            <a:extLst>
+                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                              </a:ext>
+                            </a:extLst>
+                          </a:blip>
+                          <a:stretch>
+                            <a:fillRect/>
+                          </a:stretch>
+                        </pic:blipFill>
+                        <pic:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="0"/>
+                            <a:ext cx="4248000" cy="1422108"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                        </pic:spPr>
+                      </pic:pic>
+                    </a:graphicData>
+                  </a:graphic>
+                </wp:anchor>
+              </w:drawing>
             </w:r>
             <w:r>
               <w:t xml:space="preserve">Worked reasoning</w:t>
@@ -722,188 +587,53 @@
           </w:p>
           <w:p>
             <w:r>
-              <mc:AlternateContent>
-                <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
-                  <w:drawing>
-                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658247" simplePos="0">
-                      <wp:simplePos x="0" y="0"/>
-                      <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-101600</wp:posOffset>
-                      </wp:positionH>
-                      <wp:positionV relativeFrom="paragraph">
-                        <wp:posOffset>0</wp:posOffset>
-                      </wp:positionV>
-                      <wp:extent cx="4248000" cy="6408445"/>
-                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                      <wp:wrapNone/>
-                      <wp:docPr descr="" id="7" name="callout backdrop"/>
-                      <wp:cNvGraphicFramePr/>
-                      <a:graphic>
-                        <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
-                          <wpg:wgp>
-                            <wpg:cNvGrpSpPr/>
-                            <wpg:grpSpPr>
-                              <a:xfrm>
-                                <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="6408445"/>
-                                <a:chOff x="0" y="0"/>
-                                <a:chExt cx="4248000" cy="6408445"/>
-                              </a:xfrm>
-                            </wpg:grpSpPr>
-                            <wps:wsp>
-                              <wps:cNvPr id="8" name="shape.frame"/>
-                              <wps:cNvSpPr/>
-                              <wps:spPr>
-                                <a:xfrm>
-                                  <a:off x="0" y="76200"/>
-                                  <a:ext cx="4248000" cy="6332245"/>
-                                </a:xfrm>
-                                <a:custGeom>
-                                  <a:avLst/>
-                                  <a:gdLst/>
-                                  <a:ahLst/>
-                                  <a:cxnLst/>
-                                  <a:rect b="b" l="0" r="r" t="0"/>
-                                  <a:pathLst>
-                                    <a:path h="6332245" w="4248000">
-                                      <a:moveTo>
-                                        <a:pt x="50800" y="6332245"/>
-                                      </a:moveTo>
-                                      <a:lnTo>
-                                        <a:pt x="4197200" y="6332245"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="4248000" y="6281445"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="4248000" y="50800"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="4197200" y="0"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="50800" y="0"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="50800"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="6281445"/>
-                                      </a:lnTo>
-                                      <a:close/>
-                                    </a:path>
-                                  </a:pathLst>
-                                </a:custGeom>
-                                <a:solidFill>
-                                  <a:srgbClr val="E8EEF7"/>
-                                </a:solidFill>
-                                <a:ln cap="flat" w="10160">
-                                  <a:solidFill>
-                                    <a:srgbClr val="1F5FA8"/>
-                                  </a:solidFill>
-                                  <a:prstDash val="solid"/>
-                                  <a:miter lim="800000"/>
-                                </a:ln>
-                              </wps:spPr>
-                              <wps:bodyPr/>
-                            </wps:wsp>
-                            <wps:wsp>
-                              <wps:cNvPr id="9" name="shape.tab"/>
-                              <wps:cNvSpPr/>
-                              <wps:spPr>
-                                <a:xfrm>
-                                  <a:off x="50800" y="-50800"/>
-                                  <a:ext cx="1512200" cy="88900"/>
-                                </a:xfrm>
-                                <a:custGeom>
-                                  <a:avLst/>
-                                  <a:gdLst/>
-                                  <a:ahLst/>
-                                  <a:cxnLst/>
-                                  <a:rect b="b" l="0" r="r" t="0"/>
-                                  <a:pathLst>
-                                    <a:path h="88900" stroke="0" w="1512200">
-                                      <a:moveTo>
-                                        <a:pt x="0" y="88900"/>
-                                      </a:moveTo>
-                                      <a:lnTo>
-                                        <a:pt x="1436000" y="88900"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="1512200" y="0"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="0"/>
-                                      </a:lnTo>
-                                      <a:close/>
-                                    </a:path>
-                                  </a:pathLst>
-                                </a:custGeom>
-                                <a:solidFill>
-                                  <a:srgbClr val="1F5FA8"/>
-                                </a:solidFill>
-                                <a:ln>
-                                  <a:noFill/>
-                                </a:ln>
-                              </wps:spPr>
-                              <wps:bodyPr/>
-                            </wps:wsp>
-                          </wpg:wgp>
-                        </a:graphicData>
-                      </a:graphic>
-                    </wp:anchor>
-                  </w:drawing>
-                </mc:Choice>
-                <mc:Fallback>
-                  <w:drawing>
-                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658247" simplePos="0">
-                      <wp:simplePos x="0" y="0"/>
-                      <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-101600</wp:posOffset>
-                      </wp:positionH>
-                      <wp:positionV relativeFrom="paragraph">
-                        <wp:posOffset>0</wp:posOffset>
-                      </wp:positionV>
-                      <wp:extent cx="4248000" cy="6408445"/>
-                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                      <wp:wrapNone/>
-                      <wp:docPr descr="" id="7" name="callout backdrop"/>
-                      <wp:cNvGraphicFramePr/>
-                      <a:graphic>
-                        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                          <pic:pic>
-                            <pic:nvPicPr>
-                              <pic:cNvPr descr="" id="7" name="callout backdrop"/>
-                              <pic:cNvPicPr/>
-                            </pic:nvPicPr>
-                            <pic:blipFill>
-                              <a:blip r:embed="rId9">
-                                <a:extLst>
-                                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
-                                  </a:ext>
-                                </a:extLst>
-                              </a:blip>
-                              <a:stretch>
-                                <a:fillRect/>
-                              </a:stretch>
-                            </pic:blipFill>
-                            <pic:spPr>
-                              <a:xfrm>
-                                <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="6408445"/>
-                              </a:xfrm>
-                              <a:prstGeom prst="rect">
-                                <a:avLst/>
-                              </a:prstGeom>
-                            </pic:spPr>
-                          </pic:pic>
-                        </a:graphicData>
-                      </a:graphic>
-                    </wp:anchor>
-                  </w:drawing>
-                </mc:Fallback>
-              </mc:AlternateContent>
+              <w:drawing>
+                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658245" simplePos="0">
+                  <wp:simplePos x="0" y="0"/>
+                  <wp:positionH relativeFrom="column">
+                    <wp:posOffset>-101600</wp:posOffset>
+                  </wp:positionH>
+                  <wp:positionV relativeFrom="paragraph">
+                    <wp:posOffset>0</wp:posOffset>
+                  </wp:positionV>
+                  <wp:extent cx="4248000" cy="6408445"/>
+                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                  <wp:wrapNone/>
+                  <wp:docPr descr="" id="5" name="callout backdrop"/>
+                  <wp:cNvGraphicFramePr/>
+                  <a:graphic>
+                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                      <pic:pic>
+                        <pic:nvPicPr>
+                          <pic:cNvPr descr="" id="5" name="callout backdrop"/>
+                          <pic:cNvPicPr/>
+                        </pic:nvPicPr>
+                        <pic:blipFill>
+                          <a:blip r:embed="rId9">
+                            <a:extLst>
+                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
+                              </a:ext>
+                            </a:extLst>
+                          </a:blip>
+                          <a:stretch>
+                            <a:fillRect/>
+                          </a:stretch>
+                        </pic:blipFill>
+                        <pic:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="0"/>
+                            <a:ext cx="4248000" cy="6408445"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                        </pic:spPr>
+                      </pic:pic>
+                    </a:graphicData>
+                  </a:graphic>
+                </wp:anchor>
+              </w:drawing>
             </w:r>
             <w:r>
               <w:t xml:space="preserve">Step </w:t>
@@ -1218,188 +948,53 @@
           </w:p>
           <w:p>
             <w:r>
-              <mc:AlternateContent>
-                <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
-                  <w:drawing>
-                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658250" simplePos="0">
-                      <wp:simplePos x="0" y="0"/>
-                      <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-101600</wp:posOffset>
-                      </wp:positionH>
-                      <wp:positionV relativeFrom="paragraph">
-                        <wp:posOffset>0</wp:posOffset>
-                      </wp:positionV>
-                      <wp:extent cx="4248000" cy="1022566"/>
-                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                      <wp:wrapNone/>
-                      <wp:docPr descr="" id="10" name="callout backdrop"/>
-                      <wp:cNvGraphicFramePr/>
-                      <a:graphic>
-                        <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
-                          <wpg:wgp>
-                            <wpg:cNvGrpSpPr/>
-                            <wpg:grpSpPr>
-                              <a:xfrm>
-                                <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="1022566"/>
-                                <a:chOff x="0" y="0"/>
-                                <a:chExt cx="4248000" cy="1022566"/>
-                              </a:xfrm>
-                            </wpg:grpSpPr>
-                            <wps:wsp>
-                              <wps:cNvPr id="11" name="shape.frame"/>
-                              <wps:cNvSpPr/>
-                              <wps:spPr>
-                                <a:xfrm>
-                                  <a:off x="0" y="76200"/>
-                                  <a:ext cx="4248000" cy="946366"/>
-                                </a:xfrm>
-                                <a:custGeom>
-                                  <a:avLst/>
-                                  <a:gdLst/>
-                                  <a:ahLst/>
-                                  <a:cxnLst/>
-                                  <a:rect b="b" l="0" r="r" t="0"/>
-                                  <a:pathLst>
-                                    <a:path h="946366" w="4248000">
-                                      <a:moveTo>
-                                        <a:pt x="50800" y="946366"/>
-                                      </a:moveTo>
-                                      <a:lnTo>
-                                        <a:pt x="4197200" y="946366"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="4248000" y="895566"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="4248000" y="50800"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="4197200" y="0"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="50800" y="0"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="50800"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="895566"/>
-                                      </a:lnTo>
-                                      <a:close/>
-                                    </a:path>
-                                  </a:pathLst>
-                                </a:custGeom>
-                                <a:solidFill>
-                                  <a:srgbClr val="E8EEF7"/>
-                                </a:solidFill>
-                                <a:ln cap="flat" w="10160">
-                                  <a:solidFill>
-                                    <a:srgbClr val="1F5FA8"/>
-                                  </a:solidFill>
-                                  <a:prstDash val="solid"/>
-                                  <a:miter lim="800000"/>
-                                </a:ln>
-                              </wps:spPr>
-                              <wps:bodyPr/>
-                            </wps:wsp>
-                            <wps:wsp>
-                              <wps:cNvPr id="12" name="shape.tab"/>
-                              <wps:cNvSpPr/>
-                              <wps:spPr>
-                                <a:xfrm>
-                                  <a:off x="50800" y="-50800"/>
-                                  <a:ext cx="1512200" cy="88900"/>
-                                </a:xfrm>
-                                <a:custGeom>
-                                  <a:avLst/>
-                                  <a:gdLst/>
-                                  <a:ahLst/>
-                                  <a:cxnLst/>
-                                  <a:rect b="b" l="0" r="r" t="0"/>
-                                  <a:pathLst>
-                                    <a:path h="88900" stroke="0" w="1512200">
-                                      <a:moveTo>
-                                        <a:pt x="0" y="88900"/>
-                                      </a:moveTo>
-                                      <a:lnTo>
-                                        <a:pt x="1436000" y="88900"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="1512200" y="0"/>
-                                      </a:lnTo>
-                                      <a:lnTo>
-                                        <a:pt x="0" y="0"/>
-                                      </a:lnTo>
-                                      <a:close/>
-                                    </a:path>
-                                  </a:pathLst>
-                                </a:custGeom>
-                                <a:solidFill>
-                                  <a:srgbClr val="1F5FA8"/>
-                                </a:solidFill>
-                                <a:ln>
-                                  <a:noFill/>
-                                </a:ln>
-                              </wps:spPr>
-                              <wps:bodyPr/>
-                            </wps:wsp>
-                          </wpg:wgp>
-                        </a:graphicData>
-                      </a:graphic>
-                    </wp:anchor>
-                  </w:drawing>
-                </mc:Choice>
-                <mc:Fallback>
-                  <w:drawing>
-                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658250" simplePos="0">
-                      <wp:simplePos x="0" y="0"/>
-                      <wp:positionH relativeFrom="column">
-                        <wp:posOffset>-101600</wp:posOffset>
-                      </wp:positionH>
-                      <wp:positionV relativeFrom="paragraph">
-                        <wp:posOffset>0</wp:posOffset>
-                      </wp:positionV>
-                      <wp:extent cx="4248000" cy="1022566"/>
-                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                      <wp:wrapNone/>
-                      <wp:docPr descr="" id="10" name="callout backdrop"/>
-                      <wp:cNvGraphicFramePr/>
-                      <a:graphic>
-                        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                          <pic:pic>
-                            <pic:nvPicPr>
-                              <pic:cNvPr descr="" id="10" name="callout backdrop"/>
-                              <pic:cNvPicPr/>
-                            </pic:nvPicPr>
-                            <pic:blipFill>
-                              <a:blip r:embed="rId11">
-                                <a:extLst>
-                                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId12"/>
-                                  </a:ext>
-                                </a:extLst>
-                              </a:blip>
-                              <a:stretch>
-                                <a:fillRect/>
-                              </a:stretch>
-                            </pic:blipFill>
-                            <pic:spPr>
-                              <a:xfrm>
-                                <a:off x="0" y="0"/>
-                                <a:ext cx="4248000" cy="1022566"/>
-                              </a:xfrm>
-                              <a:prstGeom prst="rect">
-                                <a:avLst/>
-                              </a:prstGeom>
-                            </pic:spPr>
-                          </pic:pic>
-                        </a:graphicData>
-                      </a:graphic>
-                    </wp:anchor>
-                  </w:drawing>
-                </mc:Fallback>
-              </mc:AlternateContent>
+              <w:drawing>
+                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658246" simplePos="0">
+                  <wp:simplePos x="0" y="0"/>
+                  <wp:positionH relativeFrom="column">
+                    <wp:posOffset>-101600</wp:posOffset>
+                  </wp:positionH>
+                  <wp:positionV relativeFrom="paragraph">
+                    <wp:posOffset>0</wp:posOffset>
+                  </wp:positionV>
+                  <wp:extent cx="4248000" cy="1022566"/>
+                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                  <wp:wrapNone/>
+                  <wp:docPr descr="" id="6" name="callout backdrop"/>
+                  <wp:cNvGraphicFramePr/>
+                  <a:graphic>
+                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                      <pic:pic>
+                        <pic:nvPicPr>
+                          <pic:cNvPr descr="" id="6" name="callout backdrop"/>
+                          <pic:cNvPicPr/>
+                        </pic:nvPicPr>
+                        <pic:blipFill>
+                          <a:blip r:embed="rId11">
+                            <a:extLst>
+                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId12"/>
+                              </a:ext>
+                            </a:extLst>
+                          </a:blip>
+                          <a:stretch>
+                            <a:fillRect/>
+                          </a:stretch>
+                        </pic:blipFill>
+                        <pic:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="0"/>
+                            <a:ext cx="4248000" cy="1022566"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                        </pic:spPr>
+                      </pic:pic>
+                    </a:graphicData>
+                  </a:graphic>
+                </wp:anchor>
+              </w:drawing>
             </w:r>
             <w:r>
               <w:t xml:space="preserve">Step </w:t>
@@ -1788,14 +1383,14 @@
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 544 bytes, sha256 c8b1989484f29696f3471e46ab7131a6a657b25b4ed290286c43dd54302a3ce9
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4322 bytes, sha256 6f4c88f45ae1fe6b75ff248a4b96cf588ef3cf1825946b26a273ca7b9dc684ae
+4130 bytes, sha256 981300556d8fd6bf859f0d8293f6fe84f1451bdf6335c5c2c45493d6a53a2a85
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-544 bytes, sha256 818e44fb777451b2d0e1d057f7a641b54f6fa2142a70047eed3433921514a915
+724 bytes, sha256 ef5b58560bb9d1763863f6511f687f73ee4ebe1eb3d093d486b819c040c8fc4e
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-16972 bytes, sha256 20ef5bca3f7def2f228f96d3ba11d8e6e9c3896e403a7070d04d176fcb015332
+16330 bytes, sha256 dce4364891591f135880924c2c363365b7563f2dfbeb5b7ec7a4811641716c03
 == word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-544 bytes, sha256 d4e389653647d59fea71196fa9abfba18751cce5d13649fed1262fcae7283fd1
+388 bytes, sha256 5ed5adac0d28f4985515904a5ded1d343710acc638bc6c551936b66bb2e5846b
 == word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-3347 bytes, sha256 995aabf6a6726a771c11278af9c0694c818db49aad185c3336dfd5410b86aedd
+2990 bytes, sha256 79986822357dd4c83d3f2b071513edcb45f91feecef3f1c229dcae6674ba8d24
 == word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-534 bytes, sha256 0af38dfea698b9899a5753816b5390952aa700825ab97e94ba24bb3ae692ac16
+725 bytes, sha256 f620fae54ac17c563df5f5bb7465e8b2f647e9fca23bb7fb42c8b71118547296

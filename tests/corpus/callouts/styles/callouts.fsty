@@ -9,9 +9,11 @@ $accent-tint: #e8eef7;
 // A callout: its title in a header, its body below, and a backdrop of a
 // frame with cut corners around it all and a tab standing on its top edge
 // (SPEC §5.3). The text stays text; the backdrop stretches with the box.
+// Broken across pages, it is cut at the break (`backdrop-break: slice`, the
+// initial value): the tab stands on the first page only, and the frame is
+// open where the page breaks (#1212).
 callout {
   padding: 9pt 8pt 6pt 8pt; space-before: 10pt; space-after: 8pt; breakable: true;
-  backdrop-break: clone;
 }
 callout header { font-weight: bold; color: $accent; space-after: 2pt; }
 

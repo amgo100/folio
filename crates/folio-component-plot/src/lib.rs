@@ -8,8 +8,14 @@
 //! - **Elements** ([`schemas`]): `plot(x:, y:, alt:)`, whose axes take a
 //!   range and optionally a quantity and its unit (`x: (0, 4, "t", "s")`),
 //!   `series(fn:, domain:)` for a function and `series(data:, x:, y:)` for
-//!   rows of data such as `csv(..)` reads, and `gridline`, which wraps
-//!   the lines of graph paper.
+//!   rows of data such as `csv(..)` reads, with `errors:` and `xerrors:`
+//!   naming the columns of each point's errors, `kind: "bar"` for bars at
+//!   numbers or categories, side by side or stacked, and
+//!   `kind: "histogram"` for a histogram of a column, by counts or
+//!   frequency densities; and the wrappers the
+//!   generator makes: `gridline` round the lines of graph paper, `point`
+//!   round each data point, which carries its symbol, and `errorbar` round
+//!   each error bar.
 //! - **A generator** ([`draw`]): a plot's axes with ticks at round
 //!   values and titles, its gridlines, and a line through each series:
 //!   a data series through its points, a function sampled adaptively,
@@ -28,6 +34,7 @@
 
 #![forbid(unsafe_code)]
 
+mod bars;
 mod draw;
 
 pub use self::draw::draw;
@@ -47,6 +54,11 @@ pub const PLOT: &str = "plot";
 pub const SERIES: &str = "series";
 /// The element that wraps each gridline.
 pub const GRIDLINE: &str = "gridline";
+/// The element that wraps each point of a data series, which carries its
+/// symbol.
+pub const POINT: &str = "point";
+/// The element that wraps each error bar of a data series.
+pub const ERRORBAR: &str = "errorbar";
 
 /// The default stylesheet.
 const SHEET: &str = include_str!("plot.fsty");
@@ -112,14 +124,51 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         optional("data", FieldType::Any),
         optional("x", FieldType::Str),
         optional("y", FieldType::Str),
+        // The columns (or keys) of the data that hold each point's error
+        // along y and along x: a bar from the value less it to the value
+        // plus it.
+        optional("errors", FieldType::Str),
+        optional("xerrors", FieldType::Str),
+        // What the series draws: a line through its points (`line`, by
+        // default), a bar at each x (`bar`), or a histogram of the values
+        // of its column `x` (`histogram`).
+        optional(
+            "kind",
+            FieldType::Choice(EcoVec::from([
+                "line".into(),
+                "bar".into(),
+                "histogram".into(),
+            ])),
+        ),
+        // A bar series that stacks its bars on those of the bar series
+        // before it that stack.
+        FieldDecl::with_default(name("stack"), FieldType::Bool, Value::Bool(false)),
+        // A histogram's bins: how many (`8`), or their edges (`(0, 10,
+        // 20, 40)`); or their width.
+        optional("bins", FieldType::Any),
+        optional("bin-width", FieldType::Number),
+        // A histogram whose bars are frequency densities, the count over
+        // the bin's width, rather than counts.
+        FieldDecl::with_default(name("density"), FieldType::Bool, Value::Bool(false)),
     ]);
     // The line the generator draws joins the body.
     series.body = Body::Content(ContentKind::Blocks);
 
-    let mut gridline = ElementSchema::new(name(GRIDLINE), ElementKind::Block);
-    gridline.body = Body::Content(ContentKind::Blocks);
+    // The wrappers the generator makes: rules address what they hold by
+    // their names (`plot gridline`, `series.measured point`).
+    let wrapper = |element: &str| {
+        let mut schema = ElementSchema::new(name(element), ElementKind::Block);
+        schema.body = Body::Content(ContentKind::Blocks);
+        schema
+    };
 
-    EcoVec::from([plot, series, gridline])
+    EcoVec::from([
+        plot,
+        series,
+        wrapper(GRIDLINE),
+        wrapper(POINT),
+        wrapper(ERRORBAR),
+    ])
 }
 
 fn name(text: &str) -> Name {

@@ -4,7 +4,8 @@
 //!
 //! Each slice of the element's box that Folio's layout sets on a page is a
 //! group of its own, sized as layout sets the slice and holding what the
-//! backdrop draws in it (`backdrop-break: clone`, §5.3), anchored behind
+//! backdrop draws in it (`backdrop-break: clone`, §5.3), or with `slice`
+//! a picture of its part of the backdrop, cut at the breaks, anchored behind
 //! the text (`behindDoc`, no wrap) at the slice's first paragraph: the
 //! element's first, or the first of its paragraphs that starts on the
 //! slice's page; around a one-cell table, in its cell.
@@ -198,7 +199,23 @@ pub(super) fn anchor(
         let inset_left = thickness(&boxed.border.left) + boxed.padding.left;
         let id = cx.id(block.span, block.location);
         let name = format!("{} backdrop", block.element.name);
+        // With `backdrop-break: slice`, a block broken across pages draws
+        // in each slice its part of the backdrop fitted to the slices
+        // stacked, cut at the breaks, which Word cannot do to a shape: each
+        // slice is a picture of its part.
+        let sliced = drawn.slice && laid.len() > 1;
+        let stacked = Size::new(
+            laid.iter()
+                .map(|(_, _, size)| size.width)
+                .fold(Abs::zero(), Abs::max),
+            laid.iter()
+                .fold(Abs::zero(), |sum, (_, _, size)| sum + size.height),
+        );
+        let mut above = Abs::zero();
+        let last = laid.len().saturating_sub(1);
         for (k, &(page, at, size)) in laid.iter().enumerate() {
+            let offset = above;
+            above += size.height;
             // The draft the slice's group is anchored at.
             let draft = match k {
                 0 => (range.start..range.end).find(|&d| anchorable(&drafts[d])),
@@ -215,6 +232,38 @@ pub(super) fn anchor(
             };
             let Some(draft) = draft else { continue };
             after = draft;
+            if sliced {
+                let mut part = Fragment::new(size);
+                part.items.extend(folio_core::layout::backdrop_slice_items(
+                    &drawn,
+                    stacked,
+                    offset,
+                    size.height,
+                    k == 0,
+                    k == last,
+                ));
+                let Some(image) = cx.render.svg_of(&part, Some("")) else {
+                    continue;
+                };
+                let picture = Picture {
+                    image,
+                    width: emu(size.width),
+                    height: emu(size.height),
+                    alt: String::new(),
+                    provenance: id,
+                };
+                let anchored = anchored_at(
+                    Floated::Picture(picture),
+                    size,
+                    place(in_cell, inset_left, inset_top, at, k),
+                    &name,
+                    id,
+                );
+                drafts[draft]
+                    .items
+                    .insert(0, Item::Inline(Inline::Anchored(Box::new(anchored))));
+                continue;
+            }
             let Some((resolved, origin)) = folio_core::layout::resolve_backdrop(&drawn, size)
             else {
                 continue;
@@ -266,34 +315,65 @@ pub(super) fn anchor(
                     Floated::Picture(picture)
                 }
             };
-            let horizontal = match in_cell {
-                true => Position::Offset(Relative::Column, -emu(inset_left)),
-                false => Position::Offset(Relative::Page, emu(at.x)),
-            };
-            // A later slice starts at the page's top with no border or
-            // padding of its own, where its first paragraph starts, unless
-            // a paragraph goes on from the page before above it.
-            let vertical = match (ANCHORING, k) {
-                (Anchoring::Paragraph, 0) => Position::Offset(Relative::Paragraph, -emu(inset_top)),
-                (Anchoring::Paragraph, _) => Position::Offset(Relative::Paragraph, 0),
-                (Anchoring::Page, _) => Position::Offset(Relative::Page, emu(at.y)),
-            };
-            let anchored = Anchored {
+            let anchored = anchored_at(
                 content,
-                width: emu(size.width),
-                height: emu(size.height),
-                horizontal,
-                vertical,
-                wrap: Wrap::Behind,
-                distance: Distance::default(),
-                name: name.clone(),
-                alt: String::new(),
-                overlap: true,
-                provenance: id,
-            };
+                size,
+                place(in_cell, inset_left, inset_top, at, k),
+                &name,
+                id,
+            );
             drafts[draft]
                 .items
                 .insert(0, Item::Inline(Inline::Anchored(Box::new(anchored))));
         }
+    }
+}
+
+/// Where the `k`th slice of an element's box stands, `at` on its page:
+/// across the page where layout sets it, or in a one-cell table's cell
+/// from the cell less the element's left border and padding; down the page
+/// as [`ANCHORING`] says, a later slice from the top of its paragraph, as
+/// it starts at the page's top with no border or padding of its own,
+/// unless a paragraph goes on from the page before above it.
+fn place(
+    in_cell: bool,
+    inset_left: Abs,
+    inset_top: Abs,
+    at: Point,
+    k: usize,
+) -> (Position, Position) {
+    let horizontal = match in_cell {
+        true => Position::Offset(Relative::Column, -emu(inset_left)),
+        false => Position::Offset(Relative::Page, emu(at.x)),
+    };
+    let vertical = match (ANCHORING, k) {
+        (Anchoring::Paragraph, 0) => Position::Offset(Relative::Paragraph, -emu(inset_top)),
+        (Anchoring::Paragraph, _) => Position::Offset(Relative::Paragraph, 0),
+        (Anchoring::Page, _) => Position::Offset(Relative::Page, emu(at.y)),
+    };
+    (horizontal, vertical)
+}
+
+/// A slice's drawing anchored behind the text, `size` large, where
+/// [`place`] puts it.
+fn anchored_at(
+    content: Floated,
+    size: Size,
+    (horizontal, vertical): (Position, Position),
+    name: &str,
+    provenance: folio_ooxml::provenance::ProvenanceId,
+) -> Anchored {
+    Anchored {
+        content,
+        width: emu(size.width),
+        height: emu(size.height),
+        horizontal,
+        vertical,
+        wrap: Wrap::Behind,
+        distance: Distance::default(),
+        name: name.to_owned(),
+        alt: String::new(),
+        overlap: true,
+        provenance,
     }
 }

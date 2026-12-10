@@ -244,6 +244,192 @@ pub fn backdrop(
         .collect()
 }
 
+/// What a slice of a block broken across pages draws of its backdrop with
+/// `backdrop-break: slice` (SPEC §5.3): the backdrop fitted to `stacked`,
+/// the box the block's slices make when set one above another, moved up by
+/// `offset`, the height of the slices before this one, and cut at the
+/// slice's breaks: at its top unless the block `starts` on it, and at its
+/// foot, `height` below its top, unless the block `ends` on it. Nothing is
+/// cut at the box's sides, so the first slice draws what lies above the
+/// box and the last what lies below it. Positioned from the slice's
+/// top-left corner.
+pub fn backdrop_slice(
+    backdrop: &TextBackdrop,
+    stacked: folio_component::Size,
+    offset: Abs,
+    height: Abs,
+    starts: bool,
+    ends: bool,
+) -> Vec<(Point, FragmentItem)> {
+    // A stack too tall to draw as one drawing with room around its box
+    // draws each slice whole, as `clone` does.
+    if stacked.height.to_pt() > MAX_SIDE - 800.0 {
+        return self::backdrop(backdrop, folio_component::Size::new(stacked.width, height));
+    }
+    let top = (!starts).then_some(0.0);
+    let bottom = (!ends).then_some(height.to_pt());
+    let mut out = Vec::new();
+    for (at, item) in self::backdrop(backdrop, stacked) {
+        cut_item(Point::new(at.x, at.y - offset), item, top, bottom, &mut out);
+    }
+    out
+}
+
+/// `item` at `at`, cut to the band between `top` and `bottom` (either
+/// open), each from the top of the box, into `out`: a shape that crosses a
+/// line cut there, its stroke as the outline it paints; one that lies
+/// outside left out; one inside kept as it is.
+fn cut_item(
+    at: Point,
+    item: FragmentItem,
+    top: Option<f64>,
+    bottom: Option<f64>,
+    out: &mut Vec<(Point, FragmentItem)>,
+) {
+    let (top, bottom) = (
+        top.map(|t| t - at.y.to_pt()),
+        bottom.map(|b| b - at.y.to_pt()),
+    );
+    match item {
+        FragmentItem::Shape {
+            ref shape, source, ..
+        } => {
+            let path = to_bez(&shape.path);
+            // How far beyond its path a shape paints: its stroke, with
+            // room for a miter.
+            let reach = shape.stroke.as_ref().map_or(0.0, |s| {
+                // A square cap on a slanted line reaches √2 of its half.
+                s.thickness.to_pt() / 2.0 * s.miter_limit.get().max(std::f64::consts::SQRT_2)
+            });
+            let bounds = kurbo_bounds(&path);
+            let (y0, y1) = (bounds.y0 - reach, bounds.y1 + reach);
+            let above = top.is_some_and(|t| y1 <= t);
+            let below = bottom.is_some_and(|b| y0 >= b);
+            if above || below {
+                return;
+            }
+            let inside = top.is_none_or(|t| y0 >= t) && bottom.is_none_or(|b| y1 <= b);
+            if inside {
+                out.push((at, item));
+                return;
+            }
+            if let Some(fill) = &shape.fill {
+                let cut = folio_draw::clip_band(&path, top, bottom);
+                if !cut.elements().is_empty() {
+                    let shape = Shape {
+                        path: from_bez(&cut),
+                        fill: Some(fill.clone()),
+                        fill_rule: shape.fill_rule,
+                        stroke: None,
+                    };
+                    out.push((at, FragmentItem::shape(shape, source)));
+                }
+            }
+            if let Some(stroke) = &shape.stroke {
+                let dash: Vec<f64> = stroke
+                    .dash
+                    .iter()
+                    .flat_map(|d| d.array.iter().map(|a| a.to_pt()))
+                    .collect();
+                let phase = stroke.dash.as_ref().map_or(0.0, |d| d.phase.to_pt());
+                // A stroke of no width, which PDF draws as the thinnest
+                // line a device shows, is cut as a hairline of 0.1pt.
+                let outline = folio_draw::stroke_outline(
+                    &path,
+                    stroke.thickness.to_pt().max(0.1),
+                    match stroke.cap {
+                        LineCap::Butt => folio_draw::Cap::Butt,
+                        LineCap::Round => folio_draw::Cap::Round,
+                        LineCap::Square => folio_draw::Cap::Square,
+                    },
+                    match stroke.join {
+                        LineJoin::Miter => folio_draw::Join::Miter,
+                        LineJoin::Round => folio_draw::Join::Round,
+                        LineJoin::Bevel => folio_draw::Join::Bevel,
+                    },
+                    stroke.miter_limit.get(),
+                    (&dash, phase),
+                );
+                let cut = folio_draw::clip_band(&outline, top, bottom);
+                if !cut.elements().is_empty() {
+                    let shape = Shape {
+                        path: from_bez(&cut),
+                        fill: Some(stroke.paint.clone()),
+                        fill_rule: FillRule::NonZero,
+                        stroke: None,
+                    };
+                    out.push((at, FragmentItem::shape(shape, source)));
+                }
+            }
+        }
+        FragmentItem::Group(group) => {
+            // A group's items, each cut as itself, from the group's corner.
+            let mut inner = Vec::new();
+            for (pos, child) in group.items.iter().cloned() {
+                cut_item(pos, child, top, bottom, &mut inner);
+            }
+            if !inner.is_empty() {
+                let mut kept = group.clone();
+                kept.items = inner.into_iter().collect();
+                out.push((at, FragmentItem::Group(kept)));
+            }
+        }
+        // A backdrop draws shapes alone; anything else is kept where its
+        // corner falls within the band.
+        other => {
+            if top.is_none_or(|t| t <= 0.0) && bottom.is_none_or(|b| b >= 0.0) {
+                out.push((at, other));
+            }
+        }
+    }
+}
+
+/// A fragment's path as `folio-draw`'s.
+fn to_bez(path: &Path) -> BezPath {
+    let p = |q: Point| folio_draw::Point::new(q.x.to_pt(), q.y.to_pt());
+    let mut out = BezPath::new();
+    for item in path.0.iter() {
+        match *item {
+            folio_component::PathItem::MoveTo(a) => out.move_to(p(a)),
+            folio_component::PathItem::LineTo(a) => out.line_to(p(a)),
+            folio_component::PathItem::CubicTo(a, b, c) => out.curve_to(p(a), p(b), p(c)),
+            folio_component::PathItem::ClosePath => out.close_path(),
+        }
+    }
+    out
+}
+
+/// `folio-draw`'s path as a fragment's, its quadratic curves as cubic ones.
+fn from_bez(path: &BezPath) -> Path {
+    let at = |p: folio_draw::Point| Point::new(Abs::pt(p.x), Abs::pt(p.y));
+    let mut out = Path::new();
+    let mut last = folio_draw::Point::ZERO;
+    for el in path.elements() {
+        match *el {
+            PathEl::MoveTo(p) => {
+                out.move_to(at(p));
+                last = p;
+            }
+            PathEl::LineTo(p) => {
+                out.line_to(at(p));
+                last = p;
+            }
+            PathEl::QuadTo(c, p) => {
+                let c1 = last + (c - last) * (2.0 / 3.0);
+                let c2 = p + (c - p) * (2.0 / 3.0);
+                out.cubic_to(at(c1), at(c2), at(p));
+                last = p;
+            }
+            PathEl::CurveTo(a, b, p) => {
+                out.cubic_to(at(a), at(b), at(p));
+                last = p;
+            }
+            PathEl::ClosePath => out.close_path(),
+        }
+    }
+    out
+}
+
 /// The paragraphs of the labels of a build's drawings, by index: they are
 /// set on lines of their own, so the lines the `lines` query breaks them
 /// into at the body's width are not reported.

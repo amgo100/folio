@@ -132,6 +132,11 @@ pub struct TextDrawing {
 pub struct TextBackdrop {
     /// Its primitives, in drawing order.
     pub items: EcoVec<BackdropItem>,
+    /// Whether a block broken across pages fits it to the box its slices
+    /// make when set one above another, each slice drawing its part cut
+    /// at the break lines (`backdrop-break: slice`); else each slice draws
+    /// it whole, fitted to its own border box (`clone`).
+    pub slice: bool,
 }
 
 /// A primitive of a backdrop.
@@ -318,6 +323,7 @@ impl Collector<'_> {
                 within,
                 &mut Counts::default(),
                 &EcoVec::new(),
+                None,
             );
         }
         let style = &node.style;
@@ -477,8 +483,8 @@ impl Collector<'_> {
 
     /// Records the backdrop of `element`'s block (SPEC §5.3): each
     /// primitive with its look resolved from the style its template's
-    /// expansion gave it. Warns, once per build, that `backdrop-break:
-    /// slice` draws as `clone` (#1212).
+    /// expansion gave it, and how a block broken across pages draws it
+    /// (`backdrop-break`).
     pub(super) fn backdrop(
         &mut self,
         element: &Element,
@@ -527,23 +533,9 @@ impl Collector<'_> {
             self.value(style, "backdrop-break"),
             Some(Value::Keyword(k)) if k.as_str() == "clone"
         );
-        if slice {
-            self.report_once(
-                "backdrop-slice".into(),
-                Diagnostic::warning(
-                    backdrop
-                        .items
-                        .first()
-                        .map_or(element.span, |drawn| drawn.span),
-                    "`backdrop-break: slice` is not implemented yet, so a block broken across \
-                     pages draws its whole backdrop on each page, as `clone` does",
-                )
-                .with_hint("set `backdrop-break: clone` to say so; slicing is #1212"),
-            );
-        }
         // The element's own block, which the caller has just opened.
         if let Some(block) = self.blocks.last_mut() {
-            block.backdrop = Some(Arc::new(TextBackdrop { items }));
+            block.backdrop = Some(Arc::new(TextBackdrop { items, slice }));
         }
     }
 
@@ -585,7 +577,10 @@ impl Collector<'_> {
     /// children of its name that the variant shows (whether or not
     /// `hidden` or `answer-space` leaves them out where they stand, but
     /// not where `display: none` or content for other variants does), and
-    /// the wrappers its generator made, such as gridlines, none.
+    /// the wrappers its generator made, such as gridlines, none. A wrapper
+    /// the generator made inside one of those children, such as a point of
+    /// a series, takes the child's place, so what it holds takes the
+    /// child's colour; `enclosing` is that child's span and place.
     #[allow(clippy::too_many_arguments)]
     fn draw_children<'a>(
         &mut self,
@@ -597,6 +592,7 @@ impl Collector<'_> {
         within: Option<&Element>,
         counts: &mut Counts,
         groups: &EcoVec<Location>,
+        enclosing: Option<(Span, Place)>,
     ) {
         for child in content_elements(body) {
             // Content for some variants, a step control or a styled span
@@ -620,6 +616,7 @@ impl Collector<'_> {
                         within,
                         counts,
                         groups,
+                        enclosing,
                     );
                 } else if !is_variant_block(child) {
                     // A step control a step leaves out (`#only`) keeps the
@@ -641,11 +638,12 @@ impl Collector<'_> {
             let hidden = hidden || self.left_out(node.location);
             if let (Some(seen), Some(owner)) = (seen, within) {
                 // A wrapper the core made carries the span of the drawing's
-                // element (`eval::generate`).
-                let inner_place = if child.span == owner.span {
-                    Place::Off
-                } else {
-                    Place::At(seen)
+                // element, or of the child it was drawn inside, whose place
+                // it takes (`eval::generate`).
+                let inner_place = match enclosing {
+                    Some((span, place)) if child.span == span => place,
+                    _ if child.span == owner.span => Place::Off,
+                    _ => Place::At(seen),
                 };
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
@@ -657,9 +655,10 @@ impl Collector<'_> {
                         out,
                         inner_place,
                         hidden,
-                        None,
+                        Some(owner),
                         &mut Counts::default(),
                         &inner_groups,
+                        Some((child.span, inner_place)),
                     );
                 }
                 continue;
@@ -699,6 +698,7 @@ impl Collector<'_> {
                         None,
                         &mut Counts::default(),
                         &inner_groups,
+                        None,
                     );
                 }
                 continue;
