@@ -3,7 +3,6 @@
 //! flow a container lays out. The page builder lays the leaf out
 //! (`page::container`).
 
-use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ecow::EcoVec;
@@ -12,7 +11,6 @@ use folio_syntax::Span;
 
 use super::flow::Flow;
 use crate::component::ComponentHost;
-use crate::hash::Fx;
 use crate::style::{ComputedStyle, PropId, Properties};
 
 /// The layout containers of the components in use, each with the property
@@ -196,8 +194,6 @@ pub(super) struct ContainerLeaf {
     pub body: Abs,
     /// How tall the child flow is, unbroken, as one column.
     pub height: Abs,
-    /// A hash of the rest, for the page cache's lookups.
-    pub hash: u64,
 }
 
 /// A block of a child flow as [`ContainerLeaf::blocks`] holds it.
@@ -279,11 +275,11 @@ impl ContainerLeaf {
         if (read.end || read.len) && a.items.len() != b.items.len() {
             return false;
         }
-        let blocks = |leaf: &'_ Self, lo: usize, hi: usize| {
+        fn blocks(leaf: &ContainerLeaf, lo: usize, hi: usize) -> &[PeekedBlock] {
             let first = leaf.blocks.partition_point(|(start, ..)| *start < lo);
             let last = leaf.blocks.partition_point(|(start, ..)| *start < hi);
-            leaf.blocks[first..last.max(first)].to_vec()
-        };
+            &leaf.blocks[first..last.max(first)]
+        }
         // The blocks peeked at: what the look-ahead tells of each, its
         // start, its values, whether its box lets a region break it (the
         // box found by its instance, which the container does not see)
@@ -302,7 +298,7 @@ impl ContainerLeaf {
             };
             let same = x.len() == y.len()
                 && x.iter()
-                    .zip(&y)
+                    .zip(y)
                     .all(|(p, q)| p.0 == q.0 && p.2 == q.2 && seen(a, p) == seen(b, q));
             if !same {
                 return false;
@@ -327,7 +323,7 @@ impl ContainerLeaf {
         blocks(self, lo, hi) == blocks(other, lo, hi)
     }
 
-    /// The leaf, with its hash.
+    /// The leaf.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         index: usize,
@@ -340,7 +336,7 @@ impl ContainerLeaf {
         (x, width, body): (Abs, Abs, Abs),
         height: Abs,
     ) -> Self {
-        let mut leaf = Self {
+        Self {
             index,
             trigger,
             location,
@@ -352,11 +348,6 @@ impl ContainerLeaf {
             width,
             body,
             height,
-            hash: 0,
-        };
-        let mut hasher = Fx::default();
-        leaf.hash(&mut hasher);
-        leaf.hash = hasher.finish();
-        leaf
+        }
     }
 }

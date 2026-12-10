@@ -1749,3 +1749,33 @@ fn an_edit_the_look_ahead_sees_late_in_a_set_matches_a_fresh_build() {
         assert_eq!(all.contains("Spanning."), to.starts_with("#cols"));
     }
 }
+
+/// Edits to the notes of a set whose page lays it out again in less room
+/// for them give what a fresh build gives: the page depends on what its
+/// first layout of the set read too (#1195).
+#[test]
+fn edits_to_the_notes_of_a_set_laid_out_again_match_a_fresh_build() {
+    let mut text = document(16, "two");
+    for p in 0..16 {
+        let at = format!("Paragraph {p}:");
+        text = text.replace(
+            &at,
+            &format!("Paragraph {p}#footnote[Note {p}. {}]:", prose(p, 60)),
+        );
+    }
+    let mut world = world(&text);
+    let _ = pages(&world);
+    for (p, words) in (0..16).map(|p| (p, if p % 2 == 0 { 4 } else { 110 })) {
+        let start = text.find(&format!("Note {p}. ")).unwrap() + format!("Note {p}. ").len();
+        let end = text[start..].find(']').unwrap() + start;
+        let new = prose(p + words, words);
+        world.edit_source("main.fol", start..end, &new).unwrap();
+        text.replace_range(start..end, &new);
+        let fresh = self::world(&text);
+        assert_eq!(
+            pages(&world).hashes,
+            pages(&fresh).hashes,
+            "after note {p} became {words} words"
+        );
+    }
+}

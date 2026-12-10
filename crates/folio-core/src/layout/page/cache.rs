@@ -218,7 +218,7 @@ impl PageCache {
         let out = Arc::new(out);
         let n = flow.items.len();
         let stop = run.leaves.get(read).map_or(n, |leaf| leaf.item + 1);
-        let views = container_views(&run.leaves, state.item, stop);
+        let views = container_views(&run.leaves, &run.dropped, state.item, stop);
         let reserves = page.reserve.map(|f| {
             run.leaves[..read]
                 .iter()
@@ -392,24 +392,26 @@ impl Entry {
 
 /// The layout container leaves of the flow from leaf `first` to `stop`
 /// that the leaves of a run laid out only in part, by their index from
-/// `first`, with what each read of its child flow, its reads merged: a leaf
-/// read whole once, or laid out to no part, is compared whole (#1195).
+/// `first`, with what each read of its child flow, its reads merged with
+/// those of its layouts the run `dropped`: a leaf read whole once, or laid
+/// out to no part, is compared whole (#1195).
 fn container_views(
     leaves: &[super::run::Placed],
+    dropped: &[(usize, Option<ContainerRead>)],
     first: usize,
     stop: usize,
 ) -> Vec<(usize, ContainerRead)> {
     let mut views: Vec<(usize, Option<ContainerRead>)> = Vec::new();
-    for leaf in leaves {
-        if leaf.item < first || leaf.item >= stop {
+    let laid = leaves.iter().filter_map(|leaf| match &leaf.container {
+        Some(laid) => Some((leaf.item, laid.read)),
+        None if leaf.blocked => Some((leaf.item, None)),
+        None => None,
+    });
+    for (item, read) in laid.chain(dropped.iter().copied()) {
+        if item < first || item >= stop {
             continue;
         }
-        let read = match &leaf.container {
-            Some(laid) => laid.read,
-            None if leaf.blocked => None,
-            None => continue,
-        };
-        let k = leaf.item - first;
+        let k = item - first;
         match views.iter_mut().find(|(i, _)| *i == k) {
             Some((_, view)) => *view = view.zip(read).map(|(a, b)| a.merge(b)),
             None => views.push((k, read)),

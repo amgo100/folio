@@ -10,6 +10,7 @@ use ecow::{EcoVec, eco_format};
 use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
+use super::super::container::ContainerRead;
 use super::super::flow::{
     Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, KEEP, Leaf, Note, ParagraphInfo,
     Part, UNBREAKABLE, Walk,
@@ -298,6 +299,11 @@ pub(in crate::layout) struct Run<'a> {
     /// [`Regions::reserve`](super::Regions::reserve) reserves space for.
     main: bool,
     pub(in crate::layout) leaves: Vec<Placed>,
+    /// The layout container leaves laid out on the page and then laid
+    /// out again ([`Run::relay`]), each with what its earlier layout read
+    /// of its child flow, `None` for all of it: the page depends on them
+    /// too, so the page cache compares them (#1195).
+    pub(super) dropped: Vec<(usize, Option<ContainerRead>)>,
     /// The next leaf of the flow to read.
     next: usize,
     /// How many of the first leaves are the header bands of a grid set
@@ -369,6 +375,7 @@ impl<'a> Run<'a> {
             flow,
             main,
             leaves: Vec::new(),
+            dropped: Vec::new(),
             next: state.item,
             fixed: 0,
             room: page.region.height,
@@ -835,6 +842,13 @@ impl<'a> Run<'a> {
     pub(super) fn relay(&mut self, k: usize, room: Abs) {
         let before = self.leaves[k].before.clone();
         let item = self.leaves[k].item;
+        for leaf in &self.leaves[k..] {
+            match &leaf.container {
+                Some(laid) => self.dropped.push((leaf.item, laid.read)),
+                None if leaf.blocked => self.dropped.push((leaf.item, None)),
+                None => {}
+            }
+        }
         self.leaves.truncate(k);
         self.broken = None;
         self.next = item + 1;
