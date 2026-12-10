@@ -198,25 +198,32 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         y_min: y.min,
         y_max: y.max,
     };
-    let sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = sampled
+    // The series that shape the ranges first; then the others, which are
+    // cut off at the ranges those set, so no more of them shows.
+    let mut sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = sampled
         .into_iter()
-        .zip(domains)
+        .zip(&domains)
         .map(|((i, first), domain)| {
-            // A series that does not shape the automatic ranges is cut off
-            // at those the others set, so no more of it shows.
-            let view = if shaping(&i) {
-                view
+            let first = if shaping(&i) {
+                refine(cx, i, first, *domain, &view)
             } else {
-                View {
-                    y_min: Some(provisional.0),
-                    y_max: Some(provisional.1),
-                    ..view
-                }
+                first
             };
-            (i, refine(cx, i, first, domain, &view))
+            (i, first)
         })
         .collect();
     let (y0, y1) = range(&y, y_values(&sampled));
+    let cut = View {
+        y: (y0, y1 + (y1 - y0) * OVERHANG),
+        y_min: Some(y0),
+        y_max: Some(y1),
+        ..view
+    };
+    for ((i, samples), domain) in sampled.iter_mut().zip(&domains) {
+        if !shaping(i) {
+            *samples = refine(cx, *i, std::mem::take(samples), *domain, &cut);
+        }
+    }
 
     // The axes run a little past their last ticks, so that their titles
     // stand clear of the ticks' numbers.
@@ -644,14 +651,29 @@ impl View {
         )
     }
 
-    /// Whether three points all lie beyond one edge the plot gives, where
-    /// no part of the line between them shows.
-    fn hidden(&self, points: [GraphicPoint; 3]) -> bool {
-        let x = self.shown;
-        points.iter().all(|p| p.0 < x.0)
-            || points.iter().all(|p| p.0 > x.1)
-            || self.y_min.is_some_and(|lo| points.iter().all(|p| p.1 < lo))
-            || self.y_max.is_some_and(|hi| points.iter().all(|p| p.1 > hi))
+    /// Whether points all lie beyond one x edge of the plot, where no
+    /// part of the line between them shows.
+    fn beside(&self, xs: &[f64]) -> bool {
+        xs.iter().all(|&x| x < self.shown.0) || xs.iter().all(|&x| x > self.shown.1)
+    }
+
+    /// Whether three points all lie beyond one edge the plot gives, by
+    /// more, in points, than `reach`, so that no curve between them that
+    /// strays by about that much shows.
+    fn hidden(&self, points: [GraphicPoint; 3], reach: f64) -> bool {
+        if self.beside(&points.map(|p| p.0)) {
+            return true;
+        }
+        let unit = REFERENCE_WIDTH / FRAME.0 * FRAME.1 / (self.y.1 - self.y.0);
+        let beyond = |edge: Option<f64>, below: bool| {
+            edge.is_some_and(|e| {
+                points.iter().all(|p| {
+                    let past = if below { e - p.1 } else { p.1 - e };
+                    past * unit > 2.0 * reach
+                })
+            })
+        };
+        beyond(self.y_min, true) || beyond(self.y_max, false)
     }
 }
 
@@ -756,8 +778,8 @@ fn refine(
                 // to find it, and a half between two samples is tested as
                 // any interval.
                 (p, m, q) => (
-                    (p.is_some() || m.is_some()).then_some(fresh),
-                    (m.is_some() || q.is_some()).then_some(fresh),
+                    ((p.is_some() || m.is_some()) && !view.beside(&[node.x, x])).then_some(fresh),
+                    ((m.is_some() || q.is_some()) && !view.beside(&[x, after.x])).then_some(fresh),
                 ),
             };
             next.push(Node { open: left, ..node });
@@ -766,16 +788,28 @@ fn refine(
         nodes = next;
     }
     // A step still whole at the last level is a jump: no line across it.
+    // Its sign: up or down.
+    let jumps: Vec<Option<bool>> = nodes
+        .iter()
+        .enumerate()
+        .map(|(k, node)| {
+            let (py, state, after) = (node.y?, node.open?, nodes.get(k + 1)?);
+            let qy = after.y?;
+            let r = rise(view, (node.x, py), (after.x, qy));
+            (state.whole >= JUMP_LEVELS && r > JUMP_PT && r >= state.anchor * JUMP_KEPT)
+                .then_some(qy > py)
+        })
+        .collect();
     let mut out = Vec::with_capacity(nodes.len());
     for (k, node) in nodes.iter().enumerate() {
         out.push(node.y.map(|y| (node.x, y)));
-        if let (Some(py), Some(state), Some(after)) = (node.y, node.open, nodes.get(k + 1))
-            && let Some(qy) = after.y
-            && state.whole >= JUMP_LEVELS
-            && let r = rise(view, (node.x, py), (after.x, qy))
-            && r > JUMP_PT
-            && r >= state.anchor * JUMP_KEPT
-        {
+        // Two steps either side of one sample, one up and one down, are a
+        // spike narrower than the last level, not two jumps: it is drawn.
+        let spike =
+            |a: Option<bool>, b: Option<bool>| matches!((a, b), (Some(a), Some(b)) if a != b);
+        let before = k.checked_sub(1).and_then(|j| jumps[j]);
+        let after = jumps.get(k + 1).copied().flatten();
+        if jumps[k].is_some() && !spike(before, jumps[k]) && !spike(jumps[k], after) {
             out.push(None);
         }
     }
@@ -806,11 +840,14 @@ fn split(
     q: GraphicPoint,
     state: Open,
 ) -> Option<(Open, Open)> {
-    if view.hidden([p, m, q]) {
-        return None;
-    }
     let (pp, mp, qp) = (view.page(p), view.page(m), view.page(q));
     let stray = distance(pp, qp, mp);
+    // Beyond an edge, unless the curve strays enough to reach it: how far
+    // the middle sample lies above or below the chord.
+    let gap = (mp.1 - (pp.1 + qp.1) / 2.0).abs();
+    if view.hidden([p, m, q], if gap.is_nan() { f64::INFINITY } else { gap }) {
+        return None;
+    }
     let rise = (qp.1 - pp.1).abs();
     let stepped = rise > JUMP_PT && {
         let near = (mp.1 - pp.1).abs().min((mp.1 - qp.1).abs());
@@ -820,9 +857,11 @@ fn split(
         return None;
     }
     // A half whose rise is most of the whole's leaves the step whole, and
-    // carries the rise its run began with.
+    // carries the rise its run began with; only where the middle sample
+    // lies between the ends, not at a peak or a trough inside the interval.
+    let between = (mp.1 - pp.1) * (qp.1 - mp.1) >= 0.0;
     let half = |a: GraphicPoint, b: GraphicPoint| {
-        let (whole, anchor) = if (b.1 - a.1).abs() > rise * 0.75 {
+        let (whole, anchor) = if stepped && between && (b.1 - a.1).abs() > rise * 0.75 {
             let anchor = if state.whole == 0 { rise } else { state.anchor };
             (state.whole.saturating_add(1), anchor)
         } else {
@@ -833,8 +872,10 @@ fn split(
             anchor,
             weight: if stray.is_nan() {
                 f64::INFINITY
-            } else {
+            } else if stepped {
                 stray.max(rise)
+            } else {
+                stray
             },
         }
     };
@@ -1216,6 +1257,24 @@ mod tests {
         assert_eq!(pieces[0][0], (0.0, 0.0));
     }
 
+    /// A curve that dips into the plot between samples beyond its edge
+    /// is found, though its samples all lie beyond the edge.
+    #[test]
+    fn a_dip_between_samples_is_drawn() {
+        let p = plot(
+            vec![("x", arr([n(0.0), n(1.0)])), ("y", arr([n(0.0), n(1.0)]))],
+            vec![instance("series", vec![])],
+        );
+        let mut cx = Funcs(vec![|x| 1e6 * (x - 0.5037) * (x - 0.5037)], 0);
+        let g = draw(&p, &mut cx);
+        let low = lines(&g)
+            .concat()
+            .iter()
+            .map(|p| p.1)
+            .fold(f64::MAX, f64::min);
+        assert!(low < 0.01, "{low}");
+    }
+
     /// `sin(1/x)` near 0 never settles: its samples stay within the bound,
     /// and every line stays inside the plot.
     #[test]
@@ -1236,6 +1295,13 @@ mod tests {
             );
         }
         // Away from 0 the curve is smooth and drawn in one piece.
+        let away: Vec<usize> = pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.iter().any(|p| p.0 > 0.3))
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(away.len(), 1, "{away:?}");
         let mut again = Funcs(vec![|x| sine(1.0 / x)], 0);
         assert_eq!(lines(&draw(&p, &mut again)), pieces, "deterministic");
     }
