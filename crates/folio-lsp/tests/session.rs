@@ -1397,3 +1397,61 @@ fn definitions_are_found() {
     );
     client.shut_down();
 }
+
+/// Go-to-definition into a package outside the project opens its file
+/// where it is on disk, and finds a token that only an `@variant` block
+/// defines.
+#[test]
+fn definitions_reach_outside_packages_and_overlays() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/packages");
+    let outer = tempfile::tempdir().unwrap();
+    let dir = outer.path().join("notes");
+    copy_dir(&corpus, &dir);
+    // The package moves beside the project.
+    fs::rename(dir.join("house-style"), outer.path().join("house")).unwrap();
+    let manifest = fs::read_to_string(dir.join("folio.toml"))
+        .unwrap()
+        .replace("path = \"house-style\"", "path = \"../house\"")
+        + "\n[variants.notes]\ntargets = [\"pdf\"]\n";
+    fs::write(dir.join("folio.toml"), manifest).unwrap();
+    fs::remove_file(dir.join("folio.lock")).unwrap();
+    let sheet = format!(
+        "{}\n@variant notes {{ $shade: #eeeeee; }}\nparagraph {{ background: $shade; }}\n",
+        fs::read_to_string(dir.join("styles/notes.fsty")).unwrap()
+    );
+    fs::write(dir.join("styles/notes.fsty"), &sheet).unwrap();
+    let main = fs::read_to_string(dir.join("main.fol")).unwrap();
+    let main_uri = uri(&dir.join("main.fol"));
+    let sheet_uri = uri(&dir.join("styles/notes.fsty"));
+    let lib = fs::read_to_string(outer.path().join("house/lib.fol")).unwrap();
+    let lib_uri = uri(&outer.path().join("house/lib.fol").canonicalize().unwrap());
+    let mut client = Client::start(&dir, |_| {});
+    client.settle();
+    let position = |text: &str, byte: usize| {
+        let line = text[..byte].matches('\n').count();
+        let start = text[..byte].rfind('\n').map_or(0, |i| i + 1);
+        json!({ "line": line, "character": byte - start })
+    };
+    {
+        let mut definition = |uri: &str, text: &str, needle: &str, offset: usize| {
+            let byte = text.find(needle).unwrap() + offset;
+            let response = client.request(
+                "textDocument/definition",
+                json!({ "textDocument": { "uri": uri }, "position": position(text, byte) }),
+            );
+            response.response_result.expect("an answer")
+        };
+        let found = definition(&main_uri, &main, "#callout(", 2);
+        assert_eq!(found[0]["uri"], lib_uri, "{found}");
+        let byte = lib.find("callout(").unwrap();
+        assert_eq!(found[0]["range"]["start"], position(&lib, byte));
+        let found = definition(&sheet_uri, &sheet, "background: $shade", 13);
+        let byte = sheet.find("$shade:").unwrap();
+        assert_eq!(
+            found[0]["range"]["start"],
+            position(&sheet, byte),
+            "{found}"
+        );
+    }
+    client.shut_down();
+}

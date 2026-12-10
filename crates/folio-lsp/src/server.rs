@@ -91,8 +91,8 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
                 ..lsp::CodeActionOptions::default()
             },
         )),
-        // Rename options only for a client that prepares renames.
         definition_provider: Some(lsp::OneOf::Left(true)),
+        // Rename options only for a client that prepares renames.
         rename_provider: Some(if prepares_renames {
             lsp::OneOf::Right(lsp::RenameOptions {
                 prepare_provider: Some(true),
@@ -814,10 +814,9 @@ impl Server<'_> {
                     .filter_map(|target| self.location(world, target))
                     .collect::<Vec<_>>()
             });
-        match found {
-            Ok(locations) => Response::new_ok(id, lsp::GotoDefinitionResponse::Array(locations)),
-            Err(message) => Response::new_err(id, ErrorCode::RequestFailed as i32, message),
-        }
+        // Outside the project, nothing is defined.
+        let locations = found.unwrap_or_default();
+        Response::new_ok(id, lsp::GotoDefinitionResponse::Array(locations))
     }
 
     /// Where a definition is, as the client opens it.
@@ -836,7 +835,17 @@ impl Server<'_> {
                 };
                 let source = world.source(path)?;
                 let range = LineIndex::new(source.text()).range(range.clone(), self.encoding);
-                Some(lsp::Location::new(uris.get(path)?, range))
+                // A package outside the project is elsewhere on disk.
+                let on_disk = folio::definition::disk_path(world, path);
+                let uri = if on_disk.as_str() == path {
+                    uris.get(path)?
+                } else {
+                    let file = on_disk
+                        .split('/')
+                        .fold(project.root.clone(), |dir, part| dir.join(part));
+                    convert::path_to_uri(&file.canonicalize().unwrap_or(file))?
+                };
+                Some(lsp::Location::new(uri, range))
             }
             folio::definition::Target::Schema(name) => {
                 let uri = format!("{SCHEMA_SCHEME}:/{name}.md").parse().ok()?;
@@ -856,7 +865,8 @@ impl Server<'_> {
         let uri = request.params.get("uri").and_then(|u| u.as_str());
         let name = uri
             .and_then(|uri| uri.strip_prefix(SCHEMA_SCHEME)?.strip_prefix(':'))
-            .map(|rest| rest.trim_start_matches('/').trim_end_matches(".md"))
+            .map(|rest| rest.trim_start_matches('/'))
+            .map(|rest| rest.strip_suffix(".md").unwrap_or(rest))
             .filter(|name| !name.is_empty());
         let Some(name) = name else {
             return Response::new_err(

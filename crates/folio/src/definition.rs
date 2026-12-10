@@ -15,10 +15,13 @@
 //!   its definitions in the project's stylesheets (`$accent: ..;`), each
 //!   one, since which one a build uses depends on its variant and target.
 //!
-//! Unqualified element names are resolved as the global scope resolves
-//! them, as far as names go: the project's own elements, then the built-in
-//! ones, then a component's (SPEC §3.6). Hidden files, which the loader
-//! leaves out, are not read.
+//! Unqualified element names are resolved by name, as the global scope
+//! resolves them: the project's own elements, then the built-in ones, then
+//! a component's through the lockfile's bindings (SPEC §3.6); a script's
+//! own binding of the same name is not looked at. Declarations and token
+//! definitions count only in files the project's builds read, and a
+//! package's stylesheet's tokens, which are its own, not at all. Hidden
+//! files, which the loader leaves out, are not read.
 
 use std::ops::Range;
 
@@ -201,34 +204,99 @@ fn token_at(leaf: &LinkedNode<'_>) -> Option<EcoString> {
     }
 }
 
-/// The definitions of a token in the world's stylesheets, by path and
-/// position.
+/// The definitions of a token in the stylesheets the project's builds read,
+/// at their top level and in `@variant` and `@target` blocks, by path and
+/// position. A package's stylesheet is left out: its tokens are its own
+/// (D-385-1).
 fn token_definitions(world: &World, token: &str) -> Vec<Target> {
-    let mut found = Vec::new();
-    for path in world.source_paths() {
-        let path = path.as_str();
-        if is_hidden(path) || !path.ends_with(".fsty") {
-            continue;
-        }
-        let Some(source) = world.source(path) else {
-            continue;
-        };
-        for node in LinkedNode::new(source.root()).children() {
-            if node.kind() != SyntaxKind::TokenDecl {
-                continue;
-            }
-            let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::TokenName) else {
-                continue;
-            };
-            if name.leaf_text().trim_start_matches('$') == token {
+    fn visit(node: &LinkedNode<'_>, token: &str, path: &str, found: &mut Vec<Target>) {
+        if node.kind() == SyntaxKind::TokenDecl {
+            if let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::TokenName)
+                && name.leaf_text().trim_start_matches('$') == token
+            {
                 found.push(Target::Source {
                     path: path.into(),
                     range: name.range(),
                 });
             }
+            return;
+        }
+        for child in node.children() {
+            visit(&child, token, path, found);
+        }
+    }
+    let packages = packages(world.db(), world.project());
+    let read = files_read(world);
+    let mut found = Vec::new();
+    for path in world.source_paths() {
+        if !path.as_str().ends_with(".fsty")
+            || !read.contains(path.as_str())
+            || package_of(packages, path).is_some()
+        {
+            continue;
+        }
+        if let Some(source) = world.source(path.as_str()) {
+            visit(
+                &LinkedNode::new(source.root()),
+                token,
+                path.as_str(),
+                &mut found,
+            );
         }
     }
     found
+}
+
+/// The sources the project's builds read, in every version, less hidden
+/// ones.
+fn files_read(world: &World) -> std::collections::BTreeSet<EcoString> {
+    let mut read = std::collections::BTreeSet::new();
+    for build in world.versioned_builds() {
+        if let Ok((files, _)) = crate::sources_read(world, &build) {
+            read.extend(
+                files
+                    .iter()
+                    .map(|f| EcoString::from(f.path.as_str()))
+                    .filter(|p| !is_hidden(p)),
+            );
+        }
+    }
+    read
+}
+
+/// Where a source of the world is on disk, relative to the project
+/// directory: its project path, except for a file of a package outside the
+/// project, whose files the world holds under the package's name
+/// (`@school/house/lib.fol`) and the disk under the directory
+/// `[components]` names (`../house/lib.fol`).
+pub fn disk_path(world: &World, path: &str) -> EcoString {
+    let packages = packages(world.db(), world.project());
+    let Some(project_path) = folio_core::project::ProjectPath::new(path) else {
+        return path.into();
+    };
+    let Some(package) = package_of(packages, &project_path) else {
+        return path.into();
+    };
+    let declared = world
+        .manifest()
+        .components
+        .declared
+        .iter()
+        .find_map(|decl| match &decl.source {
+            folio_core::project::ComponentSource::Path(dir)
+                if decl.name.v == *package.registered.name() =>
+            {
+                Some(dir.v.as_str().to_owned())
+            }
+            _ => None,
+        });
+    match declared {
+        Some(dir) => {
+            let rest = &path[package.root.as_str().len()..];
+            eco_format!("{dir}{rest}")
+        }
+        None => path.into(),
+    }
 }
 
 /// The element a leaf names, as written: its namespace, if qualified, and
@@ -308,7 +376,8 @@ fn element_definition(world: &World, namespace: Option<&str>, name: &str) -> Opt
     let project = world.project();
     let packages = packages(db, project);
     let host = folio_core::db::component_host(db, project).as_ref()?;
-    let declared = |ns: &str| declaration(world, packages, ns, name);
+    let read = files_read(world);
+    let declared = |ns: &str| declaration(world, packages, &read, ns, name);
     match namespace {
         Some(ns) => {
             let component = host
@@ -319,30 +388,41 @@ fn element_definition(world: &World, namespace: Option<&str>, name: &str) -> Opt
         }
         None => {
             // The project's own elements, then the built-in ones, then a
-            // component's.
+            // component's, as the lockfile binds the name; an ambiguous
+            // name goes nowhere.
             if let Some(found) = declared(folio_core::eval::PROJECT) {
                 return Some(found);
             }
-            if folio_core::model::schema(db, project, &QualifiedName::new(name)?).is_some() {
+            let unqualified = QualifiedName::new(name)?;
+            if folio_core::model::schema(db, project, &unqualified).is_some() {
                 return Some(Target::Schema(name.into()));
             }
-            let component = host.components().find(|c| c.element(name).is_some())?;
-            let ns = component.manifest.namespace();
+            let resolved = host.element(&unqualified).ok()?;
+            let ns = resolved.component.manifest.namespace();
             declared(ns.as_str()).or_else(|| Some(Target::Schema(eco_format!("{ns}.{name}"))))
         }
     }
 }
 
 /// The name in the `#element` declaration of `name` in the files of a
-/// namespace: the project's (`project`) or a package's.
-fn declaration(world: &World, packages: &[Package], namespace: &str, name: &str) -> Option<Target> {
+/// namespace: the project's (`project`), in the files the builds read, or a
+/// package's; a declaration with syntax errors declares nothing.
+fn declaration(
+    world: &World,
+    packages: &[Package],
+    read: &std::collections::BTreeSet<EcoString>,
+    namespace: &str,
+    name: &str,
+) -> Option<Target> {
     for path in world.source_paths() {
-        if is_hidden(path.as_str()) || !path.as_str().ends_with(".fol") {
+        if !path.as_str().ends_with(".fol") || is_hidden(path.as_str()) {
             continue;
         }
+        // A package's files are read by the package, which the builds'
+        // own reads do not list.
         let in_namespace = match package_of(packages, path) {
             Some(package) => package.namespace().as_str() == namespace,
-            None => namespace == folio_core::eval::PROJECT,
+            None => namespace == folio_core::eval::PROJECT && read.contains(path.as_str()),
         };
         if !in_namespace {
             continue;
@@ -355,10 +435,12 @@ fn declaration(world: &World, packages: &[Package], namespace: &str, name: &str)
             let Some(decl) = node.cast::<ast::ElementDecl<'_>>() else {
                 continue;
             };
-            if decl.name().get() != name {
+            if decl.name().get() != name || node.get().diagnosis().errors {
                 continue;
             }
-            let ident = node.children().find(|c| c.kind() == SyntaxKind::Ident)?;
+            let Some(ident) = node.children().find(|c| c.kind() == SyntaxKind::Ident) else {
+                continue;
+            };
             return Some(Target::Source {
                 path: path.as_str().into(),
                 range: ident.range(),
