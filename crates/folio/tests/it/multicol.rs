@@ -788,7 +788,7 @@ fn incremental_layout_of_a_body_in_columns_matches_a_fresh_build() {
 /// notes in two columns, then the glossary's pages in three.
 #[test]
 fn a_named_master_changes_the_column_count_where_it_starts() {
-    let mut main = format!("{ELEMENT}");
+    let mut main = ELEMENT.to_string();
     for p in 0..8 {
         main.push_str(&format!("Note {p}: {}\n\n", prose(p, 50)));
     }
