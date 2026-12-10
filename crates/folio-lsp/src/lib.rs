@@ -54,6 +54,11 @@
 //! property names, keywords and tokens, through [`folio::complete`]
 //! (D-1152-1).
 //!
+//! Hover (`textDocument/hover`) documents the element, field, property,
+//! token or label at the cursor from element schemas, the property
+//! registry and the resolved document, through [`folio::hover`]
+//! (D-1153-1).
+//!
 //! Go-to-definition (`textDocument/definition`) goes from an element's call
 //! or a selector's element name to its `#element` declaration, from a
 //! label's reference to the label and from a token's use to its

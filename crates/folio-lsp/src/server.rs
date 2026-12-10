@@ -92,6 +92,7 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
             },
         )),
         definition_provider: Some(lsp::OneOf::Left(true)),
+        hover_provider: Some(lsp::HoverProviderCapability::Simple(true)),
         completion_provider: Some(lsp::CompletionOptions {
             trigger_characters: Some(["#", "@", ".", "$", "{", "("].map(String::from).to_vec()),
             ..lsp::CompletionOptions::default()
@@ -464,6 +465,11 @@ impl Server<'_> {
             self.send(response);
             return;
         }
+        if request.method == req::HoverRequest::METHOD {
+            let response = self.hover(request);
+            self.send(response);
+            return;
+        }
         if request.method == req::Completion::METHOD {
             let response = self.completion(request);
             self.send(response);
@@ -826,6 +832,35 @@ impl Server<'_> {
         // Outside the project, nothing is defined.
         let locations = found.unwrap_or_default();
         Response::new_ok(id, lsp::GotoDefinitionResponse::Array(locations))
+    }
+
+    /// Answers `textDocument/hover` (SPEC §12.3): the documentation of the
+    /// element, field, property, token or label at the position, in
+    /// Markdown ([`folio::hover`]); `null` where nothing documented is.
+    fn hover(&self, request: Request) -> Response {
+        let id = request.id.clone();
+        let params = match request.extract::<lsp::HoverParams>(req::HoverRequest::METHOD) {
+            Ok((_, params)) => params,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        let place = &params.text_document_position_params;
+        let found = self
+            .place(&place.text_document.uri, place.position)
+            .ok()
+            .and_then(|(path, byte)| {
+                let world = self.project.as_ref()?.world.as_ref()?;
+                let found = folio::hover::hover(world, &path, byte)?;
+                let source = world.source(&path)?;
+                let range = LineIndex::new(source.text()).range(found.range, self.encoding);
+                Some(lsp::Hover {
+                    contents: lsp::HoverContents::Markup(lsp::MarkupContent {
+                        kind: lsp::MarkupKind::Markdown,
+                        value: found.text,
+                    }),
+                    range: Some(range),
+                })
+            });
+        Response::new_ok(id, found)
     }
 
     /// Answers `textDocument/completion` (SPEC §12.3): after `#` element

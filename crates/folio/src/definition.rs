@@ -190,7 +190,7 @@ fn is_hidden(path: &str) -> bool {
 
 /// The token a leaf names: `accent` for `$accent` in a stylesheet, or for
 /// `accent` (or `tok`) in `tok.accent` in content.
-fn token_at(leaf: &LinkedNode<'_>) -> Option<EcoString> {
+pub(crate) fn token_at(leaf: &LinkedNode<'_>) -> Option<EcoString> {
     if leaf.kind() == SyntaxKind::TokenName {
         return Some(leaf.leaf_text().trim_start_matches('$').into());
     }
@@ -208,7 +208,7 @@ fn token_at(leaf: &LinkedNode<'_>) -> Option<EcoString> {
 /// at their top level and in `@variant` and `@target` blocks, by path and
 /// position. A package's stylesheet is left out: its tokens are its own
 /// (D-385-1).
-fn token_definitions(world: &World, token: &str) -> Vec<Target> {
+pub(crate) fn token_definitions(world: &World, token: &str) -> Vec<Target> {
     fn visit(node: &LinkedNode<'_>, token: &str, path: &str, found: &mut Vec<Target>) {
         if node.kind() == SyntaxKind::TokenDecl {
             if let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::TokenName)
@@ -315,7 +315,10 @@ pub fn disk_path(world: &World, path: &str) -> EcoString {
 /// `#house.callout`); in a stylesheet, the element name of a compound
 /// selector (`callout`, either part of `house.callout` where `house` is a
 /// component's namespace).
-fn element_at(world: &World, leaf: &LinkedNode<'_>) -> Option<(Option<EcoString>, EcoString)> {
+pub(crate) fn element_at(
+    world: &World,
+    leaf: &LinkedNode<'_>,
+) -> Option<(Option<EcoString>, EcoString)> {
     if leaf.kind() != SyntaxKind::Ident {
         return None;
     }

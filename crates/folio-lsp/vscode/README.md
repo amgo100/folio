@@ -21,6 +21,9 @@ What it does:
   stylesheet, element and part names in selectors, property names in a
   rule, and a property's keywords and the project's `$tokens` after its
   `:`;
+- **hover** over an element, a field, a property, a token or a label to see
+  its documentation: an element's fields, a property's type and initial
+  value, a token's values, a label's element and number;
 - **Go to Definition** (F12) on an element's call (`#callout`) or an
   element name in a selector (`callout { .. }`) opens its `#element`
   declaration, in the project or a package; on a built-in element, or one

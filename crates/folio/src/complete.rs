@@ -684,7 +684,7 @@ fn tokens(world: &World, typed: &str) -> Vec<Item> {
 }
 
 /// The properties of the project's first build.
-fn registry(world: &World) -> Option<std::sync::Arc<folio_core::style::Properties>> {
+pub(crate) fn registry(world: &World) -> Option<std::sync::Arc<folio_core::style::Properties>> {
     let (variant, target) = world.builds().into_iter().next()?;
     crate::stage(world, || {
         let db = world.db();

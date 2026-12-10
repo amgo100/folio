@@ -53,6 +53,7 @@ mod graphics;
 mod grid;
 mod grid_overlay;
 mod hidden_footnotes;
+mod hover;
 mod images;
 mod importers;
 mod inapplicable;
