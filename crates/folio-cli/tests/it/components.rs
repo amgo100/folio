@@ -1,0 +1,196 @@
+//! `folio components update` (SPEC §3.6, §4.1): locks the packages a
+//! project declares in `folio.lock`, and a build fails when a locked
+//! package changes until it is locked again.
+
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn folio(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_folio"))
+        .args(args)
+        .current_dir(dir)
+        .env_remove("FOLIO_CACHE_DIR")
+        .output()
+        .unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// A project beside a package outside it.
+fn project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("notes");
+    write(
+        &root,
+        "folio.toml",
+        &format!(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"{}\"\n\n\
+             [components]\n\"@school/house\" = {{ path = \"../house\" }}\n",
+            folio::VERSION
+        ),
+    );
+    write(&root, "main.fol", "#callout[Text.]\n");
+    let house = dir.path().join("house");
+    write(
+        &house,
+        "folio-package.toml",
+        "[package]\nname = \"@school/house\"\nversion = \"1.0.0\"\nfolio-component = \"1\"\n\
+         edition = \"2027\"\n",
+    );
+    write(
+        &house,
+        "lib.fol",
+        "#element callout() {\n  kind: block\n}\n",
+    );
+    dir
+}
+
+#[test]
+fn update_locks_packages_and_an_edit_fails_until_locked_again() {
+    let dir = project();
+    let root = dir.path().join("notes");
+
+    // Not locked: a warning, and an error in CI.
+    let output = folio(&root, &["check"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("warning[package-pin]"),
+        "{}",
+        stderr(&output)
+    );
+    let output = folio(&root, &["check", "--ci"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+
+    let output = folio(&root, &["components", "update"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).starts_with("locked `@school/house` at version 1.0.0\nbound "),
+        "{}",
+        stderr(&output)
+    );
+    let lock = fs::read_to_string(root.join("folio.lock")).unwrap();
+    assert!(lock.starts_with(
+        "version = 1\n\n[[component]]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
+         hash = \"sha256:"
+    ));
+    let output = folio(&root, &["check", "--ci"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let output = folio(&root, &["components", "update"]);
+    assert_eq!(
+        stderr(&output),
+        "folio.lock already locks every package and name as it is\n"
+    );
+
+    // An edit of the package fails the build until it is locked again.
+    write(
+        &dir.path().join("house"),
+        "lib.fol",
+        "#element callout() {\n  kind: block\n}\n// More.\n",
+    );
+    let output = folio(&root, &["build"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output)
+            .contains("the files of package `@school/house` changed since it was locked"),
+        "{}",
+        stderr(&output)
+    );
+    let output = folio(&root, &["components", "update"]);
+    assert_eq!(
+        stderr(&output),
+        "locked `@school/house` again, at version 1.0.0: its files changed\n"
+    );
+    let output = folio(&root, &["build"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+}
+
+#[test]
+fn update_writes_nothing_when_a_package_has_errors() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    write(
+        &dir.path().join("house"),
+        "folio-package.toml",
+        "[package]\nname = 1\n",
+    );
+    let output = folio(&root, &["components", "update"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("nothing was locked; folio.lock was not changed"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!root.join("folio.lock").exists());
+}
+
+/// Once the project declares a package, update binds the unqualified names
+/// of the components in use; a clash after an upgrade keeps the binding
+/// with a warning, and `--bind` rebinds a name (SPEC §3.6).
+#[test]
+fn update_binds_names_and_bind_rebinds_them() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    let output = folio(&root, &["components", "update"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let lock = fs::read_to_string(root.join("folio.lock")).unwrap();
+    assert!(lock.contains("\n[bindings.elements]\n"), "{lock}");
+    assert!(lock.contains("\"callout\" = \"@school/house\"\n"), "{lock}");
+    assert!(lock.contains("\"question\" = \"exam\"\n"), "{lock}");
+
+    // The package adds `question`: the binding stays, with a warning.
+    write(
+        &dir.path().join("house"),
+        "lib.fol",
+        "#element callout() {\n  kind: block\n}\n#element question() {\n  kind: block\n}\n",
+    );
+    let output = folio(&root, &["components", "update"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let output = folio(&root, &["check"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("warning[binding-clash]"),
+        "{}",
+        stderr(&output)
+    );
+    let output = folio(
+        &root,
+        &["components", "update", "--bind", "question=@school/house"],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("bound `question` to `@school/house` (it was bound to `exam`)"),
+        "{}",
+        stderr(&output)
+    );
+    let lock = fs::read_to_string(root.join("folio.lock")).unwrap();
+    assert!(
+        lock.contains("\"question\" = \"@school/house\"\n"),
+        "{lock}"
+    );
+    let output = folio(
+        &root,
+        &["components", "update", "--bind", "question=project"],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("the project uses no first-party component or package `project`"),
+        "{}",
+        stderr(&output)
+    );
+    let output = folio(&root, &["components", "update", "--bind", "question=plot"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("component `plot` has no element or property `question`"),
+        "{}",
+        stderr(&output)
+    );
+}

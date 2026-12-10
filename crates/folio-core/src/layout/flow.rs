@@ -858,6 +858,10 @@ pub(super) struct Boundary {
     pub penalty: f64,
     /// Whether a break here is forced.
     pub forced: bool,
+    /// Whether a block here asks for a column break (`break-before:
+    /// column`) in a layout container's child flow: a container's region
+    /// ends here, and the page's own flow ignores it (SPEC §13.2).
+    pub column: bool,
     /// Whether the page after a forced break here must be odd (`true`) or
     /// even (`false`), if either.
     pub parity: Option<bool>,
@@ -870,6 +874,7 @@ impl Hash for Boundary {
         self.parts.hash(state);
         self.penalty.to_bits().hash(state);
         self.forced.hash(state);
+        self.column.hash(state);
         self.parity.hash(state);
         self.constraints.hash(state);
     }
@@ -1172,6 +1177,7 @@ impl Flow {
             space_at: &space_at,
             marks: Vec::new(),
             floats: true,
+            columns: false,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -1552,6 +1558,17 @@ fn first_paragraph(block: &TextBlock) -> Option<usize> {
     })
 }
 
+/// Whether a block that starts `flow` asks for a column break (`break-before:
+/// column`), which a hidden block makes before its space, as the content
+/// would (SPEC §6.3, §13.2).
+fn column_at_start(flow: &Flow) -> bool {
+    flow.items.first().is_some_and(|first| {
+        first.before.parts.iter().any(
+            |part| matches!(part, Part::Open(block, _) if block.break_before == BreakBefore::Column),
+        )
+    })
+}
+
 /// Whether a block that opens at the start of `flow` asks for a page break
 /// before it, with the parity of the page after: what a cell's flow, which
 /// keeps no break before its first leaf, asks of its row.
@@ -1592,7 +1609,7 @@ fn asks(break_before: &BreakBefore, before: Option<Option<bool>>) -> Option<Opti
         BreakBefore::Page => Some(before.flatten()),
         BreakBefore::OddPage => Some(Some(true)),
         BreakBefore::EvenPage => Some(Some(false)),
-        BreakBefore::Auto | BreakBefore::Named(_) => before,
+        BreakBefore::Auto | BreakBefore::Column | BreakBefore::Named(_) => before,
     }
 }
 
@@ -1712,6 +1729,8 @@ pub(super) struct Blank {
     penalty: f64,
     /// Whether a page break before it is forced.
     forced: bool,
+    /// Whether a column break before it is asked for ([`Boundary::column`]).
+    column: bool,
     /// For a forced break, the parity of the page it starts, if any.
     parity: Option<bool>,
     /// The notes of the footnotes anchored in it, blank ([`Note::blank`]).
@@ -1789,14 +1808,22 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         // of the blocks that end there, kept at the foot of a page that a
         // break there ends, those of the blocks that start, kept at the top
         // of the next, and the rest, dropped (#634).
-        let (gap, solid, top, penalty, forced, parity) = match i {
-            0 => (Abs::zero(), Abs::zero(), Abs::zero(), 0.0, false, None),
+        let (gap, solid, top, penalty, forced, column, parity) = match i {
+            0 => (
+                Abs::zero(),
+                Abs::zero(),
+                Abs::zero(),
+                0.0,
+                false,
+                false,
+                None,
+            ),
             _ => {
                 let b = &item.before;
                 let bottom = b.walk(Walk::Bottom, |_, _| {});
                 let top = b.walk(Walk::Top, |_, _| {});
                 let gap = (b.gap() - bottom - top).max(Abs::zero());
-                (gap, bottom, top, b.penalty, b.forced, b.parity)
+                (gap, bottom, top, b.penalty, b.forced, b.column, b.parity)
             }
         };
         let from = out.len();
@@ -1811,6 +1838,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         solid,
                         penalty,
                         forced,
+                        column,
                         parity,
                         notes: EcoVec::new(),
                         band: None,
@@ -1839,6 +1867,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             solid,
                             penalty,
                             forced,
+                            column,
                             parity,
                             notes,
                             band: None,
@@ -1853,6 +1882,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             solid: Abs::zero(),
                             penalty: between.penalty,
                             forced: false,
+                            column: false,
                             parity: None,
                             notes,
                             band: None,
@@ -1874,6 +1904,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         solid,
                         penalty,
                         forced,
+                        column,
                         parity,
                         notes: EcoVec::new(),
                         band: None,
@@ -1890,6 +1921,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     solid,
                     penalty,
                     forced: forced && top == Abs::zero(),
+                    column: column && top == Abs::zero(),
                     parity: if top == Abs::zero() { parity } else { None },
                     notes: EcoVec::new(),
                     band: Some(blank_band(band, location, &mut headers)),
@@ -1906,6 +1938,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     solid,
                     penalty,
                     forced,
+                    column,
                     parity,
                     notes,
                     band: None,
@@ -1926,6 +1959,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             solid: Abs::zero(),
             penalty: 0.0,
             forced: false,
+            column: false,
             parity: None,
             notes: EcoVec::new(),
             band: None,
@@ -2043,6 +2077,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 before.parts.push(Part::Lead(blank.gap));
                 before.penalty = blank.penalty;
                 before.forced = blank.forced;
+                before.column = blank.column;
                 before.parity = blank.parity;
             }
             Item {
@@ -2102,6 +2137,7 @@ fn slices(height: Abs, spacing: Abs, body: Abs) -> Blanks {
                 solid: Abs::zero(),
                 penalty,
                 forced: false,
+                column: false,
                 parity: None,
                 notes: EcoVec::new(),
                 band: None,
@@ -2247,6 +2283,10 @@ struct Builder<'a> {
     /// layout container's in it, not a note's, a cell's or measured
     /// content's.
     floats: bool,
+    /// Whether a block asks for a column break here ([`Boundary::column`]):
+    /// in a layout container's child flow, and in the content it measures
+    /// for hidden content, so that variants break alike (SPEC §6.3).
+    columns: bool,
     /// The floats that left the flow since the last leaf, anchored before
     /// the next ([`Item::floats`], [`Flow::floats`]).
     anchored: EcoVec<Arc<Float>>,
@@ -2720,6 +2760,7 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: false,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -2879,6 +2920,7 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: false,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3273,6 +3315,7 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: false,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3349,6 +3392,7 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: self.floats,
+            columns: true,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3359,14 +3403,25 @@ impl Builder<'_> {
         builder
             .pending
             .push(Event::Open(content.clone(), Location::DETACHED));
+        // The top-level blocks, by the leaf each starts at (D-1126-1); a
+        // block that adds no leaf, such as a float, is none.
+        let mut blocks = Vec::new();
         for child in &block.children {
-            match child {
-                TextFlow::Paragraph(i) => builder.paragraph(*i),
+            let start = builder.items.len();
+            let style = match child {
+                TextFlow::Paragraph(i) => {
+                    builder.paragraph(*i);
+                    None
+                }
                 TextFlow::Block(b) => {
                     let child = content.child(&b.style, self.props, b.span);
                     let child = self.shared.block(child, self.now);
                     builder.block(b, child);
+                    Some(b.style.clone())
                 }
+            };
+            if builder.items.len() > start {
+                blocks.push((start, style));
             }
         }
         if builder.items.is_empty() {
@@ -3375,8 +3430,12 @@ impl Builder<'_> {
         builder.stack.pop();
         builder.pending.push(Event::Close(content));
         let end = builder.boundary(None);
-        // Its origins are left out, as a note's are: the pages' line lists
-        // do not reach into containers yet.
+        // Its origins are kept out of the leaf, as a band's cells' are, so
+        // that the leaf is equal wherever an edit moved it (SPEC §2.3): the
+        // flow's cell origins hold them at the leaf, as the only source,
+        // for the pages' line lists (`Page::lines`).
+        let origins = std::mem::take(&mut builder.origins);
+        let cells = std::mem::take(&mut builder.cells);
         let mut flow = Flow {
             items: builder.items,
             end,
@@ -3399,6 +3458,7 @@ impl Builder<'_> {
             block.location,
             block.span,
             block.style.clone(),
+            blocks,
             flow,
             (x, width, self.width),
             height,
@@ -3415,6 +3475,7 @@ impl Builder<'_> {
 
         let at = self.items.len();
         self.marks.extend(marks.into_iter().map(|(_, m)| (at, m)));
+        self.cells.push((at, vec![CellSource { origins, cells }]));
         self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
     }
 
@@ -3518,6 +3579,13 @@ impl Builder<'_> {
                     // content and its first block start (#849), and a cell
                     // asks its row for it (#593).
                     let first_break = breaks_at_start(&flow);
+                    // So is the column break it asks for (SPEC §13.2).
+                    if sized.break_before == BreakBefore::Auto
+                        && first_break.is_none()
+                        && column_at_start(&flow)
+                    {
+                        sized.break_before = BreakBefore::Column;
+                    }
                     if !matches!(sized.break_before, BreakBefore::Named(_))
                         && let Some(parity) = first_break
                     {
@@ -3686,6 +3754,7 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: self.columns,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3755,6 +3824,7 @@ impl Builder<'_> {
             before.parts.push(Part::Lead(blank.gap));
             before.penalty += blank.penalty;
             before.forced |= blank.forced;
+            before.column |= blank.column;
             before.parity = before.parity.or(blank.parity);
         }
         if !blanks.foot.is_empty() {
@@ -4047,6 +4117,11 @@ impl Builder<'_> {
                             // A master's pages break where the master
                             // changes ([`Flow::new`]).
                             BreakBefore::Auto | BreakBefore::Named(_) => {}
+                            // The region of a layout container ends before
+                            // it, so the container moves to its next region;
+                            // in the page's own flow it falls where it falls
+                            // (SPEC §13.2).
+                            BreakBefore::Column => out.column |= self.columns,
                             BreakBefore::Page => out.forced = true,
                             BreakBefore::OddPage => {
                                 out.forced = true;

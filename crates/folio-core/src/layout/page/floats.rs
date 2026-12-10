@@ -892,6 +892,8 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         outer_right: page.outer_right,
         drops_start: false,
         container_floats: None,
+        column_breaks: false,
+        until: None,
     };
     let (out, _, _) = layout_page(&request);
     let fragment = &out.fragment;
@@ -932,6 +934,8 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         outer_right: page.outer_right,
         drops_start: false,
         container_floats: None,
+        column_breaks: false,
+        until: None,
     };
     let (out, _, _) = layout_page(&request);
     let fragment = &out.fragment;

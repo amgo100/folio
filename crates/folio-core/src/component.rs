@@ -23,9 +23,9 @@ use crate::project::{Bindings, ComponentSource, Components};
 
 /// Errors for the components a project declares in `[components]` that the
 /// compiler cannot host, at each one's key: a component declared by
-/// version must be registered, as loading a published version is not
-/// implemented yet (SPEC §3.6); one declared by path is a package, which
-/// [`crate::package::packages`] reads. A build fails, as for a locked version
+/// version must be registered, as components are not resolved from a
+/// registry yet (SPEC §3.6, decision on the M6 plan); one declared by path
+/// is a package, which [`crate::package::packages`] reads. A build fails, as for a locked version
 /// that is not available (SPEC §2.4), rather than at the first use of one
 /// of its names.
 pub fn unhosted(registry: &Registry, components: &Components) -> Vec<Diagnostic> {
@@ -42,8 +42,9 @@ pub fn unhosted(registry: &Registry, components: &Components) -> Vec<Diagnostic>
                 eco_format!("component `{}` cannot be loaded", decl.name.v),
             )
             .with_hint(
-                "loading components by version is not implemented yet, so its elements and \
-                 properties are not available",
+                "components are not resolved from a registry yet, only declared by a path: \
+                 `{ path = \"../dir\" }`, a directory that holds a package's \
+                 `folio-package.toml`",
             )
         })
         .collect()
@@ -802,6 +803,34 @@ impl Display for TemplateError {
 }
 
 impl std::error::Error for TemplateError {}
+
+/// The name of the argument by which a stylesheet value records the
+/// component of a qualified page-furniture call (SPEC §3.2):
+/// `exam.turn-over()` is the call `turn-over` with the one argument
+/// `namespace(exam)`, which no stylesheet writes itself.
+pub const FURNITURE_NAMESPACE: &str = "namespace";
+
+/// The argument that records the component of a qualified furniture call.
+pub fn furniture_namespace_arg(namespace: Name) -> folio_component::Value {
+    folio_component::Value::Call(
+        Name::new(FURNITURE_NAMESPACE).expect("an identifier"),
+        ecow::EcoVec::from([folio_component::Value::Keyword(namespace)]),
+    )
+}
+
+/// The namespace a furniture call's arguments name, when it is qualified
+/// (`exam.turn-over()`), or `None` for an unqualified call.
+pub fn furniture_namespace(args: &[folio_component::Value]) -> Option<&Name> {
+    match args {
+        [folio_component::Value::Call(marker, inner)] if marker.as_str() == FURNITURE_NAMESPACE => {
+            match inner.as_slice() {
+                [folio_component::Value::Keyword(namespace)] => Some(namespace),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
 
 #[cfg(test)]
 mod tests {

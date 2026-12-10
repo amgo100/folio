@@ -282,9 +282,11 @@ fn property_reference_matches_the_registry() {
         .keys()
         .filter(|n| !documented.contains_key(*n))
         .collect();
+    // Components' properties, qualified, are checked against the worlds of
+    // the examples (`component_properties_are_documented`).
     let unknown: Vec<_> = documented
         .keys()
-        .filter(|n| !registered.contains_key(*n))
+        .filter(|n| !registered.contains_key(*n) && !n.contains('.'))
         .collect();
     assert!(
         missing.is_empty(),

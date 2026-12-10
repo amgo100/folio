@@ -662,6 +662,10 @@ impl Loader {
         if is_hidden(rel) {
             return Ok(());
         }
+        // The files of a package outside the project hold these paths.
+        if self.package_roots.iter().any(|root| is_under(rel, root)) {
+            return Ok(());
+        }
         if rel.is_empty() {
             update.changed.extend(self.load(world, warnings)?);
             return Ok(());
@@ -1329,6 +1333,106 @@ fn warning(message: String) -> Diagnostic {
 fn unreadable(path: &str, why: &str) -> Diagnostic {
     warning(format!("cannot read `{path}`: {why}"))
         .with_hint("a document that uses a file in it reports it as not found")
+}
+
+/// A package as `folio components update` locks it in `folio.lock` (SPEC
+/// §3.6, §4.1).
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct PackagePin {
+    /// The package's name, as the project declares it.
+    pub name: folio_core::project::ComponentName,
+    /// Its version, from its manifest.
+    pub version: semver::Version,
+    /// The SHA-256 hash of its files
+    /// ([`folio_core::package::package_hash`]).
+    pub hash: [u8; 32],
+}
+
+/// The pins of the packages a world's project declares by path that can be
+/// hosted, in declaration order, and the problems reading the packages
+/// found, other than those about their pins ([`folio_core::package::PIN_CODE`]):
+/// a package with problems that keep it from being hosted has no pin.
+pub fn package_pins(world: &World) -> (Vec<PackagePin>, Vec<Diagnostic>) {
+    let db = world.db();
+    let project = world.project();
+    let pins = folio_core::package::pins(db, project)
+        .into_iter()
+        .map(|(name, version, hash)| PackagePin {
+            name,
+            version,
+            hash,
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    let problems =
+        folio_core::package::packages::accumulated::<folio_core::diag::Reported>(db, project)
+            .into_iter()
+            .map(|reported| reported.0.clone())
+            .filter(|d| d.code.as_deref() != Some(folio_core::package::PIN_CODE))
+            .filter(|d| seen.insert(d.clone()))
+            .collect();
+    (pins, problems)
+}
+
+/// The bindings of unqualified names that `folio components update`
+/// records in `folio.lock` (SPEC §3.6,
+/// [`folio_core::package::bindings`]).
+pub fn package_bindings(world: &World) -> Vec<NameBinding> {
+    folio_core::package::bindings(world.db(), world.project())
+}
+
+pub use folio_core::package::NameBinding;
+
+/// The bindings that `--bind NAME=COMPONENT` of `folio components update`
+/// asks for (SPEC §3.6): the element, the property or both named `name` of
+/// the component in use named `component`. Fails, saying why, when the
+/// project uses no such component or it has no such name.
+pub fn requested_bindings(
+    world: &World,
+    name: &str,
+    component: &str,
+) -> Result<Vec<NameBinding>, String> {
+    let Some(name) = folio_core::project::Name::new(name) else {
+        return Err(format!("`{name}` is not a name"));
+    };
+    let db = world.db();
+    let project = world.project();
+    // A binding names a first-party component or a package that is locked
+    // with it (SPEC §4.1).
+    let packages = folio_core::package::packages(db, project);
+    let first_party = project
+        .components(db)
+        .components()
+        .filter(|c| world.manifest().components.is_enabled(c.name().as_str()))
+        .filter(|c| folio_core::project::is_first_party(c.name()));
+    let Some(registered) = first_party
+        .chain(packages.iter().map(|p| &p.registered))
+        .find(|c| c.name().as_str() == component)
+    else {
+        return Err(format!(
+            "the project uses no first-party component or package `{component}`"
+        ));
+    };
+    let mut out = Vec::new();
+    for property in [false, true] {
+        let has = match property {
+            false => registered.element(name.as_str()).is_some(),
+            true => registered.property(name.as_str()).is_some(),
+        };
+        if has {
+            out.push(NameBinding {
+                property,
+                name: name.clone(),
+                component: registered.name().clone(),
+            });
+        }
+    }
+    if out.is_empty() {
+        return Err(format!(
+            "component `{component}` has no element or property `{name}`"
+        ));
+    }
+    Ok(out)
 }
 
 /// A package read from outside the project.

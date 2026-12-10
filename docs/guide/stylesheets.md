@@ -360,7 +360,7 @@ allow-overrides-sheet = true              # the default
 | `strict-paths` | Content files that are strict, as patterns: `*` within a folder, `**` across folders, `?` and `[...]`. A pattern that names a folder names what is in it. An error unless `mode = "strict"` | Every file is strict |
 | `overrides-sheet` | The stylesheet that holds id rules for single elements | No overrides sheet |
 | `allow-overrides-sheet` | Whether the overrides sheet may hold id rules in strict mode | `true` |
-| `allow-local-packages` | Accepted, but has no effect at present: it warns "`allow-local-packages` is not implemented yet, so it has no effect" | `false` |
+| `allow-local-packages` | Whether a strict project may use a package (or component) declared `local`, one that relies on local overrides, without a warning | `false` |
 
 In a strict file, these are errors with the code `strict-mode`:
 

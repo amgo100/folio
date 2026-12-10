@@ -92,7 +92,7 @@ fn builds_the_corpus() {
         assert_eq!(actual, digest, "{built} of {project}");
         checked += 1;
     }
-    assert_eq!(checked, 75);
+    assert_eq!(checked, 76);
 }
 
 /// Runs `folio build` in each project the digests name, a few at a time
@@ -978,9 +978,10 @@ fn outputs_never_replace_project_files() {
     }
 }
 
-/// Manifest keys that have no effect yet are reported, not ignored:
-/// `allow-local-packages` warns, and a declared component that cannot be
-/// loaded fails the build (#330).
+/// Manifest keys that have no effect yet are reported, not ignored: a
+/// declared component that cannot be loaded fails the build (#330).
+/// `allow-local-packages` has an effect since components declare a
+/// formatting mode (#1150), so it no longer warns.
 #[test]
 fn reports_manifest_keys_that_have_no_effect_yet() {
     let strict = format!("{MANIFEST}\n[formatting]\nallow-local-packages = true\n");
@@ -989,7 +990,7 @@ fn reports_manifest_keys_that_have_no_effect_yet() {
         let output = folio(dir.path(), &[command]);
         assert!(output.status.success(), "{}", stderr(&output));
         assert!(
-            stderr(&output).contains("`allow-local-packages` is not implemented yet"),
+            !stderr(&output).contains("allow-local-packages"),
             "{}",
             stderr(&output)
         );

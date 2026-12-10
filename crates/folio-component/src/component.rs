@@ -164,6 +164,23 @@ pub struct ComponentManifest {
     /// laid out by the core whatever the list holds
     /// ([`crate::MAPPED_TARGETS`]).
     pub targets: EcoVec<Target>,
+    /// Whether the component relies on local overrides (SPEC §5.5): a
+    /// strict project that uses one declared [`Formatting::Local`] is
+    /// warned, unless it allows local packages. [`Formatting::Strict`]
+    /// unless [`Self::with_formatting`] says otherwise.
+    pub formatting: Formatting,
+}
+
+/// Whether a component's elements and default stylesheet rely on local
+/// overrides in content (SPEC §5.5).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum Formatting {
+    /// Its look comes from stylesheets alone, as a strict project's does.
+    #[default]
+    Strict,
+    /// It relies on local overrides.
+    Local,
 }
 
 impl ComponentManifest {
@@ -179,7 +196,14 @@ impl ComponentManifest {
             version,
             interface: INTERFACE_VERSION,
             targets: targets.into_iter().collect(),
+            formatting: Formatting::Strict,
         }
+    }
+
+    /// The manifest, with whether the component relies on local overrides.
+    pub fn with_formatting(mut self, formatting: Formatting) -> Self {
+        self.formatting = formatting;
+        self
     }
 
     /// The namespace of the component's elements and properties.

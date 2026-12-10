@@ -127,6 +127,8 @@ fn compile(world: &World, target: Target) -> Vec<Diagnostic> {
         .diagnostics
         .iter()
         .filter(|d| !d.message.contains("not laid out") && !d.message.contains("not implemented"))
+        // These worlds have no lockfile; `package_pins` checks the pins.
+        .filter(|d| d.code.as_deref() != Some("package-pin"))
         .cloned()
         .collect()
 }
@@ -322,6 +324,20 @@ fn a_lint_function_that_fails_is_an_error_in_the_package() {
         diagnostics(&world).iter().any(|d| d.starts_with(
             "package `@school/house`: lint `house.callout-title`: \
                                     a message is a string or a dictionary, not 42"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+
+    // A message about a field the element does not have.
+    let unknown = LIB.replace(
+        "(message: \"a callout has no title\", field: \"title\")",
+        "(message: \"m\", field: \"titel\")",
+    );
+    let world = world_with("", &[("house/lib.fol", &unknown), ("main.fol", main)]);
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/house`: lint `house.callout-title`: `callout` has no field `titel`"
         )),
         "{:?}",
         diagnostics(&world)
@@ -555,17 +571,6 @@ fn a_package_may_not_take_the_project_s_namespace() {
         )),
         "{:?}",
         diagnostics(&world)
-    );
-}
-
-/// A package's formatting mode is not checked yet, which a warning says.
-#[test]
-fn a_package_s_formatting_has_no_effect_yet() {
-    let package = PACKAGE.replace("style = ", "formatting = \"strict\"\nstyle = ");
-    let world = world_with("", &[("house/folio-package.toml", &package)]);
-    assert_eq!(
-        diagnostics(&world),
-        ["package `formatting` has no effect yet: a package's formatting mode is not checked"]
     );
 }
 

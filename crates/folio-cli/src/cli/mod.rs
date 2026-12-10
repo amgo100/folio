@@ -9,6 +9,7 @@ mod out;
 
 mod build;
 mod check;
+mod components;
 mod export;
 mod fmt;
 mod fonts;
@@ -65,8 +66,8 @@ enum Command {
     /// Print the elements a selector matches, with their fields and
     /// numbers, as JSON
     Query(query::QueryArgs),
-    /// List the available components (not yet supported)
-    Components(Later),
+    /// Lock the packages a project declares (`folio components update`)
+    Components(components::ComponentsArgs),
     /// Run the language server over standard input and output
     Lsp(lsp::LspArgs),
     /// Manage the compiler versions that projects pin
@@ -86,11 +87,11 @@ impl Command {
             | Self::Lsp(_)
             | Self::Toolchain(_)
             | Self::Fonts(_)
+            | Self::Components(_)
             | Self::New(_)
             | Self::Promote(_)
             | Self::Query(_) => return None,
             Self::Present(_) => "present",
-            Self::Components(_) => "components",
         })
     }
 }
@@ -360,6 +361,7 @@ pub(crate) fn run() -> ExitCode {
         Command::Lsp(args) => lsp::lsp(&args),
         Command::Toolchain(args) => toolchain::toolchain(&args),
         Command::Fonts(args) => fonts::fonts(&args),
+        Command::Components(args) => components::components(&args),
         _ => unreachable!("every other command is rejected above"),
     }
 }

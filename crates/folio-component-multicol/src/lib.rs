@@ -1,0 +1,465 @@
+//! The multicol component of Folio (SPEC §13.2): column sets, laid out
+//! through the layout container interface (§3.3).
+//!
+//! It adds, in the namespace `multicol`, the properties
+//!
+//! - `columns` (`auto | int`, initially `auto`): the container trigger. An
+//!   element whose `columns` is a number opens a column set at its position,
+//!   which may start mid-page below single-column material, and the set
+//!   ends at the element's end;
+//! - `column-gap` (a length, initially `1em`): the space between columns;
+//! - `column-rule` (a border, as `0.4pt solid $rule` writes it, initially
+//!   `none`): a line drawn in the middle of each gap between two columns
+//!   that hold content, as decoration (an artifact in PDF);
+//! - `column-fill` (`balance | auto`, initially `balance`): `auto` fills
+//!   the columns in order. Balancing the final segment of a set is #1125:
+//!   until then `balance` fills in order too;
+//! - `column-span` (`none | all`, initially `none`): declared, for spanning
+//!   blocks (#1126);
+//! - `footnote-columns` (`page | per-column`, initially `page`): with
+//!   `per-column`, the notes anchored in a column are set at the foot of
+//!   that column rather than at the foot of the page;
+//! - `balance-weight` (a number, initially `1`): declared, for the
+//!   balancer (#1125, SPEC §16.1).
+//!
+//! The container ([`ColumnSet`]) fills the columns of a region in order,
+//! each through [`LayoutCx::flow_into`], and breaks the set where its last
+//! column is full; the state it resumes from records where the child flow
+//! continues and the column it continues in.
+//!
+//! The component depends only on `folio-component` (SPEC §2.2), and is
+//! versioned with the compiler.
+
+#![forbid(unsafe_code)]
+
+use ecow::{EcoString, EcoVec};
+use folio_component::{
+    Abs, ChildFlow, Color, Component, ComponentManifest, ComponentName, ContainerDecl,
+    ContainerResult, ContainerState, Dash, Declarations, Em, FlowPosition, Fragment, FragmentItem,
+    LayoutContainer, LayoutCx, LineCap, Name, Path, Point, PropertyDecl, PropertyType, Regions,
+    Shape, Size, Stroke, Target, Value,
+};
+
+/// The component's name, which is also its namespace.
+pub const NAME: &str = "multicol";
+
+/// The name of the column set container.
+pub const CONTAINER: &str = "column-set";
+
+/// The most columns a set has: a larger `columns` sets this many.
+pub const MAX_COLUMNS: i64 = 32;
+
+/// The default stylesheet.
+const SHEET: &str = include_str!("multicol.fsty");
+
+/// The multicol component: register it in a world's registry to lay out
+/// column sets. It is first-party, registered by default.
+#[derive(Debug, Default, Copy, Clone)]
+pub struct Multicol {
+    set: ColumnSet,
+}
+
+impl Multicol {
+    /// The multicol component.
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+fn name(text: &str) -> Name {
+    Name::new(text).expect("the multicol component's names are identifiers")
+}
+
+fn keywords(words: &[&str]) -> PropertyType {
+    PropertyType::Keyword(words.iter().map(|w| name(w)).collect())
+}
+
+fn keyword(word: &str) -> Value {
+    Value::Keyword(name(word))
+}
+
+/// The component's properties, with their types and initial values: CSS
+/// multicol's where it has the property (SPEC §13.2).
+pub fn properties() -> EcoVec<PropertyDecl> {
+    EcoVec::from([
+        PropertyDecl::new(
+            name("columns"),
+            PropertyType::AnyOf(EcoVec::from([PropertyType::Auto, PropertyType::Int])),
+            Value::Auto,
+        ),
+        PropertyDecl::new(
+            name("column-gap"),
+            PropertyType::Length,
+            Value::Em(Em::new(1.0)),
+        ),
+        PropertyDecl::new(name("column-rule"), rule_type(), Value::None),
+        PropertyDecl::new(
+            name("column-fill"),
+            PropertyType::AnyOf(EcoVec::from([keywords(&["balance"]), PropertyType::Auto])),
+            keyword("balance"),
+        ),
+        PropertyDecl::new(
+            name("column-span"),
+            PropertyType::AnyOf(EcoVec::from([PropertyType::None, keywords(&["all"])])),
+            Value::None,
+        ),
+        PropertyDecl::new(
+            name("footnote-columns"),
+            keywords(&["page", "per-column"]),
+            keyword("page"),
+        ),
+        PropertyDecl::new(name("balance-weight"), PropertyType::Number, Value::Int(1)),
+    ])
+}
+
+/// The type of `column-rule`: a border as `border` writes it, `none` or
+/// a width, a style and a colour, each optional, in any order.
+fn rule_type() -> PropertyType {
+    let part = || {
+        PropertyType::AnyOf(EcoVec::from([
+            PropertyType::Length,
+            PropertyType::Color,
+            keywords(&["solid", "dashed", "dotted"]),
+        ]))
+    };
+    PropertyType::AnyOf(EcoVec::from([
+        PropertyType::None,
+        part(),
+        PropertyType::List(Box::new(part())),
+    ]))
+}
+
+impl Component for Multicol {
+    fn manifest(&self) -> ComponentManifest {
+        let version = semver::Version::parse(env!("CARGO_PKG_VERSION"))
+            .expect("the crate's version is semver");
+        ComponentManifest::new(
+            ComponentName::new(NAME).expect("`multicol` is a component name"),
+            version,
+            [Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut declarations = Declarations::new();
+        declarations.properties = properties();
+        declarations.containers =
+            EcoVec::from([ContainerDecl::new(name(CONTAINER), name("columns"))]);
+        declarations.stylesheet = Some(EcoString::from(SHEET));
+        declarations
+    }
+
+    fn layout_container(&self, name: &str) -> Option<&dyn LayoutContainer> {
+        (name == CONTAINER).then_some(&self.set as &dyn LayoutContainer)
+    }
+}
+
+/// The column set container (SPEC §13.2): `columns` columns side by side,
+/// as wide as the region allows with `column-gap` between them, filled in
+/// order.
+#[derive(Debug, Default, Copy, Clone)]
+pub struct ColumnSet;
+
+/// The geometry of a set in a region.
+#[derive(Debug, Copy, Clone)]
+struct Geometry {
+    /// How many columns.
+    count: usize,
+    /// How wide each column is.
+    column: Abs,
+    /// The space between two columns.
+    gap: Abs,
+    /// How wide the region is.
+    width: Abs,
+}
+
+impl Geometry {
+    /// Where column `i` starts, from the left of the region.
+    fn x(&self, i: usize) -> Abs {
+        (self.column + self.gap) * i as f64
+    }
+}
+
+impl LayoutContainer for ColumnSet {
+    fn layout(
+        &self,
+        flow: &ChildFlow,
+        regions: &Regions,
+        resume: Option<&ContainerState>,
+        cx: &mut dyn LayoutCx,
+    ) -> ContainerResult {
+        let count = match flow.trigger {
+            Value::Int(n) => n.clamp(1, MAX_COLUMNS) as usize,
+            _ => 1,
+        };
+        if matches!(cx.value(flow, "footnote-columns"), Some(Value::Keyword(k)) if k.as_str() == "per-column")
+        {
+            cx.notes_in_regions();
+        }
+        let gap = length(cx, flow, "column-gap").unwrap_or_else(|| em(cx, flow, Em::new(1.0)));
+        let gap = gap.max(Abs::zero());
+        let width = regions.size.width;
+        // As many of the columns asked for as the region holds with a gap
+        // between each two, so that none starts past its right edge.
+        let mut count = count;
+        while count > 1 && gap * (count - 1) as f64 >= width {
+            count -= 1;
+        }
+        let column = ((width - gap * (count - 1) as f64) / count as f64).max(Abs::zero());
+        let geometry = Geometry {
+            count,
+            column,
+            gap,
+            width,
+        };
+        let at = resume.and_then(|r| r.positions.first().cloned());
+        let Some(filled) = fill(cx, flow, at, geometry, regions) else {
+            return ContainerResult::NoFit;
+        };
+        let font_size = font_size(cx, flow);
+        let rule = cx
+            .value(flow, "column-rule")
+            .and_then(|value| stroke(&value, font_size));
+        let fragment = filled.finish(flow, geometry, rule);
+        match filled.next {
+            // A set breaks where its last column is full, so it continues
+            // in the first column of the next region.
+            Some(next) => ContainerResult::Break {
+                fragment,
+                resume: ContainerState::new(EcoVec::from([next]), EcoVec::from([0])),
+            },
+            None => ContainerResult::Done(fragment),
+        }
+    }
+}
+
+/// The columns of a set in one region.
+struct Filled {
+    /// The set's box, with its columns in it.
+    fragment: Fragment,
+    /// How many columns hold content.
+    columns: usize,
+    /// Where the child flow continues, or `None` where it ends.
+    next: Option<FlowPosition>,
+}
+
+impl Filled {
+    /// The set's box, with a rule between each two columns that hold
+    /// content, as tall as the set, when `rule` gives one.
+    fn finish(&self, flow: &ChildFlow, geometry: Geometry, rule: Option<Stroke>) -> Fragment {
+        let mut fragment = self.fragment.clone();
+        let height = fragment.size.height;
+        if let Some(rule) = rule
+            && height > Abs::zero()
+        {
+            for i in 1..self.columns {
+                let x = geometry.x(i) - geometry.gap / 2.0;
+                let mut path = Path::new();
+                path.move_to(Point::new(x, Abs::zero()));
+                path.line_to(Point::new(x, height));
+                fragment.push(
+                    Point::zero(),
+                    FragmentItem::shape(Shape::stroked(path, rule.clone()), flow.location.source),
+                );
+            }
+        }
+        fragment
+    }
+}
+
+/// Fills the columns of `geometry` in order, each as tall as the region,
+/// from `at`: `None` when not even the first column takes anything.
+fn fill(
+    cx: &mut dyn LayoutCx,
+    flow: &ChildFlow,
+    mut at: Option<FlowPosition>,
+    geometry: Geometry,
+    regions: &Regions,
+) -> Option<Filled> {
+    let mut fragment =
+        Fragment::new(Size::new(geometry.width, Abs::zero())).with_location(flow.location);
+    let mut tallest = Abs::zero();
+    let mut columns = 0;
+    let size = Size::new(geometry.column, regions.size.height);
+    for i in 0..geometry.count {
+        let force = regions.must_progress && i == 0;
+        let piece = cx.flow_into(flow, at.as_ref(), size, force);
+        if piece.empty {
+            // A flow with nothing left in it ends here; one whose next
+            // line or block does not fit continues in the next region.
+            if piece.next.is_none() {
+                at = None;
+                break;
+            }
+            if i == 0 {
+                return None;
+            }
+            break;
+        }
+        if i == 0 {
+            fragment.first_baseline = piece.fragment.first_baseline;
+        }
+        fragment.last_baseline = piece.fragment.last_baseline;
+        tallest = tallest.max(piece.fragment.size.height);
+        fragment.push_fragment(Point::new(geometry.x(i), Abs::zero()), piece.fragment);
+        columns += 1;
+        at = piece.next;
+        if at.is_none() {
+            break;
+        }
+    }
+    fragment.size.height = tallest;
+    if columns == 0 {
+        fragment.first_baseline = Abs::zero();
+        fragment.last_baseline = Abs::zero();
+    }
+    Some(Filled {
+        fragment,
+        columns,
+        next: at,
+    })
+}
+
+/// The computed length of `property`, with a font-relative length taken
+/// at the element's font size.
+fn length(cx: &dyn LayoutCx, flow: &ChildFlow, property: &str) -> Option<Abs> {
+    match cx.value(flow, property)? {
+        Value::Length(length) => Some(length),
+        Value::Em(ems) => Some(em(cx, flow, ems)),
+        _ => None,
+    }
+}
+
+/// `ems` at the element's font size.
+fn em(cx: &dyn LayoutCx, flow: &ChildFlow, ems: Em) -> Abs {
+    ems.at(font_size(cx, flow))
+}
+
+/// The element's font size.
+fn font_size(cx: &dyn LayoutCx, flow: &ChildFlow) -> Abs {
+    match cx.value(flow, "font-size") {
+        Some(Value::Length(size)) => size,
+        _ => Abs::pt(11.0),
+    }
+}
+
+/// A rule from its value, as a border is written: a thickness, a style
+/// keyword (`solid`, `dashed`, `dotted`, `none`) and a colour, in any
+/// order and each optional (`0.4pt solid $rule`), a thickness in ems taken
+/// at `font_size`. A thickness alone is solid black; a colour or style
+/// alone is a point thick. `None` for no rule.
+pub fn stroke(value: &Value, font_size: Abs) -> Option<Stroke> {
+    let items: &[Value] = match value {
+        Value::Array(items) => items,
+        Value::None | Value::Auto => return None,
+        single => std::slice::from_ref(single),
+    };
+    let mut thickness = None;
+    let mut color = None;
+    let mut style = "solid";
+    for item in items {
+        let word = match item {
+            Value::Keyword(k) => k.as_str(),
+            Value::Str(s) => s.as_str(),
+            Value::Length(l) => {
+                thickness = Some(*l);
+                continue;
+            }
+            Value::Em(ems) => {
+                thickness = Some(ems.at(font_size));
+                continue;
+            }
+            Value::Color(c) => {
+                color = Some(*c);
+                continue;
+            }
+            Value::None => return None,
+            _ => continue,
+        };
+        match word {
+            "none" | "hidden" => return None,
+            "dashed" => style = "dashed",
+            "dotted" => style = "dotted",
+            _ => style = "solid",
+        }
+    }
+    let thickness = thickness.unwrap_or(Abs::pt(1.0));
+    if thickness <= Abs::zero() {
+        return None;
+    }
+    let mut stroke = Stroke::solid(color.unwrap_or(Color::BLACK), thickness);
+    match style {
+        "dashed" => {
+            stroke.dash = Some(Dash {
+                array: [thickness * 3.0, thickness * 2.0].into_iter().collect(),
+                phase: Abs::zero(),
+            });
+        }
+        "dotted" => {
+            stroke.cap = LineCap::Round;
+            stroke.dash = Some(Dash {
+                array: [Abs::zero(), thickness * 2.0].into_iter().collect(),
+                phase: Abs::zero(),
+            });
+        }
+        _ => {}
+    }
+    Some(stroke)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rules_read_as_borders() {
+        let size = Abs::pt(10.0);
+        let rule = stroke(
+            &Value::Array(EcoVec::from([
+                Value::Length(Abs::pt(0.4)),
+                keyword("dashed"),
+            ])),
+            size,
+        )
+        .unwrap();
+        assert_eq!(rule.thickness, Abs::pt(0.4));
+        assert!(rule.dash.is_some());
+        assert_eq!(stroke(&Value::None, size), None);
+        assert_eq!(stroke(&keyword("none"), size), None);
+        assert_eq!(stroke(&Value::Length(Abs::zero()), size), None);
+        assert_eq!(
+            stroke(&Value::Length(Abs::pt(2.0)), size).unwrap(),
+            Stroke::solid(Color::BLACK, Abs::pt(2.0))
+        );
+        assert_eq!(
+            stroke(&Value::Em(Em::new(0.1)), size).unwrap().thickness,
+            Abs::pt(1.0)
+        );
+    }
+
+    #[test]
+    fn a_rule_is_typed_as_a_border() {
+        let ty = rule_type();
+        let rgb = Value::Color(Color::BLACK);
+        assert!(ty.accepts(&Value::None));
+        assert!(ty.accepts(&Value::Length(Abs::pt(0.4))));
+        assert!(ty.accepts(&Value::Array(EcoVec::from([
+            Value::Length(Abs::pt(0.4)),
+            keyword("dotted"),
+            rgb,
+        ]))));
+        assert!(!ty.accepts(&keyword("double")));
+        assert!(!ty.accepts(&Value::Int(3)));
+        assert!(!ty.accepts(&Value::Array(EcoVec::from([
+            Value::Length(Abs::pt(0.4)),
+            keyword("solod"),
+        ]))));
+    }
+
+    #[test]
+    fn every_property_starts_at_a_value_of_its_type() {
+        for decl in properties() {
+            assert!(decl.ty.accepts(&decl.initial), "{}", decl.name);
+        }
+    }
+}

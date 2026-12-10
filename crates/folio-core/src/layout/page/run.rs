@@ -85,6 +85,15 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// the container offers in it: the floats they cannot take are handed
     /// back to the page builder (SPEC §3.3, D-1121-1). `None` elsewhere.
     pub(in crate::layout) container_floats: Option<super::floats::Edges>,
+    /// Whether a block that asks for a column break ends the region before
+    /// it, unless it is the region's first leaf (`break-before: column`,
+    /// SPEC §13.2): in the regions of a layout container, not where the
+    /// core sets a container's flow as one column itself.
+    pub(in crate::layout) column_breaks: bool,
+    /// For a region of a layout container, the leaf of the flow it ends
+    /// before at the latest, even where that leaf would fit
+    /// (`LayoutCx::flow_into_before`, SPEC §3.3, D-1126-1).
+    pub(in crate::layout) until: Option<usize>,
 }
 
 /// How far a block reaches past the body on a page, into the margin
@@ -538,6 +547,8 @@ impl<'a> Run<'a> {
             outer_right: self.page.outer_right,
             drops_start: false,
             container_floats: None,
+            column_breaks: false,
+            until: None,
         }
     }
 
@@ -1747,7 +1758,14 @@ pub(super) fn break_page<'a>(
             };
         }
         let overflow = (bottom - space).max(Abs::zero());
-        if last || boundary.forced {
+        // A region of a layout container that must end before the leaf
+        // after this one (D-1126-1).
+        let stop = !last
+            && run.page.until.is_some_and(|until| {
+                let next = &run.leaves[k + 1];
+                next.item >= until && next.line.as_ref().is_none_or(|(_, line)| *line == 0)
+            });
+        if last || stop || boundary.forced || boundary.column && run.page.column_breaks {
             return Break {
                 end: k + 1,
                 read: k + 1,
@@ -2172,6 +2190,14 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
                     lines.push((leaf.item - start, line, Some(cell.path.clone())));
                 }
             }
+        } else if let Some(laid) = &leaf.container {
+            // The lines of a layout container's child flow, in the order it
+            // reads them, by their paths into it (SPEC §3.3).
+            for (child, line, path) in &laid.lines {
+                let mut full = EcoVec::from([(0, *child)]);
+                full.extend(path.iter().flatten().copied());
+                lines.push((leaf.item - start, *line, Some(full)));
+            }
         }
     }
     let rebroken = placed
@@ -2272,6 +2298,19 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             .map(|(_, span)| *span)
             .collect(),
         floats: floats.left(),
+        // What the break costs, where the page ends inside the flow and is
+        // not forced to (D-1125-1).
+        cost: if found.forced {
+            0.0
+        } else {
+            run.boundary(found.end).penalty
+        }
+        .to_bits(),
+        last_line: run.leaves[..found.end]
+            .iter()
+            .rev()
+            .find(|leaf| leaf.line.is_some())
+            .map_or(Abs::zero(), |leaf| leaf.height()),
         handed: floats.handed_before(found.end),
         margin: margin.into_iter().collect(),
         bleeds,
