@@ -771,7 +771,7 @@ impl folio_component::Component for Gauges {
         folio_component::ComponentManifest::new(
             folio_component::ComponentName::new("gauges").unwrap(),
             semver::Version::new(0, 0, 0),
-            [folio_component::Target::Pdf],
+            [Target::Pdf],
         )
     }
 
