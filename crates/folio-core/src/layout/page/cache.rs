@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use ecow::EcoVec;
 use folio_component::{Abs, Size};
 
-use super::super::flow::{Boundary, Float, FlowStats, Item, Shared};
+use super::super::container::ContainerRead;
+use super::super::flow::{Boundary, Float, FlowStats, Item, Leaf, Shared};
 use super::super::footnote::Carried;
 use super::super::master::BaselineGrid;
 use super::floats::{Limits, Waiting};
@@ -92,6 +93,11 @@ pub(super) struct Entry {
     body: Abs,
     /// The leaves of the flow the builder read.
     items: Vec<Item>,
+    /// The layout container leaves among them that the builder read only
+    /// in part, by their index in `items`, with what their layout read of
+    /// their child flows (#1195): such a leaf is compared in that part
+    /// only, so that an edit elsewhere in a long container keeps the page.
+    views: Vec<(usize, ContainerRead)>,
     /// The boundary after the last leaf, with the floats anchored there
     /// (SPEC §7.5), when the builder read it.
     end: Option<(Boundary, EcoVec<Arc<Float>>)>,
@@ -212,6 +218,7 @@ impl PageCache {
         let out = Arc::new(out);
         let n = flow.items.len();
         let stop = run.leaves.get(read).map_or(n, |leaf| leaf.item + 1);
+        let views = container_views(&run.leaves, state.item, stop);
         let reserves = page.reserve.map(|f| {
             run.leaves[..read]
                 .iter()
@@ -237,6 +244,7 @@ impl PageCache {
             sided: out.sided.then_some((page.outer_right, page.margin_right)),
             body: page.body,
             items: flow.items[state.item..stop].to_vec(),
+            views,
             end: run
                 .leaves
                 .get(read)
@@ -359,13 +367,73 @@ impl Entry {
             return false;
         }
         let stop = state.item + self.items.len();
-        if stop > flow.items.len() || flow.items[state.item..stop] != self.items[..] {
+        if stop > flow.items.len() {
+            return false;
+        }
+        let read = &flow.items[state.item..stop];
+        let same = if self.views.is_empty() {
+            read == &self.items[..]
+        } else {
+            read.iter().zip(&self.items).enumerate().all(|(k, (a, b))| {
+                match self.views.iter().find(|(i, _)| *i == k) {
+                    Some(&(_, view)) => same_within(a, b, view),
+                    None => a == b,
+                }
+            })
+        };
+        if !same {
             return false;
         }
         self.end.as_ref().is_none_or(|(end, floats)| {
             stop == flow.items.len() && flow.end == *end && flow.floats == *floats
         })
     }
+}
+
+/// The layout container leaves of the flow from leaf `first` to `stop`
+/// that the leaves of a run laid out only in part, by their index from
+/// `first`, with what each read of its child flow, its reads merged: a leaf
+/// read whole once, or laid out to no part, is compared whole (#1195).
+fn container_views(
+    leaves: &[super::run::Placed],
+    first: usize,
+    stop: usize,
+) -> Vec<(usize, ContainerRead)> {
+    let mut views: Vec<(usize, Option<ContainerRead>)> = Vec::new();
+    for leaf in leaves {
+        if leaf.item < first || leaf.item >= stop {
+            continue;
+        }
+        let read = match &leaf.container {
+            Some(laid) => laid.read,
+            None if leaf.blocked => None,
+            None => continue,
+        };
+        let k = leaf.item - first;
+        match views.iter_mut().find(|(i, _)| *i == k) {
+            Some((_, view)) => *view = view.zip(read).map(|(a, b)| a.merge(b)),
+            None => views.push((k, read)),
+        }
+    }
+    views
+        .into_iter()
+        .filter_map(|(k, view)| Some((k, view?)))
+        .collect()
+}
+
+/// Whether leaf `a` of a flow is leaf `b` of a page's, a container's child
+/// flow compared only where its layout read it.
+fn same_within(a: &Item, b: &Item, view: ContainerRead) -> bool {
+    let (Leaf::Container(x), Leaf::Container(y)) = (&a.leaf, &b.leaf) else {
+        return a == b;
+    };
+    a.before == b.before
+        && a.stack == b.stack
+        && a.inside == b.inside
+        && a.floats == b.floats
+        && a.clears == b.clears
+        && a.blank == b.blank
+        && (Arc::ptr_eq(x, y) || x.same_within(y, view))
 }
 
 impl Debug for PageCache {

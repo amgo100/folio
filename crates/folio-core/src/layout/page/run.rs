@@ -206,7 +206,7 @@ pub(in crate::layout) struct Placed {
     pub(in crate::layout) container: Option<Laid>,
     /// Whether it is a layout container that nothing of fits in the space
     /// left on the page: it moves to the next page.
-    blocked: bool,
+    pub(super) blocked: bool,
     /// How far it moves down after the boundary before it, to stand on
     /// the page's baseline grid (SPEC §7.3).
     pub(in crate::layout) shift: Abs,
