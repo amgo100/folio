@@ -17,11 +17,13 @@ Read the notes in the two columns below, then answer the questions at the end. T
 #worksheet(class: "two-col")[
 == Two directions at once
 
-The motion of a projectile is easiest to describe in two directions at once. Horizontally nothing pushes the ball once it has left the hand, so its horizontal velocity stays the same for the whole flight, as long as the air does not slow it noticeably.
+The motion of a projectile is easiest to describe in two directions at once.#sidenote[Galileo was the first to treat the two directions separately.] Horizontally nothing pushes the ball once it has left the hand, so its horizontal velocity stays the same for the whole flight, as long as the air does not slow it noticeably.
 
 Vertically the ball falls with the acceleration of free fall. Its vertical velocity grows by about ten metres per second every second, whatever its horizontal speed, so the time it takes to reach the ground depends only on the height it falls from.#footnote[Near the surface of the Earth the acceleration of free fall is about 9.81 metres per second per second.]
 
 == The path
+
+#figure(class: "sketch")[][A ball thrown horizontally follows half a parabola.]
 
 The path is a parabola. Doubling the horizontal speed doubles the distance travelled before landing, because the time of flight stays the same and the horizontal distance is the speed multiplied by the time.
 
