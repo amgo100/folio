@@ -37,18 +37,14 @@ pub fn unhosted(registry: &Registry, components: &Components) -> Vec<Diagnostic>
         // reports why one cannot be.
         .filter(|decl| !matches!(decl.source, ComponentSource::Path(_)))
         .map(|decl| {
-            let from = match decl.source {
-                ComponentSource::Path(_) => "from a path",
-                ComponentSource::Version(_) => "by version",
-            };
             Diagnostic::error(
                 decl.name.span,
                 eco_format!("component `{}` cannot be loaded", decl.name.v),
             )
-            .with_hint(eco_format!(
-                "loading components {from} is not implemented yet, so its elements and \
-                 properties are not available"
-            ))
+            .with_hint(
+                "loading components by version is not implemented yet, so its elements and \
+                 properties are not available",
+            )
         })
         .collect()
 }
