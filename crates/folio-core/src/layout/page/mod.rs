@@ -2147,6 +2147,16 @@ fn build_pages(
     // the default master's first: tables, measured spaces and `min-height`
     // laid out in that body (SPEC §7.1). Lines broken at another width are
     // kept with their flow.
+    // The page style of each master, which may open a layout container for
+    // the body (SPEC §3.3, #1120): a later page's, on the right.
+    let mut page_styles: Vec<(Option<EcoString>, ComputedStyle)> =
+        vec![(None, styled.master(None, false, false).page.clone())];
+    for m in styled.masters.iter().filter(|m| m.name.is_some()) {
+        if !page_styles.iter().any(|(n, _)| *n == m.name) {
+            let page = styled.master(m.name.as_deref(), false, false).page.clone();
+            page_styles.push((m.name.clone(), page));
+        }
+    }
     let mut flows: Vec<(Size, Flow)> = vec![(
         master.body.size,
         Flow::new(
@@ -2160,6 +2170,7 @@ fn build_pages(
             master.body.size.height,
             sizes,
             &lines.grids,
+            &page_styles,
             &mut *check,
         ),
     )];
@@ -2201,6 +2212,7 @@ fn build_pages(
             size.height,
             sizes,
             &at_width.grids,
+            &page_styles,
             &mut *check,
         );
         flows.push((size, flow));

@@ -1099,7 +1099,9 @@ pub(super) struct Flow {
 impl Flow {
     /// Flattens a build's blocks and paragraphs. `layouts` and `slots`
     /// hold the lines and line slots of each paragraph of `text` in a body
-    /// `width` wide, its objects without sizes; `caches` memoise the
+    /// `width` wide, its objects without sizes; `pages` holds the page
+    /// style of each master, the default's named `None`, where one may open
+    /// a layout container for the body (#1120); `caches` memoise the
     /// hyphens they need and share what earlier flows built. `height` is
     /// the body's height, which bounds `min-height` with the padding and
     /// borders around it ([`Builder::room`]). `sizes` gives objects
@@ -1118,6 +1120,7 @@ impl Flow {
         height: Abs,
         sizes: Sizes<'_>,
         grids: &[GridLayout],
+        pages: &[(Option<EcoString>, ComputedStyle)],
         check: &mut dyn FnMut(),
     ) -> Self {
         let check = RefCell::new(check);
@@ -1130,6 +1133,14 @@ impl Flow {
         } = caches;
         let grids: HashMap<Location, GridLayout> =
             grids.iter().map(|g| (g.location, g.clone())).collect();
+        // The masters whose page opens a layout container for the body.
+        let masters: Vec<BodyMaster> = pages
+            .iter()
+            .filter_map(|(name, style)| {
+                let (index, trigger) = containers.find(style, props)?;
+                Some((name.clone(), index, trigger, style.clone()))
+            })
+            .collect();
         let displays = text
             .maths
             .iter()
@@ -1178,6 +1189,7 @@ impl Flow {
             marks: Vec::new(),
             floats: true,
             columns: false,
+            masters: &masters,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -2283,6 +2295,11 @@ struct Builder<'a> {
     /// layout container's in it, not a note's, a cell's or measured
     /// content's.
     floats: bool,
+    /// The page masters whose page opens a layout container for the body
+    /// (SPEC §3.3, #1120): each master's name, `None` for the default, with
+    /// the container, its trigger's value and the master's page style;
+    /// empty but in the build's own flow.
+    masters: &'a [BodyMaster],
     /// Whether a block asks for a column break here ([`Boundary::column`]):
     /// in a layout container's child flow, and in the content it measures
     /// for hidden content, so that variants break alike (SPEC §6.3).
@@ -2421,6 +2438,21 @@ struct Reads {
     spaces: BTreeSet<usize>,
 }
 
+/// A page master whose page opens a layout container for the body (SPEC
+/// §3.3, #1120): its name, `None` for the default, the container, its
+/// trigger's value, and the master's page style.
+pub(super) type BodyMaster = (Option<EcoString>, usize, Value, ComputedStyle);
+
+/// What a layout container opens on (SPEC §3.3): an element's children,
+/// with its instance, source and style, or the top-level blocks of a page
+/// master's body, with the master's page style (#1120).
+struct Opened<'a> {
+    children: &'a [TextFlow],
+    location: Location,
+    span: Span,
+    style: ComputedStyle,
+}
+
 /// A block with a `min-height` (SPEC §6.3): the leaves it holds, and how
 /// deep it is in their stacks.
 #[derive(Clone)]
@@ -2436,6 +2468,74 @@ struct Fill {
 }
 
 impl Builder<'_> {
+    /// Whether the children of the block being built are the top-level
+    /// blocks of the build's own flow: the root's, or those of the root's
+    /// only block (#1120).
+    fn at_body(&self) -> bool {
+        let depth = match self.text.root.children.as_slice() {
+            [TextFlow::Block(_)] => 2,
+            _ => 1,
+        };
+        self.floats
+            && !self.in_note
+            && !self.in_cell
+            && !self.in_container()
+            && self.stack.len() == depth
+    }
+
+    /// The layout container the page of master `name` opens for the body
+    /// (`None` for the default master), with its trigger's value and the
+    /// master's page style, which the container reads (SPEC §3.3, #1120).
+    fn body_container(&self, name: Option<&EcoString>) -> Option<(usize, Value, ComputedStyle)> {
+        self.masters
+            .iter()
+            .find(|(n, ..)| n.as_ref() == name)
+            .map(|(_, index, trigger, style)| (*index, trigger.clone(), style.clone()))
+    }
+
+    /// The children of `block`, the top-level blocks of the body, whose
+    /// master's page opens a container: each run of them that names no
+    /// master of its own one leaf of that container, and each that does
+    /// a block of its own, as [`Builder::block`] builds it (#1120).
+    fn body_runs(
+        &mut self,
+        block: &TextBlock,
+        boxed: &Arc<BlockBox>,
+        (index, trigger, style): (usize, Value, ComputedStyle),
+    ) {
+        let names = |child: &TextFlow| match child {
+            TextFlow::Block(b) => {
+                let own = boxed.child(&b.style, self.props, b.span);
+                matches!(own.break_before, BreakBefore::Named(_))
+            }
+            TextFlow::Paragraph(_) => false,
+        };
+        let children = &block.children;
+        let mut i = 0;
+        while i < children.len() {
+            if names(&children[i]) {
+                if let TextFlow::Block(b) = &children[i] {
+                    let child = boxed.child(&b.style, self.props, b.span);
+                    let child = self.shared.block(child, self.now);
+                    self.block(b, child);
+                }
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < children.len() && !names(&children[i]) {
+                i += 1;
+            }
+            let opened = Opened {
+                children: &children[start..i],
+                location: Location::DETACHED,
+                span: block.span,
+                style: style.clone(),
+            };
+            self.container_of(opened, boxed.content(), index, trigger.clone());
+        }
+    }
+
     /// Whether this is a layout container's child flow, whose outermost box
     /// is the container's content box, of no element instance.
     fn in_container(&self) -> bool {
@@ -2761,6 +2861,7 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: false,
             columns: false,
+            masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -2921,6 +3022,7 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: false,
             columns: false,
+            masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3034,12 +3136,52 @@ impl Builder<'_> {
             }
             _ => None,
         };
-        let opens = container.is_some();
+        // A block that starts the pages of a named master whose page opens
+        // a layout container: its content is the container's child flow,
+        // its box in the flow around it, so its pages are the master's
+        // (#1120).
+        let master = match (&container, grid, space.as_ref(), &boxed.break_before) {
+            (None, None, None, BreakBefore::Named(name)) if !block.children.is_empty() => {
+                self.body_container(Some(name))
+            }
+            _ => None,
+        };
+        let opens = container.is_some() || master.is_some();
         if let Some((index, trigger)) = container {
             self.container(block, &boxed, index, trigger);
+        } else if let Some((index, trigger, style)) = master {
+            let opened = Opened {
+                children: &block.children,
+                location: block.location,
+                span: block.span,
+                style,
+            };
+            self.container_of(opened, boxed.content(), index, trigger);
+        }
+        // The top-level blocks of the body, where the master of their pages
+        // opens a layout container: each run of them that names no master
+        // of its own its child flow (#1120).
+        let mut ran = false;
+        if grid.is_none() && !opens && self.at_body() {
+            let current = self
+                .stack
+                .iter()
+                .rev()
+                .find_map(|(b, _)| match &b.break_before {
+                    BreakBefore::Named(name) => Some(name.clone()),
+                    _ => None,
+                });
+            if let Some(body) = self.body_container(current.as_ref()) {
+                self.body_runs(block, &boxed, body);
+                ran = true;
+            }
         }
         let memoises = self.memoises();
-        for child in block.children.iter().filter(|_| grid.is_none() && !opens) {
+        for child in block
+            .children
+            .iter()
+            .filter(|_| grid.is_none() && !opens && !ran)
+        {
             match child {
                 TextFlow::Paragraph(i) => self.paragraph(*i),
                 TextFlow::Block(b) => {
@@ -3316,6 +3458,7 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: false,
             columns: false,
+            masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3359,7 +3502,25 @@ impl Builder<'_> {
     /// lays out (SPEC §3.3): the block's content as a flow of its own,
     /// built as a cell's is, its outermost box the block's content box.
     fn container(&mut self, block: &TextBlock, boxed: &BlockBox, index: usize, trigger: Value) {
-        let (x, width) = boxed.content();
+        let opened = Opened {
+            children: &block.children,
+            location: block.location,
+            span: block.span,
+            style: block.style.clone(),
+        };
+        self.container_of(opened, boxed.content(), index, trigger);
+    }
+
+    /// The leaf that container `index` lays out of `opened`, its children
+    /// in a content box `x` from the left of the body and `width` wide.
+    fn container_of(
+        &mut self,
+        opened: Opened<'_>,
+        (x, width): (Abs, Abs),
+        index: usize,
+        trigger: Value,
+    ) {
+        let block = &opened;
         let mut builder = Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
@@ -3393,6 +3554,7 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: self.floats,
             columns: true,
+            masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3406,7 +3568,7 @@ impl Builder<'_> {
         // The top-level blocks, by the leaf each starts at (D-1126-1); a
         // block that adds no leaf, such as a float, is none.
         let mut blocks = Vec::new();
-        for child in &block.children {
+        for child in block.children {
             let start = builder.items.len();
             let style = match child {
                 TextFlow::Paragraph(i) => {
@@ -3755,6 +3917,7 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: false,
             columns: self.columns,
+            masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };

@@ -1390,3 +1390,104 @@ fn a_set_that_starts_with_a_spanning_block_sets_it_first() {
         diagnostics(&world)
     );
 }
+
+/// A page master whose page opens the column container sets the whole
+/// body in columns, page after page (#1120); edits give what a fresh build
+/// gives.
+#[test]
+fn a_master_that_opens_columns_sets_the_body_in_columns() {
+    let source = document(30, "plain");
+    let sheet = format!("{SHEET}page {{ cols.count: 2; }}\n");
+    let make = |text: &str| {
+        let mut world = world(text);
+        world.set_source("main.fsty", &sheet).unwrap();
+        world
+    };
+    let mut world = make(&source);
+    let pages = pages(&world);
+    assert!(pages.pages.len() > 2);
+    // Every page has text in its second column, but for the last.
+    for (i, page) in pages.pages.iter().enumerate().take(pages.pages.len() - 1) {
+        let right = page_runs(page)
+            .iter()
+            .any(|(p, t)| p.x > Abs::mm(74.0) && t.chars().count() > 3);
+        assert!(right, "page {i} has no second column");
+    }
+    // Everything is there, once.
+    let all: String = pages.pages.iter().map(page_text).collect();
+    for p in 0..30 {
+        assert_eq!(all.matches(&format!("Paragraph {p}:")).count(), 1, "{p}");
+    }
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{:?}",
+        diagnostics(&world)
+    );
+    // Incremental edits match fresh builds.
+    let mut text = source.clone();
+    for (from, to) in [
+        ("Paragraph 20:", "P20:"),
+        ("Paragraph 2:", "Paragraph two, longer:"),
+    ] {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let fresh = make(&text);
+        assert_eq!(
+            self::pages(&world).hashes,
+            self::pages(&fresh).hashes,
+            "after {from:?}"
+        );
+    }
+}
+
+/// A block that starts pages of a named master whose page opens no
+/// container is set as one column on its own pages, and the body goes on
+/// in columns after it (#1120).
+#[test]
+fn a_master_change_closes_and_reopens_the_body_columns() {
+    let mut main = String::new();
+    for p in 0..6 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 40)));
+    }
+    main.push_str(&format!(
+        "#cols.set(class: \"single\")[Single: {}]\n\n",
+        prose(9, 60)
+    ));
+    for p in 6..12 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 40)));
+    }
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{SHEET}page {{ cols.count: 2; }}\npage.single {{ cols.count: 1; }}\n\
+                 .single {{ break-before: page(single); }}\n"
+            ),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let (single, _) = find(&pages, "Single:");
+    let runs = page_runs(&pages.pages[single]);
+    // On its own page, across the body.
+    let line = runs.iter().find(|(_, t)| t.contains("Single:")).unwrap();
+    assert!(line.1.chars().count() > 60, "{line:?}");
+    let (before, _) = find(&pages, "Paragraph 5:");
+    let (after, _) = find(&pages, "Paragraph 6:");
+    assert!(
+        before < single && after > single,
+        "{before} {single} {after}"
+    );
+    // The pages before and after it are in columns.
+    for page in [before, after] {
+        let right = page_runs(&pages.pages[page])
+            .iter()
+            .any(|(p, t)| p.x > Abs::mm(74.0) && t.chars().count() > 3);
+        assert!(right, "page {page}");
+    }
+}
