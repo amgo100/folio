@@ -349,7 +349,6 @@ fn strict_a11y(
     for d in diagnostics.make_mut() {
         if d.severity == Severity::Warning && d.code.as_deref() == Some(style::UNREAD_LABEL) {
             d.severity = Severity::Error;
-            d.code = Some(pipeline::STRICT_A11Y.into());
         }
     }
     let found = pipeline::missing_alt(world.db(), build);

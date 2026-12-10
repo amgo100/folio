@@ -1725,7 +1725,17 @@ fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
                     scan(cell, reads, office);
                 }
             }
-            Item::Graphic(_) => *office = OfficeClass::Graphic,
+            Item::Graphic(_) => {
+                *office = OfficeClass::Graphic;
+                // The fields its labels show.
+                let mut labels = Vec::new();
+                label_fields(std::slice::from_ref(item), &mut labels);
+                for (name, _) in labels {
+                    if !reads.contains(&name) {
+                        reads.push(name);
+                    }
+                }
+            }
             Item::If(cond, then, otherwise) => {
                 cond.reads(reads);
                 scan(then, reads, office);
@@ -1787,17 +1797,11 @@ impl Expansion {
                         }
                     }
                     Piece::Block(block) => walk(&block.children, out),
-                    // A label that shows a field places it (SPEC §5.3).
-                    Piece::Drawing(drawing) => {
-                        for drawn in &drawing.items {
-                            if let Some((LabelSource::Field(name), _)) = &drawn.label
-                                && !out.contains(name)
-                            {
-                                out.push(name.clone());
-                            }
-                        }
-                    }
-                    Piece::Text { .. } | Piece::Counter { .. } | Piece::Image { .. } => {}
+                    // A label shows a field's text, and places none of it.
+                    Piece::Text { .. }
+                    | Piece::Counter { .. }
+                    | Piece::Image { .. }
+                    | Piece::Drawing(_) => {}
                 }
             }
         }
@@ -1909,8 +1913,10 @@ pub struct Drawn {
     /// The primitive: `shape`, `path`, `arrow`, `axis` or `label`.
     pub name: Name,
     /// Its label: its text, and the style of its part `label` (a `label`
-    /// primitive's text is its body, in its own style).
-    pub label: Option<(LabelSource, ComputedStyle)>,
+    /// primitive's text is its body, in its own style). A field's value is
+    /// its text: a content field's plain text, so that the label, which is
+    /// decoration, places none of its content (D-960-1).
+    pub label: Option<(EcoString, ComputedStyle)>,
     /// Its fields, as content's call of it would give them.
     pub fields: eval::Dict,
     /// Its computed style.
@@ -2406,11 +2412,20 @@ impl<R: Restyle> Expander<'_, '_, R> {
         // A label in the style of the primitive's part `label`, as
         // content's labels are (SPEC §9.3); a `label` primitive's text in
         // its own.
-        let label = match &graphic.label {
-            Some(source) if graphic.name.as_str() == "label" => {
-                Some((source.clone(), style.clone()))
-            }
-            Some(source) => {
+        let text = graphic.label.as_ref().and_then(|source| match source {
+            LabelSource::Text(text) => Some(text.clone()),
+            LabelSource::Field(name) => match self.element.get(name)? {
+                eval::Value::None => None,
+                eval::Value::Content(content) => {
+                    Some(content.plain_text()).filter(|t| !t.trim().is_empty())
+                }
+                eval::Value::Str(s) => Some(s.clone()),
+                other => Some(other.repr()),
+            },
+        });
+        let label = match text {
+            Some(text) if graphic.name.as_str() == "label" => Some((text, style.clone())),
+            Some(text) => {
                 // Matched by the name `label`, which a selector resolves to
                 // the built-in element: `example shape label { .. }`.
                 let part = NodeName::Element(QualifiedName::unqualified(
@@ -2419,7 +2434,8 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 let (part_style, _) =
                     self.restyle
                         .restyle_classed(part, EcoVec::new(), cx, &style, EcoVec::new());
-                Some((source.clone(), part_style))
+                // A label `display: none` hides draws nothing.
+                (!displays_none(&part_style, self.restyle.props())).then_some((text, part_style))
             }
             None => None,
         };

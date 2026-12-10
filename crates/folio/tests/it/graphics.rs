@@ -698,7 +698,10 @@ fn template_primitives_are_checked() {
             "shape(rect((0, 0), (1, 1)), label: 3)",
             "a label's text is text in quotes or a field",
         ),
-        ("shape(rect((0, 0), (1, 1)), label: field(nosuch))", ""),
+        (
+            "shape(rect((0, 0), (1, 1)), label: field(nosuch))",
+            "`example` has no field `nosuch`",
+        ),
         ("label((0, 0))", "`label` takes a point and its text"),
         (
             "shape(rect((0, 0), (1, 1)), unit: 0pt)",
@@ -766,6 +769,9 @@ fn template_labels() {
         .collect();
     assert_eq!(moved.len(), 1, "{left:?} {right:?}");
     assert!(moved[0].0 < moved[0].1, "{moved:?}");
+    // A label `display: none` hides draws nothing.
+    let (_, hidden, _) = template_shapes(&template("example shape label { display: none; }"));
+    assert_eq!(hidden.len(), no_label_runs.len());
     // A `label` primitive, whose text is a field's value. A drawing is
     // decoration, which no target reads, so a field shown only in a label
     // is warned of (D-960-1 = B) ..
