@@ -31,14 +31,33 @@ impl Component for Logger {
     fn declarations(&self) -> Declarations {
         let mut out = Declarations::new();
         out.importers = ecow::EcoVec::from([
-            ImporterDecl::new(Name::new("dlog").unwrap()).with_extensions(["dlog".into()])
+            ImporterDecl::new(Name::new("dlog").unwrap()).with_extensions(["dlog".into()]),
+            ImporterDecl::new(Name::new("deep").unwrap()),
+            ImporterDecl::new(Name::new("twice").unwrap()),
         ]);
         out
     }
 
     fn import(&self, format: &str, bytes: &[u8]) -> Option<Result<Value, ImportError>> {
-        if format != "dlog" {
-            return None;
+        match format {
+            // Arrays in arrays, far deeper than a script's values nest.
+            "deep" => {
+                let mut value = Value::None;
+                for _ in 0..100_000 {
+                    value = Value::Array(ecow::EcoVec::from([value]));
+                }
+                return Some(Ok(value));
+            }
+            "twice" => {
+                let one = Value::Int(1);
+                let key = Name::new("t").unwrap();
+                return Some(Ok(Value::Dict(ecow::EcoVec::from([
+                    (key.clone(), one.clone()),
+                    (key, one),
+                ]))));
+            }
+            "dlog" => {}
+            _ => return None,
         }
         self.calls.fetch_add(1, Ordering::SeqCst);
         let Ok(text) = std::str::from_utf8(bytes) else {
@@ -182,6 +201,22 @@ fn an_unknown_format_or_a_bad_file_is_an_error_at_the_call() {
         })
         .unwrap_or_else(|| panic!("{:?}", checked.diagnostics));
     assert_eq!(error.related.len(), 1, "{error:?}");
+    // With its line and column, as the core's readers say them.
+    assert!(error.message.ends_with("(line 2, column 1)"), "{error:?}");
+
+    // Data nested past the language's limit, or a dictionary with a key
+    // twice, is an error at the call, not a crash.
+    for (format, message) in [
+        ("deep", "the data is nested more than 100 deep"),
+        ("twice", "a dictionary holds the key `t` twice"),
+    ] {
+        let (world, _, _) = self::world(&format!("#read(\"run.dlog\", format: \"{format}\")\n"));
+        let found = messages(&world);
+        assert!(
+            found.iter().any(|m| m.ends_with(message)),
+            "{format}: {found:?}"
+        );
+    }
 }
 
 #[test]
@@ -214,6 +249,13 @@ fn the_registry_checks_importers() {
         (
             vec![ImporterDecl::new(name("b")).with_extensions([".DLog".into()])],
             "importer `b` declares the extension `.DLog`",
+        ),
+        (
+            vec![
+                ImporterDecl::new(name("c")).with_extensions(["log".into()]),
+                ImporterDecl::new(name("d")).with_extensions(["log".into()]),
+            ],
+            "importers `c` and `d` both read the extension `log`",
         ),
     ] {
         let mut registry = folio_component::Registry::new();

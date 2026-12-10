@@ -439,7 +439,19 @@ fn check_importers(cx: &mut Checker, decls: &Declarations) {
     check_unique(cx, &names, |name| {
         eco_format!("importer `{name}` is declared twice")
     });
-    for decl in &decls.importers {
+    for (n, decl) in decls.importers.iter().enumerate() {
+        for ext in &decl.extensions {
+            if let Some(other) = decls.importers[..n]
+                .iter()
+                .find(|o| o.extensions.contains(ext))
+            {
+                cx.error(eco_format!(
+                    "importers `{}` and `{}` both read the extension `{ext}`",
+                    other.name,
+                    decl.name
+                ));
+            }
+        }
         if crate::RESERVED_FORMATS.contains(&decl.name.as_str()) {
             cx.error(eco_format!(
                 "importer `{}` has the name of a format the core reads itself",

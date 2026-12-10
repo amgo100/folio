@@ -14,6 +14,7 @@ use ecow::{EcoString, eco_format};
 use folio_component::{ImportError, Name, Registered, Value};
 
 use crate::db::{DataFile, Db, Project, component_host};
+use crate::eval::MAX_NESTING;
 
 /// The data component `namespace`'s importer of format `format` reads in
 /// a data file of the project: a query of its own, keyed by the file, so
@@ -33,7 +34,63 @@ pub fn imported(
         .find(|c| c.manifest.namespace() == namespace)?;
     let bytes = file.bytes(db);
     let bytes = bytes.strip_prefix(BOM).unwrap_or(bytes);
-    component.import(format.as_str(), bytes)
+    Some(checked(component.import(format.as_str(), bytes)?))
+}
+
+/// An importer's result, unless it nests more deeply than the language
+/// allows ([`MAX_NESTING`]) or a dictionary in it holds a key twice: then
+/// an error, the value taken apart without recursion, so that no walk of
+/// a deep value runs out of stack, here or in what keeps it.
+fn checked(result: Result<Value, ImportError>) -> Result<Value, ImportError> {
+    let value = result?;
+    // Each value with its depth, from the root at 1.
+    let mut stack: Vec<(&Value, u32)> = vec![(&value, 1)];
+    let mut problem = None;
+    while let Some((v, depth)) = stack.pop() {
+        if depth > MAX_NESTING {
+            problem = Some(eco_format!(
+                "the data is nested more than {MAX_NESTING} deep"
+            ));
+            break;
+        }
+        match v {
+            Value::Array(items) | Value::Call(_, items) => {
+                stack.extend(items.iter().map(|i| (i, depth + 1)));
+            }
+            Value::Dict(entries) => {
+                for (i, (key, item)) in entries.iter().enumerate() {
+                    if entries[..i].iter().any(|(k, _)| k == key) {
+                        problem = Some(eco_format!("a dictionary holds the key `{key}` twice"));
+                        break;
+                    }
+                    stack.push((item, depth + 1));
+                }
+                if problem.is_some() {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    match problem {
+        None => Ok(value),
+        Some(message) => {
+            dismantle(value);
+            Err(ImportError::new(message))
+        }
+    }
+}
+
+/// Drops a value without recursion, however deeply it nests.
+fn dismantle(value: Value) {
+    let mut stack = vec![value];
+    while let Some(v) = stack.pop() {
+        match v {
+            Value::Array(items) | Value::Call(_, items) => stack.extend(items),
+            Value::Dict(entries) => stack.extend(entries.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
 }
 
 /// The UTF-8 byte order mark, which an importer is given the bytes after,
@@ -55,7 +112,7 @@ pub(crate) enum Asked<'a> {
 pub(crate) fn find<'a>(
     components: &[&'a Registered],
     asked: Asked<'_>,
-) -> Result<(&'a Registered, Name), EcoString> {
+) -> Result<(&'a Registered, Name), (EcoString, EcoString)> {
     let components = components.iter().copied();
     let matches: Vec<(&Registered, Name)> = match asked {
         Asked::Name(text) => match text.split_once('.') {
@@ -96,24 +153,32 @@ pub(crate) fn find<'a>(
             false => format!("the components in use read {}", names.join(", ")),
         }
     };
+    let other = || {
+        EcoString::from(
+            "`read(path)` gives a file's text; `json`, `toml`, `csv` and `yaml` read those formats",
+        )
+    };
     match (matches.len(), asked) {
         (1, _) => Ok(matches.into_iter().next().expect("one match")),
-        (0, Asked::Name(text)) => Err(eco_format!(
-            "no component in use reads the format `{text}`; {}",
-            known()
+        (0, Asked::Name(text)) => Err((
+            eco_format!("no component in use reads the format `{text}`; {}", known()),
+            other(),
         )),
-        (0, Asked::Extension(ext)) => Err(eco_format!(
-            "no component in use reads files ending in `.{ext}`; {}",
-            known()
+        (0, Asked::Extension(ext)) => Err((
+            eco_format!(
+                "no component in use reads files ending in `.{ext}`; {}",
+                known()
+            ),
+            other(),
         )),
         (_, _) => {
             let names: Vec<String> = matches
                 .iter()
                 .map(|(c, n)| format!("`{}.{n}`", c.manifest.namespace()))
                 .collect();
-            Err(eco_format!(
-                "several components read this format: name one of {}",
-                names.join(", ")
+            Err((
+                eco_format!("several importers read this format: {}", names.join(", ")),
+                EcoString::from("name one with `format:`, qualified by its component's namespace"),
             ))
         }
     }
@@ -139,47 +204,50 @@ pub(crate) fn import(
             format.clone(),
         )
         .clone(),
-        None => component.import(format.as_str(), bytes),
+        None => component.import(format.as_str(), bytes).map(checked),
     }
 }
 
-/// How many values `value` holds, itself included, and how deeply it
-/// nests: what a script's value made from it costs and whether it is
-/// within the language's limit (`MAX_NESTING`).
-pub(crate) fn measure(value: &Value) -> (u64, u32) {
-    match value {
-        Value::Array(items) | Value::Call(_, items) => {
-            let mut count = 1u64;
-            let mut depth = 0u32;
-            for item in items {
-                let (c, d) = measure(item);
-                count = count.saturating_add(c);
-                depth = depth.max(d);
+/// How many values `value` holds, itself included, and the bytes of its
+/// strings: what a script's value made from it costs. Walked without
+/// recursion; the value is within the nesting limit ([`checked`]).
+pub(crate) fn measure(value: &Value) -> (u64, u64) {
+    let mut count = 0u64;
+    let mut bytes = 0u64;
+    let mut stack = vec![value];
+    while let Some(v) = stack.pop() {
+        count = count.saturating_add(1);
+        match v {
+            Value::Array(items) | Value::Call(_, items) => stack.extend(items),
+            Value::Dict(entries) => {
+                for (key, item) in entries {
+                    count = count.saturating_add(1);
+                    bytes = bytes.saturating_add(key.as_str().len() as u64);
+                    stack.push(item);
+                }
             }
-            (count, depth.saturating_add(1))
+            Value::Str(text) => bytes = bytes.saturating_add(text.len() as u64),
+            Value::Keyword(word) => bytes = bytes.saturating_add(word.as_str().len() as u64),
+            _ => {}
         }
-        Value::Dict(entries) => {
-            let mut count = 1u64;
-            let mut depth = 0u32;
-            for (_, item) in entries {
-                let (c, d) = measure(item);
-                count = count.saturating_add(c.saturating_add(1));
-                depth = depth.max(d);
-            }
-            (count, depth.saturating_add(1))
-        }
-        _ => (1, 0),
     }
+    (count, bytes)
 }
 
-/// The kinds of plain value a script takes from an importer, by name, for
-/// the error that names one it does not.
-pub(crate) fn unsupported(value: &Value) -> Option<&'static str> {
-    match value {
-        Value::Array(items) => items.iter().find_map(unsupported),
-        Value::Dict(entries) => entries.iter().find_map(|(_, v)| unsupported(v)),
-        Value::None | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::Str(_) => None,
-        Value::Keyword(_) => None,
-        other => Some(other.type_name()),
+/// The first value in `value` of a kind a script does not take from an
+/// importer, described for an error (a value of type `length`); `None`
+/// where it holds numbers, strings, booleans, `none`, keywords, arrays and
+/// dictionaries alone. Walked without recursion.
+pub(crate) fn unsupported(value: &Value) -> Option<EcoString> {
+    let mut stack = vec![value];
+    while let Some(v) = stack.pop() {
+        match v {
+            Value::Array(items) => stack.extend(items),
+            Value::Dict(entries) => stack.extend(entries.iter().map(|(_, v)| v)),
+            Value::None | Value::Bool(_) | Value::Int(_) | Value::Number(_) | Value::Str(_) => {}
+            Value::Keyword(_) => {}
+            other => return Some(eco_format!("a value of type `{}`", other.type_name())),
+        }
     }
+    None
 }
