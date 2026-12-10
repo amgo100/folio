@@ -531,3 +531,33 @@ fn footnote_columns_page_is_the_initial_value() {
     assert_eq!(pages(&plain).hashes, pages(&page).hashes);
     assert!(warnings(&diagnostics(&page)).is_empty());
 }
+
+/// `break-before: column` inside a set starts the next column, and from
+/// the last column the first of the next page (SPEC §13.2, #1180).
+#[test]
+fn a_column_break_starts_the_next_column() {
+    let sheet = format!("{SHEET}.next {{ break-before: column; }}\n");
+    let main = format!(
+        "{ELEMENT}Before the set.\n\n#set(class: \"two\")[\nFirst short paragraph.\n\n\
+         #set(class: \"next\")[Second paragraph, in the next column.]\n\n\
+         #set(class: \"next\")[Third paragraph, on the next page.]\n]\n\nAfter the set.\n"
+    );
+    let world = world_with(&main, &sheet);
+    let pages = pages(&world);
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let first = &pages.pages[0];
+    assert!(x_of(first, "First short").unwrap() < half);
+    assert!(x_of(first, "Second paragraph").unwrap() > half);
+    let y = |page: &Page, needle: &str| {
+        page_runs(page)
+            .into_iter()
+            .find(|(_, t)| t.contains(needle))
+            .unwrap()
+            .0
+            .y
+    };
+    assert_eq!(y(first, "First short"), y(first, "Second paragraph"));
+    assert!(!page_text(first).contains("Third paragraph"));
+    assert!(x_of(&pages.pages[1], "Third paragraph").unwrap() < half);
+    assert!(warnings(&diagnostics(&world)).is_empty());
+}
