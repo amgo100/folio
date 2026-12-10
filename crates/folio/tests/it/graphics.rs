@@ -936,6 +936,23 @@ fn backdrops() {
     let frames = shapes.iter().filter(|s| s.points.len() >= 4).count();
     assert!(wide == 0 && frames >= 1, "{shapes:?}");
 
+    // In a table's cell Word anchors no drawing: the backdrop is left out,
+    // with a warning once per build.
+    let in_cell = format!(
+        "{EXAMPLE}\n#grid(column-tracks: (1fr, 1fr))[\n  #cell[#example(title: [Cup])[A cup.]]\n  #cell[Beside it.]\n]\n"
+    );
+    let w = world(FRAME, &in_cell);
+    let docx = folio::compile(&w, Target::Docx, None).unwrap();
+    let warned = docx
+        .diagnostics
+        .iter()
+        .filter(|d| d.message.starts_with("Word anchors no drawing in a float"))
+        .count();
+    assert_eq!(warned, 1, "{:?}", docx.diagnostics);
+    let document = zip_part(&docx.output.expect("a DOCX file"), "word/document.xml");
+    // The backdrop of the element in the flow only.
+    assert_eq!(document.matches("<wpg:wgp>").count(), 1, "{document}");
+
     // A backdrop draws primitives only, at points of its box.
     for (part, expected) in [
         ("\"x\"", "a backdrop holds graphic primitives only"),

@@ -60,21 +60,41 @@ pub(super) struct Decorated<'a> {
 
 /// Notes an element written from `start` on with a backdrop, where Word
 /// can anchor one: in the body's flow, not in a float's or a note's text
-/// box, nor a table's cell, where Word anchors no drawing of its own.
+/// box, nor a table's cell, where Word anchors no drawing of its own, and
+/// not where the element is written as a picture, which shows its
+/// backdrop, or as a component's own output. A backdrop left out where
+/// Word cannot anchor it is warned of, once per build.
 pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize) {
-    if block.part.is_some()
-        || block.backdrop.is_none()
-        || block.float
+    if block.part.is_some() || block.backdrop.is_none() {
+        return;
+    }
+    let end = cx.drafts.len();
+    // Written as a picture of its box, or by its component.
+    let pictured = cx.drafts[start..end].iter().any(|d| {
+        d.items
+            .iter()
+            .any(|i| matches!(i, Item::Laid { location, .. } if *location == block.location))
+    });
+    if pictured || cx.exports.is_some_and(|e| e.get(&block.location).is_some()) {
+        return;
+    }
+    let boxed = block.float
         || cx.render.floats.open > 0
+        || !cx.render.cells.is_empty()
         || cx.note_style
         || cx.enclosing.iter().any(|b| {
             super::notes::is_margin_note(b)
                 || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
-        })
-    {
+        });
+    if boxed {
+        cx.warn_once(
+            "backdrop-boxed",
+            block.span,
+            "Word anchors no drawing in a float, a note or a table's cell, so this element's \
+             backdrop is left out of the Word file",
+        );
         return;
     }
-    let end = cx.drafts.len();
     if end > start {
         cx.backdrops.push(Decorated {
             block,
@@ -83,9 +103,10 @@ pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize) {
     }
 }
 
-/// The slices of each wanted element's box, in page order: each its page,
-/// where its top-left corner stands on the page, and its size. A box's
-/// outermost fragment on a page is its slice there.
+/// The slices of each wanted element's box, in order: each its page,
+/// where its top-left corner stands on the page, and its size. Each
+/// outermost fragment of a box is a slice: one a page, or one a region
+/// where a layout container sets it in several, such as columns.
 fn slices(
     pages: &folio_core::layout::Pages,
     wanted: &[Location],
@@ -102,10 +123,9 @@ fn slices(
         }
         let location = fragment.location();
         if wanted.contains(&location) {
-            let slices = out.entry(location).or_default();
-            if !slices.iter().any(|(p, _, _)| *p == page) {
-                slices.push((page, at, fragment.size));
-            }
+            out.entry(location)
+                .or_default()
+                .push((page, at, fragment.size));
             return;
         }
         for (offset, item) in &fragment.items {
@@ -149,11 +169,22 @@ pub(super) fn anchor(
         let Some(laid) = all.get(&block.location) else {
             continue;
         };
-        // Around a one-cell table, the first draft marks the table and
-        // the next is its cell's first paragraph.
-        let in_cell = drafts
-            .get(range.start)
-            .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
+        // An element shown with a header and a body is a one-cell table:
+        // its first draft marks the table, the next its cell's first
+        // paragraph.
+        let in_cell = super::templates::template_header(block).is_some()
+            && drafts
+                .get(range.start)
+                .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
+        // A draft a slice can be anchored at: a paragraph of text, not a
+        // table's mark nor a space `hidden` or `answer-space` keeps.
+        let anchorable = |d: &Draft| {
+            !d.items
+                .iter()
+                .any(|i| matches!(i, Item::Table(_) | Item::Space { .. }))
+        };
+        // Each slice after the first is anchored after the one before.
+        let mut after = range.start;
         let boxed = folio_core::layout::BlockBox::of(
             &block.style,
             cx.props,
@@ -170,18 +201,20 @@ pub(super) fn anchor(
         for (k, &(page, at, size)) in laid.iter().enumerate() {
             // The draft the slice's group is anchored at.
             let draft = match k {
-                0 => (range.start..range.end)
-                    .find(|&d| !matches!(drafts[d].items.as_slice(), [Item::Table(_)])),
-                _ => range.clone().find(|d| {
-                    paragraphs.get(d).is_some_and(|p| {
-                        pages.pages[page]
-                            .lines
-                            .iter()
-                            .any(|l| l.paragraph == *p && l.line == 0)
-                    })
+                0 => (range.start..range.end).find(|&d| anchorable(&drafts[d])),
+                _ => (after..range.end).find(|&d| {
+                    d > after
+                        && anchorable(&drafts[d])
+                        && paragraphs.get(&d).is_some_and(|p| {
+                            pages.pages[page]
+                                .lines
+                                .iter()
+                                .any(|l| l.paragraph == *p && l.line == 0)
+                        })
                 }),
             };
             let Some(draft) = draft else { continue };
+            after = draft;
             let Some((resolved, origin)) = folio_core::layout::resolve_backdrop(&drawn, size)
             else {
                 continue;

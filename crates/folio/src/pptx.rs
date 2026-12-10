@@ -3990,6 +3990,19 @@ fn place(
     scale: (f64, f64),
     render: &mut Render<'_>,
 ) {
+    // Backdrops stand behind their elements' boxes, sharing them with
+    // nothing, only where layout set the element on the slide.
+    let (backdrops, free): (Vec<Free>, Vec<Free>) = free
+        .into_iter()
+        .partition(|f| matches!(f.kind, FreeKind::Backdrop(_)));
+    for item in backdrops {
+        if let FreeKind::Backdrop(backdrop) = item.kind
+            && let Some((origin, size, fragment)) = boxes.get(&item.location)
+            && let Some(shape) = backdrop.placed(fragment.size, frame_of(*origin, *size), render)
+        {
+            slide.behind.push(shape);
+        }
+    }
     if free.is_empty() {
         return;
     }
@@ -4030,14 +4043,8 @@ fn place(
             (frame, *count == 1, fragment)
         });
         match item.kind {
-            // A backdrop only where layout set its element on the slide.
-            FreeKind::Backdrop(backdrop) => {
-                if let Some((frame, _, fragment)) = laid
-                    && let Some(shape) = backdrop.placed(fragment.size, frame, render)
-                {
-                    slide.behind.push(shape);
-                }
-            }
+            // Placed above, before the rest.
+            FreeKind::Backdrop(_) => {}
             FreeKind::Picture(picture) => {
                 let frame = match laid {
                     Some((frame, true, _)) => frame,
