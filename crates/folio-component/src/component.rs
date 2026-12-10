@@ -116,9 +116,12 @@ pub trait Component: Send + Sync {
     /// elements (SPEC §3.2), named as [`Declarations::generators`] declares
     /// it: graphic primitives computed from the instance's fields and its
     /// children's, which `instance` holds with every field that has a plain
-    /// value. `cx` samples the functions its children hold and measures
-    /// text. The core calls it when it evaluates the instance, and an
-    /// instance whose view and functions are unchanged is not drawn again.
+    /// value. `cx` gives the computed values of the properties the
+    /// generator declares, samples the functions its children hold and
+    /// measures text. The core calls it in the Style stage, once the
+    /// instance's style is computed, and an instance whose view, functions,
+    /// declared property values, fonts and shown children are unchanged is
+    /// not drawn again (SPEC §3.2).
     /// `None` for an element it does not draw; a component without
     /// generators keeps the default.
     fn generate(
