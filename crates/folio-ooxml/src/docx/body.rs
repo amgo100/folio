@@ -272,6 +272,28 @@ pub enum Inline {
     ClearBreak,
 }
 
+/// Writes an empty paragraph with no space around it, a twentieth of a
+/// point tall, which only holds the section after a last set of columns
+/// (SPEC §13.2).
+pub(crate) fn write_empty_paragraph(w: &mut XmlWriter) {
+    w.start("w:p", &[]);
+    w.start("w:pPr", &[]);
+    w.empty(
+        "w:spacing",
+        &[
+            ("w:before", "0"),
+            ("w:after", "0"),
+            ("w:line", "20"),
+            ("w:lineRule", "exact"),
+        ],
+    );
+    w.start("w:rPr", &[]);
+    w.empty("w:sz", &[("w:val", "2")]);
+    w.end("w:rPr");
+    w.end("w:pPr");
+    w.end("w:p");
+}
+
 /// Writes a break that clears anchored drawings ([`Inline::ClearBreak`]).
 pub(crate) fn write_clear_break(w: &mut XmlWriter) {
     w.start("w:r", &[]);

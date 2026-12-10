@@ -92,7 +92,7 @@ fn builds_the_corpus() {
         assert_eq!(actual, digest, "{built} of {project}");
         checked += 1;
     }
-    assert_eq!(checked, 76);
+    assert_eq!(checked, 77);
 }
 
 /// Runs `folio build` in each project the digests name, a few at a time

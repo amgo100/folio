@@ -66,6 +66,9 @@ mod styles;
 mod tables;
 mod templates;
 
+/// The columns of a block or page (SPEC §13.2), which PPTX reads too.
+pub(crate) use sections::{columns_of, multicol};
+
 use std::collections::{HashMap, HashSet};
 
 use ecow::EcoString;
@@ -194,10 +197,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         sections: sections::Tracker::new(styled),
         omitted: Vec::new(),
         furniture_looks: Vec::new(),
-        width: folio_core::layout::PageMaster::of(&styled.page, props)
-            .body
-            .size
-            .width,
+        width: sections::body_width(styled),
         direct: Vec::new(),
         depth: 0,
         cell: (0, 0),

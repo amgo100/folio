@@ -23,6 +23,7 @@ mod data_files;
 mod diag;
 mod diag_excerpts;
 mod docx;
+mod docx_columns;
 mod docx_exam;
 mod docx_fields;
 mod docx_floats;

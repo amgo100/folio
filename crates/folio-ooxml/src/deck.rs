@@ -266,6 +266,32 @@ pub struct TextBody {
     /// How much smaller PowerPoint sets it to fit its shape (`normAutofit`
     /// with a scale, SPEC §11.3): `None` sets it at its size.
     pub shrink: Option<Shrink>,
+    /// The columns PowerPoint sets it in (`numCol`, SPEC §13.2): `None`
+    /// for one.
+    pub columns: Option<TextColumns>,
+}
+
+/// The columns of a text body: equal columns with a gap between each
+/// two, which PowerPoint fills in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TextColumns {
+    /// How many: 2 to 16, PowerPoint's greatest.
+    pub count: u32,
+    /// The gap between two columns, in EMU (`spcCol`).
+    pub space: i64,
+}
+
+impl TextColumns {
+    /// Its attributes on `a:bodyPr`.
+    fn attrs(columns: Option<TextColumns>) -> Vec<(&'static str, String)> {
+        match columns {
+            Some(c) => vec![
+                ("numCol", c.count.clamp(2, 16).to_string()),
+                ("spcCol", c.space.clamp(0, 50_800_000).to_string()),
+            ],
+            None => Vec::new(),
+        }
+    }
 }
 
 /// Text set smaller to fit its shape, as PowerPoint's "shrink text on
@@ -2121,12 +2147,14 @@ impl Deck {
         fallback: bool,
     ) {
         w.start("p:txBody", &[]);
+        let columns = TextColumns::attrs(body.columns);
+        let columns: Vec<(&str, &str)> = columns.iter().map(|(k, v)| (*k, v.as_str())).collect();
         if autofit {
-            w.start("a:bodyPr", &[]);
+            w.start("a:bodyPr", &columns);
             write_autofit(w, body.shrink);
             w.end("a:bodyPr");
         } else {
-            w.empty("a:bodyPr", &[]);
+            w.empty("a:bodyPr", &columns);
         }
         w.empty("a:lstStyle", &[]);
         write_paragraphs(w, body, &self.language, &mut cx.log, false, fallback);
@@ -2160,7 +2188,11 @@ impl Deck {
         w.empty("a:noFill", &[]);
         w.end("p:spPr");
         w.start("p:txBody", &[]);
-        w.start("a:bodyPr", &[("wrap", "square"), ("rtlCol", "0")]);
+        let columns = TextColumns::attrs(body.columns);
+        let mut attrs = vec![("wrap", "square")];
+        attrs.extend(columns.iter().map(|(k, v)| (*k, v.as_str())));
+        attrs.push(("rtlCol", "0"));
+        w.start("a:bodyPr", &attrs);
         write_autofit(w, body.shrink);
         w.end("a:bodyPr");
         w.empty("a:lstStyle", &[]);
