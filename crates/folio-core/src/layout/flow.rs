@@ -758,8 +758,9 @@ pub(super) struct Band {
     pub rule: Option<(Stroke, Abs, Abs)>,
     /// The blocks inside its cells, through the grids nested in them, that
     /// ask for a page break where none is made because a row may not break
-    /// there (#593): reported on the page that starts the band.
-    pub dropped: EcoVec<Span>,
+    /// there (#593), or for a column break in a layout container's child
+    /// flow (`true`, #1185): reported on the page that starts the band.
+    pub dropped: EcoVec<(Span, bool)>,
     /// A hash of the rest, for the page cache's lookups.
     pub hash: u64,
 }
@@ -1643,10 +1644,12 @@ fn asks_after(own: Option<Option<bool>>, inner: Option<bool>) -> Option<bool> {
 /// Adds to `out` the blocks of `flow`, a cell's, that ask for a page break
 /// no row breaks for: where `breakable` is false, every forced break after
 /// the cell's start, and the breaks the grids nested in it drop.
-fn dropped(flow: &Flow, breakable: bool, out: &mut EcoVec<Span>) {
+fn dropped(flow: &Flow, breakable: bool, out: &mut EcoVec<(Span, bool)>) {
     for (i, item) in flow.items.iter().enumerate() {
         if i > 0 && item.before.forced && !breakable {
-            out.push(forcing_block(item));
+            out.push((forcing_block(item), false));
+        } else if i > 0 && item.before.column && !breakable {
+            out.push((column_block(item), true));
         }
         if let Leaf::Band(band) = &item.leaf {
             out.extend(band.dropped.iter().copied());
@@ -1659,6 +1662,24 @@ fn dropped(flow: &Flow, breakable: bool, out: &mut EcoVec<Span>) {
             }
         }
     }
+}
+
+/// The block whose `break-before: column` asks for the column break before
+/// `item`, or the grid whose row does.
+fn column_block(item: &Item) -> Span {
+    item.before
+        .parts
+        .iter()
+        .rev()
+        .find_map(|part| match part {
+            Part::Open(block, _) if block.break_before == BreakBefore::Column => Some(block.span),
+            _ => None,
+        })
+        .or(match &item.leaf {
+            Leaf::Band(band) => Some(band.span),
+            _ => None,
+        })
+        .unwrap_or_else(Span::detached)
 }
 
 /// The block whose `break-before` forces the break before `item`: the last
@@ -3410,6 +3431,9 @@ impl Builder<'_> {
                 // A request for an odd or even page wins over a plain one.
                 breaks = Some(breaks.flatten().or(request));
             }
+            // So does one that asks for a column break, in a layout
+            // container's child flow (SPEC §13.2, #1185).
+            let column = self.columns && band.cells.iter().any(|c| column_at_start(&c.flow));
             self.leaf(Leaf::Band(band), Origin::Empty);
             if let Some(parity) = breaks
                 && self.items.len() > 1
@@ -3417,6 +3441,12 @@ impl Builder<'_> {
             {
                 item.before.forced = true;
                 item.before.parity = item.before.parity.or(parity);
+            }
+            if column
+                && self.items.len() > 1
+                && let Some(item) = self.items.last_mut()
+            {
+                item.before.column = true;
             }
         }
         // A break between the header bands, or directly after them, costs
@@ -3474,7 +3504,9 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
-            columns: false,
+            // A cell of a grid in a layout container's child flow keeps its
+            // column breaks, which its band passes to its row (#1185).
+            columns: self.columns,
             masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),

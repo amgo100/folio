@@ -35,6 +35,11 @@ pub(in crate::layout) struct Laid {
     /// The leaves of the child flow it places, wholly or in part, in order:
     /// where the blocks in it are placed (`place`).
     pub(in crate::layout) items: EcoVec<usize>,
+    /// For each layout container nested in the child flow that it places
+    /// a part of, the path to it, its leaf of the child flow and those of
+    /// the containers it is nested in, and the leaves of its own child
+    /// flow it places (#1185).
+    pub(in crate::layout) nested: EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
     /// What to report: the source of each problem and what it is.
     pub(in crate::layout) reports: EcoVec<(Span, EcoString)>,
     /// Where in the child flow its part starts and where it ends: the
@@ -176,6 +181,7 @@ fn lay_from(
         grid,
         note_grid,
         pieces: Vec::new(),
+        nested: Vec::new(),
         read: ContainerRead::NONE,
     };
     // Where the container stood, with the floats waiting there, which a
@@ -269,6 +275,7 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         grid: None,
         note_grid: None,
         pieces: Vec::new(),
+        nested: Vec::new(),
         read: ContainerRead::NONE,
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
@@ -302,6 +309,16 @@ fn earliest(state: &ContainerState, flow: &Flow) -> Option<FlowPosition> {
         // The end of the flow, where floats still wait for a region.
         .filter(|(_, s)| s.item < len || s.item == len && !waiting.is_empty())
         .min_by_key(|(_, s)| (s.item, s.line))?;
+    // Only the floats anchored before it, or at its leaf where it stands
+    // inside that leaf, wait there: the flow meets the others again from
+    // it, and they would be placed twice (#1185). At the flow's end, all
+    // still wait.
+    let inside = first.line > 0 || !first.band.is_empty() || first.container.is_some();
+    waiting.retain(|w| {
+        first.item >= len
+            || float_index(flow, &w.float)
+                .is_some_and(|(item, _)| item < first.item || item == first.item && inside)
+    });
     Some(encode_with(&first, &waiting, flow))
 }
 
@@ -350,6 +367,9 @@ struct Cx<'a> {
     /// The parts of the child flow laid out so far, each with what it
     /// holds from its top.
     pieces: Vec<(Fragment, PieceMarks)>,
+    /// What the containers nested in the child flow placed so far, as
+    /// [`Laid::nested`] holds it.
+    nested: Vec<(EcoVec<usize>, EcoVec<usize>)>,
     /// The part of the child flow read so far (#1195).
     read: ContainerRead,
 }
@@ -396,6 +416,7 @@ impl Cx<'_> {
             fragment,
             resume,
             items: items.into_iter().collect(),
+            nested: self.nested.into_iter().collect(),
             reports: self.reports,
             from: State::START,
             to: State::end(len),
@@ -575,6 +596,23 @@ impl Cx<'_> {
             ));
         }
         self.reports.extend(out.reports.iter().cloned());
+        // What the containers nested in the region placed, by their leaves
+        // of the child flow.
+        for (path, set) in &out.inner {
+            let mut path = path.clone();
+            if let Some(first) = path.make_mut().first_mut() {
+                *first += state.item;
+            }
+            match self.nested.iter_mut().find(|(p, _)| *p == path) {
+                Some((_, old)) => {
+                    let mut all: Vec<usize> = old.iter().chain(set.iter()).copied().collect();
+                    all.sort_unstable();
+                    all.dedup();
+                    *old = all.into_iter().collect();
+                }
+                None => self.nested.push((path, set.clone())),
+            }
+        }
         let mut next = out.next;
         next.item += state.item;
         // A region of floats alone continues where it started.
@@ -916,5 +954,93 @@ mod tests {
             decode(&FlowPosition::new(EcoVec::from([1])), 9),
             State::end(9)
         );
+    }
+
+    /// A flow of `n` empty leaves, with `floats[i]` anchored before leaf
+    /// `i`.
+    fn flow_of(floats: Vec<EcoVec<Arc<Float>>>) -> Flow {
+        use super::super::super::flow::{Boundary, Item};
+        Flow {
+            items: floats
+                .into_iter()
+                .map(|floats| Item {
+                    before: Boundary::default(),
+                    leaf: Leaf::Empty,
+                    stack: EcoVec::new(),
+                    inside: Boundary::default(),
+                    floats,
+                    clears: false,
+                    blank: None,
+                })
+                .collect(),
+            end: Default::default(),
+            origins: Vec::new(),
+            cells: Vec::new(),
+            spaces: EcoVec::new(),
+            marks: Vec::new(),
+            floats: EcoVec::new(),
+        }
+    }
+
+    fn float(name: &str) -> Arc<Float> {
+        Arc::new(Float {
+            location: folio_component::Location::DETACHED,
+            span: Span::detached(),
+            flow: flow_of(vec![EcoVec::new()]),
+            place: super::super::super::flow::FloatPlace::Auto,
+            class: name.into(),
+            max_defer: 0,
+            page_area: false,
+            space_before: Abs::zero(),
+            space_after: Abs::zero(),
+            head: Default::default(),
+            body: Abs::zero(),
+            notes: EcoVec::new(),
+        })
+    }
+
+    /// Of a state's positions, the earliest keeps only the floats anchored
+    /// before it: a float waiting at a later position whose anchor comes
+    /// after the earliest is met again from it, and is not placed twice
+    /// (#1185).
+    #[test]
+    fn the_earliest_position_keeps_only_the_floats_anchored_before_it() {
+        let (before, after) = (float("before"), float("after"));
+        let flow = flow_of(vec![
+            EcoVec::new(),
+            EcoVec::from([before.clone()]),
+            EcoVec::new(),
+            EcoVec::new(),
+            EcoVec::from([after.clone()]),
+            EcoVec::new(),
+            EcoVec::new(),
+        ]);
+        let at = |item: usize| State {
+            item,
+            ..State::START
+        };
+        let waiting = |floats: &[&Arc<Float>]| -> Vec<Waiting> {
+            floats
+                .iter()
+                .map(|f| Waiting {
+                    float: (*f).clone(),
+                    waited: 0,
+                })
+                .collect()
+        };
+        // A column that stands at leaf 3, and one at leaf 6 where both
+        // floats wait.
+        let state = ContainerState::new(
+            EcoVec::from([
+                encode_with(&at(3), &[], &flow),
+                encode_with(&at(6), &waiting(&[&before, &after]), &flow),
+            ]),
+            EcoVec::new(),
+        );
+        let earliest = earliest(&state, &flow).expect("a position");
+        let (state, kept) = decode_with(&earliest, &flow);
+        assert_eq!(state.item, 3);
+        let kept: Vec<&str> = kept.iter().map(|w| w.float.class.as_str()).collect();
+        assert_eq!(kept, ["before"]);
     }
 }
