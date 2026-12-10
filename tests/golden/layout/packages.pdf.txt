@@ -1,0 +1,45 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 1 page(s)
+page 1 419.53 × 595.28, 12 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 19.83..331.94
+    box (0.00, 0.00) 334.49 × 335.29 main.fol:1:2 baselines 19.83..331.94
+      box (0.00, 0.00) 334.49 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
+        text (0.00, 19.83) SourceSerif4-Bold 16.00 w 96.69 13 glyph(s) "Forces: notes"
+      box (0.00, 44.44) 334.49 × 290.85 main.fol:3:1 baselines 16.72..287.50
+        box (0.00, 0.00) 334.49 × 24.32 main.fol:3:1 baselines 16.72..16.72 keep penalty 10000
+          text (0.00, 16.72) SourceSerif4-Bold 13.00 w 82.64 13 glyph(s) "Newton’s laws"
+        box (0.00, 29.32) 334.49 × 40.42 main.fol:5:1 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 334.49 79 glyph(s) "A body stays at rest, or moves at a constant velocity, unless a resultant force"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 43.00 11 glyph(s) "acts on it."
+        box (0.00, 75.74) 334.49 × 79.97 main.fol:7:2 baselines 19.28..64.70
+          shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 79.97) L(0.00, 79.97) Z fill #eef3faff NonZero main.fol:7:2
+          shape (0.00, 0.00) M(0.75, 0.00) L(0.75, 79.97) stroke #1f5fa8ff 1.50 Butt Miter main.fol:7:2
+          box (10.00, 5.67) 315.98 × 20.21 main.fol:7:2 baselines 13.61..13.61
+            text (0.00, 13.61) SourceSerif4-Bold 10.00 w 58.49 13 glyph(s) "Note 1: Units"
+          box (10.00, 30.88) 315.98 × 40.42 main.fol:8:3 baselines 13.61..33.82
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 92.82 21 glyph(s) "Force is measured in "
+            text (92.82, 13.61) SourceSerif4-Bold 10.00 w 39.16 7 glyph(s) "newtons"
+            text (131.98, 13.61) SourceSerif4-Regular 10.00 w 184.00 41 glyph(s) ": one newton gives a mass of one kilogram"
+            text (0.00, 33.82) SourceSerif4-Regular 10.00 w 219.98 48 glyph(s) "an acceleration of one metre per second squared."
+        box (0.00, 161.71) 334.49 × 40.42 main.fol:11:1 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 316.16 72 glyph(s) "The resultant force on a body is the rate of change of its momentum, so "
+          box (316.16, 6.81) 21.11 × 6.80 main.fol:11:73
+            text (0.00, 6.80) NewCMMath-Regular 10.00 w 7.77 1 glyph(s) "𝐹"
+            text (10.55, 6.80) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
+          box (0.00, 29.40) 14.07 × 4.53 main.fol:11:73
+            text (0.00, 4.42) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
+            text (8.78, 4.42) NewCMMath-Regular 10.00 w 5.29 1 glyph(s) "𝑎"
+          text (14.07, 33.82) SourceSerif4-Regular 10.00 w 91.42 21 glyph(s) " for a constant mass."
+        box (0.00, 208.13) 334.49 × 59.76 main.fol:13:2 baselines 19.28..44.49
+          shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 59.76) L(0.00, 59.76) Z fill #eef3faff NonZero main.fol:13:2
+          shape (0.00, 0.00) M(0.75, 0.00) L(0.75, 59.76) stroke #b03a2eff 1.50 Butt Miter main.fol:13:2
+          box (10.00, 5.67) 315.98 × 20.21 main.fol:13:2 baselines 13.61..13.61
+            text (0.00, 13.61) SourceSerif4-Bold 10.00 w 107.70 23 glyph(s) "Note 2: Sign convention"
+          box (10.00, 30.88) 315.98 × 20.21 main.fol:14:3 baselines 13.61..13.61
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 303.19 68 glyph(s) "Take upwards as positive, and keep to it through the whole question."
+        box (0.00, 273.89) 334.49 × 16.96 main.fol:17:1 baselines 13.61..13.61
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 12.54 3 glyph(s) "As "
+          text (12.54, 13.61) SourceSerif4-Regular 10.00 w 38.39 9 glyph(s) "Callout\u{a0}1"
+          text (50.93, 13.61) SourceSerif4-Regular 10.00 w 66.41 18 glyph(s) " says, a force of "
+          text (117.35, 13.61) SourceSerif4-Bold 10.00 w 53.06 10 glyph(s) "one newton"
+          text (170.41, 13.61) SourceSerif4-Regular 10.00 w 164.08 40 glyph(s) " is small: about the weight of an apple."

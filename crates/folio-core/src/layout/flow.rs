@@ -58,7 +58,7 @@ use super::cache::Cache;
 use super::container::{ContainerLeaf, Containers};
 use super::grid::{GridLayout, Measurer, Place, bands, total};
 use super::master::{
-    BlockBox, BreakBefore, GridSnap, MAX_RULE_LINES, Rules, Sides, length, stroke,
+    BlockBox, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Rules, Sides, length, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::page::{MAX_ANSWER_SCALE, SizeBlock, SizeObject, SpaceHeight};
@@ -402,6 +402,10 @@ pub(super) struct Float {
     pub class: EcoString,
     /// How many pages it may wait after its anchor's page (`max-defer`).
     pub max_defer: usize,
+    /// Whether, in a layout container's child flow, it goes to the page's
+    /// float areas rather than the container's (`float-area: page`, SPEC
+    /// §7.5, D-1121-1).
+    pub page_area: bool,
     /// Its box's `space-before`, which separates it from what is above
     /// it, and its `space-after`.
     pub space_before: Abs,
@@ -854,6 +858,10 @@ pub(super) struct Boundary {
     pub penalty: f64,
     /// Whether a break here is forced.
     pub forced: bool,
+    /// Whether a block here asks for a column break (`break-before:
+    /// column`) in a layout container's child flow: a container's region
+    /// ends here, and the page's own flow ignores it (SPEC §13.2).
+    pub column: bool,
     /// Whether the page after a forced break here must be odd (`true`) or
     /// even (`false`), if either.
     pub parity: Option<bool>,
@@ -866,6 +874,7 @@ impl Hash for Boundary {
         self.parts.hash(state);
         self.penalty.to_bits().hash(state);
         self.forced.hash(state);
+        self.column.hash(state);
         self.parity.hash(state);
         self.constraints.hash(state);
     }
@@ -1090,7 +1099,9 @@ pub(super) struct Flow {
 impl Flow {
     /// Flattens a build's blocks and paragraphs. `layouts` and `slots`
     /// hold the lines and line slots of each paragraph of `text` in a body
-    /// `width` wide, its objects without sizes; `caches` memoise the
+    /// `width` wide, its objects without sizes; `pages` holds the page
+    /// style of each master, the default's named `None`, where one may open
+    /// a layout container for the body (#1120); `caches` memoise the
     /// hyphens they need and share what earlier flows built. `height` is
     /// the body's height, which bounds `min-height` with the padding and
     /// borders around it ([`Builder::room`]). `sizes` gives objects
@@ -1109,6 +1120,7 @@ impl Flow {
         height: Abs,
         sizes: Sizes<'_>,
         grids: &[GridLayout],
+        pages: &[(Option<EcoString>, ComputedStyle)],
         check: &mut dyn FnMut(),
     ) -> Self {
         let check = RefCell::new(check);
@@ -1121,6 +1133,14 @@ impl Flow {
         } = caches;
         let grids: HashMap<Location, GridLayout> =
             grids.iter().map(|g| (g.location, g.clone())).collect();
+        // The masters whose page opens a layout container for the body.
+        let masters: Vec<BodyMaster> = pages
+            .iter()
+            .filter_map(|(name, style)| {
+                let (index, trigger) = containers.find(style, props)?;
+                Some((name.clone(), index, trigger, style.clone()))
+            })
+            .collect();
         let displays = text
             .maths
             .iter()
@@ -1168,6 +1188,8 @@ impl Flow {
             space_at: &space_at,
             marks: Vec::new(),
             floats: true,
+            columns: false,
+            masters: &masters,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -1548,6 +1570,17 @@ fn first_paragraph(block: &TextBlock) -> Option<usize> {
     })
 }
 
+/// Whether a block that starts `flow` asks for a column break (`break-before:
+/// column`), which a hidden block makes before its space, as the content
+/// would (SPEC §6.3, §13.2).
+fn column_at_start(flow: &Flow) -> bool {
+    flow.items.first().is_some_and(|first| {
+        first.before.parts.iter().any(
+            |part| matches!(part, Part::Open(block, _) if block.break_before == BreakBefore::Column),
+        )
+    })
+}
+
 /// Whether a block that opens at the start of `flow` asks for a page break
 /// before it, with the parity of the page after: what a cell's flow, which
 /// keeps no break before its first leaf, asks of its row.
@@ -1588,7 +1621,7 @@ fn asks(break_before: &BreakBefore, before: Option<Option<bool>>) -> Option<Opti
         BreakBefore::Page => Some(before.flatten()),
         BreakBefore::OddPage => Some(Some(true)),
         BreakBefore::EvenPage => Some(Some(false)),
-        BreakBefore::Auto | BreakBefore::Named(_) => before,
+        BreakBefore::Auto | BreakBefore::Column | BreakBefore::Named(_) => before,
     }
 }
 
@@ -1708,6 +1741,8 @@ pub(super) struct Blank {
     penalty: f64,
     /// Whether a page break before it is forced.
     forced: bool,
+    /// Whether a column break before it is asked for ([`Boundary::column`]).
+    column: bool,
     /// For a forced break, the parity of the page it starts, if any.
     parity: Option<bool>,
     /// The notes of the footnotes anchored in it, blank ([`Note::blank`]).
@@ -1785,14 +1820,22 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         // of the blocks that end there, kept at the foot of a page that a
         // break there ends, those of the blocks that start, kept at the top
         // of the next, and the rest, dropped (#634).
-        let (gap, solid, top, penalty, forced, parity) = match i {
-            0 => (Abs::zero(), Abs::zero(), Abs::zero(), 0.0, false, None),
+        let (gap, solid, top, penalty, forced, column, parity) = match i {
+            0 => (
+                Abs::zero(),
+                Abs::zero(),
+                Abs::zero(),
+                0.0,
+                false,
+                false,
+                None,
+            ),
             _ => {
                 let b = &item.before;
                 let bottom = b.walk(Walk::Bottom, |_, _| {});
                 let top = b.walk(Walk::Top, |_, _| {});
                 let gap = (b.gap() - bottom - top).max(Abs::zero());
-                (gap, bottom, top, b.penalty, b.forced, b.parity)
+                (gap, bottom, top, b.penalty, b.forced, b.column, b.parity)
             }
         };
         let from = out.len();
@@ -1807,6 +1850,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         solid,
                         penalty,
                         forced,
+                        column,
                         parity,
                         notes: EcoVec::new(),
                         band: None,
@@ -1835,6 +1879,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             solid,
                             penalty,
                             forced,
+                            column,
                             parity,
                             notes,
                             band: None,
@@ -1849,6 +1894,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             solid: Abs::zero(),
                             penalty: between.penalty,
                             forced: false,
+                            column: false,
                             parity: None,
                             notes,
                             band: None,
@@ -1870,6 +1916,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         solid,
                         penalty,
                         forced,
+                        column,
                         parity,
                         notes: EcoVec::new(),
                         band: None,
@@ -1886,6 +1933,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     solid,
                     penalty,
                     forced: forced && top == Abs::zero(),
+                    column: column && top == Abs::zero(),
                     parity: if top == Abs::zero() { parity } else { None },
                     notes: EcoVec::new(),
                     band: Some(blank_band(band, location, &mut headers)),
@@ -1902,6 +1950,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     solid,
                     penalty,
                     forced,
+                    column,
                     parity,
                     notes,
                     band: None,
@@ -1922,6 +1971,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             solid: Abs::zero(),
             penalty: 0.0,
             forced: false,
+            column: false,
             parity: None,
             notes: EcoVec::new(),
             band: None,
@@ -2039,6 +2089,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 before.parts.push(Part::Lead(blank.gap));
                 before.penalty = blank.penalty;
                 before.forced = blank.forced;
+                before.column = blank.column;
                 before.parity = blank.parity;
             }
             Item {
@@ -2098,6 +2149,7 @@ fn slices(height: Abs, spacing: Abs, body: Abs) -> Blanks {
                 solid: Abs::zero(),
                 penalty,
                 forced: false,
+                column: false,
                 parity: None,
                 notes: EcoVec::new(),
                 band: None,
@@ -2239,9 +2291,19 @@ struct Builder<'a> {
     space_at: &'a SpaceIndex,
     /// The running marks set so far ([`Flow::marks`]).
     marks: Vec<(usize, Mark)>,
-    /// Whether floats leave this flow (SPEC §7.5): only the build's own,
-    /// not a note's, a cell's, a container's or measured content's.
+    /// Whether floats leave this flow (SPEC §7.5): the build's own and a
+    /// layout container's in it, not a note's, a cell's or measured
+    /// content's.
     floats: bool,
+    /// The page masters whose page opens a layout container for the body
+    /// (SPEC §3.3, #1120): each master's name, `None` for the default, with
+    /// the container, its trigger's value and the master's page style;
+    /// empty but in the build's own flow.
+    masters: &'a [BodyMaster],
+    /// Whether a block asks for a column break here ([`Boundary::column`]):
+    /// in a layout container's child flow, and in the content it measures
+    /// for hidden content, so that variants break alike (SPEC §6.3).
+    columns: bool,
     /// The floats that left the flow since the last leaf, anchored before
     /// the next ([`Item::floats`], [`Flow::floats`]).
     anchored: EcoVec<Arc<Float>>,
@@ -2376,6 +2438,21 @@ struct Reads {
     spaces: BTreeSet<usize>,
 }
 
+/// A page master whose page opens a layout container for the body (SPEC
+/// §3.3, #1120): its name, `None` for the default, the container, its
+/// trigger's value, and the master's page style.
+pub(super) type BodyMaster = (Option<EcoString>, usize, Value, ComputedStyle);
+
+/// What a layout container opens on (SPEC §3.3): an element's children,
+/// with its instance, source and style, or the top-level blocks of a page
+/// master's body, with the master's page style (#1120).
+struct Opened<'a> {
+    children: &'a [TextFlow],
+    location: Location,
+    span: Span,
+    style: ComputedStyle,
+}
+
 /// A block with a `min-height` (SPEC §6.3): the leaves it holds, and how
 /// deep it is in their stacks.
 #[derive(Clone)]
@@ -2391,6 +2468,90 @@ struct Fill {
 }
 
 impl Builder<'_> {
+    /// Whether the children of the block being built are the top-level
+    /// blocks of the build's own flow: the root's, or those of the root's
+    /// only block (#1120).
+    fn at_body(&self) -> bool {
+        let depth = match self.text.root.children.as_slice() {
+            [TextFlow::Block(b)]
+                if b.element.namespace.is_none() && b.element.name.as_str() == "section" =>
+            {
+                2
+            }
+            _ => 1,
+        };
+        self.floats
+            && !self.in_note
+            && !self.in_cell
+            && !self.in_container()
+            && self.stack.len() == depth
+    }
+
+    /// The layout container the page of master `name` opens for the body
+    /// (`None` for the default master), with its trigger's value and the
+    /// master's page style, which the container reads (SPEC §3.3, #1120).
+    fn body_container(&self, name: Option<&EcoString>) -> Option<(usize, Value, ComputedStyle)> {
+        self.masters
+            .iter()
+            .find(|(n, ..)| n.as_ref() == name)
+            .map(|(_, index, trigger, style)| (*index, trigger.clone(), style.clone()))
+    }
+
+    /// The children of `block`, the top-level blocks of the body, whose
+    /// master's page opens a container: each run of them that names no
+    /// master of its own one leaf of that container, and each that does
+    /// a block of its own, as [`Builder::block`] builds it (#1120).
+    fn body_runs(
+        &mut self,
+        block: &TextBlock,
+        boxed: &Arc<BlockBox>,
+        (index, trigger, style): (usize, Value, ComputedStyle),
+    ) {
+        let names = |child: &TextFlow| match child {
+            TextFlow::Block(b) => {
+                let own = boxed.child(&b.style, self.props, b.span);
+                matches!(own.break_before, BreakBefore::Named(_))
+            }
+            TextFlow::Paragraph(_) => false,
+        };
+        let children = &block.children;
+        let mut i = 0;
+        while i < children.len() {
+            if names(&children[i]) {
+                if let TextFlow::Block(b) = &children[i] {
+                    let child = boxed.child(&b.style, self.props, b.span);
+                    let child = self.shared.block(child, self.now);
+                    self.block(b, child);
+                }
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < children.len() && !names(&children[i]) {
+                i += 1;
+            }
+            let span = match &children[start] {
+                TextFlow::Block(b) => b.span,
+                TextFlow::Paragraph(_) => block.span,
+            };
+            let opened = Opened {
+                children: &children[start..i],
+                location: Location::DETACHED,
+                span,
+                style: style.clone(),
+            };
+            self.container_of(opened, boxed.content(), index, trigger.clone());
+        }
+    }
+
+    /// Whether this is a layout container's child flow, whose outermost box
+    /// is the container's content box, of no element instance.
+    fn in_container(&self) -> bool {
+        self.stack
+            .first()
+            .is_some_and(|(_, l)| *l == Location::DETACHED)
+    }
+
     /// Whether the children of the block being built are top-level blocks
     /// of the build's flow, which it takes from earlier flows where they
     /// read the same (#831): the root's, or those of the root's only
@@ -2406,6 +2567,8 @@ impl Builder<'_> {
         self.floats
             && !self.in_note
             && !self.in_cell
+            && !self.in_container()
+            && self.masters.is_empty()
             && self.stack.len() == depth
             && self.sizes.inline.is_none()
             && self.sizes.block.is_none()
@@ -2706,6 +2869,8 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: false,
+            masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -2817,6 +2982,11 @@ impl Builder<'_> {
         {
             return None;
         }
+        // A `wrap` float inside a layout container stays in its flow: the
+        // text it wraps is the column's (SPEC §3.3, §7.7).
+        if matches!(place, FloatPlace::Wrap(_)) && self.in_container() {
+            return None;
+        }
         let class: EcoString = match value("float-order") {
             Some(Value::Str(s)) => s.clone(),
             Some(Value::Keyword(k)) => k.as_str().into(),
@@ -2826,6 +2996,8 @@ impl Builder<'_> {
             Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(0).min(MAX_DEFER),
             _ => 2,
         };
+        let page_area =
+            matches!(value("float-area"), Some(Value::Keyword(k)) if k.as_str() == "page");
         let builder = Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
@@ -2858,6 +3030,8 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: false,
+            masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -2916,6 +3090,7 @@ impl Builder<'_> {
             place,
             class,
             max_defer,
+            page_area,
             space_before,
             space_after,
             head,
@@ -2970,12 +3145,52 @@ impl Builder<'_> {
             }
             _ => None,
         };
-        let opens = container.is_some();
+        // A block that starts the pages of a named master whose page opens
+        // a layout container: its content is the container's child flow,
+        // its box in the flow around it, so its pages are the master's
+        // (#1120).
+        let master = match (&container, grid, space.as_ref(), &boxed.break_before) {
+            (None, None, None, BreakBefore::Named(name)) if !block.children.is_empty() => {
+                self.body_container(Some(name))
+            }
+            _ => None,
+        };
+        let opens = container.is_some() || master.is_some();
         if let Some((index, trigger)) = container {
             self.container(block, &boxed, index, trigger);
+        } else if let Some((index, trigger, style)) = master {
+            let opened = Opened {
+                children: &block.children,
+                location: block.location,
+                span: block.span,
+                style,
+            };
+            self.container_of(opened, boxed.content(), index, trigger);
+        }
+        // The top-level blocks of the body, where the master of their pages
+        // opens a layout container: each run of them that names no master
+        // of its own its child flow (#1120).
+        let mut ran = false;
+        if grid.is_none() && !opens && self.at_body() {
+            let current = self
+                .stack
+                .iter()
+                .rev()
+                .find_map(|(b, _)| match &b.break_before {
+                    BreakBefore::Named(name) => Some(name.clone()),
+                    _ => None,
+                });
+            if let Some(body) = self.body_container(current.as_ref()) {
+                self.body_runs(block, &boxed, body);
+                ran = true;
+            }
         }
         let memoises = self.memoises();
-        for child in block.children.iter().filter(|_| grid.is_none() && !opens) {
+        for child in block
+            .children
+            .iter()
+            .filter(|_| grid.is_none() && !opens && !ran)
+        {
             match child {
                 TextFlow::Paragraph(i) => self.paragraph(*i),
                 TextFlow::Block(b) => {
@@ -3251,6 +3466,8 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: false,
+            masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3290,11 +3507,88 @@ impl Builder<'_> {
         (flow, builder.cells)
     }
 
+    /// Adds to `out` the blocks of `children` that container `index` sees,
+    /// by their instances, with their styles: each, or, for one that draws
+    /// no box of its own, sets none of the container's component's
+    /// properties and holds blocks, those it holds (#1197).
+    fn seen_blocks(
+        &self,
+        index: usize,
+        children: &[TextFlow],
+        parent: &ComputedStyle,
+        out: &mut HashMap<Location, ComputedStyle>,
+    ) {
+        for child in children {
+            let TextFlow::Block(b) = child else { continue };
+            // A float that leaves the flow adds no leaf to it.
+            if b.float && self.floats {
+                continue;
+            }
+            let boxed = BlockBox::of(&b.style, self.props, b.span, Abs::zero(), Abs::zero());
+            let sides = |s: &Sides<Abs>| {
+                [s.top, s.right, s.bottom, s.left]
+                    .iter()
+                    .all(|v| *v == Abs::zero())
+            };
+            let plain = sides(&boxed.padding)
+                && [
+                    &boxed.border.top,
+                    &boxed.border.right,
+                    &boxed.border.bottom,
+                    &boxed.border.left,
+                ]
+                .iter()
+                .all(|s| s.is_none())
+                && boxed.background.is_none()
+                && !boxed.keep_with_next
+                && !boxed.keep_together
+                && boxed.breakable
+                && boxed.break_before == BreakBefore::Auto
+                && boxed.min_height == Abs::zero()
+                && boxed.rules.is_none()
+                && boxed.extend == Extend::None
+                && boxed.grid_snap == GridSnap::Auto
+                && b.table.is_none()
+                && self.containers.find(&b.style, self.props).is_none()
+                && !self.containers.sets_any(index, &b.style, parent)
+                && b.children.iter().any(|c| matches!(c, TextFlow::Block(_)))
+                // Not an element a render template shows, whose pieces are
+                // blocks of its own instance.
+                && !b
+                    .children
+                    .iter()
+                    .any(|c| matches!(c, TextFlow::Block(c) if c.location == b.location));
+            if plain {
+                self.seen_blocks(index, &b.children, &b.style, out);
+            } else {
+                out.insert(b.location, b.style.clone());
+            }
+        }
+    }
+
     /// The leaf of `block`, whose box is `boxed`, that container `index`
     /// lays out (SPEC §3.3): the block's content as a flow of its own,
     /// built as a cell's is, its outermost box the block's content box.
     fn container(&mut self, block: &TextBlock, boxed: &BlockBox, index: usize, trigger: Value) {
-        let (x, width) = boxed.content();
+        let opened = Opened {
+            children: &block.children,
+            location: block.location,
+            span: block.span,
+            style: block.style.clone(),
+        };
+        self.container_of(opened, boxed.content(), index, trigger);
+    }
+
+    /// The leaf that container `index` lays out of `opened`, its children
+    /// in a content box `x` from the left of the body and `width` wide.
+    fn container_of(
+        &mut self,
+        opened: Opened<'_>,
+        (x, width): (Abs, Abs),
+        index: usize,
+        trigger: Value,
+    ) {
+        let block = &opened;
         let mut builder = Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
@@ -3326,7 +3620,9 @@ impl Builder<'_> {
             spaces: self.spaces,
             space_at: self.space_at,
             marks: Vec::new(),
-            floats: false,
+            floats: self.floats,
+            columns: true,
+            masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3337,7 +3633,7 @@ impl Builder<'_> {
         builder
             .pending
             .push(Event::Open(content.clone(), Location::DETACHED));
-        for child in &block.children {
+        for child in block.children {
             match child {
                 TextFlow::Paragraph(i) => builder.paragraph(*i),
                 TextFlow::Block(b) => {
@@ -3347,14 +3643,39 @@ impl Builder<'_> {
                 }
             }
         }
+        // The blocks a container sees (D-1126-1, #1197): the content's,
+        // looking through those that draw no box of their own and hold
+        // blocks, such as sections; each by the leaf it starts at.
+        let mut seen = HashMap::new();
+        self.seen_blocks(index, block.children, &block.style, &mut seen);
+        let mut blocks: Vec<(usize, Option<Location>, Option<ComputedStyle>)> = Vec::new();
+        let mut last: Option<Option<Location>> = None;
+        for (i, item) in builder.items.iter().enumerate() {
+            let key = item
+                .stack
+                .iter()
+                .skip(1)
+                .find(|(_, l)| seen.contains_key(l))
+                .map(|(_, l)| *l);
+            // A paragraph in no block the container sees is a block of its
+            // own.
+            if key.is_none() || last != Some(key) {
+                blocks.push((i, key, key.and_then(|l| seen.get(&l).cloned())));
+            }
+            last = Some(key);
+        }
         if builder.items.is_empty() {
             builder.leaf(Leaf::Empty, Origin::Empty);
         }
         builder.stack.pop();
         builder.pending.push(Event::Close(content));
         let end = builder.boundary(None);
-        // Its origins are left out, as a note's are: the pages' line lists
-        // do not reach into containers yet.
+        // Its origins are kept out of the leaf, as a band's cells' are, so
+        // that the leaf is equal wherever an edit moved it (SPEC §2.3): the
+        // flow's cell origins hold them at the leaf, as the only source,
+        // for the pages' line lists (`Page::lines`).
+        let origins = std::mem::take(&mut builder.origins);
+        let cells = std::mem::take(&mut builder.cells);
         let mut flow = Flow {
             items: builder.items,
             end,
@@ -3362,10 +3683,11 @@ impl Builder<'_> {
             cells: Vec::new(),
             spaces: EcoVec::new(),
             marks: Vec::new(),
-            floats: EcoVec::new(),
+            floats: std::mem::take(&mut builder.anchored),
         };
-        // The child flow's marks are set at the container's leaf.
-        let marks = std::mem::take(&mut builder.marks);
+        // The child flow's marks stay in it: a page sets those of the child
+        // leaves it sets (SPEC §7.8, #1120).
+        flow.marks = std::mem::take(&mut builder.marks);
         for fill in &builder.fills {
             flow.fill(fill);
         }
@@ -3377,6 +3699,7 @@ impl Builder<'_> {
             block.location,
             block.span,
             block.style.clone(),
+            blocks,
             flow,
             (x, width, self.width),
             height,
@@ -3392,7 +3715,7 @@ impl Builder<'_> {
         }
 
         let at = self.items.len();
-        self.marks.extend(marks.into_iter().map(|(_, m)| (at, m)));
+        self.cells.push((at, vec![CellSource { origins, cells }]));
         self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
     }
 
@@ -3496,6 +3819,13 @@ impl Builder<'_> {
                     // content and its first block start (#849), and a cell
                     // asks its row for it (#593).
                     let first_break = breaks_at_start(&flow);
+                    // So is the column break it asks for (SPEC §13.2).
+                    if sized.break_before == BreakBefore::Auto
+                        && first_break.is_none()
+                        && column_at_start(&flow)
+                    {
+                        sized.break_before = BreakBefore::Column;
+                    }
                     if !matches!(sized.break_before, BreakBefore::Named(_))
                         && let Some(parity) = first_break
                     {
@@ -3664,6 +3994,8 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: self.columns,
+            masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3733,6 +4065,7 @@ impl Builder<'_> {
             before.parts.push(Part::Lead(blank.gap));
             before.penalty += blank.penalty;
             before.forced |= blank.forced;
+            before.column |= blank.column;
             before.parity = before.parity.or(blank.parity);
         }
         if !blanks.foot.is_empty() {
@@ -4025,6 +4358,11 @@ impl Builder<'_> {
                             // A master's pages break where the master
                             // changes ([`Flow::new`]).
                             BreakBefore::Auto | BreakBefore::Named(_) => {}
+                            // The region of a layout container ends before
+                            // it, so the container moves to its next region;
+                            // in the page's own flow it falls where it falls
+                            // (SPEC §13.2).
+                            BreakBefore::Column => out.column |= self.columns,
                             BreakBefore::Page => out.forced = true,
                             BreakBefore::OddPage => {
                                 out.forced = true;

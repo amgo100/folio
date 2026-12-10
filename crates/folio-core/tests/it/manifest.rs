@@ -807,8 +807,7 @@ fn keys_that_are_not_implemented_yet() {
             "\n[formatting]\nmode = \"strict\"\nstrict-paths = [\"questions/**\", \"a/**\"]\n\
              allow-overrides-sheet = true\nallow-local-packages = false\n"
         ),
-        "`allow-local-packages` is not implemented yet, so it has no effect @ false\n  \
-         hint: components and packages do not declare a formatting mode yet\n"
+        ""
     );
     // Numbering groups are implemented: no build warns about them.
     let grouped = "\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\n\

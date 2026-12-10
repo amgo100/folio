@@ -823,6 +823,28 @@ pub fn build_files(db: &dyn Db, build: Build<'_>) -> EcoVec<SourceFile> {
         };
         out.push(file);
         for dep in dependencies(db, file) {
+            // A package's files are its own (SPEC §3.4, D-1148-1): the
+            // project reaches its elements by name, not by path.
+            let packages = crate::package::packages(db, project);
+            if let Some(package) = crate::package::package_of(packages, &dep.path)
+                && !package.contains(&path)
+            {
+                diag::report(
+                    db,
+                    Diagnostic::error(
+                        dep.span,
+                        eco_format!(
+                            "`{}` is a file of package `{}`, which the project cannot import",
+                            dep.path.as_str(),
+                            package.manifest.name.v
+                        ),
+                    )
+                    .with_hint(
+                        "use the package's elements by name, as `callout` or `house.callout`",
+                    ),
+                );
+                continue;
+            }
             queue.push_back((dep.path.clone(), dep.span.into()));
         }
     }
@@ -852,6 +874,10 @@ pub fn component_host(db: &dyn Db, project: Project) -> Option<ComponentHost> {
     );
     match host {
         Ok(mut host) => {
+            // The packages it declares by path (SPEC §3.4, D-1148-1).
+            for error in host.with_packages(crate::package::packages(db, project)) {
+                diag::report(db, error);
+            }
             // The elements the project declares (SPEC §4.3).
             let elements = crate::eval::project_component(db, project);
             if let Some(error) = host.with_project(elements.as_ref()) {

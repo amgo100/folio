@@ -526,6 +526,14 @@ pub(super) fn lay_with(
                 asm.baseline(y + fragment.first_baseline);
                 asm.baseline(y + fragment.last_baseline);
             }
+            // The sidenotes anchored in its child flow, set in the margin
+            // column beside their lines as the body's are (SPEC §3.3,
+            // §7.6).
+            if run.is_main() {
+                for (note, baseline) in &laid.margin {
+                    asm.margin.push((note.clone(), y + *baseline));
+                }
+            }
             // The lines of its child flow, among those a preview checks
             // against the grid (SPEC §7.3).
             for &baseline in &laid.baselines {

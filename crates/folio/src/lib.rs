@@ -443,6 +443,33 @@ fn own(
                 .filter(|d| !mine.contains(d)),
         );
     }
+    // A build with generated drawings styles the group's other variants
+    // without them, to find which children each shows (SPEC §3.2): what
+    // those first walks report belongs to their builds.
+    let drawn = style::styles(db, build)
+        .as_ref()
+        .is_some_and(|s| s.document.is_some());
+    let first_walks: Vec<_> = if drawn {
+        let own_first: HashSet<&Diagnostic> =
+            style::pre_pass::accumulated::<Reported>(db, build_of(variant.clone()))
+                .into_iter()
+                .map(|r| &r.0)
+                .collect();
+        world
+            .manifest()
+            .numbering_group(variant.as_ref().map_or("", Name::as_str))
+            .map(|g| g.variants.iter().map(|v| v.v.clone()).collect::<Vec<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|name| Some(name) != variant.as_ref())
+            .flat_map(|name| style::pre_pass::accumulated::<Reported>(db, build_of(Some(name))))
+            .map(|r| &r.0)
+            .filter(|d| !own_first.contains(d))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    foreign.extend(first_walks);
     if foreign.is_empty() {
         return diagnostics;
     }

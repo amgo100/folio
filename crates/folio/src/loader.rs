@@ -31,6 +31,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use folio_core::db::{FileContent, Unreadable};
+use folio_core::project::ComponentSource;
 use folio_fonts::{FontCache, PROJECT_FONT_DIR};
 use folio_syntax::DiagSpan;
 
@@ -222,6 +223,9 @@ pub struct Loader {
     /// letter case, with the output's project path.
     aliases: BTreeMap<String, String>,
     font_cache: Option<FontCache>,
+    /// The roots in the world of the packages read from outside the
+    /// project ([`Self::load_packages`]).
+    package_roots: BTreeSet<String>,
 }
 
 impl Loader {
@@ -240,6 +244,7 @@ impl Loader {
             links: BTreeMap::new(),
             aliases: BTreeMap::new(),
             font_cache: None,
+            package_roots: BTreeSet::new(),
         })
     }
 
@@ -423,17 +428,125 @@ impl Loader {
         world: &mut World,
         warnings: &mut Vec<Diagnostic>,
     ) -> Result<BTreeSet<String>, LoadError> {
-        let files = self.read_files(warnings)?;
+        let mut files = self.read_files(warnings)?;
+        let packages = self.read_packages(world, warnings);
+        // A package outside the project has its files under a root that
+        // starts with `@`; the project's own files there are left out.
+        for package in &packages {
+            if files.iter().any(|file| is_under(&file.path, &package.root)) {
+                warnings.push(
+                    warning(format!(
+                        "the project's files under `{}` are left out: that path holds the files \
+                         of the package of the same name",
+                        package.root
+                    ))
+                    .with_hint("rename the directory in the project"),
+                );
+            }
+        }
+        files.retain(|file| !packages.iter().any(|p| is_under(&file.path, &p.root)));
         let mut changed = BTreeSet::new();
-        let found: BTreeSet<String> = files.iter().map(|f| f.path.clone()).collect();
+        let found: BTreeSet<String> = files
+            .iter()
+            .chain(packages.iter().flat_map(|p| &p.files))
+            .map(|f| f.path.clone())
+            .collect();
         for path in world.paths_under("") {
             if !found.contains(&path) && remove(world, &path) {
                 changed.insert(path);
             }
         }
         set_all(world, files, &mut changed, &self.canonical)?;
+        self.set_packages(world, packages, &mut changed)?;
         changed.extend(self.mark_outputs(world));
         Ok(changed)
+    }
+
+    /// Reads the packages that the world's manifest declares by a path
+    /// outside the project (SPEC §3.4, D-1148-1) into the world, under
+    /// their roots ([`folio_core::package::package_root`]), and removes the
+    /// files of those it no longer declares. A package in the project is
+    /// read with the project's files. Returns the paths it changed.
+    pub fn load_packages(
+        &mut self,
+        world: &mut World,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Result<BTreeSet<String>, LoadError> {
+        let packages = self.read_packages(world, warnings);
+        let mut changed = BTreeSet::new();
+        let found: BTreeSet<&str> = packages
+            .iter()
+            .flat_map(|p| &p.files)
+            .map(|f| f.path.as_str())
+            .collect();
+        for root in &self.package_roots {
+            for path in world.paths_under(root) {
+                if !found.contains(path.as_str()) && remove(world, &path) {
+                    changed.insert(path);
+                }
+            }
+        }
+        self.set_packages(world, packages, &mut changed)?;
+        Ok(changed)
+    }
+
+    /// Sets the files of packages read from outside the project in a
+    /// world, and remembers their roots.
+    fn set_packages(
+        &mut self,
+        world: &mut World,
+        packages: Vec<OutsidePackage>,
+        changed: &mut BTreeSet<String>,
+    ) -> Result<(), WorldError> {
+        self.package_roots = packages.iter().map(|p| p.root.clone()).collect();
+        for package in packages {
+            set_all(world, package.files, changed, &package.dir)?;
+        }
+        Ok(())
+    }
+
+    /// The files of the packages that the world's manifest declares by a
+    /// path that leaves the project: every file under each package's
+    /// directory but hidden ones, sources read at once and the others when
+    /// a build names them, as a project's. A link is followed only to a file
+    /// or directory inside the package. A package whose directory cannot be
+    /// read is left out, and a build reports that it has no manifest.
+    fn read_packages(&self, world: &World, warnings: &mut Vec<Diagnostic>) -> Vec<OutsidePackage> {
+        let mut out = Vec::new();
+        for decl in &world.manifest().components.declared {
+            let ComponentSource::Path(path) = &decl.source else {
+                continue;
+            };
+            if !folio_core::package::leaves_project(&path.v) {
+                continue;
+            }
+            let Some(root) = folio_core::package::package_root(&decl.name.v, &path.v) else {
+                continue;
+            };
+            let Ok(dir) = self.root.join(path.v.as_str()).canonicalize() else {
+                continue;
+            };
+            // A directory that holds the project would read it again, and
+            // whatever else is around it.
+            if self.canonical.starts_with(&dir) {
+                warnings.push(
+                    warning(format!(
+                        "package `{}` is not read: its directory `{}` holds the project",
+                        decl.name.v,
+                        path.v.as_str()
+                    ))
+                    .with_hint("a package is a directory of its own, beside the project"),
+                );
+                continue;
+            }
+            let files = scan_package(root.as_str(), &dir, warnings);
+            out.push(OutsidePackage {
+                root: root.as_str().to_owned(),
+                dir,
+                files,
+            });
+        }
+        out
     }
 
     /// Brings the world in step with the disk at the given paths: those
@@ -547,6 +660,10 @@ impl Loader {
         warnings: &mut Vec<Diagnostic>,
     ) -> Result<(), LoadError> {
         if is_hidden(rel) {
+            return Ok(());
+        }
+        // The files of a package outside the project hold these paths.
+        if self.package_roots.iter().any(|root| is_under(rel, root)) {
             return Ok(());
         }
         if rel.is_empty() {
@@ -726,6 +843,9 @@ impl Loader {
             Ok(()) => {
                 if *world.manifest() != before {
                     update.changed.insert(MANIFEST.into());
+                    if world.manifest().components != before.components {
+                        update.changed.extend(self.load_packages(world, warnings)?);
+                    }
                     let outputs = self.outputs.clone();
                     self.set_outputs(world);
                     // At once, so that the marks follow the outputs even if
@@ -1213,6 +1333,316 @@ fn warning(message: String) -> Diagnostic {
 fn unreadable(path: &str, why: &str) -> Diagnostic {
     warning(format!("cannot read `{path}`: {why}"))
         .with_hint("a document that uses a file in it reports it as not found")
+}
+
+/// A package as `folio components update` locks it in `folio.lock` (SPEC
+/// §3.6, §4.1).
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct PackagePin {
+    /// The package's name, as the project declares it.
+    pub name: folio_core::project::ComponentName,
+    /// Its version, from its manifest.
+    pub version: semver::Version,
+    /// The SHA-256 hash of its files
+    /// ([`folio_core::package::package_hash`]).
+    pub hash: [u8; 32],
+}
+
+/// The pins of the packages a world's project declares by path that can be
+/// hosted, in declaration order, and the problems reading the packages
+/// found, other than those about their pins ([`folio_core::package::PIN_CODE`]):
+/// a package with problems that keep it from being hosted has no pin.
+pub fn package_pins(world: &World) -> (Vec<PackagePin>, Vec<Diagnostic>) {
+    let db = world.db();
+    let project = world.project();
+    let pins = folio_core::package::pins(db, project)
+        .into_iter()
+        .map(|(name, version, hash)| PackagePin {
+            name,
+            version,
+            hash,
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    let problems =
+        folio_core::package::packages::accumulated::<folio_core::diag::Reported>(db, project)
+            .into_iter()
+            .map(|reported| reported.0.clone())
+            .filter(|d| d.code.as_deref() != Some(folio_core::package::PIN_CODE))
+            .filter(|d| seen.insert(d.clone()))
+            .collect();
+    (pins, problems)
+}
+
+/// The bindings of unqualified names that `folio components update`
+/// records in `folio.lock` (SPEC §3.6,
+/// [`folio_core::package::bindings`]).
+pub fn package_bindings(world: &World) -> Vec<NameBinding> {
+    folio_core::package::bindings(world.db(), world.project())
+}
+
+pub use folio_core::package::NameBinding;
+
+/// The problems found hosting the components of a world's project (its
+/// packages among them), other than those about package pins
+/// ([`folio_core::package::PIN_CODE`]): a declared component the compiler
+/// cannot host, a package with errors, a namespace two components share.
+pub fn component_problems(world: &World) -> Vec<Diagnostic> {
+    let db = world.db();
+    let project = world.project();
+    folio_core::db::component_host(db, project);
+    let mut seen = std::collections::HashSet::new();
+    folio_core::db::component_host::accumulated::<folio_core::diag::Reported>(db, project)
+        .into_iter()
+        .map(|reported| reported.0.clone())
+        .filter(|d| d.code.as_deref() != Some(folio_core::package::PIN_CODE))
+        .filter(|d| seen.insert(d.clone()))
+        .collect()
+}
+
+/// A component available to a project, as `folio components` lists it
+/// (SPEC §12.1): a first-party component, enabled or disabled, another
+/// registered component the project declares, or a package.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct ComponentInfo {
+    /// Its name: `exam`, `@school/house`.
+    pub name: String,
+    /// The namespace of its elements and properties.
+    pub namespace: String,
+    /// `"first-party"`, `"package"` or `"native"` (a registered component
+    /// the project declares by version).
+    pub kind: &'static str,
+    /// Its own version.
+    pub version: String,
+    /// The interface version it targets (SPEC §3.5).
+    pub interface: u32,
+    /// The targets it maps its elements to (SPEC §3.2): its manifest's and
+    /// those its elements' mappings name, in the order `pdf`, `docx`,
+    /// `pptx`, `live`.
+    pub targets: Vec<&'static str>,
+    /// Whether the project disables it (`disable`, first-party only).
+    pub disabled: bool,
+    /// `"strict"` or `"local"` (SPEC §5.5).
+    pub formatting: &'static str,
+    /// For a package, the path the project declares it by.
+    pub path: Option<String>,
+    /// The version and `sha256:` hash `folio.lock` locks it at, if it
+    /// does, and whether the lock is current: whether the package still
+    /// has that version and the hash of its files (always for a component
+    /// that is not a package).
+    pub locked: Option<(String, String, bool)>,
+    /// How many elements it declares.
+    pub elements: usize,
+    /// How many stylesheet properties it declares.
+    pub properties: usize,
+}
+
+/// The components available to a world's project, in the order they are
+/// hosted: first-party and other registered components in registration
+/// order, then the packages in declaration order. A package with errors
+/// that keep it from being hosted is not listed; [`package_pins`] reports
+/// why.
+pub fn components(world: &World) -> Vec<ComponentInfo> {
+    use folio_component::{Formatting, Registered, Target};
+    use folio_core::project::{ComponentSource, is_first_party};
+    let db = world.db();
+    let project = world.project();
+    let manifest = world.manifest();
+    let lockfile = world.lockfile();
+    let info = |c: &Registered, kind: &'static str, path: Option<String>, current: bool| {
+        let mapped = |t: &Target| {
+            c.manifest.targets.contains(t)
+                || c.declarations
+                    .mappings
+                    .iter()
+                    .any(|m| m.targets.contains(t))
+        };
+        let targets = [Target::Pdf, Target::Docx, Target::Pptx, Target::Live]
+            .into_iter()
+            .filter(mapped)
+            .map(Target::as_str)
+            .collect();
+        ComponentInfo {
+            name: c.name().as_str().to_owned(),
+            namespace: c.manifest.namespace().as_str().to_owned(),
+            kind,
+            version: c.manifest.version.to_string(),
+            interface: c.manifest.interface,
+            targets,
+            disabled: !manifest.components.is_enabled(c.name().as_str()),
+            formatting: match c.manifest.formatting {
+                Formatting::Local => "local",
+                _ => "strict",
+            },
+            path,
+            locked: lockfile
+                .component(c.name().as_str())
+                .map(|l| (l.version.v.to_string(), l.hash.v.to_string(), current)),
+            elements: c.elements().count(),
+            properties: c.declarations.properties.len(),
+        }
+    };
+    let mut out = Vec::new();
+    for c in project.components(db).components() {
+        if is_first_party(c.name()) {
+            out.push(info(c, "first-party", None, true));
+        } else if manifest
+            .components
+            .declared
+            .iter()
+            .any(|d| &d.name.v == c.name())
+        {
+            out.push(info(c, "native", None, true));
+        }
+    }
+    for package in folio_core::package::packages(db, project) {
+        let path = manifest
+            .components
+            .declared
+            .iter()
+            .find(|d| d.name.v == package.manifest.name.v)
+            .and_then(|d| match &d.source {
+                ComponentSource::Path(path) => Some(path.v.as_str().to_owned()),
+                ComponentSource::Version(_) => None,
+            });
+        let current = lockfile
+            .component(package.manifest.name.v.as_str())
+            .is_some_and(|l| {
+                l.version.v == package.manifest.version.v
+                    && l.hash.v.0
+                        == folio_core::package::package_hash(db, project, package.root.clone())
+            });
+        out.push(info(&package.registered, "package", path, current));
+    }
+    out
+}
+
+/// The bindings that `--bind NAME=COMPONENT` of `folio components update`
+/// asks for (SPEC §3.6): the element, the property or both named `name` of
+/// the component in use named `component`. Fails, saying why, when the
+/// project uses no such component or it has no such name.
+pub fn requested_bindings(
+    world: &World,
+    name: &str,
+    component: &str,
+) -> Result<Vec<NameBinding>, String> {
+    let Some(name) = folio_core::project::Name::new(name) else {
+        return Err(format!("`{name}` is not a name"));
+    };
+    let db = world.db();
+    let project = world.project();
+    // A binding names a first-party component or a package that is locked
+    // with it (SPEC §4.1).
+    let packages = folio_core::package::packages(db, project);
+    let first_party = project
+        .components(db)
+        .components()
+        .filter(|c| world.manifest().components.is_enabled(c.name().as_str()))
+        .filter(|c| folio_core::project::is_first_party(c.name()));
+    let Some(registered) = first_party
+        .chain(packages.iter().map(|p| &p.registered))
+        .find(|c| c.name().as_str() == component)
+    else {
+        return Err(format!(
+            "the project uses no first-party component or package `{component}`"
+        ));
+    };
+    let mut out = Vec::new();
+    for property in [false, true] {
+        let has = match property {
+            false => registered.element(name.as_str()).is_some(),
+            true => registered.property(name.as_str()).is_some(),
+        };
+        if has {
+            out.push(NameBinding {
+                property,
+                name: name.clone(),
+                component: registered.name().clone(),
+            });
+        }
+    }
+    if out.is_empty() {
+        return Err(format!(
+            "component `{component}` has no element or property `{name}`"
+        ));
+    }
+    Ok(out)
+}
+
+/// A package read from outside the project.
+struct OutsidePackage {
+    /// Its root in the world: `@school/house`.
+    root: String,
+    /// Its directory, resolved.
+    dir: PathBuf,
+    /// Its files, under its root.
+    files: Vec<ProjectFile>,
+}
+
+/// The files under a package's resolved directory `dir`, under the root
+/// `root` in the world, in path order. Hidden files and directories, and
+/// links that lead out of the package, are left out; a directory that
+/// cannot be read is warned of.
+fn scan_package(root: &str, dir: &Path, warnings: &mut Vec<Diagnostic>) -> Vec<ProjectFile> {
+    let mut files = Vec::new();
+    let mut seen = BTreeSet::from([dir.to_path_buf()]);
+    let mut dirs = vec![(String::new(), dir.to_path_buf())];
+    while let Some((rel, here)) = dirs.pop() {
+        let entries = match fs::read_dir(&here).and_then(|e| e.collect::<io::Result<Vec<_>>>()) {
+            Ok(entries) => entries,
+            Err(e) => {
+                warnings.push(unreadable(&join(root, &rel), &e.to_string()));
+                continue;
+            }
+        };
+        for entry in entries {
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(target) = entry.path().canonicalize() else {
+                continue;
+            };
+            if !target.starts_with(dir) {
+                continue;
+            }
+            let rel = join(&rel, &name);
+            if target.is_dir() {
+                if seen.insert(target.clone()) {
+                    dirs.push((rel, target));
+                }
+                continue;
+            }
+            let path = join(root, &rel);
+            if ProjectPath::new(&path).is_none() {
+                continue;
+            }
+            files.push(if is_source(&path) {
+                match fs::read(&target) {
+                    Ok(bytes) => ProjectFile {
+                        path,
+                        disk: target,
+                        bytes: Some(bytes),
+                        refused: None,
+                    },
+                    Err(e) => {
+                        ProjectFile::not_taken(path, target, Unreadable::Io(e.to_string().into()))
+                    }
+                }
+            } else {
+                ProjectFile {
+                    path,
+                    disk: target,
+                    bytes: None,
+                    refused: None,
+                }
+            });
+        }
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files
 }
 
 impl ProjectFile {

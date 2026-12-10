@@ -78,7 +78,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `background` | `none`, or a colour | `none` | no | yes |
 | `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |
 | `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
-| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` falls where `auto` would, with a warning |
+| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` moves the content of a layout container, such as a column set, to its next region (the next column); in the page's own flow it falls where `auto` would |
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `running-mark` | `auto`, `true`, `false`: the element sets a running mark, its first paragraph's text, for headers and footers; `auto` for headings and sections | `auto` | no | yes |
 | `trailer` | A render template's items set at the end of the block's first paragraphs, after an em; `align-end(..)` flush right, on a line of its own where it does not fit: `align-end("[" field(marks) "]")` | `none` | no | yes |
@@ -148,6 +148,7 @@ Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and 
 | `note-max-raise` | `auto` (as far as the top of the margin column), or a length: how far above its anchor line a margin note may move to make room for the notes after it | `auto` | no | yes |
 | `note-min-width` | A length: the narrowest margin column a margin note is set in; in a narrower one, or on a page without one, the note is an error | `20mm` | no | yes |
 | `bleed` | `none`, or `body` and a length: how far a margin figure anchored at the start of a paragraph reaches into the body, standing level with the paragraph's top; the text beside it wraps around it, `wrap-gap` from it | `none` | no | yes |
+| `float-area` | `container` or `page`: where a float inside a layout container, such as a column set, goes: the top or foot of its own column, at the column's width, or the top or foot of the page's body, at its width; a container without float areas of its own uses the page's | `container` | no | yes |
 | `max-defer` | A whole number: how many pages a float may wait after its anchor's page before a page of floats is made for it | `2` | no | yes |
 | `wrap-sides` | `auto` (text takes the wider side of a `wrap` float) or `both` | `auto` | no | `both` warns |
 | `wrap-gap` | A length: the distance between a `wrap` float and the text beside it | `6pt` | no | yes |
@@ -266,4 +267,22 @@ Applies to formulas and the elements around them, by inheritance.
 
 ## Component properties
 
-A component can add a group of its own, named after its namespace. The exam component, the only first-party component at present, adds no properties: it styles its elements with the properties above.
+A component can add a group of its own, named after its namespace. A stylesheet writes a component's property without its namespace (`columns: 2`) where no built-in property and no other component's has that name. The exam component adds no properties: it styles its elements with the properties above.
+
+## Multicol
+
+The multicol component sets an element's content in columns. Its properties apply to any block, and a set opens on an element whose `columns` is a number: below the text before it, part of the way down a page if need be, and up to the element's end. The columns follow the direction of the set's language, the first on the left in English and on the right in Arabic or Hebrew. They are filled in order, each as tall as the page allows, and the set continues in the first column of the next page; where a set ends on a page, its columns there are balanced, as short as they can be while they hold the rest of it.
+
+```
+.two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt #7a7a7a; }
+```
+
+| Property | Values | Initial | Inherited | At present |
+| --- | --- | --- | --- | --- |
+| `multicol.columns` | `auto` (no columns) or the number of columns, from 1 to 32 | `auto` | no | yes |
+| `multicol.column-gap` | The space between two columns: a length | `1em` | no | yes |
+| `multicol.column-rule` | A line in the middle of each gap between two columns that hold text, written as a border: `none`, or a width, a style (`solid`, `dashed`, `dotted`) and a colour, each optional | `none` | no | yes |
+| `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |
+| `multicol.column-span` | `none`, or `all` for a block that spans every column of its set | `none` | no | no effect yet |
+| `multicol.footnote-columns` | `page` (a set's footnotes at the foot of the page) or `per-column` (each at the foot of its column) | `page` | no | yes |
+| `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks, as the cost of one line of difference between the columns, where a widow or an orphan costs 150; at `1` a column a line taller is preferred to an awkward break | `1` | no | yes |

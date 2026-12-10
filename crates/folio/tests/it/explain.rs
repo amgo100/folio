@@ -23,7 +23,9 @@ const MAIN: &str = "= Forces\n\n\
                     #rule strong, figure strong { font-weight: 600; }\n\n\
                     #figure(class: \"wide\", override: (space-after: 20pt))[A] <fig:a>\n\n\
                     #figure[B *strong*] <fig:b>\n\n\
-                    #figure(override: (background: rgb(\"d62728\")))[C]\n";
+                    #figure(override: (background: rgb(\"d62728\")))[C]\n\n\
+                    #figure[#plot(x: (0, 4, \"t\", \"s\"), y: (0, 20, \"v\", \"m s^-1\"), \
+                    alt: \"A line.\")[#series(fn: t => 4.9 * t, domain: (0, 4))]]\n";
 
 fn world() -> World {
     let mut world = World::new(MANIFEST).unwrap();
@@ -47,7 +49,8 @@ fn text(world: &World, span: folio::Span) -> Option<String> {
 }
 
 /// The inspector's values are those of the styled tree (a raw colour in
-/// an `override`, which the walk warns of, included), for every element
+/// an `override`, which the walk warns of, and the elements a plot's
+/// generator draws, included), for every element
 /// of the document and every property, in each build: where it says a
 /// declaration sets a value, the declaration is the last of its property
 /// in cascade order; where it says the value is inherited, it is the

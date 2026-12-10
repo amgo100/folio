@@ -505,7 +505,12 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
                 too_large: Default::default(),
                 budget: std::cell::Cell::new(MAX_JSON_ITEMS),
             };
-            let root = Child::Element(&full.root);
+            // What generators draw is matched where the style stage
+            // styles it (SPEC §3.2).
+            let drawn = folio_core::style::styles(db, key)
+                .as_ref()
+                .and_then(|s| s.document.clone());
+            let root = Child::Element(drawn.as_deref().unwrap_or(&full.root));
             let view = walk.view(&[root], 0);
             walk.visit(root, &mut vec![view]);
             Some((walk.out, walk.too_large.into_inner()))

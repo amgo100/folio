@@ -1,0 +1,684 @@
+//! The multicol component (SPEC §13.2, #1124) through the whole pipeline:
+//! column sets that open at their element, fill their columns in order,
+//! break across pages and end with their element, the gap and rule between
+//! columns, notes under columns, and incremental layout that matches fresh
+//! builds. The prototype column container's tests (`containers.rs`) run
+//! here against the first-party component, which every world has.
+
+use folio::{Diagnostic, Page, Pages, World};
+use folio_component::{Abs, Fragment, Point, Target};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
+
+/// A5 with 15mm margins: a body of 118mm by 180mm, and sets of two
+/// columns 12pt apart, filled in order.
+const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                     margin-inner: 15mm; margin-outer: 15mm; }\n\
+                     doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+                     .two { columns: 2; column-gap: 12pt; column-fill: auto; }\n\
+                     .three { columns: 3; column-gap: 12pt; }\n\
+                     .one { columns: 1; }\n";
+
+/// The project's element that holds a set, as a teacher declares one.
+const ELEMENT: &str = "#element set() {\n  kind: block\n  body: blocks\n}\n\n";
+
+const WORDS: &[&str] = &[
+    "force",
+    "energy",
+    "momentum",
+    "the",
+    "of",
+    "a",
+    "field",
+    "charge",
+    "is",
+    "and",
+    "wave",
+    "particle",
+    "mass",
+    "velocity",
+    "in",
+    "acceleration",
+];
+
+/// `words` words of prose, different for each seed.
+fn prose(seed: usize, words: usize) -> String {
+    (0..words)
+        .map(|i| WORDS[(seed * 7 + i * 3 + i / 5) % WORDS.len()])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A paragraph before a column set of `paragraphs` paragraphs, and one
+/// after it.
+fn document(paragraphs: usize, class: &str) -> String {
+    let mut out = format!(
+        "{ELEMENT}Before the set. {}\n\n#set(class: \"{class}\")[\n",
+        prose(0, 40)
+    );
+    for p in 0..paragraphs {
+        out.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 60)));
+    }
+    out.push_str("]\n\nAfter the set. ");
+    out.push_str(&prose(99, 30));
+    out.push('\n');
+    out
+}
+
+fn world_with(main: &str, sheet: &str) -> World {
+    let mut world = World::builder().build(MANIFEST, None).unwrap();
+    world.set_source("main.fsty", sheet).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+}
+
+fn world(main: &str) -> World {
+    world_with(main, SHEET)
+}
+
+fn pages(world: &World) -> Pages {
+    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
+}
+
+fn diagnostics(world: &World) -> Vec<Diagnostic> {
+    folio::compile(world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .to_vec()
+}
+
+fn pdf(world: &World) -> Vec<u8> {
+    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
+    compiled.output.expect("a PDF").to_vec()
+}
+
+/// The glyph runs of a fragment and its descendants, with their origins on
+/// the page.
+fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
+    for (pos, item) in &fragment.items {
+        let p = Point::new(at.x + pos.x, at.y + pos.y);
+        match item {
+            folio::FragmentItem::Group(group) => runs(group, p, out),
+            folio::FragmentItem::Text(run) => out.push((p, run.text.to_string())),
+            _ => {}
+        }
+    }
+}
+
+fn page_runs(page: &Page) -> Vec<(Point, String)> {
+    let mut out = Vec::new();
+    runs(&page.fragment, Point::zero(), &mut out);
+    out
+}
+
+/// The text of a page's runs, in drawing order.
+fn page_text(page: &Page) -> String {
+    page_runs(page)
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The leftmost x of the runs of a page that hold `needle`.
+fn x_of(page: &Page, needle: &str) -> Option<Abs> {
+    page_runs(page)
+        .into_iter()
+        .filter(|(_, t)| t.contains(needle))
+        .map(|(p, _)| p.x)
+        .reduce(Abs::min)
+}
+
+/// The vertical lines among the shapes of a fragment and its descendants:
+/// their x on the page, top and foot.
+fn rules(fragment: &Fragment, at: Point, out: &mut Vec<(Abs, Abs, Abs)>) {
+    for (pos, item) in &fragment.items {
+        let p = Point::new(at.x + pos.x, at.y + pos.y);
+        match item {
+            folio::FragmentItem::Group(group) => rules(group, p, out),
+            folio::FragmentItem::Shape { shape, .. } => {
+                let points: Vec<Point> = shape
+                    .path
+                    .0
+                    .iter()
+                    .filter_map(|item| match item {
+                        folio_component::PathItem::MoveTo(q)
+                        | folio_component::PathItem::LineTo(q) => Some(*q),
+                        _ => None,
+                    })
+                    .collect();
+                if let [a, b] = points.as_slice()
+                    && a.x == b.x
+                    && shape.stroke.is_some()
+                {
+                    out.push((p.x + a.x, p.y + a.y, p.y + b.y));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn page_rules(page: &Page) -> Vec<(Abs, Abs, Abs)> {
+    let mut out = Vec::new();
+    rules(&page.fragment, Point::zero(), &mut out);
+    out
+}
+
+/// The diagnostics of a build but the detail ones that only `folio check
+/// --layout` shows (`underfull-line`).
+fn warnings(diags: &[Diagnostic]) -> Vec<String> {
+    diags
+        .iter()
+        .filter(|d| d.code.as_deref() != Some("underfull-line"))
+        .map(|d| format!("{:?}: {}", d.code, d.message))
+        .collect()
+}
+
+#[test]
+fn a_column_set_opens_below_single_column_text_and_fills_in_order() {
+    let world = world(&document(2, "two"));
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    // The paragraph before the set spans the body; the set's text is in
+    // two columns, the second a column and a gap to the right.
+    let left = x_of(page, "Before the set.").unwrap();
+    assert_eq!(x_of(page, "Paragraph 0"), Some(left));
+    let column = (Abs::mm(118.0) - Abs::pt(12.0)) / 2.0;
+    let right = left + column + Abs::pt(12.0);
+    let runs = page_runs(page);
+    assert!(
+        runs.iter().any(|(p, _)| (p.x - right).to_pt().abs() < 0.5),
+        "{runs:?}"
+    );
+    // No line of the set reaches into the gap.
+    assert!(
+        runs.iter()
+            .all(|(p, _)| p.x < left + column || p.x >= right - Abs::pt(0.5))
+    );
+    // The set opens below the paragraph before it, and its second column
+    // starts level with its first.
+    let y = |needle: &str| runs.iter().find(|(_, t)| t.contains(needle)).unwrap().0.y;
+    assert!(y("Before the set.") < y("Paragraph 0"));
+    let top_right = runs
+        .iter()
+        .filter(|(p, _)| p.x >= right - Abs::pt(0.5))
+        .map(|(p, _)| p.y)
+        .reduce(Abs::min);
+    assert_eq!(top_right, Some(y("Paragraph 0")));
+    // Filled in order, the first column takes as much as the region holds:
+    // the set is as tall as the page's body, and the text after it follows
+    // on the next page.
+    assert!(!page_text(page).contains("After the set."));
+    assert!(page_text(&pages.pages[1]).contains("After the set."));
+    assert!(warnings(&diagnostics(&world)).is_empty());
+}
+
+#[test]
+fn without_columns_or_with_one_the_content_spans_the_body() {
+    for class in ["none", "one"] {
+        let world = world(&document(2, class));
+        let first = &pages(&world).pages[0];
+        let left = x_of(first, "Before the set.").unwrap();
+        for p in 0..2 {
+            assert_eq!(
+                x_of(first, &format!("Paragraph {p}")),
+                Some(left),
+                "{class}"
+            );
+        }
+        assert!(warnings(&diagnostics(&world)).is_empty());
+    }
+}
+
+#[test]
+fn three_columns_share_the_width() {
+    let world = world(&document(6, "three"));
+    let page = &pages(&world).pages[0];
+    let left = x_of(page, "Before the set.").unwrap();
+    let column = (Abs::mm(118.0) - Abs::pt(24.0)) / 3.0;
+    let mut starts: Vec<f64> = page_runs(page)
+        .iter()
+        .map(|(p, _)| ((p.x - left).to_pt() * 10.0).round() / 10.0)
+        .collect();
+    starts.sort_by(f64::total_cmp);
+    starts.dedup();
+    for i in 0..3 {
+        let x = ((column + Abs::pt(12.0)) * i as f64).to_pt();
+        assert!(
+            starts.iter().any(|s| (s - x).abs() < 0.5),
+            "column {i} at {x}: {starts:?}"
+        );
+    }
+}
+
+#[test]
+fn a_long_set_breaks_across_pages_and_resumes_in_its_first_column() {
+    let world = world(&document(40, "two"));
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 3, "{} pages", pages.pages.len());
+    // Every paragraph is set once, in order, and the text after the set
+    // follows it.
+    let all: String = pages.pages.iter().map(page_text).collect();
+    let mut at = 0;
+    for p in 0..40 {
+        let needle = format!("Paragraph {p}:");
+        let found = all[at..]
+            .find(&needle)
+            .unwrap_or_else(|| panic!("{needle} missing or out of order"));
+        at += found + needle.len();
+        assert!(!all[at..].contains(&needle), "{needle} set twice");
+    }
+    assert!(all[at..].contains("After the set."));
+    // A page in the middle of the set has both columns, the left one
+    // starting at the body's top.
+    let middle = &pages.pages[1];
+    let runs = page_runs(middle);
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    assert!(runs.iter().any(|(p, _)| p.x < half) && runs.iter().any(|(p, _)| p.x > half));
+    let top_left = runs.iter().filter(|(p, _)| p.x < half).map(|(p, _)| p.y);
+    let top_right = runs.iter().filter(|(p, _)| p.x > half).map(|(p, _)| p.y);
+    assert_eq!(top_left.reduce(Abs::min), top_right.reduce(Abs::min));
+    // Filled in order: the first page's left column ends at the body's
+    // foot, as low as its right column.
+    let first = page_runs(&pages.pages[0]);
+    let low = |right: bool| {
+        first
+            .iter()
+            .filter(|(p, t)| (p.x > half) == right && !t.contains("Before"))
+            .map(|(p, _)| p.y)
+            .reduce(Abs::max)
+            .unwrap()
+    };
+    assert!((low(false) - low(true)).to_pt().abs() < 14.0);
+    assert!(warnings(&diagnostics(&world)).is_empty());
+}
+
+/// An edit inside a set, before it and after it gives, incrementally,
+/// what a fresh build gives (SPEC §2.3), and an edit after the set leaves
+/// the pages before it to the cache.
+#[test]
+fn incremental_layout_of_a_set_matches_a_fresh_build() {
+    let source = document(40, "two rule");
+    let sheet = format!("{SHEET}.rule {{ column-rule: 0.4pt solid; }}\n");
+    let mut world = world_with(&source, &sheet);
+    let before = pages(&world);
+    let edits = [
+        (
+            "Paragraph 3:",
+            "Paragraph three, much longer than before it was:",
+        ),
+        ("Paragraph 25:", "P25:"),
+        (
+            "Before the set.",
+            "Before the column set, a sentence longer.",
+        ),
+        ("After the set.", "After the set, edited."),
+    ];
+    let mut text = source.clone();
+    for (from, to) in edits {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let fresh = world_with(&text, &sheet);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+    // A stylesheet edit: three columns, then a wider gap.
+    for edited in [
+        sheet.replace("columns: 2;", "columns: 3;"),
+        sheet.replace("column-gap: 12pt;", "column-gap: 2em;"),
+    ] {
+        world.set_source("main.fsty", &edited).unwrap();
+        let fresh = world_with(&text, &edited);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "{edited}");
+        assert_eq!(pdf(&world), pdf(&fresh), "{edited}");
+    }
+    // Back to the start: the pages are those of the first build.
+    world.set_source("main.fsty", &sheet).unwrap();
+    world.set_source("main.fol", &source).unwrap();
+    assert_eq!(pages(&world).hashes, before.hashes);
+    // An edit after the set changes only the last page.
+    let edited = source.replace("After the set.", "After the set, changed.");
+    world.set_source("main.fol", &edited).unwrap();
+    let after = pages(&world);
+    assert_eq!(after.changed(&before), vec![after.pages.len() - 1]);
+}
+
+#[test]
+fn the_rule_stands_in_the_middle_of_each_gap_between_columns_with_content() {
+    let sheet = format!("{SHEET}.rule {{ column-rule: 0.4pt solid #808080; }}\n");
+    let world = world_with(&document(40, "three rule"), &sheet);
+    let pages = pages(&world);
+    let left = x_of(&pages.pages[0], "Before the set.").unwrap();
+    let column = (Abs::mm(118.0) - Abs::pt(24.0)) / 3.0;
+    let gaps = [
+        left + column + Abs::pt(6.0),
+        left + column * 2.0 + Abs::pt(18.0),
+    ];
+    // The set ends, balanced, on the last page, above the text after it.
+    let last = pages.pages.len() - 1;
+    assert!(page_text(&pages.pages[last]).contains("After the set."));
+    assert!(page_rules(&pages.pages[last]).len() <= 2);
+    for (i, page) in pages.pages.iter().enumerate() {
+        let found = page_rules(page);
+        if i < last {
+            // A full page of the set: a rule in each of its two gaps, as
+            // tall as its columns.
+            assert_eq!(found.len(), 2, "page {i}: {found:?}");
+            for ((x, top, foot), gap) in found.iter().zip(gaps) {
+                assert!((*x - gap).to_pt().abs() < 0.01, "{x:?} {gap:?}");
+                assert!(*foot - *top > Abs::mm(100.0));
+            }
+        }
+    }
+    // A set whose content fits in its first column draws no rule.
+    let short = format!("{ELEMENT}#set(class: \"three rule\")[A short set.]\n");
+    let world = world_with(&short, &sheet);
+    let pages = self::pages(&world);
+    assert!(page_rules(&pages.pages[0]).is_empty());
+    assert!(warnings(&diagnostics(&world)).is_empty());
+}
+
+#[test]
+fn a_gap_in_ems_is_taken_at_the_sets_font_size() {
+    let sheet = format!("{SHEET}.wide {{ columns: 2; column-gap: 2em; font-size: 10pt; }}\n");
+    let world = world_with(&document(4, "wide"), &sheet);
+    let page = &pages(&world).pages[0];
+    let left = x_of(page, "Before the set.").unwrap();
+    let column = (Abs::mm(118.0) - Abs::pt(20.0)) / 2.0;
+    let right = left + column + Abs::pt(20.0);
+    assert!(
+        page_runs(page)
+            .iter()
+            .any(|(p, _)| (p.x - right).to_pt().abs() < 0.5)
+    );
+}
+
+#[test]
+fn the_notes_of_a_set_go_to_the_page_foot_or_under_their_columns() {
+    let main = document(2, "two")
+        .replace(
+            "Paragraph 0:",
+            "Paragraph 0#footnote[First note, in the first column.]:",
+        )
+        .replace(
+            "\n\n]\n\nAfter",
+            "#footnote[Second note, in the second column.]\n\n]\n\nAfter",
+        );
+    // At the page's foot, below both columns, in the order of their
+    // anchors, by default.
+    let world = world(&main);
+    let page = &pages(&world).pages[0];
+    let runs = page_runs(page);
+    let at = |needle: &str| runs.iter().find(|(_, t)| t.contains(needle)).unwrap().0;
+    let lowest = runs
+        .iter()
+        .filter(|(_, t)| t.contains("Paragraph"))
+        .map(|(p, _)| p.y)
+        .reduce(Abs::max)
+        .unwrap();
+    assert!(lowest < at("First note").y);
+    assert!(at("First note").y < at("Second note").y);
+    assert_eq!(at("First note").x, at("Second note").x);
+    assert!(warnings(&diagnostics(&world)).is_empty());
+    // Under their columns with `footnote-columns: per-column`: the second
+    // note beside the first, at the foot of its column.
+    let sheet = format!("{SHEET}.two {{ footnote-columns: per-column; }}\n");
+    let world = world_with(&main, &sheet);
+    let page = &pages(&world).pages[0];
+    let runs = page_runs(page);
+    let at = |needle: &str| runs.iter().find(|(_, t)| t.contains(needle)).unwrap().0;
+    assert!(at("First note").x < at("Second note").x);
+    assert!((at("First note").y - at("Second note").y).to_pt().abs() < 14.0);
+    assert!(warnings(&diagnostics(&world)).is_empty());
+}
+
+#[test]
+fn an_empty_set_or_a_set_in_a_set_lays_out() {
+    let main = format!(
+        "{ELEMENT}Before.\n\n#set(class: \"two\")[]\n\n\
+         #set(class: \"two\")[\n{}\n\n#set(class: \"three\")[\n{}\n]\n\n{}\n]\n\nAfter.\n",
+        prose(1, 120),
+        prose(2, 120),
+        prose(3, 120)
+    );
+    let world = world(&main);
+    let pages = pages(&world);
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert!(all.contains("Before.") && all.contains("After."));
+    assert!(
+        warnings(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+}
+
+#[test]
+fn a_teachers_two_column_rule_lays_out_on_a_section() {
+    // The rule of SPEC §13.2 on the section a heading of class `two-col`
+    // opens: sections take no class themselves.
+    let mut main =
+        String::from("Single-column text first.\n\n#heading(class: \"two-col\")[Notes]\n\n");
+    for p in 0..30 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p, 50)));
+    }
+    let sheet = format!(
+        "{SHEET}$rule: #7a7a7a;\n\
+         section:has(heading.two-col) {{ columns: 2; column-gap: 6mm; column-rule: 0.4pt $rule; }}\n"
+    );
+    let world = world_with(&main, &sheet);
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 2);
+    assert!(!page_rules(&pages.pages[0]).is_empty());
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    assert!(page_runs(&pages.pages[1]).iter().any(|(p, _)| p.x > half));
+    assert!(
+        warnings(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+}
+
+#[test]
+fn a_rule_of_the_wrong_kind_is_reported_at_its_declaration() {
+    for wrong in ["0.4pt dashd #808080", "3", "double"] {
+        let sheet = format!("{SHEET}.rule {{ column-rule: {wrong}; }}\n");
+        let world = world_with(&document(12, "two rule"), &sheet);
+        let reported = warnings(&diagnostics(&world));
+        assert!(
+            reported.iter().any(|w| w.contains("column-rule")),
+            "{wrong}: {reported:?}"
+        );
+        // The declaration is ignored: no rule.
+        assert!(pages(&world).pages.iter().all(|p| page_rules(p).is_empty()));
+    }
+}
+
+#[test]
+fn columns_whose_gaps_fill_the_width_keep_inside_it() {
+    // 32 columns with gaps of 5mm in a body 118mm wide: 23 columns fit.
+    let sheet = format!("{SHEET}.many {{ columns: 32; column-gap: 5mm; }}\n");
+    let world = world_with(&document(2, "many"), &sheet);
+    let pages = pages(&world);
+    let right = Abs::mm(15.0 + 118.0);
+    for page in &pages.pages {
+        for (p, t) in page_runs(page) {
+            assert!(p.x < right, "{t} at {:?}", p.x);
+        }
+    }
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert!(all.contains("After the set."));
+}
+
+#[test]
+fn a_set_that_ends_in_its_region_is_balanced() {
+    let sheet = format!("{SHEET}.bal {{ columns: 2; column-gap: 12pt; }}\n");
+    let world = world_with(&document(2, "bal"), &sheet);
+    let pages = pages(&world);
+    // Balanced, the set is short enough for the text after it to follow
+    // on its page, which filled in order it is not.
+    assert!(page_text(&pages.pages[0]).contains("After the set."));
+    let runs = page_runs(&pages.pages[0]);
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let after = runs
+        .iter()
+        .find(|(_, t)| t.contains("After the set."))
+        .unwrap()
+        .0
+        .y;
+    let foot = |right: bool| {
+        runs.iter()
+            .filter(|(p, _)| (p.x > half) == right && p.y < after)
+            .map(|(p, _)| p.y)
+            .reduce(Abs::max)
+            .unwrap()
+    };
+    // The columns end within a line (22pt here) and the space between two
+    // paragraphs of each other.
+    assert!((foot(false) - foot(true)).to_pt().abs() <= 30.0);
+    assert!(warnings(&diagnostics(&world)).is_empty());
+}
+
+#[test]
+fn a_balanced_set_on_a_grid_keeps_its_lines_and_what_follows_on_the_grid() {
+    let sheet = format!(
+        "{SHEET}page {{ baseline-grid: 14pt; }}\ndoc {{ font-size: 10pt; leading: 3pt; }}\n\
+         .bal {{ columns: 2; column-gap: 12pt; }}\n"
+    );
+    let world = world_with(&document(2, "bal"), &sheet);
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let first = page.baselines.first().copied().unwrap();
+    for baseline in page.baselines.iter() {
+        let lines = (*baseline - first).to_pt() / 14.0;
+        assert!(
+            (lines - lines.round()).abs() < 1e-3,
+            "{baseline:?} off the grid"
+        );
+    }
+    assert!(page_text(page).contains("After the set."));
+}
+
+#[test]
+fn incremental_layout_of_a_balanced_set_matches_a_fresh_build() {
+    let sheet = format!("{SHEET}.bal {{ columns: 3; column-gap: 12pt; }}\n");
+    let source = document(12, "bal");
+    let mut world = world_with(&source, &sheet);
+    let mut text = source.clone();
+    for (from, to) in [
+        (
+            "Paragraph 3:",
+            "Paragraph three, much longer than before it was:",
+        ),
+        ("Paragraph 11:", "P11:"),
+        ("Before the set.", "Before."),
+    ] {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let fresh = world_with(&text, &sheet);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+}
+
+#[test]
+fn in_a_language_written_right_to_left_the_first_column_is_on_the_right() {
+    let sheet = format!("{SHEET}.rtl {{ lang: \"he\"; column-rule: 0.4pt solid; }}\n");
+    let world = world_with(&document(2, "two rtl"), &sheet);
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    // The set starts in the right-hand column, and continues in the left.
+    assert!(x_of(page, "Paragraph 0").unwrap() > half);
+    assert!(
+        page_runs(page)
+            .iter()
+            .any(|(p, t)| p.x < half && !t.contains("Before") && !t.contains("After"))
+    );
+    // The rule stands in the middle of the gap all the same.
+    let left = Abs::mm(15.0);
+    let column = (Abs::mm(118.0) - Abs::pt(12.0)) / 2.0;
+    let rules = page_rules(page);
+    assert_eq!(rules.len(), 1);
+    assert!((rules[0].0 - (left + column + Abs::pt(6.0))).to_pt().abs() < 0.01);
+}
+
+#[test]
+fn a_balanced_set_keeps_its_notes_under_their_columns_without_a_word() {
+    let note = prose(5, 60);
+    let main = document(3, "bal")
+        .replace(
+            "Paragraph 0:",
+            &format!("Paragraph 0#footnote[Long note. {note} Its end.]:"),
+        )
+        .replace(
+            "\n\n]\n\nAfter",
+            &format!(
+                "#footnote[Late note. {} Its end too.]\n\n]\n\nAfter",
+                prose(6, 40)
+            ),
+        );
+    let sheet = format!("{SHEET}.bal {{ columns: 2; footnote-columns: per-column; }}\n");
+    let world = world_with(&main, &sheet);
+    let all: String = pages(&world).pages.iter().map(page_text).collect();
+    assert!(
+        all.contains("Its end.") && all.contains("Its end too."),
+        "{all}"
+    );
+    let reported = warnings(&diagnostics(&world));
+    assert!(reported.is_empty(), "{reported:?}");
+}
+
+/// `footnote-columns: page`, the initial value, sets a set's notes at the
+/// page's foot, as no declaration does (D-1124-1 = A).
+#[test]
+fn footnote_columns_page_is_the_initial_value() {
+    let main = document(2, "two").replace(
+        "Paragraph 0:",
+        "Paragraph 0#footnote[A note at the page's foot.]:",
+    );
+    let plain = world(&main);
+    let page = world_with(
+        &main,
+        &format!("{SHEET}.two {{ footnote-columns: page; }}\n"),
+    );
+    assert_eq!(pages(&plain).hashes, pages(&page).hashes);
+    assert!(warnings(&diagnostics(&page)).is_empty());
+}
+
+/// `break-before: column` inside a set starts the next column, and from
+/// the last column the first of the next page (SPEC §13.2, #1180).
+#[test]
+fn a_column_break_starts_the_next_column() {
+    let sheet = format!("{SHEET}.next {{ break-before: column; }}\n");
+    let main = format!(
+        "{ELEMENT}Before the set.\n\n#set(class: \"two\")[\nFirst short paragraph.\n\n\
+         #set(class: \"next\")[Second paragraph, in the next column.]\n\n\
+         #set(class: \"next\")[Third paragraph, on the next page.]\n]\n\nAfter the set.\n"
+    );
+    let world = world_with(&main, &sheet);
+    let pages = pages(&world);
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let first = &pages.pages[0];
+    assert!(x_of(first, "First short").unwrap() < half);
+    assert!(x_of(first, "Second paragraph").unwrap() > half);
+    let y = |page: &Page, needle: &str| {
+        page_runs(page)
+            .into_iter()
+            .find(|(_, t)| t.contains(needle))
+            .unwrap()
+            .0
+            .y
+    };
+    assert_eq!(y(first, "First short"), y(first, "Second paragraph"));
+    assert!(!page_text(first).contains("Third paragraph"));
+    assert!(x_of(&pages.pages[1], "Third paragraph").unwrap() < half);
+    assert!(warnings(&diagnostics(&world)).is_empty());
+}

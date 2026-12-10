@@ -196,6 +196,48 @@ impl Suite {
             (hash(&declarations), hash(&b.declarations())),
             report,
         );
+        // A generator reads the properties of its own component and the
+        // core's, each once, never another component's (SPEC §3.2, §3.5).
+        let namespace = manifest.namespace();
+        for generator in &declarations.generators {
+            if !declarations
+                .elements
+                .iter()
+                .any(|e| e.name == generator.element)
+            {
+                report.fail(
+                    Check::Declarations,
+                    None,
+                    eco_format!(
+                        "the generator of `{}` draws no element of the component",
+                        generator.element
+                    ),
+                );
+            }
+            for (i, read) in generator.reads.iter().enumerate() {
+                if generator.reads[..i].contains(read) {
+                    report.fail(
+                        Check::Declarations,
+                        None,
+                        eco_format!(
+                            "the generator of `{}` reads `{read}` twice",
+                            generator.element
+                        ),
+                    );
+                }
+                if read.namespace.as_ref().is_some_and(|ns| *ns != namespace) {
+                    report.fail(
+                        Check::Declarations,
+                        None,
+                        eco_format!(
+                            "the generator of `{}` reads `{read}`, a property of another \
+                             component",
+                            generator.element
+                        ),
+                    );
+                }
+            }
+        }
         if let Err(errors) = Registry::new().register(self.observed()) {
             for error in errors {
                 report.fail(
@@ -304,6 +346,24 @@ impl Suite {
             let calls = observed.take();
             answers.check(&calls, at, report);
             let keyed = calls.iter().filter(|c| c.method.keyed()).count();
+            // A drawing is memoised on what its generator reads (SPEC
+            // §3.2): an edit to nothing it reads draws nothing again. The
+            // suite's paint probe sets `color`, which a generator may
+            // declare it reads.
+            let drawn = calls
+                .iter()
+                .filter(|c| c.method == Method::Generate)
+                .count();
+            if probe.kind == ProbeKind::Unread && drawn > 0 && !self.reads_color() {
+                report.fail(
+                    Check::Incremental,
+                    at,
+                    eco_format!(
+                        "{probe} changes nothing the component reads, but the generator drew \
+                         again ({drawn}×)"
+                    ),
+                );
+            }
             match probe.kind {
                 ProbeKind::Unread if keyed > 0 => report.fail(
                     Check::Incremental,
@@ -347,6 +407,16 @@ impl Suite {
             before.extend(calls);
         }
         fresh
+    }
+
+    /// Whether a generator of the component declares it reads `color`,
+    /// which the suite's paint probe sets.
+    fn reads_color(&self) -> bool {
+        (self.make)()
+            .declarations()
+            .generators
+            .iter()
+            .any(|g| g.reads.iter().any(|r| r.name.as_str() == "color"))
     }
 
     /// The probes of a sample: the two every sample gets, text after the
