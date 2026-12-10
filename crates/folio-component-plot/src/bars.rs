@@ -28,6 +28,9 @@ pub(crate) enum BarX {
 pub(crate) struct BarRow {
     pub x: BarX,
     pub y: f64,
+    /// Its x as the data writes it, its name where the plot's x axis is
+    /// of categories.
+    pub label: EcoString,
 }
 
 /// A bar's rectangle in the data's coordinates, inside its series.
@@ -177,6 +180,12 @@ pub(crate) fn bar_rows(
             continue;
         }
         let height = y.as_ref().and_then(number).filter(|h| h.is_finite());
+        let label: EcoString = match x {
+            Some(Value::Str(s)) => s.trim().into(),
+            Some(Value::Int(n)) => n.to_string().into(),
+            Some(Value::Number(v)) => v.get().to_string().into(),
+            _ => EcoString::new(),
+        };
         let x = match x {
             Some(Value::Str(s))
                 if number(&Value::Str(s.clone())).is_none() && !s.trim().is_empty() =>
@@ -187,7 +196,7 @@ pub(crate) fn bar_rows(
             None => None,
         };
         match (x, height) {
-            (Some(x), Some(y)) => bars.push(BarRow { x, y }),
+            (Some(x), Some(y)) => bars.push(BarRow { x, y, label }),
             _ => bad += 1,
         }
     }
@@ -258,9 +267,10 @@ pub(crate) fn bins(series: &Instance, at: usize, out: &mut Graphic) -> Bins {
     match series.field("bins") {
         None | Some(Value::None) => Bins::Count(10),
         Some(Value::Int(n)) if (1..=MAX_BINS as i64).contains(n) => Bins::Count(*n as usize),
-        Some(Value::Array(edges)) => {
-            let edges: Vec<f64> = edges.iter().filter_map(number).collect();
-            if edges.len() >= 2
+        Some(Value::Array(given)) => {
+            let edges: Vec<f64> = given.iter().filter_map(number).collect();
+            if edges.len() == given.len()
+                && edges.len() >= 2
                 && edges.len() <= MAX_BINS + 1
                 && edges.iter().all(|e| e.is_finite())
                 && edges.windows(2).all(|w| w[0] < w[1])
@@ -311,24 +321,49 @@ pub(crate) fn histogram(
             } else {
                 (lo - 0.5, lo + 0.5)
             };
+            // The first and last edges exactly the least and greatest
+            // values, so that rounding leaves neither out.
             (0..=n)
-                .map(|k| lo + (hi - lo) * (k as f64) / (n as f64))
+                .map(|k| match k {
+                    0 => lo,
+                    k if k == n => hi,
+                    k => lo + (hi - lo) * (k as f64) / (n as f64),
+                })
                 .collect()
         }
         Bins::Width(w) => {
-            let first = (lo / w).floor();
-            let mut edges = vec![first * w];
-            let mut k = first;
-            while *edges.last().expect("an edge") <= hi && edges.len() <= MAX_BINS {
-                k += 1.0;
-                edges.push(k * w);
+            // From the multiple of the width at or below the least value
+            // (lowered where rounding puts it above), to past the greatest.
+            let mut k = (lo / w).floor();
+            while k * w > lo {
+                k -= 1.0;
             }
-            if edges.len() > MAX_BINS + 1 {
-                out.problem(
-                    Some(at),
-                    format!("this histogram would have more than {MAX_BINS} bins; make `bin-width` larger"),
-                );
-                return Vec::new();
+            let mut edges = vec![k * w];
+            loop {
+                let last = *edges.last().expect("an edge");
+                if last > hi && edges.len() >= 2 {
+                    break;
+                }
+                if edges.len() > MAX_BINS {
+                    out.problem(
+                        Some(at),
+                        format!(
+                            "this histogram would have more than {MAX_BINS} bins; make \
+                             `bin-width` larger"
+                        ),
+                    );
+                    return Vec::new();
+                }
+                k += 1.0;
+                let next = k * w;
+                if !(next > last) {
+                    out.problem(
+                        Some(at),
+                        "the values are too large for bins this narrow; make `bin-width` larger",
+                    );
+                    return Vec::new();
+                }
+                edges.push(next);
             }
             edges
         }
@@ -372,15 +407,26 @@ pub(crate) struct BarSeries<'a> {
     pub at: usize,
     pub rows: &'a [BarRow],
     pub stack: bool,
+    /// Whether every variant shows it, so that it takes a place among
+    /// the bars (SPEC §6.4).
+    pub shaping: bool,
 }
 
 /// Where each x stands: a number as it is, a category at its place among
 /// `categories`.
-fn position(x: &BarX, categories: &[EcoString]) -> Option<f64> {
-    match x {
-        BarX::Num(v) => Some(*v),
-        BarX::Cat(c) => categories.iter().position(|k| k == c).map(|p| p as f64),
+fn position(row: &BarRow, categories: &[EcoString]) -> Option<f64> {
+    if categories.is_empty() {
+        return match row.x {
+            BarX::Num(v) => Some(v),
+            BarX::Cat(_) => None,
+        };
     }
+    // On an axis of categories every x is one, by its name: grades `U`,
+    // `4`, `5` alike.
+    categories
+        .iter()
+        .position(|k| *k == row.label)
+        .map(|p| p as f64)
 }
 
 /// The room between the closest two x values the bars stand at, which the
@@ -390,9 +436,12 @@ pub(crate) fn spacing(series: &[BarSeries<'_>], categories: &[EcoString]) -> f64
     if !categories.is_empty() {
         return 1.0;
     }
+    // The series every variant shows set it, where any has bars.
+    let any = series.iter().any(|s| s.shaping && !s.rows.is_empty());
     let mut xs: Vec<f64> = series
         .iter()
-        .flat_map(|s| s.rows.iter().filter_map(|r| position(&r.x, categories)))
+        .filter(|s| s.shaping || !any)
+        .flat_map(|s| s.rows.iter().filter_map(|r| position(r, categories)))
         .collect();
     xs.sort_by(f64::total_cmp);
     xs.dedup();
@@ -403,38 +452,63 @@ pub(crate) fn spacing(series: &[BarSeries<'_>], categories: &[EcoString]) -> f64
         .unwrap_or(1.0)
 }
 
+/// Whether the series every variant shows stack, so that a series for some
+/// variants that stacks has their place to stand on.
+pub(crate) fn shaping_stack(series: &[BarSeries<'_>]) -> bool {
+    series.iter().any(|s| s.shaping && s.stack)
+}
+
 /// The bars of a plot's bar series: at each x, the series side by side in
 /// the order written, those that stack one slot together, each on the
 /// one before it (a bar below zero below the ones before it that are).
+/// Only the series every variant shows take places, so that a series for
+/// some variants leaves no gap where a variant hides it (SPEC §6.4): one
+/// that stacks stands on the stack of those, where they stack, and any
+/// other stands across the whole room at its x.
 pub(crate) fn layout(series: &[BarSeries<'_>], categories: &[EcoString]) -> Vec<Bar> {
     let room = spacing(series, categories) * BAR_FILL;
-    // The slots: each series that does not stack, and one for those that
-    // do, at the place of the first.
+    // The slots: each series every variant shows that does not stack, and
+    // one for those that stack, at the place of the first of them.
     let mut slots: Vec<Vec<usize>> = Vec::new();
-    let mut stack_slot: Option<usize> = None;
+    let mut across: Vec<usize> = Vec::new();
+    let stack_slot = series
+        .iter()
+        .position(|s| s.shaping && s.stack)
+        .map(|first| {
+            series[..first]
+                .iter()
+                .filter(|s| s.shaping && !s.stack)
+                .count()
+        });
     for (k, s) in series.iter().enumerate() {
-        if s.stack {
-            match stack_slot {
-                Some(slot) => slots[slot].push(k),
-                None => {
-                    stack_slot = Some(slots.len());
-                    slots.push(vec![k]);
+        match (s.shaping, s.stack, stack_slot) {
+            (true, false, _) => slots.push(vec![k]),
+            (_, true, Some(slot)) => {
+                while slots.len() <= slot {
+                    slots.push(Vec::new());
                 }
+                slots[slot].push(k);
             }
-        } else {
-            slots.push(vec![k]);
+            _ => across.push(k),
         }
     }
     let width = room / slots.len().max(1) as f64;
     let mut bars = Vec::new();
-    for (slot, members) in slots.iter().enumerate() {
-        let left = -room / 2.0 + width * slot as f64;
+    let places = slots
+        .iter()
+        .enumerate()
+        .map(|(slot, members)| (-room / 2.0 + width * slot as f64, width, members.clone()))
+        .chain(across.into_iter().map(|k| (-room / 2.0, room, vec![k])));
+    for (left, width, mut members) in places {
+        // In a stack, the series every variant shows first, so that one
+        // for some variants stands on top and moves none of them.
+        members.sort_by_key(|&k| !series[k].shaping);
         // The tops of the stack so far at each x, above and below zero.
         let mut tops: Vec<(f64, f64, f64)> = Vec::new();
-        for &k in members {
+        for &k in &members {
             let s = &series[k];
             for row in s.rows {
-                let Some(x) = position(&row.x, categories) else {
+                let Some(x) = position(row, categories) else {
                     continue;
                 };
                 let base = match tops.iter_mut().find(|t| t.0 == x) {
@@ -471,7 +545,11 @@ mod tests {
     fn rows(values: &[(f64, f64)]) -> Vec<BarRow> {
         values
             .iter()
-            .map(|&(x, y)| BarRow { x: BarX::Num(x), y })
+            .map(|&(x, y)| BarRow {
+                x: BarX::Num(x),
+                y,
+                label: EcoString::new(),
+            })
             .collect()
     }
 
@@ -513,11 +591,13 @@ mod tests {
                     at: 0,
                     rows: &a,
                     stack: false,
+                    shaping: true,
                 },
                 BarSeries {
                     at: 1,
                     rows: &b,
                     stack: false,
+                    shaping: true,
                 },
             ],
             &[],
@@ -531,11 +611,13 @@ mod tests {
                     at: 0,
                     rows: &a,
                     stack: true,
+                    shaping: true,
                 },
                 BarSeries {
                     at: 1,
                     rows: &b,
                     stack: true,
+                    shaping: true,
                 },
             ],
             &[],
@@ -552,10 +634,12 @@ mod tests {
             BarRow {
                 x: BarX::Cat("red".into()),
                 y: 3.0,
+                label: "red".into(),
             },
             BarRow {
                 x: BarX::Cat("blue".into()),
                 y: 5.0,
+                label: "blue".into(),
             },
         ];
         let cats: Vec<EcoString> = vec!["blue".into(), "red".into()];
@@ -564,10 +648,92 @@ mod tests {
                 at: 0,
                 rows: &a,
                 stack: false,
+                shaping: true,
             }],
             &cats,
         );
         assert!((bars[0].x.0 - 0.6).abs() < 1e-12 && (bars[0].x.1 - 1.4).abs() < 1e-12);
         assert!((bars[1].x.0 + 0.4).abs() < 1e-12);
+    }
+
+    /// Rounding leaves no value outside equal bins or bins of a width, all
+    /// values alike make one bin, and a list of edges with something other
+    /// than numbers, or too many bins, is warned of.
+    #[test]
+    fn bins_hold_every_value() {
+        let mut g = Graphic::new();
+        let h = histogram(&[1.963, 3.0, 5.959], &Bins::Count(7), false, 0, &mut g);
+        assert_eq!(h.iter().map(|b| b.2).sum::<f64>(), 3.0);
+        let h = histogram(&[49.98, 49.98], &Bins::Width(0.01), false, 0, &mut g);
+        assert_eq!(h.iter().map(|b| b.2).sum::<f64>(), 2.0);
+        assert!(g.problems.is_empty(), "{:?}", g.problems);
+
+        let h = histogram(&[0.0, 5000.0], &Bins::Width(1.0), false, 0, &mut g);
+        assert!(h.is_empty());
+        assert!(g.problems[0].message.contains("more than"));
+
+        let mut g = Graphic::new();
+        let mut series = Instance::new(
+            folio_component::QualifiedName::new("plot.series").unwrap(),
+            folio_component::Location::DETACHED,
+        );
+        series.fields = [(
+            folio_component::Name::new("bins").unwrap(),
+            Value::Array(
+                [Value::Int(0), Value::Auto, Value::Int(40)]
+                    .into_iter()
+                    .collect(),
+            ),
+        )]
+        .into_iter()
+        .collect();
+        assert_eq!(bins(&series, 0, &mut g), Bins::Count(10));
+        assert_eq!(g.problems.len(), 1);
+    }
+
+    /// A series for some variants takes no place among the bars: the bars
+    /// every variant shows stand as they would without it, and it stands
+    /// across the room, or on top of their stack.
+    #[test]
+    fn a_series_for_some_variants_leaves_no_gap() {
+        let a = rows(&[(1.0, 2.0)]);
+        let b = rows(&[(1.0, 1.0)]);
+        let series = |shaping_b: bool, stack: bool| {
+            layout(
+                &[
+                    BarSeries {
+                        at: 1,
+                        rows: &b,
+                        stack,
+                        shaping: shaping_b,
+                    },
+                    BarSeries {
+                        at: 0,
+                        rows: &a,
+                        stack,
+                        shaping: true,
+                    },
+                ],
+                &[],
+            )
+        };
+        let alone = layout(
+            &[BarSeries {
+                at: 0,
+                rows: &a,
+                stack: false,
+                shaping: true,
+            }],
+            &[],
+        );
+        let side = series(false, false);
+        let a_bar = side.iter().find(|b| b.series == 0).unwrap();
+        assert_eq!(a_bar.x, alone[0].x);
+        let stacked = series(false, true);
+        let a_bar = stacked.iter().find(|b| b.series == 0).unwrap();
+        let b_bar = stacked.iter().find(|b| b.series == 1).unwrap();
+        // Written first, it still stands on top.
+        assert_eq!(a_bar.y, (0.0, 2.0));
+        assert_eq!(b_bar.y, (2.0, 3.0));
     }
 }

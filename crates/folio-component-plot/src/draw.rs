@@ -190,14 +190,23 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     // The bars of the bar series and histograms, in the data's
     // coordinates; bars at categories stand at their places among the
     // plot's categories, in the order the series first name them.
+    // The categories, and the places of the bars, come from the series
+    // every variant shows, so that a series for some variants, such as
+    // the answer of a mark scheme, leaves no trace on the axis or the
+    // spacing of the others (SPEC §6.4).
+    let categorical = found.iter().any(|(i, p)| {
+        shaping(i) && matches!(p, Points::Bars(rows, _) if rows.iter().any(|r| matches!(r.x, BarX::Cat(_))))
+    });
     let mut categories: Vec<EcoString> = Vec::new();
-    for (_, p) in &found {
-        if let Points::Bars(rows, _) = p {
-            for row in rows {
-                if let BarX::Cat(c) = &row.x
-                    && !categories.contains(c)
-                {
-                    categories.push(c.clone());
+    if categorical {
+        for (i, p) in &found {
+            if let Points::Bars(rows, _) = p
+                && shaping(i)
+            {
+                for row in rows {
+                    if !categories.contains(&row.label) {
+                        categories.push(row.label.clone());
+                    }
                 }
             }
         }
@@ -209,11 +218,47 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 at: *i,
                 rows,
                 stack: *stack,
+                shaping: shaping(i),
             }),
             _ => None,
         })
         .collect();
+    for s in &bar_series {
+        if categorical && s.rows.iter().any(|r| !categories.contains(&r.label)) {
+            out.problem(
+                Some(s.at),
+                "this bar series, for some variants, names categories the series every \
+                 variant shows do not, so its bars there are left out",
+            );
+        }
+        if !s.shaping && !(s.stack && bars::shaping_stack(&bar_series)) {
+            out.problem(
+                Some(s.at),
+                "this bar series is for some variants, so the bars every variant shows \
+                 leave no room beside them for it, and it stands across their places; give \
+                 it `stack: true` to stand on them instead",
+            );
+        }
+    }
+    if categorical {
+        for (i, p) in &found {
+            if matches!(
+                p,
+                Points::Data(_) | Points::Function(_) | Points::Histogram(_)
+            ) {
+                out.problem(
+                    Some(*i),
+                    "this series stands at numbers, and the plot's x axis is of categories, \
+                     so it is left out",
+                );
+            }
+        }
+    }
     let mut rects = bars::layout(&bar_series, &categories);
+    drop(bar_series);
+    if categorical {
+        found.retain(|(_, p)| matches!(p, Points::Bars(..)));
+    }
     for (i, p) in &found {
         if let Points::Histogram(bins) = p {
             rects.extend(bins.iter().map(|&(lo, hi, h)| Bar {
@@ -1997,6 +2042,38 @@ mod tests {
         assert_eq!(axes[0].0, 0);
         assert_eq!(axes[1].1.0, 0.0);
         assert!(axes[1].1.1 >= 4.0, "{axes:?}");
+    }
+
+    /// On an axis of categories every x is one by its name, whether or
+    /// not it reads as a number: grades `U`, `4`, `5`.
+    #[test]
+    fn grades_are_categories() {
+        let data = arr([
+            arr([s("grade"), s("n")]),
+            arr([s("U"), n(1.0)]),
+            arr([s("4"), n(5.0)]),
+            arr([s("5"), n(7.0)]),
+        ]);
+        let p = plot(
+            vec![],
+            vec![instance(
+                "series",
+                vec![
+                    ("data", data),
+                    ("x", s("grade")),
+                    ("y", s("n")),
+                    ("kind", s("bar")),
+                ],
+            )],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        assert!(g.problems.is_empty(), "{:?}", g.problems);
+        let shapes = g
+            .items
+            .iter()
+            .filter(|i| matches!(i.primitive, Primitive::Shape { .. }))
+            .count();
+        assert_eq!(shapes, 3);
     }
 
     /// A histogram series draws a rectangle per bin with its count, and a
