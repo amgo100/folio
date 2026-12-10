@@ -18,11 +18,25 @@
 //!
 //! This interface is frozen for interface version 1
 //! ([`INTERFACE_VERSION`](crate::INTERFACE_VERSION), `folio-component =
-//! "1"`, SPEC §3.5). Within it, changes are additive only: a new method of
-//! [`LayoutContainer`] or [`LayoutCx`] comes with a default, and a new field
-//! or variant of a type comes with that type's constructors, which is why
-//! every type is `#[non_exhaustive]`. A container written against version
-//! 1 keeps building and laying out the same.
+//! "1"`, SPEC §3.5). Within it, changes are additive only, and a container
+//! written against version 1 keeps building and laying out the same:
+//!
+//! - A new method of [`LayoutContainer`] or [`LayoutCx`] comes with a
+//!   default. Of [`LayoutCx`], only `flow_into`, `measure` and `value` are
+//!   required, and the core is the only implementor outside tests.
+//! - Every type of this module is `#[non_exhaustive]` and built with
+//!   constructors, so a new field or variant comes with them.
+//!   [`ContainerResult::Break`] is the exception: containers build it with
+//!   its two fields, so it gains none, and anything more comes as a new
+//!   variant.
+//! - What the core gives a container in version 1 it keeps giving:
+//!   [`Regions::exclusions`] stays empty and the core reads only the edges
+//!   of [`FloatArea`]s. A later version that fills the one or places floats
+//!   by the strips' places does so for a container that asks, through a
+//!   method with a default.
+//! - [`Value`] and the drawing types a container puts in fragments belong
+//!   to the whole component interface (SPEC §3.2): match a [`Value`] with a
+//!   wildcard arm.
 //!
 //! # Example
 //!
@@ -50,10 +64,10 @@
 //!         // The gap from the element's own property, as a component reads
 //!         // its properties: unqualified.
 //!         let gap = match cx.value(flow, "gap") {
-//!             Some(Value::Length(gap)) => gap,
+//!             Some(Value::Length(gap)) => gap.max(Abs::zero()),
 //!             _ => Abs::pt(12.0),
 //!         };
-//!         let column = (regions.size.width - gap) / 2.0;
+//!         let column = ((regions.size.width - gap) / 2.0).max(Abs::zero());
 //!         let size = Size::new(column, regions.size.height);
 //!         let mut at = resume.and_then(|state| state.positions.first().cloned());
 //!         let mut fragment = Fragment::new(Size::new(regions.size.width, Abs::zero()))
@@ -64,6 +78,11 @@
 //!             let force = regions.must_progress && i == 0;
 //!             let piece = cx.flow_into(flow, at.as_ref(), size, force);
 //!             if piece.empty {
+//!                 // Nothing fits in a region that need not take it: the
+//!                 // core moves the container to the next.
+//!                 if fragment.items.is_empty() {
+//!                     return ContainerResult::NoFit;
+//!                 }
 //!                 break;
 //!             }
 //!             fragment.size.height = fragment.size.height.max(piece.fragment.size.height);
@@ -74,8 +93,6 @@
 //!             }
 //!         }
 //!         match at {
-//!             // Nothing at all fitted in a region that need not take it.
-//!             Some(_) if fragment.items.is_empty() => ContainerResult::NoFit,
 //!             Some(next) => ContainerResult::Break {
 //!                 fragment,
 //!                 resume: ContainerState::new([next].into_iter().collect(), Default::default()),
@@ -167,7 +184,9 @@ pub trait LayoutContainer: Send + Sync {
 
 /// A float area a layout container offers (SPEC §3.3, §7.5): a strip at
 /// the top or foot of its region, from `x` and `width` wide, from the left
-/// of the region.
+/// of the region, within it. In version 1 the core reads only its edge
+/// and sets a float at the width of the region [`LayoutCx::flow_into`]
+/// fills; give the strip's true place all the same.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 #[non_exhaustive]
 pub struct FloatArea {
@@ -260,8 +279,10 @@ pub struct Regions {
     /// the next page.
     pub full: Abs,
     /// The parts of the region that content must keep out of, from its
-    /// top-left corner: none, as the core places a container's floats
-    /// inside the regions [`LayoutCx::flow_into`] fills (SPEC §3.3, §7.5).
+    /// top-left corner: always empty in version 1, as the core places a
+    /// container's floats inside the regions [`LayoutCx::flow_into`] fills
+    /// (SPEC §3.3, §7.5). A later version gives exclusions only to a
+    /// container that asks for them.
     pub exclusions: EcoVec<crate::geom::Rect>,
     /// The distance between the lines of the baseline grid, when the region
     /// has one (SPEC §7.3). The core sets the child flow's lines on it in
@@ -325,7 +346,9 @@ impl IntrinsicSizes {
 pub enum ContainerResult {
     /// The flow ends in the region: the fragment holds the rest of it.
     Done(Fragment),
-    /// The flow continues in the next region, from `resume`.
+    /// The flow continues in the next region, from `resume`. Containers
+    /// build it with its two fields, so it gains no field within version 1
+    /// (see the module's Stability).
     Break {
         /// What the container places in this region.
         fragment: Fragment,
@@ -387,7 +410,11 @@ pub struct FlowPiece {
     /// the container outside its regions, so parts side by side start
     /// level. The notes anchored in it, where the region has a footnote
     /// area, are set at its foot, each drawn inside the box of the
-    /// paragraph that anchors it, as a page's are.
+    /// paragraph that anchors it, as a page's are. Place it unchanged, as a
+    /// group of the container's fragment ([`Fragment::push_fragment`]),
+    /// its size and items as they are: the core finds the part by them, for
+    /// its lines, baselines, floats and notes. To decorate or clip it, wrap
+    /// it in a fragment of its own.
     pub fragment: Fragment,
     /// Where the flow continues, or `None` where it ends in the region.
     pub next: Option<FlowPosition>,

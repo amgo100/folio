@@ -2087,6 +2087,9 @@ mod unequal {
                 let piece =
                     cx.flow_into(flow, at.as_ref(), Size::new(w, regions.size.height), force);
                 if piece.empty {
+                    if fragment.items.is_empty() {
+                        return ContainerResult::NoFit;
+                    }
                     break;
                 }
                 fragment.size.height = fragment.size.height.max(piece.fragment.size.height);
@@ -2098,7 +2101,6 @@ mod unequal {
                 }
             }
             match at {
-                Some(_) if fragment.items.is_empty() => ContainerResult::NoFit,
                 Some(next) => ContainerResult::Break {
                     fragment,
                     resume: ContainerState::new(EcoVec::from([next]), EcoVec::new()),
