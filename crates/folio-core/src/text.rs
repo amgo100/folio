@@ -86,7 +86,8 @@ pub use folio_text::Cache;
 mod draw;
 
 pub use self::draw::{
-    DrawItem, DrawKind, DrawLabel, DrawPoint, HeadSpec, LabelAt, Look, TextDrawing,
+    BackdropItem, DrawItem, DrawKind, DrawLabel, DrawPoint, HeadSpec, LabelAt, Look, TextBackdrop,
+    TextDrawing,
 };
 
 /// The shaped paragraphs of a build, in document order: an element's body
@@ -290,6 +291,10 @@ pub struct TextBlock {
     /// Whether it is the block of an element of kind `float` (SPEC §7.5),
     /// which layout places by its `placement`; `false` for parts.
     pub float: bool,
+    /// What the element's template draws behind its block (SPEC §5.3);
+    /// `None` for an element without a backdrop, for one a variant shows
+    /// as a space and for parts.
+    pub backdrop: Option<Arc<TextBackdrop>>,
 }
 
 /// What a block is in a table (SPEC §7.4).
@@ -883,6 +888,7 @@ impl Collector<'_> {
             children: EcoVec::new(),
             number,
             float,
+            backdrop: None,
         });
     }
 
@@ -956,6 +962,13 @@ impl Collector<'_> {
         }
         let owner = self.own(element);
         if let Some(expansion) = &node.template {
+            // A block a variant shows as a space draws no backdrop (SPEC
+            // §5.3, §6.3).
+            if let Some(backdrop) = &expansion.backdrop
+                && space.is_none()
+            {
+                self.backdrop(element, &node.style, backdrop);
+            }
             self.templated(element, node, expansion);
             self.trailer_unplaced(element, node);
             self.owner = owner;
@@ -1074,6 +1087,7 @@ impl Collector<'_> {
                 table: None,
                 number: None,
                 float: false,
+                backdrop: None,
             });
             self.pieces(element, node, &header.items, &header.style);
             self.close();
@@ -1438,6 +1452,7 @@ impl Collector<'_> {
             table,
             number: None,
             float: false,
+            backdrop: None,
         });
         self.pieces(element, node, &block.children, &block.style);
         self.close();
@@ -2109,6 +2124,22 @@ impl Collector<'_> {
                 out.push_part(&text, style, element.span, TextSource::WHOLE, false);
                 return;
             }
+        }
+        if element.kind == ElementKind::Inline
+            && node.template.as_ref().is_some_and(|t| t.backdrop.is_some())
+            && self.reported.insert("backdrop-inline".into())
+        {
+            // A backdrop draws behind a block's box (SPEC §5.3); an inline
+            // element has none.
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    element.span,
+                    "an inline element has no box to draw a backdrop behind, so its template's \
+                     backdrop is left out",
+                )
+                .with_hint("give the backdrop to the template of a block element"),
+            );
         }
         if element.kind == ElementKind::Inline
             && let Some(expansion) = &node.template

@@ -428,6 +428,15 @@ pub enum Shape {
         /// The table.
         table: Table,
     },
+    /// A drawing as editable shapes (SPEC §9.4): a group of its
+    /// primitives and labels, at a frame, which [`crate::shapes::coverage`]
+    /// accepts.
+    Drawing {
+        /// Where.
+        frame: Frame,
+        /// The drawing.
+        drawing: Box<crate::shapes::Drawing>,
+    },
     /// Shapes grouped as one, as an element shown with a template of a
     /// header and a body exports (SPEC §5.3): its panels back to front,
     /// then the lines of their borders.
@@ -973,6 +982,17 @@ impl Log<'_> {
         );
     }
 
+    fn shape(&mut self, name: &str, provenance: ProvenanceId) {
+        self.log.record(
+            &self.part,
+            self.paragraph,
+            Emitted::Shape {
+                name: name.to_owned(),
+            },
+            provenance,
+        );
+    }
+
     fn picture(&mut self, picture: &DeckPicture) {
         self.log.record(
             &self.part,
@@ -985,6 +1005,79 @@ impl Log<'_> {
         // A picture counts as a paragraph of its own, so it is never joined
         // to the text of another shape.
         self.paragraph += 1;
+    }
+}
+
+/// What a slide's group of shapes asks of its slide: the ids its shapes
+/// take, the provenance log, and its labels written as text bodies.
+struct DeckHost<'a, 'l> {
+    language: &'a str,
+    ids: std::slice::Iter<'a, u32>,
+    log: &'a mut Log<'l>,
+}
+
+impl crate::shapes::Host for DeckHost<'_, '_> {
+    fn next_id(&mut self) -> u32 {
+        // The caller numbers every shape of the drawing in advance
+        // ([`crate::shapes::id_count`]).
+        self.ids.next().copied().unwrap_or(u32::MAX)
+    }
+
+    fn shape(&mut self, name: &str, provenance: ProvenanceId) {
+        self.log.shape(name, provenance);
+    }
+
+    fn label(&mut self, w: &mut XmlWriter, label: &crate::shapes::Label, fallback: bool) {
+        write_paragraphs(
+            w,
+            &label_body(label),
+            self.language,
+            self.log,
+            true,
+            fallback,
+        );
+    }
+}
+
+/// A label's text as a text body: one paragraph of its runs and formulas,
+/// each in its look.
+fn label_body(label: &crate::shapes::Label) -> TextBody {
+    use crate::shapes::Piece;
+    let style = |look: &crate::shapes::Look, font: bool| TextStyle {
+        font: font.then(|| FontRef::Family(look.font.clone())),
+        size: Some(look.size),
+        color: Some(Color::Rgb(look.color)),
+        bold: font.then_some(look.bold),
+        italic: font.then_some(look.italic),
+        ..TextStyle::default()
+    };
+    let mut paragraph = Paragraph::new(Vec::new());
+    for piece in &label.pieces {
+        match piece {
+            Piece::Run {
+                text,
+                look,
+                provenance,
+            } => paragraph.runs.push(DeckRun {
+                text: text.clone(),
+                style: style(look, true),
+                provenance: *provenance,
+            }),
+            Piece::Math {
+                math,
+                look,
+                fallback,
+            } => paragraph.math.push(InlineMath {
+                at: paragraph.runs.len(),
+                math: math.clone(),
+                style: style(look, false),
+                fallback: fallback.clone(),
+            }),
+        }
+    }
+    TextBody {
+        paragraphs: vec![paragraph],
+        ..TextBody::default()
     }
 }
 
@@ -1917,6 +2010,9 @@ impl Deck {
                 Shape::Group { panels, lines, .. } => {
                     (0..panels.len() + lines.len()).map(|_| next_id()).collect()
                 }
+                Shape::Drawing { drawing, .. } => (0..crate::shapes::id_count(drawing))
+                    .map(|_| next_id())
+                    .collect(),
                 _ => Vec::new(),
             };
             self.write_shape(&mut w, shape_id, &ids, shape, cx)?;
@@ -2111,6 +2207,22 @@ impl Deck {
                 let math = panels.iter().any(|p| p.body.has_math());
                 self.alternate(w, math, &mut |w, fallback| {
                     self.write_group(w, id, ids, *frame, name, panels, lines, cx, fallback);
+                });
+            }
+            Shape::Drawing { frame, drawing } => {
+                let placed = crate::shapes::Placed {
+                    x: frame.x,
+                    y: frame.y,
+                    width: frame.width,
+                    height: frame.height,
+                };
+                self.alternate(w, crate::shapes::has_math(drawing), &mut |w, fallback| {
+                    let mut host = DeckHost {
+                        language: &self.language,
+                        ids: ids.iter(),
+                        log: &mut cx.log,
+                    };
+                    crate::shapes::write_slide_group(w, drawing, placed, id, &mut host, fallback);
                 });
             }
             Shape::Math {

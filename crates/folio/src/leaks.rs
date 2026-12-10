@@ -253,6 +253,13 @@ fn check_deck(
                 found.drawn.push(GAP);
             }
         }
+        // Drawings written as shapes (SPEC §9.4): their descriptions and
+        // their labels' text, of what the variant shows.
+        for shape in &slide.shapes {
+            if let folio_ooxml::deck::Shape::Drawing { drawing, .. } = shape {
+                shown_drawing(drawing, &shown_id, true, found);
+            }
+        }
         // The text boxes, a display formula's and its fallback's, and the
         // formulas of the title, the body, groups' panels and tables' cells.
         let mut bodies: Vec<(&folio_ooxml::deck::TextBody, bool)> = Vec::new();
@@ -308,6 +315,72 @@ fn check_deck(
     let extracted = written.and_then(folio_ooxml::extract::extract_text)?;
     search_in(hidden, &extracted.pages, &extracted.strings, allow, found);
     Some(extracted.unread)
+}
+
+/// Adds to [`Found::drawn`] the description and the labels' text of a
+/// drawing written as shapes, where `shown` says the variant shows them:
+/// its runs, and its formulas as their Office Math runs and, where the
+/// file writes them as a slide's fallback (`readings`), their readings.
+fn shown_drawing(
+    drawing: &folio_ooxml::shapes::Drawing,
+    shown: &dyn Fn(folio_ooxml::provenance::ProvenanceId) -> bool,
+    readings: bool,
+    found: &mut Found<'_>,
+) {
+    use folio_ooxml::shapes::Piece;
+    if shown(drawing.provenance) {
+        found.drawn.push_str(&drawing.alt);
+        found.drawn.push(GAP);
+    }
+    for label in drawing.labels() {
+        for piece in &label.pieces {
+            match piece {
+                Piece::Run {
+                    text, provenance, ..
+                } if shown(*provenance) => found.drawn.push_str(text),
+                Piece::Math { math, fallback, .. } if shown(math.provenance) => {
+                    if let Some(text) = folio_ooxml::omml::text(math) {
+                        found.drawn.push_str(&text);
+                        found.drawn.push(GAP);
+                    }
+                    if readings {
+                        found.drawn.push_str(fallback);
+                    }
+                }
+                _ => {}
+            }
+            found.drawn.push(GAP);
+        }
+    }
+}
+
+/// Calls `f` on every drawing a Word document's blocks write as shapes:
+/// in its paragraphs and the cells of its tables that Word writes (not
+/// those a merge continues). A drawing in a text box is written as its
+/// picture, Word nesting no text box in another.
+fn docx_drawings(
+    blocks: &[folio_ooxml::docx::Block],
+    f: &mut dyn FnMut(&folio_ooxml::shapes::Drawing),
+) {
+    use folio_ooxml::docx::{Block, Inline, RowMerge};
+    for block in blocks {
+        match block {
+            Block::Paragraph(paragraph) => {
+                for inline in &paragraph.content {
+                    if let Inline::Drawing(drawing) = inline {
+                        f(&drawing.drawing);
+                    }
+                }
+            }
+            Block::Table(table) => {
+                for row in &table.rows {
+                    for cell in row.cells.iter().filter(|c| c.merge != RowMerge::Continue) {
+                        docx_drawings(&cell.content, f);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Checks the text pieces the runs of an Office file hold
@@ -740,7 +813,10 @@ fn check_docx(
     let named = |id: folio_ooxml::provenance::ProvenanceId| made.provenance.get(id.0 as usize);
     let check = |(at, location): &(Span, Location), found: &mut Found<'_>| {
         if let Some(leak) = instance(*location).or_else(|| node(source_ref(*at))) {
-            found.provenance(leak, "the text, a field or a picture of the document");
+            found.provenance(
+                leak,
+                "the text, a field, a picture or a shape of the document",
+            );
         }
     };
     match written {
@@ -783,6 +859,14 @@ fn check_docx(
                 found.drawn.push(GAP);
             }
         }
+    }
+    // Drawings written as shapes (SPEC §9.4): their labels' text, of what
+    // the variant shows.
+    let notes = made.docx.footnotes.iter().map(|note| &note.blocks[..]);
+    for blocks in std::iter::once(&made.docx.body[..]).chain(notes) {
+        docx_drawings(blocks, &mut |drawing| {
+            shown_drawing(drawing, &shown_id, false, found)
+        });
     }
     // And the words a stylesheet's `content` gives the headers and
     // footers, which are no content: the variant shows them, as it does

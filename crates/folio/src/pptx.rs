@@ -4420,6 +4420,9 @@ mod samples {
                         body(&mut panel.body, offset);
                     }
                 }
+                Shape::Drawing { drawing, .. } => {
+                    drawing.provenances_mut(&mut |provenance| id(provenance, offset));
+                }
                 Shape::Math {
                     body: text,
                     fallback,
