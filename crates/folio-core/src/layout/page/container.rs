@@ -409,15 +409,22 @@ impl Cx<'_> {
                 true,
             );
         }
-        // A region that starts where it must end places nothing, its floats
-        // waiting on.
-        if until.is_some_and(|until| until <= state.item) {
+        // A region that starts where it must end places nothing, or only
+        // the floats that wait, in a region of their own, before what
+        // follows (SPEC §7.5).
+        let floats_only = until.is_some_and(|until| until <= state.item);
+        if floats_only && waiting.is_empty() {
             return FlowPiece::new(
                 Fragment::new(Size::new(size.width, Abs::zero())),
                 Some(encode_with(&state, &waiting, flow)),
                 true,
             );
         }
+        let laid_state = if floats_only {
+            State::end(flow.items.len())
+        } else {
+            state.clone()
+        };
         // The child flow was built in a body `body` wide, the content box
         // `width` wide in it: a region as much wider as the column is than
         // the content box makes its blocks and lines the column's width.
@@ -426,7 +433,7 @@ impl Cx<'_> {
             flow,
             caches: self.caches,
             region: Size::new(width, size.height),
-            state: state.clone(),
+            state: laid_state,
             queue: &[],
             width,
             body: leaf.body,
@@ -482,6 +489,10 @@ impl Cx<'_> {
         self.reports.extend(out.reports.iter().cloned());
         let mut next = out.next;
         next.item += state.item;
+        // A region of floats alone continues where it started.
+        if floats_only {
+            next = state.clone();
+        }
         let end = if next.line > 0 || !next.band.is_empty() || next.container.is_some() {
             next.item + 1
         } else {
@@ -561,14 +572,13 @@ impl LayoutCx for Cx<'_> {
     fn peek(&mut self, _flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek> {
         let leaf = self.leaf;
         let state = from.map_or(State::START, |p| decode(p, leaf.flow.items.len()));
-        // The block that starts at `from`, or the next after the one it is
-        // inside.
+        // The block `from` stands at the start of or inside.
+        if state.item >= leaf.flow.items.len() {
+            return None;
+        }
         let starts = state.line == 0 && state.band.is_empty() && state.container.is_none();
-        let (i, here) = match self.block_of(state.item) {
-            Some(i) if leaf.blocks[i].0 == state.item && starts => (i, true),
-            Some(i) => (i + 1, false),
-            None => (0, false),
-        };
+        let i = self.block_of(state.item).unwrap_or(0);
+        let here = leaf.blocks.get(i).is_some_and(|b| b.0 == state.item) && starts;
         let (start, style) = leaf.blocks.get(i)?;
         let values = style
             .as_ref()
@@ -588,13 +598,7 @@ impl LayoutCx for Cx<'_> {
                 ..State::START
             })
         };
-        Some(BlockPeek::new(
-            at(*start),
-            at(self.block_end(i)),
-            values,
-            breakable,
-            here,
-        ))
+        Some(BlockPeek::new(at(*start), at(self.block_end(i)), values, breakable).with_here(here))
     }
 
     fn notes_in_regions(&mut self) {

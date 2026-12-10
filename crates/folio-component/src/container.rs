@@ -337,31 +337,38 @@ pub struct BlockPeek {
     /// The computed values of the container's component's properties for
     /// it, by their unqualified names, such as `column-span`.
     pub values: EcoVec<(Name, Value)>,
-    /// Whether a region may break it.
+    /// Whether its box lets a region break it: a paragraph may break
+    /// in a region narrow enough to give it more than one line, or short
+    /// enough, as its `widows` and `orphans` allow.
     pub breakable: bool,
-    /// Whether the position peeked from stands at the block's start, with
-    /// nothing of the flow before it left: positions are opaque, and two
-    /// of the same place may differ in what they carry, such as floats
-    /// waiting for a region.
+    /// Whether the position peeked from stands at the block's start, rather
+    /// than inside it: positions are opaque, and two of the same place may
+    /// differ in what they carry, such as floats waiting for a region.
     pub here: bool,
 }
 
 impl BlockPeek {
-    /// A block from `start` to `end` with `values`, breakable or not.
+    /// A block from `start` to `end` with `values`, breakable or not, that
+    /// the position peeked from is inside.
     pub fn new(
         start: FlowPosition,
         end: FlowPosition,
         values: EcoVec<(Name, Value)>,
         breakable: bool,
-        here: bool,
     ) -> Self {
         Self {
             start,
             end,
             values,
             breakable,
-            here,
+            here: false,
         }
+    }
+
+    /// The block, the position peeked from standing at its start or not.
+    pub fn with_here(mut self, here: bool) -> Self {
+        self.here = here;
+        self
     }
 
     /// The computed value of the container's component's property `name`
@@ -433,9 +440,9 @@ pub trait LayoutCx {
         self.flow_into(flow, from, size, force)
     }
 
-    /// The next top-level block of `flow` that starts at `from` or after
-    /// it (its start where `None`), or `None` where none does (SPEC §3.3,
-    /// D-1126-1).
+    /// The top-level block of `flow` that `from` stands at the start of or
+    /// inside (the first where `None`), or `None` where the flow has ended
+    /// (SPEC §3.3, D-1126-1); its `end` peeks at the next.
     fn peek(&mut self, flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek> {
         let _ = (flow, from);
         None

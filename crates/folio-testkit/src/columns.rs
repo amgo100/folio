@@ -204,17 +204,16 @@ fn next_span(
     }
 }
 
-/// Whether the flow continues at `at` (its start where `None`) exactly
-/// where the block that starts at `start` does: positions are opaque, so
-/// the core says (D-1126-1).
+/// Whether the flow continues at `at` (its start where `None`) at the
+/// start of the block that starts at `start`, or inside it, where a region
+/// broke it: positions are opaque, so the core says (D-1126-1).
 fn at_block(
     cx: &mut dyn LayoutCx,
     flow: &ChildFlow,
     at: Option<&FlowPosition>,
     start: &FlowPosition,
 ) -> bool {
-    cx.peek(flow, at)
-        .is_some_and(|b| b.here && b.start == *start)
+    cx.peek(flow, at).is_some_and(|b| b.start == *start)
 }
 
 /// Fills `count` columns `column` wide and `gap` apart, in a region
@@ -299,6 +298,9 @@ fn fill(
                 return None;
             }
             break;
+        }
+        if !any {
+            fragment.first_baseline = y + piece.fragment.first_baseline;
         }
         any = true;
         fragment.last_baseline = y + piece.fragment.last_baseline;
