@@ -803,4 +803,3 @@ fn incremental_layout_of_a_spanned_set_matches_a_fresh_build() {
         assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
     }
 }
-
