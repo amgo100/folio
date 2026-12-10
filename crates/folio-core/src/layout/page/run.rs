@@ -76,6 +76,11 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// with `side: outer` stands (SPEC §7.7): every page of a one-sided
     /// document, and the right-hand pages of a two-sided one.
     pub(in crate::layout) outer_right: bool,
+    /// Whether the flow's start drops the spaces before its first leaf, as
+    /// a page's top does, where the page starts there: the child flow of a
+    /// layout container whose leaf starts a page whose top drops the spaces
+    /// before it (SPEC §3.3).
+    pub(in crate::layout) drops_start: bool,
 }
 
 /// How far a block reaches past the body on a page, into the margin
@@ -424,6 +429,7 @@ impl<'a> Run<'a> {
                 true,
                 None,
                 false,
+                false,
                 None,
                 None,
             )
@@ -478,6 +484,7 @@ impl<'a> Run<'a> {
             must,
             resume,
             true,
+            must && !self.first,
             grid,
             page.note_grid,
         );
@@ -523,6 +530,7 @@ impl<'a> Run<'a> {
             note: false,
             places_notes: true,
             outer_right: self.page.outer_right,
+            drops_start: false,
         }
     }
 
@@ -1835,7 +1843,10 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
 /// Breaks and assembles a page; returns it with the run it read and the
 /// leaf of the run after the last whose boundary after it was read.
 pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
-    let first = page.state == State::START && page.queue.is_empty() && page.floats.is_empty();
+    let first = page.state == State::START
+        && page.queue.is_empty()
+        && page.floats.is_empty()
+        && !page.drops_start;
     let mut run = Run::new(page, page.flow, page.state.clone(), true);
     run.first = first;
     if page.note {
