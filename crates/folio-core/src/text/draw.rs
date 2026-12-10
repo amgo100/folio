@@ -20,7 +20,8 @@ use crate::eval::{self, Content, Element};
 use crate::locate::Origin;
 use crate::locate::StyledChildren;
 use crate::style::{
-    Child, ComputedStyle, NodeName, StyledNode, TemplateDrawing, content_elements, styled_children,
+    Child, ComputedStyle, LabelSource, NodeName, StyledNode, TemplateDrawing, content_elements,
+    styled_children,
 };
 
 /// The width of a generated drawing, such as a plot, that `width` does not
@@ -377,10 +378,33 @@ impl Collector<'_> {
         let mut items = Vec::new();
         for drawn in &drawing.items {
             let name = QualifiedName::unqualified(drawn.name.clone());
+            let mut fields = drawn.fields.clone();
+            let mut children = EcoVec::new();
+            // Its label's text as content: a `label` primitive's body, or
+            // any other's `label` with the style of its part (SPEC §5.3,
+            // §9.3, D-960-1).
+            if let Some((source, style)) = &drawn.label
+                && let Some(content) = label_content(element, source, drawn.span)
+            {
+                if drawn.name.as_str() == "label" {
+                    fields.insert(BODY.into(), eval::Value::Content(content));
+                } else {
+                    fields.insert("label".into(), eval::Value::Content(content));
+                    children.push(StyledNode {
+                        name: NodeName::Part(Name::new("label").expect("an identifier")),
+                        span: drawn.span,
+                        location: element.location,
+                        style: style.clone(),
+                        children: EcoVec::new(),
+                        template: None,
+                        trailer: None,
+                    });
+                }
+            }
             let primitive = Element {
                 name: name.clone(),
                 kind: ElementKind::Block,
-                fields: drawn.fields.clone(),
+                fields,
                 label: None,
                 span: drawn.span,
                 // What it draws is its element's, which the variant shows
@@ -393,7 +417,7 @@ impl Collector<'_> {
                 span: drawn.span,
                 location: element.location,
                 style: drawn.style.clone(),
-                children: EcoVec::new(),
+                children,
                 template: None,
                 trailer: None,
             };
@@ -1112,6 +1136,25 @@ fn head_spec(value: Option<&Value>, size: Option<Abs>) -> HeadSpec {
         Some(kind) => HeadSpec::Kind(kind, length),
         // A length alone sizes the kind's own head.
         None => HeadSpec::Auto(length),
+    }
+}
+
+/// The content a template label shows (SPEC §5.3): its text in quotes, or
+/// the value of one of the element's fields, a content field's content as
+/// it is, a plain value as text; `None` for a field the element has no
+/// value for.
+fn label_content(element: &Element, source: &LabelSource, span: Span) -> Option<Content> {
+    let text = |text: EcoString| Content::node(eval::Node::Text { text, span });
+    match source {
+        LabelSource::Text(t) => Some(text(t.clone())),
+        LabelSource::Field(name) => match element.field(name.as_str())? {
+            eval::Value::Content(content) => Some(content.clone()),
+            eval::Value::None => None,
+            eval::Value::Str(s) => Some(text(s.clone())),
+            eval::Value::Int(n) => Some(text(eco_format!("{n}"))),
+            eval::Value::Float(f) => Some(text(eco_format!("{}", f.get()))),
+            other => Some(text(other.repr())),
+        },
     }
 }
 
