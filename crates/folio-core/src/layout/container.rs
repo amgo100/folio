@@ -64,9 +64,12 @@ impl Containers {
     /// value of its trigger: the first, in the order the components
     /// declare them, whose trigger is not at its initial value.
     pub(super) fn find(&self, style: &ComputedStyle, props: &Properties) -> Option<(usize, Value)> {
+        let size = font_size(style, props);
         self.list.iter().enumerate().find_map(|(i, host)| {
             let value = style.value(props, host.trigger)?;
-            (*value != host.initial && *value != Value::None).then(|| (i, value.clone()))
+            // An initial value in `em` computes to a length (#1204).
+            (*value != initial_at(&host.initial, size) && *value != Value::None)
+                .then(|| (i, value.clone()))
         })
     }
 
@@ -120,10 +123,12 @@ impl Containers {
     }
 
     /// Whether a block of `style`, inside a block of `parent`, sets a
-    /// property of container `index`'s component: to other than its initial
-    /// value, and for an inherited property, other than its parent's, which
-    /// it would take anyway. Such a block is one the container sees
-    /// (#1197).
+    /// property of container `index`'s component: to other than the value
+    /// it would take where nothing declares it, its parent's for an
+    /// inherited property, and otherwise its initial value as computed in
+    /// the block, an initial value in `em` at the block's font size, as the
+    /// style stage computes it (#1204). Such a block is one the container
+    /// sees (#1197).
     pub(super) fn sets_any(
         &self,
         index: usize,
@@ -134,6 +139,7 @@ impl Containers {
             return false;
         };
         let namespace = host.component.manifest.namespace();
+        let size = font_size(style, props);
         host.component.declarations.properties.iter().any(|decl| {
             props
                 .find(&QualifiedName::qualified(
@@ -145,8 +151,10 @@ impl Containers {
                     let property = props.get(id);
                     // An inherited property is set where it differs from the
                     // value it inherits; another, where it is not initial.
-                    let inherited = property.inherited && Some(value) == parent.value(props, id);
-                    Some(*value != property.initial && !inherited)
+                    if property.inherited && Some(value) == parent.value(props, id) {
+                        return Some(false);
+                    }
+                    Some(*value != initial_at(&property.initial, size))
                 })
                 .unwrap_or(false)
         })
@@ -172,6 +180,25 @@ impl Containers {
                 Some((decl.name.clone(), style.value(props, id)?.clone()))
             })
             .collect()
+    }
+}
+
+/// The font size a block of `style` computes `em` lengths at, 11pt where it
+/// has none, as the style stage takes it.
+fn font_size(style: &ComputedStyle, props: &Properties) -> Abs {
+    match style.value(props, super::builtin(props, "font-size")) {
+        Some(Value::Length(size)) => *size,
+        _ => Abs::pt(11.0),
+    }
+}
+
+/// An initial value as the style stage computes it in a block of font size
+/// `size`: its `em` lengths absolute (`style::computed`).
+fn initial_at(value: &Value, size: Abs) -> Value {
+    match value {
+        Value::Em(em) => Value::Length(em.at(size)),
+        Value::Array(items) => Value::Array(items.iter().map(|v| initial_at(v, size)).collect()),
+        other => other.clone(),
     }
 }
 

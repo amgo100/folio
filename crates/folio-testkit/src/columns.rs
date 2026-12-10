@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use ecow::EcoVec;
 use folio_component::{
     Abs, Body, ChildFlow, Component, ComponentManifest, ComponentName, ContainerDecl,
-    ContainerResult, ContainerState, ContentKind, Declarations, ElementKind, ElementSchema,
+    ContainerResult, ContainerState, ContentKind, Declarations, ElementKind, ElementSchema, Em,
     FloatArea, FloatEdge, FlowPiece, FlowPosition, Fragment, IntrinsicSizes, LayoutContainer,
     LayoutCx, Name, Point, PropertyDecl, PropertyType, Regions, Size, Target, Value,
 };
@@ -99,6 +99,13 @@ impl Component for Columns {
             PropertyDecl::new(name("gap"), PropertyType::Length, Value::Length(GAP)),
             PropertyDecl::new(name("per-column"), PropertyType::Bool, Value::Bool(false)),
             PropertyDecl::new(name("span"), PropertyType::Bool, Value::Bool(false)),
+            // Read by no layout: a property whose initial value is
+            // relative, which computes to a length on every block (#1204).
+            PropertyDecl::new(
+                name("indent"),
+                PropertyType::Length,
+                Value::Em(Em::new(1.0)),
+            ),
         ]);
         declarations.containers =
             EcoVec::from([ContainerDecl::new(name("columns"), name("count"))]);

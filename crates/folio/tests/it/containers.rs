@@ -1859,3 +1859,41 @@ fn edits_to_the_notes_of_a_set_laid_out_again_match_a_fresh_build() {
         );
     }
 }
+
+/// A section that declares none of the container's properties is seen
+/// through though one of them has an initial value in `em`, which
+/// computes to a length on every block, at the section's own font size
+/// too; one that declares it is a block of its own (#1204).
+#[test]
+fn a_section_is_seen_through_unless_it_declares_a_containers_property() {
+    let wide = format!("#cols.set(class: \"wide\")[Spanning: {}]", prose(7, 40));
+    // How many characters the first line of the block holds, with the
+    // block spanning the set or not.
+    let first_line = |rules: &str, span: bool| {
+        let (mut world, _) = section_world("= Section", &wide);
+        world
+            .set_source(
+                "main.fsty",
+                &format!("{SHEET}.wide {{ cols.span: {span}; }}\n{rules}\n"),
+            )
+            .unwrap();
+        let pages = pages(&world);
+        let (page, _) = find(&pages, "Spanning:");
+        let line = page_runs(&pages.pages[page])
+            .into_iter()
+            .find(|(_, t)| t.contains("Spanning:"))
+            .unwrap();
+        line.1.chars().count()
+    };
+    // Spanning, its lines are about twice as long as in a column.
+    let spans = |rules: &str| first_line(rules, true) > first_line(rules, false) * 3 / 2;
+    assert!(spans(""), "a section that declares nothing");
+    assert!(
+        spans("section { font-size: 14pt; }"),
+        "at its own font size"
+    );
+    assert!(
+        !spans("section { cols.indent: 2em; }"),
+        "a section that declares it"
+    );
+}
