@@ -32,7 +32,7 @@ use folio_component::{
 };
 use folio_syntax::{DiagSpan, FileId};
 
-use crate::db::{Db, FileKind, Project, data_file, report_read, source_file};
+use crate::db::{BuildMode, Db, FileKind, Project, data_file, report_read, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Array, Dict, Value};
 use crate::project::{
@@ -170,10 +170,186 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
             continue;
         }
         if let Some(package) = read_package(db, project, &decl.name.v, at, &path.v, root) {
+            check_pin(db, project, &package, at);
             out.push(package);
         }
     }
+    // Locks of components the project no longer declares.
+    let manifest = project.manifest(db);
+    for locked in &project.lockfile(db).components {
+        let declared = manifest
+            .components
+            .declared
+            .iter()
+            .any(|d| d.name.v == locked.name.v);
+        if !declared {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    locked.name.span,
+                    eco_format!(
+                        "`folio.lock` locks component `{}`, which the project does not declare",
+                        locked.name.v
+                    ),
+                )
+                .with_code(PIN_CODE)
+                .with_hint("`folio components update` removes the lock"),
+            );
+        }
+    }
     out
+}
+
+/// The code of the diagnostics about package pins (SPEC §3.6, §4.1): a
+/// package not locked in `folio.lock`, or changed since it was locked,
+/// which `folio components update` settles.
+pub const PIN_CODE: &str = "package-pin";
+
+/// Checks a package against its lock in `folio.lock` (SPEC §3.6, §4.1): a
+/// package locked at another version, or whose files no longer have the
+/// locked hash, is an error, until `folio components update` locks it
+/// again; one not locked is a warning, an error in a CI build, and nothing
+/// in watch mode, which keeps no output. `at` is its declaration.
+///
+/// The package's [`Package`] does not hold its hash, so an edit of one of
+/// its files re-runs the check but leaves the components as they were.
+fn check_pin(db: &dyn Db, project: Project, package: &Package, at: DiagSpan) {
+    let name = &package.manifest.name.v;
+    let hint = "`folio components update` locks the package again, at its version and the \
+                hash of its files";
+    let Some(locked) = project.lockfile(db).component(name.as_str()) else {
+        let mode = *project.mode(db);
+        if mode == BuildMode::Watch {
+            return;
+        }
+        let message = eco_format!(
+            "package `{name}` is not locked in `folio.lock`, so the output depends on whatever \
+             its directory holds"
+        );
+        let diagnostic = match mode {
+            BuildMode::Ci => Diagnostic::error(at, message),
+            _ => Diagnostic::warning(at, message),
+        };
+        diag::report(
+            db,
+            diagnostic.with_code(PIN_CODE).with_hint(
+                "`folio components update` locks it in `folio.lock` at its version and the \
+                 hash of its files",
+            ),
+        );
+        return;
+    };
+    if locked.version.v != package.manifest.version.v {
+        diag::report(
+            db,
+            Diagnostic::error(
+                locked.version.span,
+                eco_format!(
+                    "package `{name}` is locked at version {}, but its manifest gives {}",
+                    locked.version.v,
+                    package.manifest.version.v
+                ),
+            )
+            .with_code(PIN_CODE)
+            .with_related(package.manifest.version.span, "the package's version")
+            .with_hint(hint),
+        );
+        return;
+    }
+    // Watch mode keeps no output, and hashing reads every file of the
+    // package; the builds that write output check the files.
+    if *project.mode(db) == BuildMode::Watch {
+        return;
+    }
+    let hash = package_hash(db, project, package.root.clone());
+    if hash != locked.hash.v.0 {
+        diag::report(
+            db,
+            Diagnostic::error(
+                locked.hash.span,
+                eco_format!(
+                    "the files of package `{name}` changed since it was locked at version {}",
+                    locked.version.v
+                ),
+            )
+            .with_code(PIN_CODE)
+            .with_hint(
+                "a package's version and files are locked together; a new version of a \
+                        package gives it a new version number",
+            )
+            .with_hint(hint),
+        );
+    }
+}
+
+/// The SHA-256 hash of the files of the package whose files are at `root`
+/// (SPEC §3.6, §4.1): of each file under the root that the world has, in
+/// the order of their paths, its path relative to the root, a zero byte,
+/// its length as eight bytes, least significant first, and its contents. A
+/// source counts as its text, without the byte order mark the loader leaves
+/// out; a file that cannot be read, or a source the loader could not take,
+/// counts as [`UNREADABLE`] in place of its length and contents.
+#[salsa::tracked(returns(copy))]
+pub fn package_hash(db: &dyn Db, project: Project, root: ProjectPath) -> [u8; 32] {
+    let mut files: std::collections::BTreeMap<&str, Option<&[u8]>> =
+        std::collections::BTreeMap::new();
+    fn relative<'a>(path: &'a ProjectPath, root: &ProjectPath) -> Option<&'a str> {
+        path.as_str()
+            .strip_prefix(root.as_str())
+            .and_then(|rest| rest.strip_prefix('/'))
+    }
+    let sources = project.sources(db);
+    for (path, file) in sources {
+        if let Some(rel) = relative(path, &root) {
+            files.insert(rel, Some(file.source(db).text().as_bytes()));
+        }
+    }
+    let unreadable = project.unreadable(db);
+    for path in unreadable.keys() {
+        if let Some(rel) = relative(path, &root) {
+            files.insert(rel, None);
+        }
+    }
+    let data = project.files(db);
+    for (path, file) in data {
+        if let Some(rel) = relative(path, &root) {
+            files.insert(rel, file.content(db).try_load().ok().map(|b| &b[..]));
+        }
+    }
+    let mut buf = Vec::new();
+    for (rel, bytes) in files {
+        buf.extend_from_slice(rel.as_bytes());
+        buf.push(0);
+        match bytes {
+            Some(bytes) => {
+                buf.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+                buf.extend_from_slice(bytes);
+            }
+            None => buf.extend_from_slice(&UNREADABLE),
+        }
+    }
+    folio_fonts::FontHash::of(&buf).0
+}
+
+/// What a file of a package that cannot be read counts as in its hash
+/// ([`package_hash`]), in place of its length and contents: a length no
+/// file has.
+pub const UNREADABLE: [u8; 8] = u64::MAX.to_le_bytes();
+
+/// What `folio components update` locks (SPEC §3.6, §4.1): the name,
+/// version and hash of each package the project uses, in declaration
+/// order.
+pub fn pins(db: &dyn Db, project: Project) -> Vec<(ComponentName, semver::Version, [u8; 32])> {
+    packages(db, project)
+        .iter()
+        .map(|p| {
+            (
+                p.manifest.name.v.clone(),
+                p.manifest.version.v.clone(),
+                package_hash(db, project, p.root.clone()),
+            )
+        })
+        .collect()
 }
 
 /// Reads, checks and registers one package.

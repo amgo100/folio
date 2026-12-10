@@ -315,9 +315,9 @@ fn declared_components_that_cannot_be_hosted() {
         // reads and reports on (D-1148-1).
         [(
             "component `tables` cannot be loaded",
-            "loading components by version is not implemented yet, so its elements and \
-                 properties are not available"
-        ),]
+            "components are not resolved from a registry yet, only declared by a path: \
+             `{ path = \"../dir\" }`, a directory that holds a package's `folio-package.toml`"
+        )]
     );
     assert!(unhosted(&registry, &self::manifest("").components).is_empty());
 }

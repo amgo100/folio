@@ -1331,6 +1331,45 @@ fn unreadable(path: &str, why: &str) -> Diagnostic {
         .with_hint("a document that uses a file in it reports it as not found")
 }
 
+/// A package as `folio components update` locks it in `folio.lock` (SPEC
+/// §3.6, §4.1).
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct PackagePin {
+    /// The package's name, as the project declares it.
+    pub name: folio_core::project::ComponentName,
+    /// Its version, from its manifest.
+    pub version: semver::Version,
+    /// The SHA-256 hash of its files
+    /// ([`folio_core::package::package_hash`]).
+    pub hash: [u8; 32],
+}
+
+/// The pins of the packages a world's project declares by path that can be
+/// hosted, in declaration order, and the problems reading the packages
+/// found, other than those about their pins ([`folio_core::package::PIN_CODE`]):
+/// a package with problems that keep it from being hosted has no pin.
+pub fn package_pins(world: &World) -> (Vec<PackagePin>, Vec<Diagnostic>) {
+    let db = world.db();
+    let project = world.project();
+    let pins = folio_core::package::pins(db, project)
+        .into_iter()
+        .map(|(name, version, hash)| PackagePin {
+            name,
+            version,
+            hash,
+        })
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    let problems =
+        folio_core::package::packages::accumulated::<folio_core::diag::Reported>(db, project)
+            .into_iter()
+            .map(|reported| reported.0.clone())
+            .filter(|d| d.code.as_deref() != Some(folio_core::package::PIN_CODE))
+            .filter(|d| seen.insert(d.clone()))
+            .collect();
+    (pins, problems)
+}
+
 /// A package read from outside the project.
 struct OutsidePackage {
     /// Its root in the world: `@school/house`.
