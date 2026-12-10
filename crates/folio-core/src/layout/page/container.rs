@@ -5,15 +5,15 @@
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, ChildFlow, ContainerResult, ContainerState, FloatEdge, FlowPiece, FlowPosition, Fragment,
-    FragmentItem, IntrinsicSizes, LayoutCx, Point, Regions, Size, Value,
+    Abs, BlockPeek, ChildFlow, ContainerResult, ContainerState, FloatEdge, FlowPiece, FlowPosition,
+    Fragment, FragmentItem, IntrinsicSizes, LayoutCx, Point, Regions, Size, Value,
 };
 use folio_syntax::Span;
 
 use std::sync::Arc;
 
 use super::super::container::{ContainerLeaf, Containers};
-use super::super::flow::{Caches, Float, Flow, Note};
+use super::super::flow::{Caches, Float, Flow, Leaf, Note};
 use super::super::master::BaselineGrid;
 use super::PageLine;
 use super::floats::{Edges, Limits, Waiting};
@@ -372,13 +372,32 @@ impl Cx<'_> {
     }
 }
 
-impl LayoutCx for Cx<'_> {
-    fn flow_into(
+impl Cx<'_> {
+    /// The top-level block of the child flow that leaf `item` is in: its
+    /// index in [`ContainerLeaf::blocks`], if any.
+    fn block_of(&self, item: usize) -> Option<usize> {
+        let blocks = &self.leaf.blocks;
+        blocks
+            .partition_point(|(start, _)| *start <= item)
+            .checked_sub(1)
+    }
+
+    /// The leaf after the last of top-level block `i`.
+    fn block_end(&self, i: usize) -> usize {
+        self.leaf
+            .blocks
+            .get(i + 1)
+            .map_or(self.leaf.flow.items.len(), |(start, _)| *start)
+    }
+
+    /// [`LayoutCx::flow_into`], ending the region before leaf `until` at
+    /// the latest (D-1126-1).
+    fn region(
         &mut self,
-        _flow: &ChildFlow,
         from: Option<&FlowPosition>,
         size: Size,
         force: bool,
+        until: Option<usize>,
     ) -> FlowPiece {
         let leaf = self.leaf;
         let flow = &leaf.flow;
@@ -387,6 +406,14 @@ impl LayoutCx for Cx<'_> {
             return FlowPiece::new(
                 Fragment::new(Size::new(size.width, Abs::zero())),
                 None,
+                true,
+            );
+        }
+        // A region that starts where it must end places nothing.
+        if until.is_some_and(|until| until <= state.item && waiting.is_empty()) {
+            return FlowPiece::new(
+                Fragment::new(Size::new(size.width, Abs::zero())),
+                from.cloned(),
                 true,
             );
         }
@@ -417,6 +444,7 @@ impl LayoutCx for Cx<'_> {
             drops_start: self.top,
             container_floats: self.edges,
             column_breaks: self.columns,
+            until,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {
@@ -489,7 +517,84 @@ impl LayoutCx for Cx<'_> {
                     .collect(),
             },
         ));
-        FlowPiece::new(fragment, next, false)
+        FlowPiece::new(fragment, next, false).with_break(f64::from_bits(out.cost), out.last_line)
+    }
+}
+
+impl LayoutCx for Cx<'_> {
+    fn flow_into(
+        &mut self,
+        _flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        self.region(from, size, force, None)
+    }
+
+    fn flow_into_before(
+        &mut self,
+        _flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        before: &FlowPosition,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        let until = decode(before, self.leaf.flow.items.len()).item;
+        self.region(from, size, force, Some(until))
+    }
+
+    fn flow_block(
+        &mut self,
+        _flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        let len = self.leaf.flow.items.len();
+        let item = from.map_or(0, |p| decode(p, len).item);
+        let until = self.block_of(item).map_or(len, |i| self.block_end(i));
+        self.region(from, size, force, Some(until))
+    }
+
+    fn peek(&mut self, _flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek> {
+        let leaf = self.leaf;
+        let state = from.map_or(State::START, |p| decode(p, leaf.flow.items.len()));
+        // The block that starts at `from`, or the next after the one it is
+        // inside.
+        let starts = state.line == 0 && state.band.is_empty() && state.container.is_none();
+        let i = match self.block_of(state.item) {
+            Some(i) if leaf.blocks[i].0 == state.item && starts => i,
+            Some(i) => i + 1,
+            None => 0,
+        };
+        let (start, style) = leaf.blocks.get(i)?;
+        let values = style
+            .as_ref()
+            .map(|style| self.containers.values(leaf.index, style))
+            .unwrap_or_default();
+        // Breakable where its box lets a region break it and it holds more
+        // than one leaf or line.
+        let item = &leaf.flow.items[*start];
+        let boxed = item.stack.get(1).map(|(b, _)| b);
+        let lines = match &item.leaf {
+            Leaf::Paragraph(p) => p.layout.lines.len(),
+            _ => 1,
+        };
+        let breakable = boxed.is_none_or(|b| b.breakable && !b.keep_together)
+            && (self.block_end(i) > start + 1 || lines > 1);
+        let at = |item| {
+            encode(&State {
+                item,
+                ..State::START
+            })
+        };
+        Some(BlockPeek::new(
+            at(*start),
+            at(self.block_end(i)),
+            values,
+            breakable,
+        ))
     }
 
     fn notes_in_regions(&mut self) {

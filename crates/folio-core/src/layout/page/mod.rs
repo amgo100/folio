@@ -550,6 +550,12 @@ struct PageOut {
     /// page builder, each with how far below the region's top it left the
     /// child flow (D-1121-1).
     handed: EcoVec<(Arc<super::flow::Float>, Abs)>,
+    /// What the break after the page costs, as the bits of the penalty of
+    /// the boundary it falls at: zero where the flow ends or a break is
+    /// forced there (`FlowPiece::cost`, D-1125-1).
+    cost: u64,
+    /// The height of the page's last line of text, zero where it has none.
+    last_line: Abs,
     /// The sidenotes anchored on the page, set in its margin column, each
     /// with its anchor line's baseline from the top of the body (SPEC §7.6).
     margin: EcoVec<(Arc<super::flow::Note>, Abs)>,
@@ -2457,6 +2463,7 @@ fn build_pages(
             drops_start: false,
             container_floats: None,
             column_breaks: false,
+            until: None,
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         unextended.extend(out.unextended.iter().copied());

@@ -290,16 +290,80 @@ pub struct FlowPiece {
     /// Whether the part placed nothing: the region could take not even the
     /// flow's first line or block.
     pub empty: bool,
+    /// What the break that ends the part costs, from the page builder's
+    /// penalties (widows, orphans, broken keeps, a heading at the region's
+    /// foot); zero where the flow ends in the region or a break is forced
+    /// there (SPEC §3.3, D-1125-1).
+    pub cost: f64,
+    /// The height of the part's last line of text, from its ascent to its
+    /// descent; zero where it holds none.
+    pub last_line: Abs,
 }
 
 impl FlowPiece {
-    /// A part of `fragment` that continues at `next`.
+    /// A part of `fragment` that continues at `next`, its break costing
+    /// nothing.
     pub fn new(fragment: Fragment, next: Option<FlowPosition>, empty: bool) -> Self {
         Self {
             fragment,
             next,
             empty,
+            cost: 0.0,
+            last_line: Abs::zero(),
         }
+    }
+
+    /// The part, whose break costs `cost` and whose last line is
+    /// `last_line` tall.
+    pub fn with_break(mut self, cost: f64, last_line: Abs) -> Self {
+        self.cost = cost;
+        self.last_line = last_line;
+        self
+    }
+}
+
+/// The next top-level block of a child flow, as [`LayoutCx::peek`] gives
+/// it (SPEC §3.3, D-1126-1).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct BlockPeek {
+    /// Where it starts: a position to stop a region before
+    /// ([`LayoutCx::flow_into_before`]) or to lay it out from
+    /// ([`LayoutCx::flow_block`]).
+    pub start: FlowPosition,
+    /// Where the flow continues after it, from which to peek at the block
+    /// after it.
+    pub end: FlowPosition,
+    /// The computed values of the container's component's properties for
+    /// it, by their unqualified names, such as `column-span`.
+    pub values: EcoVec<(Name, Value)>,
+    /// Whether a region may break it.
+    pub breakable: bool,
+}
+
+impl BlockPeek {
+    /// A block from `start` to `end` with `values`, breakable or not.
+    pub fn new(
+        start: FlowPosition,
+        end: FlowPosition,
+        values: EcoVec<(Name, Value)>,
+        breakable: bool,
+    ) -> Self {
+        Self {
+            start,
+            end,
+            values,
+            breakable,
+        }
+    }
+
+    /// The computed value of the container's component's property `name`
+    /// for the block.
+    pub fn value(&self, name: &str) -> Option<&Value> {
+        self.values
+            .iter()
+            .find(|(n, _)| n.as_str() == name)
+            .map(|(_, v)| v)
     }
 }
 
@@ -329,6 +393,46 @@ pub trait LayoutCx {
     /// does not fit in a region is left out with a warning. A context that
     /// sets notes only at the page's foot ignores it.
     fn notes_in_regions(&mut self) {}
+
+    /// As [`LayoutCx::flow_into`], but the region ends before `before`, a
+    /// position [`LayoutCx::peek`] gave, even where what follows would fit:
+    /// a column ends before a block that spans the columns (SPEC §3.3,
+    /// D-1126-1). A region that starts at `before` places nothing. A
+    /// context without look-ahead lays the region out as `flow_into` does.
+    fn flow_into_before(
+        &mut self,
+        flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        before: &FlowPosition,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        let _ = before;
+        self.flow_into(flow, from, size, force)
+    }
+
+    /// Lays out exactly one top-level block of `flow` into a region of
+    /// `size`: the one that starts at `from`, or the rest of the one `from`
+    /// is inside, broken where it is breakable and too tall, as
+    /// [`LayoutCx::flow_into`] breaks a region; a block that spans the
+    /// columns, set across them (SPEC §3.3, D-1126-1).
+    fn flow_block(
+        &mut self,
+        flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        self.flow_into(flow, from, size, force)
+    }
+
+    /// The next top-level block of `flow` that starts at `from` or after
+    /// it (its start where `None`), or `None` where none does (SPEC §3.3,
+    /// D-1126-1).
+    fn peek(&mut self, flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek> {
+        let _ = (flow, from);
+        None
+    }
 
     /// The minimum and maximum widths of `flow`'s content.
     fn measure(&mut self, flow: &ChildFlow) -> IntrinsicSizes;

@@ -5,7 +5,9 @@
 //! before ended, as tall as the region; the set breaks where its last
 //! column is full, and a set that ends in its region is balanced.
 //! `per-column: true` sets its notes under each column, and the top and
-//! foot of each column are float areas. It is what
+//! foot of each column are float areas. A block with `span: true` stops
+//! the columns before it and is set across them, the set continuing
+//! below it (D-1126-1). It is what
 //! multicol will be as a component, kept to the interface a component
 //! sees (`folio-component`). The container tests of `folio` include this
 //! file by its path, as a module of their own, so it imports only `std`,
@@ -13,15 +15,15 @@
 //! nothing through `crate::`; the layout golden tests draw a document with
 //! it.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ecow::EcoVec;
 use folio_component::{
     Abs, Body, ChildFlow, Component, ComponentManifest, ComponentName, ContainerDecl,
     ContainerResult, ContainerState, ContentKind, Declarations, ElementKind, ElementSchema,
-    FloatArea, FloatEdge, FlowPosition, Fragment, LayoutContainer, LayoutCx, Name, Point,
-    PropertyDecl, PropertyType, Regions, Size, Target, Value,
+    FloatArea, FloatEdge, FlowPiece, FlowPosition, Fragment, LayoutContainer, LayoutCx, Name,
+    Point, PropertyDecl, PropertyType, Regions, Size, Target, Value,
 };
 
 /// The most columns a set has.
@@ -32,7 +34,7 @@ const GAP: Abs = Abs::pt(12.0);
 
 /// The component: register it in a world's registry to lay out columns.
 /// [`Columns::new`] can make one whose container fails.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Columns {
     set: ColumnSet,
 }
@@ -45,12 +47,25 @@ impl Columns {
         columns.set.broken.store(broken, Ordering::SeqCst);
         columns
     }
+
+    /// What each column break the container's layouts have made costs, and
+    /// the height of the last line before it, in the order made: a record
+    /// for tests (D-1125-1).
+    pub fn breaks(&self) -> Vec<(f64, Abs)> {
+        self.set
+            .breaks
+            .lock()
+            .map(|b| b.clone())
+            .unwrap_or_default()
+    }
 }
 
 /// The column set container.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct ColumnSet {
     broken: Arc<AtomicBool>,
+    /// The costs of the column breaks made, for tests.
+    breaks: Arc<Mutex<Vec<(f64, Abs)>>>,
 }
 
 fn name(text: &str) -> Name {
@@ -75,6 +90,7 @@ impl Component for Columns {
             PropertyDecl::new(name("count"), PropertyType::Int, Value::Int(1)),
             PropertyDecl::new(name("gap"), PropertyType::Length, Value::Length(GAP)),
             PropertyDecl::new(name("per-column"), PropertyType::Bool, Value::Bool(false)),
+            PropertyDecl::new(name("span"), PropertyType::Bool, Value::Bool(false)),
         ]);
         declarations.containers =
             EcoVec::from([ContainerDecl::new(name("columns"), name("count"))]);
@@ -113,14 +129,18 @@ impl LayoutContainer for ColumnSet {
         let column = ((width - gap * (count - 1) as f64) / count as f64).max(Abs::zero());
         let at = resume.and_then(|r| r.positions.first().cloned());
         let fill = |cx: &mut dyn LayoutCx, height: Abs| {
-            fill(
+            let filled = fill(
                 cx,
                 flow,
                 at.clone(),
                 (count, column, gap, width),
                 height,
                 regions.must_progress,
-            )
+            );
+            if let (Some((_, _, costs)), Ok(mut breaks)) = (&filled, self.breaks.lock()) {
+                breaks.extend(costs.iter().copied());
+            }
+            filled.map(|(fragment, next, _)| (fragment, next))
         };
         let Some((fragment, next)) = fill(cx, regions.size.height) else {
             return ContainerResult::NoFit;
@@ -167,10 +187,30 @@ impl LayoutContainer for ColumnSet {
     }
 }
 
+/// The next block from `at` with `span: true`, by what the core tells of
+/// the blocks ahead (D-1126-1).
+fn next_span(
+    cx: &mut dyn LayoutCx,
+    flow: &ChildFlow,
+    at: Option<&FlowPosition>,
+) -> Option<FlowPosition> {
+    let mut at = at.cloned();
+    loop {
+        let block = cx.peek(flow, at.as_ref())?;
+        if block.value("span") == Some(&Value::Bool(true)) {
+            return Some(block.start);
+        }
+        at = Some(block.end);
+    }
+}
+
 /// Fills `count` columns `column` wide and `gap` apart, in a region
-/// `width` wide, each `height` tall, from `at`: the set's fragment and
-/// where the flow continues, or `None` when not even the first column
-/// takes anything.
+/// `width` wide, each `height` tall at most, from `at`, as segments: the
+/// columns up to a block with `span: true`, that block across them, and
+/// on below it. The set's fragment, where the flow continues, and the cost
+/// and last line of each column break; `None` when not even the first
+/// column takes anything.
+#[allow(clippy::type_complexity)]
 fn fill(
     cx: &mut dyn LayoutCx,
     flow: &ChildFlow,
@@ -178,29 +218,70 @@ fn fill(
     (count, column, gap, width): (i64, Abs, Abs, Abs),
     height: Abs,
     must: bool,
-) -> Option<(Fragment, Option<FlowPosition>)> {
+) -> Option<(Fragment, Option<FlowPosition>, Vec<(f64, Abs)>)> {
     let mut fragment = Fragment::new(Size::new(width, Abs::zero())).with_location(flow.location);
-    let mut tallest = Abs::zero();
-    for i in 0..count {
-        let piece = cx.flow_into(flow, at.as_ref(), Size::new(column, height), must && i == 0);
-        if piece.empty {
-            if i == 0 {
-                return None;
+    let mut costs = Vec::new();
+    let mut y = Abs::zero();
+    let mut first = true;
+    loop {
+        let span = next_span(cx, flow, at.as_ref());
+        let mut tallest = Abs::zero();
+        let mut placed = false;
+        for i in 0..count {
+            let size = Size::new(column, (height - y).max(Abs::zero()));
+            let force = must && first && i == 0;
+            let piece = match &span {
+                Some(before) => cx.flow_into_before(flow, at.as_ref(), before, size, force),
+                None => cx.flow_into(flow, at.as_ref(), size, force),
+            };
+            if piece.empty {
+                break;
             }
-            break;
+            placed = true;
+            // The baselines of the set: its first column's, and below a
+            // block that spans it, the next segment's first column's.
+            if i == 0 {
+                if first {
+                    fragment.first_baseline = piece.fragment.first_baseline;
+                }
+                fragment.last_baseline = y + piece.fragment.last_baseline;
+            }
+            tallest = tallest.max(piece.fragment.size.height);
+            costs.push((piece.cost, piece.last_line));
+            let x = (column + gap) * i as f64;
+            fragment.push_fragment(Point::new(x, y), piece.fragment);
+            at = piece.next;
+            if at.is_none() || at == span {
+                break;
+            }
         }
-        if i == 0 {
-            fragment.first_baseline = piece.fragment.first_baseline;
-            fragment.last_baseline = piece.fragment.last_baseline;
+        if !placed && first && span.as_ref() != at.as_ref() {
+            return None;
         }
-        tallest = tallest.max(piece.fragment.size.height);
-        let x = (column + gap) * i as f64;
-        fragment.push_fragment(Point::new(x, Abs::zero()), piece.fragment);
-        at = piece.next;
-        if at.is_none() {
-            break;
+        y += tallest;
+        first = false;
+        // The spanning block across the columns, then on below it.
+        match &span {
+            Some(start) if at.as_ref() == Some(start) => {
+                let size = Size::new(width, (height - y).max(Abs::zero()));
+                let piece: FlowPiece = cx.flow_block(flow, at.as_ref(), size, false);
+                if piece.empty {
+                    break;
+                }
+                fragment.last_baseline = y + piece.fragment.last_baseline;
+                y += piece.fragment.size.height;
+                fragment.push_fragment(
+                    Point::new(Abs::zero(), y - piece.fragment.size.height),
+                    piece.fragment,
+                );
+                at = piece.next;
+                if at.is_none() {
+                    break;
+                }
+            }
+            _ => break,
         }
     }
-    fragment.size.height = tallest;
-    Some((fragment, at))
+    fragment.size.height = y;
+    Some((fragment, at, costs))
 }
