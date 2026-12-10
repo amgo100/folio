@@ -1465,9 +1465,9 @@ def math_a14() -> None:
 
 # --- §9.2, §9.4, §5.3, §11.2: DrawingML shapes, groups and decorations -----
 #
-# Issue #1142. The same panels of shapes go into a Word document (each on a
-# page of its own, anchored to the page) and a PowerPoint deck (each on a
-# slide), so the two applications draw identical DrawingML. `measure.py`
+# Issue #1142. The same panels of shapes go into Word documents (one per
+# panel, anchored to the page) and a PowerPoint deck (a slide each), so the
+# two applications draw identical DrawingML. `measure.py`
 # imports this module for the panels' geometry and the checks it makes on a
 # PDF of either file.
 
@@ -2105,10 +2105,8 @@ def line_ends_panel(lw: float) -> Panel:
 
 
 def text_boxes_panel() -> Panel:
-    """Text boxes at exact places, with zero insets and no autofit, and
-    Office Math in them."""
-    p = Panel("text-boxes",
-              "Text boxes and Office Math in them (SPEC §9.3, §11.2, §11.3; #1142)")
+    """Text boxes at exact places, with zero insets and no autofit."""
+    p = Panel("text-boxes", "Text boxes at exact places (SPEC §9.3, §11.2, §11.3; #1142)")
     boxes = [
         TextBox("TB1", 20, 40, 240, 30, "TB1 exact place, zero insets", 18, "111827",
                 outline="9CA3AF"),
@@ -2120,11 +2118,22 @@ def text_boxes_panel() -> Panel:
         TextBox("TB4", 290, 100, 240, 20, "TB4 two lines in a box one line tall, "
                 "without autofit, so that the second runs out of it below", 12, "111827",
                 wrap=True, outline="9CA3AF"),
-        TextBox("TB5", 20, 200, 500, 30, "TB5 Kinetic energy is ", 18, "111827",
-                outline="9CA3AF", math="inline"),
-        TextBox("TB6", 20, 260, 500, 90, "TB6 a display formula follows", 18, "111827",
-                outline="9CA3AF", math="display"),
     ]
+    return text_panel(p, boxes)
+
+
+def text_math_panel() -> Panel:
+    """Office Math in text boxes: inline and display."""
+    p = Panel("text-math", "Office Math in text boxes (SPEC §8.3, §11.2, §11.3; #1142)")
+    return text_panel(p, [
+        TextBox("TB5", 20, 40, 500, 30, "TB5 Kinetic energy is ", 18, "111827",
+                outline="9CA3AF", math="inline"),
+        TextBox("TB6", 20, 100, 500, 90, "TB6 a display formula follows", 18, "111827",
+                outline="9CA3AF", math="display"),
+    ])
+
+
+def text_panel(p: Panel, boxes: list) -> Panel:
     p.items += boxes
     for t in boxes:
         # Below the box, the words of TB4 only, which run out of it.
@@ -2201,7 +2210,7 @@ def groups_panel() -> Panel:
 def drawing_panels() -> list[Panel]:
     return ([geometry_panel(), strokes_panel()]
             + [line_ends_panel(w) for w in LINE_END_WIDTHS]
-            + [text_boxes_panel(), groups_panel()])
+            + [text_boxes_panel(), text_math_panel(), groups_panel()])
 
 
 def drawingml_pptx() -> None:
@@ -2217,16 +2226,15 @@ def drawingml_pptx() -> None:
 
 
 def drawingml_docx() -> None:
-    body = []
-    ids = DocPr()
-    for i, panel in enumerate(drawing_panels()):
-        title_rpr = '<w:b/><w:sz w:val="24"/>'
-        ppr = ('<w:pageBreakBefore/>' if i else "") + '<w:spacing w:after="0"/>'
+    """One document per panel (drawingml-<panel>.docx), so that a panel Word
+    cannot lay out leaves the others measured."""
+    for panel in drawing_panels():
+        ids = DocPr()
         anchors = "".join(w_anchor(moved(item, *PANEL_DOCX), ids) for item in panel.items)
-        body.append(para(run(panel.title, title_rpr) + anchors, ppr))
-    body.append(sect_pr(kind="nextPage"))
-    docx_package(HERE / "docx" / "drawingml.docx", "".join(body), docx_styles(),
-                 namespaces=WPG_NS)
+        body = (para(run(panel.title, '<w:b/><w:sz w:val="24"/>') + anchors,
+                     '<w:spacing w:after="0"/>') + sect_pr(kind="nextPage"))
+        docx_package(HERE / "docx" / f"drawingml-{panel.key}.docx", body, docx_styles(),
+                     namespaces=WPG_NS)
 
 
 # --- Block decorations in Word (#1144): a group behind the text ------------
@@ -2298,15 +2306,14 @@ def deco_height(n: int, top: bool, bottom: bool) -> float:
 
 def decorations() -> None:
     """Decorated blocks in Word: what the block decorations of the M6 plan
-    write. Every line is an exact 14pt line, one per paragraph, without
-    widow control, so the lines fall where the decorations were sized for.
-    Each case starts a page with a reference line (`PAGE...`) at the top of
-    the body."""
+    write, one file per case (decorations-<case>.docx), so that one Word
+    cannot lay out leaves the others measured. Every line is an exact 14pt
+    line, one per paragraph, without widow control, so the lines fall where
+    the decorations were sized for. Each file starts with a reference line
+    (`PAGE...`) at the top of the body."""
     exact = (f'<w:spacing w:before="0" w:after="0" w:line="{round(DECO_LINE * 20)}" '
              'w:lineRule="exact"/>')
     plain = f"<w:widowControl w:val=\"0\"/>{exact}"
-    ids = DocPr()
-    body = []
     pad = round(DECO_PAD * 20)
     ind = f'<w:ind w:left="{round(DECO_INDENT * 20)}" w:right="{round(DECO_INDENT * 20)}"/>'
 
@@ -2330,11 +2337,9 @@ def decorations() -> None:
         return para(anchors + run(text), f'<w:widowControl w:val="0"/>{border}{sp}'
                     + ("" if inner else ind))
 
-    for i, case in enumerate(DECO_CASES):
-        brk = "<w:pageBreakBefore/>" if i and case.tag not in ("D1", "T2", "T3", "T4") else ""
-        if i == 0 or brk:
-            body.append(para(run(f"PAGE{case.tag} reference line at the top of the body"),
-                             f"{brk}<w:widowControl w:val=\"0\"/>{exact}"))
+    for case in DECO_CASES:
+        ids = DocPr()
+        body = [para(run(f"PAGE{case.tag} reference line at the top of the body"), plain)]
         body.append(para(run(f"CASE{case.tag} {case.title}", "<w:b/>"), plain))
         for k in range(case.filler - 2 if case.filler else 1):
             body.append(para(run(f"{case.tag}F{k + 1} filler line {k + 1}"), plain))
@@ -2379,9 +2384,9 @@ def decorations() -> None:
                 f'<w:tblGrid><w:gridCol w:w="{w}"/></w:tblGrid><w:tr><w:tc><w:tcPr>'
                 f'<w:tcW w:w="{w}" w:type="dxa"/></w:tcPr>{cell}</w:tc></w:tr></w:tbl>')
         body.append(para(run(f"{case.tag}A the paragraph after the block"), plain))
-    body.append(sect_pr(kind="nextPage"))
-    docx_package(HERE / "docx" / "decorations.docx", "".join(body), docx_styles(),
-                 namespaces=WPG_NS)
+        body.append(sect_pr(kind="nextPage"))
+        docx_package(HERE / "docx" / f"decorations-{case.tag}.docx", "".join(body),
+                     docx_styles(), namespaces=WPG_NS)
 
 
 def main() -> None:

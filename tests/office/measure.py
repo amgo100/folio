@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measures what an application drew of the DrawingML fixtures of issue
-#1142 (`docx/drawingml.docx`, `pptx/drawingml.pptx` and
-`docx/decorations.docx`), from a PDF of the file it exported. Standard
+#1142 (`docx/drawingml-<panel>.docx`, `pptx/drawingml.pptx` and
+`docx/decorations-<case>.docx`), from a PDF of the file it exported. Standard
 library only, with Poppler's `pdftoppm` and `pdftotext` on PATH. Usage:
 
     python tests/office/measure.py <pdf> [<application>] [--json <out.json>]
@@ -131,10 +131,26 @@ def fmt(v: float) -> str:
 # --- The panels -------------------------------------------------------------
 
 
+def panel_pages(pdf: Pdf) -> list[tuple[int, "g.Panel"]]:
+    """The panels a PDF shows, each with its page, told by the first four
+    words of its title: the deck holds them all, a Word file one."""
+    pages: dict[int, list[str]] = {}
+    for wd in pdf.words:
+        pages.setdefault(wd[0], []).append(wd[5])
+    out = []
+    for page, words in sorted(pages.items()):
+        text = " ".join(words[:30])
+        for panel in g.drawing_panels():
+            if " ".join(panel.title.split()[:4]) in text:
+                out.append((page, panel))
+                break
+    return out
+
+
 def panel_checks(pdf: Pdf, target: str) -> list[dict]:
     ox, oy = g.PANEL_PPTX if target == "pptx" else g.PANEL_DOCX
     results = []
-    for page, panel in enumerate(g.drawing_panels(), start=1):
+    for page, panel in panel_pages(pdf):
         for c in panel.checks:
             r = {"panel": panel.key, "page": page, **{k: v for k, v in c.items()}}
             try:
@@ -323,6 +339,8 @@ def decoration_checks(pdf: Pdf) -> list[dict]:
     left, right = g.MARGIN / 20, g.MARGIN / 20 + g.BODY_W
     off = None
     for case in g.DECO_CASES:
+        if f"CASE{case.tag}" not in words:
+            continue  # a case of another file
         ref = words.get(f"PAGE{case.tag}")
         if ref is not None:
             off = ref[2] - g.MARGIN / 20  # glyph box top below its line's top
@@ -402,7 +420,7 @@ def decoration_checks(pdf: Pdf) -> list[dict]:
 
 def report(results: list[dict], fixture: str, app: str) -> None:
     print(f"{fixture} ({app})")
-    if fixture.endswith("decorations.docx"):
+    if fixture.endswith(": decorations"):
         for r in results:
             if "error" in r:
                 print(f"  {r['case']}: {r['error']}")
@@ -525,15 +543,14 @@ def line_end_matches(results: list[dict]) -> list[dict]:
 
 def run(path: Path, app: str, out: Path | None) -> None:
     pdf = Pdf(path)
-    text = " ".join(wd[5] for wd in pdf.words[:40])
-    if "PAGED0" in text:
-        fixture, results = "decorations.docx", decoration_checks(pdf)
+    if any(wd[5].startswith("PAGE") for wd in pdf.words[:5]):
+        fixture, results = "decorations", decoration_checks(pdf)
     else:
         target = "pptx" if pdf.page_width > 700 else "docx"
         fixture, results = f"drawingml.{target}", panel_checks(pdf, target)
     report(results, f"{path.name}: {fixture}", app)
-    if fixture != "decorations.docx":
-        matches = line_end_matches(results)
+    matches = line_end_matches(results) if fixture != "decorations" else []
+    if matches:
         print("  Folio's heads against the closest line end of their type "
               f"(faithful within {FAITHFUL:.0%} in width and length)")
         for m in matches:
@@ -561,9 +578,12 @@ def main() -> None:
         # The output directory of probe-drawing.ps1: every PDF in it, with
         # the application from drawing.json; a JSON file beside each.
         probe = json.loads((path / "drawing.json").read_text(encoding="utf-8-sig"))
+        for key, entry in probe["files"].items():
+            if "timeout" in entry or "error" in entry:
+                print(f"{key}: {'timeout at ' + entry['step'] if 'timeout' in entry else ''}"
+                      f"{entry.get('error', '')}\n")
         for pdf in sorted(path.glob("*.pdf")):
-            app = (f"PowerPoint {probe.get('powerpoint')}" if "pptx" in pdf.name
-                   else f"Word {probe.get('word')}")
+            app = probe["files"].get(pdf.stem, {}).get("app", "unknown application")
             run(pdf, app, pdf.with_suffix(".measure.json"))
             print()
         return
