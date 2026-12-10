@@ -586,6 +586,9 @@ struct PageOut {
     /// cover, from the top of the body: no margin note stands there
     /// (SPEC §7.6).
     keepouts: EcoVec<assemble::Keepout>,
+    /// The slices of blocks broken across pages that cut their backdrops
+    /// at their breaks, drawn once every page is laid out (SPEC §5.3).
+    slices: EcoVec<assemble::Slice>,
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
@@ -2302,6 +2305,9 @@ fn build_pages(
         keyed.finish()
     };
     let mut pages = EcoVec::new();
+    // The slices of broken blocks whose backdrops wait for every page,
+    // by the page they are on (SPEC §5.3).
+    let mut sliced: Vec<(usize, EcoVec<assemble::Slice>)> = Vec::new();
     let mut hashes = EcoVec::new();
     let mut layout = LayoutPart {
         state: State::START,
@@ -2761,6 +2767,9 @@ fn build_pages(
                 .collect(),
             master: page_master,
         });
+        if !out.slices.is_empty() {
+            sliced.push((pages.len() - 1, out.slices.clone()));
+        }
         *state = State {
             item: state.item + out.next.item,
             ..out.next.clone()
@@ -2863,6 +2872,8 @@ fn build_pages(
             baselines: EcoVec::new(),
         });
     }
+    // The backdrops of blocks broken across pages, cut at their breaks.
+    slice_backdrops(&mut pages, &mut hashes, &sliced);
     // A run cut short by `last` is not followed: the full run of the same
     // build comes after it.
     if last.is_none() {
@@ -2896,6 +2907,112 @@ fn build_pages(
         unextended,
     };
     (pages, complete, placements)
+}
+
+/// Draws the backdrops of the blocks broken across pages that cut them at
+/// their breaks (`backdrop-break: slice`, SPEC §5.3): each block's backdrop
+/// is fitted to the box its slices make when set one above another, in
+/// page order, each slice as wide as itself, and each slice draws the part
+/// between its breaks, cut at the break lines only; the first slice draws
+/// what lies above the box, and the last what lies below it. Each page's
+/// hash takes in what it draws. A block whose last slice a run cut short
+/// by `last` does not reach is fitted to the slices the run made, so the
+/// preview may draw such a page again once the full run lays out the rest.
+fn slice_backdrops(
+    pages: &mut EcoVec<Page>,
+    hashes: &mut EcoVec<u64>,
+    sliced: &[(usize, EcoVec<assemble::Slice>)],
+) {
+    if sliced.is_empty() {
+        return;
+    }
+    // Each block's slices, in page order: their pages and heights.
+    let mut blocks: HashMap<Location, Vec<Abs>> = HashMap::new();
+    for (_, slices) in sliced {
+        for slice in slices {
+            blocks
+                .entry(slice.location)
+                .or_default()
+                .push(slice.size.height);
+        }
+    }
+    let mut seen: HashMap<Location, usize> = HashMap::new();
+    for (page, slices) in sliced {
+        let (Some(page_out), Some(hash)) = (
+            pages.make_mut().get_mut(*page),
+            hashes.make_mut().get_mut(*page),
+        ) else {
+            continue;
+        };
+        let mut mixed = Fx::default();
+        mixed.write_u64(*hash);
+        for slice in slices {
+            let heights = &blocks[&slice.location];
+            let k = seen.entry(slice.location).or_default();
+            let offset = heights[..*k].iter().fold(Abs::zero(), |a, b| a + *b);
+            let total = heights.iter().fold(Abs::zero(), |a, b| a + *b);
+            *k += 1;
+            let items = super::math::backdrop_slice(
+                &slice.backdrop,
+                Size::new(slice.size.width, total),
+                offset,
+                slice.size.height,
+                slice.starts,
+                slice.ends,
+            );
+            if items.is_empty() {
+                continue;
+            }
+            let mut drawn = Fragment::new(slice.size);
+            for (at, item) in &items {
+                drawn.push(*at, item.clone());
+            }
+            let found = insert_into(&mut page_out.fragment, slice, items);
+            debug_assert!(found, "the slice of {:?} is on its page", slice.location);
+            if found {
+                mixed.write_u64(content_hash(&drawn));
+            }
+        }
+        *hash = mixed.finish();
+    }
+}
+
+/// Inserts `items` into the outermost fragment of `fragment`'s tree that is
+/// the box of `slice`'s block, as tall and wide as the slice, at the
+/// slice's index; whether it found it.
+fn insert_into(
+    fragment: &mut Fragment,
+    slice: &assemble::Slice,
+    items: Vec<(Point, FragmentItem)>,
+) -> bool {
+    if fragment.location() == slice.location && fragment.size == slice.size {
+        let at = slice.index.min(fragment.items.len());
+        let mut all: Vec<(Point, FragmentItem)> = fragment.items.iter().cloned().collect();
+        all.splice(at..at, items);
+        fragment.items = all.into_iter().collect();
+        return true;
+    }
+    let mut items = Some(items);
+    for (_, item) in fragment.items.make_mut() {
+        if let FragmentItem::Group(group) = item
+            && let Some(taken) = items.take()
+        {
+            if contains(group, slice) {
+                return insert_into(group, slice, taken);
+            }
+            items = Some(taken);
+        }
+    }
+    false
+}
+
+/// Whether `fragment`'s tree holds the box of `slice`'s block.
+fn contains(fragment: &Fragment, slice: &assemble::Slice) -> bool {
+    (fragment.location() == slice.location && fragment.size == slice.size)
+        || fragment.items.iter().any(|(_, item)| match item {
+            FragmentItem::Group(group) => contains(group, slice),
+            _ => false,
+        })
 }
 
 /// Draws the marker of a margin note moved on (SPEC §7.6), pointing to
