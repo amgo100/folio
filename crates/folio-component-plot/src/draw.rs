@@ -1,12 +1,12 @@
 //! Drawing a plot (SPEC §13.3): its axes, gridlines and series, in the
 //! coordinates of its data.
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec};
 use folio_component::{
     AxisTitle, Graphic, GraphicCx, GraphicItem, GraphicPoint, Instance, Name, Primitive, Value,
 };
 
-use crate::{GRIDLINE, SERIES};
+use crate::{ERRORBAR, GRIDLINE, POINT, SERIES};
 
 /// The number of intervals a function is first sampled at, before the
 /// intervals where it bends are halved.
@@ -59,10 +59,35 @@ struct AxisSpec {
     title: Option<AxisTitle>,
 }
 
+/// A measured point of a data series, with its errors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Datum {
+    /// The point.
+    p: GraphicPoint,
+    /// Its error along x: a bar from `x - e` to `x + e`.
+    ex: Option<f64>,
+    /// Its error along y.
+    ey: Option<f64>,
+}
+
+impl Datum {
+    /// The x values its point and error bar reach.
+    fn xs(&self) -> [f64; 2] {
+        let e = self.ex.unwrap_or(0.0);
+        [self.p.0 - e, self.p.0 + e]
+    }
+
+    /// The y values its point and error bar reach.
+    fn ys(&self) -> [f64; 2] {
+        let e = self.ey.unwrap_or(0.0);
+        [self.p.1 - e, self.p.1 + e]
+    }
+}
+
 /// A series' points, by kind.
 enum Points {
     /// Measured points.
-    Data(Vec<GraphicPoint>),
+    Data(Vec<Datum>),
     /// A function, sampled over its domain later, when the plot's range
     /// is known.
     Function(Option<(f64, f64)>),
@@ -138,7 +163,8 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         .iter()
         .filter(|(i, _)| shaping(i))
         .flat_map(|(_, p)| match p {
-            Points::Data(points) => points.iter().map(|p| p.0).collect::<Vec<_>>(),
+            // The error bars too.
+            Points::Data(points) => points.iter().flat_map(Datum::xs).collect::<Vec<_>>(),
             Points::Function(Some((a, b))) => vec![*a, *b],
             Points::Function(None) => Vec::new(),
         });
@@ -164,12 +190,17 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     // The y values of what stands within the x range, of the series that
     // shape the range.
     let in_x = |p: &&GraphicPoint| p.0 >= x0 && p.0 <= x1;
+    let datum_in_x = |d: &&Datum| d.p.0 >= x0 && d.p.0 <= x1;
     let y_values = |sampled: &[(usize, Vec<Option<GraphicPoint>>)]| -> Vec<f64> {
         found
             .iter()
             .filter(|(i, _)| shaping(i))
             .flat_map(|(_, p)| match p {
-                Points::Data(points) => points.iter().filter(in_x).map(|p| p.1).collect::<Vec<_>>(),
+                Points::Data(points) => points
+                    .iter()
+                    .filter(datum_in_x)
+                    .flat_map(Datum::ys)
+                    .collect::<Vec<_>>(),
                 Points::Function(_) => Vec::new(),
             })
             .chain(
@@ -284,7 +315,10 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             continue;
         }
         let leaves = match points {
-            Points::Data(points) => points.iter().any(outside),
+            Points::Data(points) => points.iter().any(|d| {
+                d.xs().into_iter().any(|x| outside(&(x, d.p.1)))
+                    || d.ys().into_iter().any(|y| outside(&(d.p.0, y)))
+            }),
             Points::Function(_) => sampled
                 .iter()
                 .filter(|(j, _)| j == i)
@@ -300,21 +334,71 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         }
     }
 
-    // The series, each a line inside its element.
+    // The series, each a line inside its element; a data series' error
+    // bars and points over its line, each in its element.
+    let point = Name::new(POINT).expect("an identifier");
+    let errorbar = Name::new(ERRORBAR).expect("an identifier");
     for (i, points) in found {
         let pieces = match points {
             // Measured points: those outside the plot are left out, and the
             // line breaks there rather than joining the points around them.
             Points::Data(points) => {
                 let mut pieces: Vec<Vec<GraphicPoint>> = vec![Vec::new()];
-                for p in points {
-                    if within(&p, (x0, x1), (y0, y1)) {
-                        pieces.last_mut().expect("one piece").push(p);
-                    } else if !pieces.last().expect("one piece").is_empty() {
-                        pieces.push(Vec::new());
+                let mut marks: Vec<GraphicItem> = Vec::new();
+                let mut bars: Vec<GraphicItem> = Vec::new();
+                for d in points {
+                    let p = d.p;
+                    if !within(&p, (x0, x1), (y0, y1)) {
+                        if !pieces.last().expect("one piece").is_empty() {
+                            pieces.push(Vec::new());
+                        }
+                        continue;
                     }
+                    pieces.last_mut().expect("one piece").push(p);
+                    // Its error bars, cut off at the plot's edges, along
+                    // y and then along x.
+                    let ends = [
+                        d.ey.map(|e| ((p.0, p.1 - e), (p.0, p.1 + e))),
+                        d.ex.map(|e| ((p.0 - e, p.1), (p.0 + e, p.1))),
+                    ];
+                    for (a, b) in ends.into_iter().flatten() {
+                        if let Some((a, b)) = clip(a, b, (x0, x1), (y0, y1)) {
+                            bars.push(
+                                GraphicItem::new(Primitive::Path {
+                                    points: [at(a), at(b)].into_iter().collect(),
+                                    closed: false,
+                                    smooth: false,
+                                })
+                                .wrapped(errorbar.clone())
+                                .within(i),
+                            );
+                        }
+                    }
+                    // The point, a path of one point that its symbol marks.
+                    marks.push(
+                        GraphicItem::new(Primitive::Path {
+                            points: [at(p)].into_iter().collect(),
+                            closed: false,
+                            smooth: false,
+                        })
+                        .wrapped(point.clone())
+                        .within(i),
+                    );
                 }
-                pieces
+                for piece in pieces.into_iter().filter(|p| p.len() > 1) {
+                    out.push(
+                        GraphicItem::new(Primitive::Path {
+                            points: piece.into_iter().map(at).collect(),
+                            closed: false,
+                            smooth: false,
+                        })
+                        .within(i),
+                    );
+                }
+                for item in bars.into_iter().chain(marks) {
+                    out.push(item);
+                }
+                continue;
             }
             Points::Function(_) => {
                 let refined = sampled
@@ -383,8 +467,10 @@ fn axis_spec(value: Option<&Value>, which: &str, out: &mut Graphic) -> AxisSpec 
 /// The points of a data series: rows of `data`, each an array of numbers
 /// or of strings that read as numbers, the columns `x` and `y` names in
 /// its first row (as `csv(..)` reads a file with a header), or else its
-/// first two columns.
-fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) -> Vec<GraphicPoint> {
+/// first two columns; with the errors in the columns `errors` and
+/// `xerrors` name, where they give a number (its size: a bar from the
+/// value less it to the value plus it).
+fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) -> Vec<Datum> {
     let Value::Array(rows) = data else {
         out.problem(
             Some(at),
@@ -406,9 +492,15 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
             _ => fallback.into(),
         };
         let (kx, ky) = (key("x", "x"), key("y", "y"));
+        let error_key = |field: &str| match series.field(field) {
+            Some(Value::Str(name)) => Some(name.clone()),
+            _ => None,
+        };
+        let (kex, key_) = (error_key("xerrors"), error_key("errors"));
         // The core keeps the keys that are names (SPEC §3.2).
-        if let Some(k) = [&kx, &ky]
+        if let Some(k) = [Some(&kx), Some(&ky), kex.as_ref(), key_.as_ref()]
             .into_iter()
+            .flatten()
             .find(|k| !folio_component::is_ident(k))
         {
             out.problem(
@@ -436,8 +528,13 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
                     .and_then(|(_, v)| number(v)),
                 _ => None,
             };
+            let error = |k: &Option<EcoString>| k.as_deref().and_then(get).map(f64::abs);
             match get(&kx).zip(get(&ky)) {
-                Some(p) => points.push(p),
+                Some(p) => points.push(Datum {
+                    p,
+                    ex: error(&kex),
+                    ey: error(&key_),
+                }),
                 None => bad += 1,
             }
         }
@@ -451,8 +548,9 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
     }
     // The first row is a header where `x` or `y` name columns, or where a
     // cell it has in the first two columns is text that is no number.
-    let names = matches!(series.field("x"), Some(Value::Str(_)))
-        || matches!(series.field("y"), Some(Value::Str(_)));
+    let names = ["x", "y", "errors", "xerrors"]
+        .iter()
+        .any(|f| matches!(series.field(f), Some(Value::Str(_))));
     let header = rows.first().and_then(cells).filter(|cells| {
         names
             || cells
@@ -481,6 +579,13 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
     let (Some(cx), Some(cy)) = (column("x", 0, out), column("y", 1, out)) else {
         return Vec::new();
     };
+    // The error columns, where the series names them; one the data lacks
+    // draws no bars.
+    let given = |field: &str| matches!(series.field(field), Some(Value::Str(_)));
+    let cex = given("xerrors")
+        .then(|| column("xerrors", 0, out))
+        .flatten();
+    let cey = given("errors").then(|| column("errors", 0, out)).flatten();
     let skip = usize::from(header.is_some());
     let mut points = Vec::new();
     let mut bad: Vec<usize> = Vec::new();
@@ -488,10 +593,16 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
         let point = cells(row).and_then(|cells| {
             let x = cells.get(cx).and_then(number)?;
             let y = cells.get(cy).and_then(number)?;
-            Some((x, y))
+            let error =
+                |c: Option<usize>| c.and_then(|c| cells.get(c)).and_then(number).map(f64::abs);
+            Some(Datum {
+                p: (x, y),
+                ex: error(cex),
+                ey: error(cey),
+            })
         });
         match point {
-            Some(p) if p.0.is_finite() && p.1.is_finite() => points.push(p),
+            Some(d) if d.p.0.is_finite() && d.p.1.is_finite() => points.push(d),
             // A blank last line is no row.
             _ if blank(row) => {}
             _ => bad.push(n + 1),
@@ -1429,7 +1540,12 @@ mod tests {
         let g = draw(&p, &mut Funcs(vec![], 0));
         assert_eq!(g.problems.len(), 1, "{:?}", g.problems);
         assert!(g.problems[0].message.contains("row 4"));
-        let Primitive::Path { points, .. } = &g.items.last().unwrap().primitive else {
+        let line = g
+            .items
+            .iter()
+            .find(|i| i.within == Some(0) && i.element.is_none())
+            .unwrap();
+        let Primitive::Path { points, .. } = &line.primitive else {
             panic!()
         };
         let points = data(&g, points);
@@ -1441,12 +1557,133 @@ mod tests {
                 "{points:?}"
             );
         }
+        // A point each, after the line.
+        let marks = g
+            .items
+            .iter()
+            .filter(|i| i.element.as_ref().is_some_and(|e| e.as_str() == POINT))
+            .count();
+        assert_eq!(marks, 3);
         // The ranges round out to ticks, from zero.
-        let Primitive::Axis { range, ticks, .. } = &g.items[g.items.len() - 3].primitive else {
+        let Primitive::Axis { range, ticks, .. } = &g
+            .items
+            .iter()
+            .find(|i| matches!(i.primitive, Primitive::Axis { .. }))
+            .unwrap()
+            .primitive
+        else {
             panic!()
         };
         assert!((range.1 - 3.18).abs() < 1e-9, "{range:?}");
         assert_eq!(ticks.last(), Some(&3.0));
+    }
+
+    /// The bars of a data series' errors: one per point along y and one
+    /// along x, each in an `errorbar`, cut off at the plot's edges; the
+    /// automatic ranges take them in.
+    #[test]
+    fn error_bars() {
+        let rows = arr([
+            arr([s("t"), s("v"), s("dv"), s("dt")]),
+            arr([s("1"), s("2"), s("0.5"), s("")]),
+            arr([s("2"), s("4"), s("-1.5"), s("0.25")]),
+        ]);
+        let series = |_: Value| {
+            instance(
+                "series",
+                vec![
+                    ("data", rows.clone()),
+                    ("x", s("t")),
+                    ("y", s("v")),
+                    ("errors", s("dv")),
+                    ("xerrors", s("dt")),
+                ],
+            )
+        };
+        let bars = |g: &Graphic| -> Vec<Vec<GraphicPoint>> {
+            g.items
+                .iter()
+                .filter(|i| i.element.as_ref().is_some_and(|e| e.as_str() == ERRORBAR))
+                .map(|i| {
+                    assert_eq!(i.within, Some(0));
+                    match &i.primitive {
+                        Primitive::Path { points, .. } => data(g, points),
+                        _ => panic!(),
+                    }
+                })
+                .collect()
+        };
+        let close =
+            |a: GraphicPoint, b: GraphicPoint| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9;
+
+        let g = draw(
+            &plot(vec![], vec![series(Value::None)]),
+            &mut Funcs(vec![], 0),
+        );
+        assert!(g.problems.is_empty(), "{:?}", g.problems);
+        let found = bars(&g);
+        // The first point has no x error (a blank cell); the second's
+        // y error is its size, whatever its sign.
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(close(found[0][0], (1.0, 1.5)) && close(found[0][1], (1.0, 2.5)));
+        assert!(close(found[1][0], (2.0, 2.5)) && close(found[1][1], (2.0, 5.5)));
+        assert!(close(found[2][0], (1.75, 4.0)) && close(found[2][1], (2.25, 4.0)));
+        // The automatic y range takes in the top of the last bar.
+        let Primitive::Axis { range, .. } = &g
+            .items
+            .iter()
+            .filter(|i| matches!(i.primitive, Primitive::Axis { .. }))
+            .nth(1)
+            .unwrap()
+            .primitive
+        else {
+            panic!()
+        };
+        assert!(range.1 >= 5.5, "{range:?}");
+
+        // Given ranges cut the bars off at the plot's edges.
+        let g = draw(
+            &plot(
+                vec![("x", arr([n(0.0), n(3.0)])), ("y", arr([n(0.0), n(5.0)]))],
+                vec![series(Value::None)],
+            ),
+            &mut Funcs(vec![], 0),
+        );
+        let found = bars(&g);
+        assert!(close(found[1][1], (2.0, 5.0)), "{found:?}");
+    }
+
+    /// Rows of dictionaries name their errors by key.
+    #[test]
+    fn error_bars_from_dictionaries() {
+        let row = |t: f64, v: f64, dv: f64| {
+            Value::Dict(
+                [("t", n(t)), ("v", n(v)), ("dv", n(dv))]
+                    .into_iter()
+                    .map(|(k, v)| (Name::new(k).unwrap(), v))
+                    .collect(),
+            )
+        };
+        let p = plot(
+            vec![],
+            vec![instance(
+                "series",
+                vec![
+                    ("data", arr([row(1.0, 2.0, 0.5), row(2.0, 3.0, 0.5)])),
+                    ("x", s("t")),
+                    ("y", s("v")),
+                    ("errors", s("dv")),
+                ],
+            )],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        assert!(g.problems.is_empty(), "{:?}", g.problems);
+        let count = g
+            .items
+            .iter()
+            .filter(|i| i.element.as_ref().is_some_and(|e| e.as_str() == ERRORBAR))
+            .count();
+        assert_eq!(count, 2);
     }
 
     #[test]
@@ -1556,6 +1793,7 @@ mod more {
         );
         let mut g = Graphic::new();
         let points = data_points(&series, &rows, 0, &mut g);
+        let points: Vec<_> = points.iter().map(|d| d.p).collect();
         assert_eq!(points, [(0.0, 0.1), (1.0, 2.0)]);
         assert!(g.problems.is_empty());
     }
