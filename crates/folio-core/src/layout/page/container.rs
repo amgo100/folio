@@ -373,21 +373,21 @@ impl Cx<'_> {
 }
 
 impl Cx<'_> {
-    /// The top-level block of the child flow that leaf `item` is in: its
-    /// index in [`ContainerLeaf::blocks`], if any.
+    /// The block of the child flow a container sees that leaf `item` is
+    /// in: its index in [`ContainerLeaf::blocks`], if any.
     fn block_of(&self, item: usize) -> Option<usize> {
         let blocks = &self.leaf.blocks;
         blocks
-            .partition_point(|(start, _)| *start <= item)
+            .partition_point(|(start, ..)| *start <= item)
             .checked_sub(1)
     }
 
-    /// The leaf after the last of top-level block `i`.
+    /// The leaf after the last of block `i`.
     fn block_end(&self, i: usize) -> usize {
         self.leaf
             .blocks
             .get(i + 1)
-            .map_or(self.leaf.flow.items.len(), |(start, _)| *start)
+            .map_or(self.leaf.flow.items.len(), |(start, ..)| *start)
     }
 
     /// [`LayoutCx::flow_into`], ending the region before leaf `until` at
@@ -579,7 +579,7 @@ impl LayoutCx for Cx<'_> {
         let starts = state.line == 0 && state.band.is_empty() && state.container.is_none();
         let i = self.block_of(state.item).unwrap_or(0);
         let here = leaf.blocks.get(i).is_some_and(|b| b.0 == state.item) && starts;
-        let (start, style) = leaf.blocks.get(i)?;
+        let (start, location, style) = leaf.blocks.get(i)?;
         let values = style
             .as_ref()
             .map(|style| self.containers.values(leaf.index, style))
@@ -588,7 +588,11 @@ impl LayoutCx for Cx<'_> {
         // than one leaf, or a paragraph, whose lines a narrower region may
         // make more.
         let item = &leaf.flow.items[*start];
-        let boxed = item.stack.get(1).map(|(b, _)| b);
+        let boxed = match location {
+            Some(location) => item.stack.iter().find(|(_, l)| l == location),
+            None => item.stack.last(),
+        }
+        .map(|(b, _)| b);
         let paragraph = matches!(item.leaf, Leaf::Paragraph(_));
         let breakable = boxed.is_none_or(|b| b.breakable && !b.keep_together)
             && (self.block_end(i) > start + 1 || paragraph);

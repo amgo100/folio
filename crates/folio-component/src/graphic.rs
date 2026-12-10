@@ -2,10 +2,13 @@
 //! of a component that the component draws, as graphic primitives computed
 //! from its fields, its children's fields and their data.
 //!
-//! The core calls the generator when it evaluates an instance of the
-//! element, with a view of the instance ([`crate::Instance`]) and a context
-//! ([`GraphicCx`]) through which the generator samples the functions its
-//! instances hold and measures text. What the generator returns
+//! The core calls the generator in the Style stage, once the instance's
+//! style is computed, with a view of the instance ([`crate::Instance`]) and
+//! a context ([`GraphicCx`]) through which the generator reads the computed
+//! values of the stylesheet properties it declares ([`GeneratorDecl`]),
+//! samples the functions its instances hold and measures text. The drawing
+//! is memoised on what it reads, so a restyle draws again only the
+//! generators that read what it changed. What the generator returns
 //! ([`Graphic`]) is plain data: primitives in the drawing's own
 //! coordinates, each placed in the instance itself or inside one of its
 //! children, optionally wrapped in an element of the component so that
@@ -16,7 +19,8 @@
 use ecow::{EcoString, EcoVec};
 
 use crate::geom::{Abs, Size};
-use crate::names::Name;
+use crate::names::{Name, QualifiedName};
+use crate::value::Value;
 
 /// An element whose instances the component draws (SPEC §3.2).
 ///
@@ -27,12 +31,32 @@ pub struct GeneratorDecl {
     /// The element, one of the component's: its instances are drawings
     /// that [`crate::Component::generate`] computes.
     pub element: Name,
+    /// The stylesheet properties the generator reads (SPEC §3.2), as a
+    /// lint declares the fields it reads: its component's, unqualified or
+    /// qualified, and the core's (`font-size`). An unqualified name is the
+    /// component's where it declares one, and else the core's. The core
+    /// gives their computed values for the instance and each child
+    /// ([`GraphicCx::property`]), and draws an instance again only when one
+    /// of them changes. Empty by default: a generator that reads none is
+    /// drawn again only when the instance's fields, children or fonts
+    /// change.
+    pub reads: EcoVec<QualifiedName>,
 }
 
 impl GeneratorDecl {
-    /// A generator for the component's element `element`.
+    /// A generator for the component's element `element`, reading no
+    /// property.
     pub fn new(element: Name) -> Self {
-        Self { element }
+        Self {
+            element,
+            reads: EcoVec::new(),
+        }
+    }
+
+    /// The same, reading the properties `names` too.
+    pub fn reading(mut self, names: impl IntoIterator<Item = QualifiedName>) -> Self {
+        self.reads.extend(names);
+        self
     }
 }
 
@@ -45,16 +69,40 @@ pub trait GraphicCx {
     /// the call fails.
     fn sample(&mut self, child: usize, field: &str, x: f64) -> Option<f64>;
 
-    /// The size of `text` set on one line at `size` in the initial text
-    /// font (SPEC §2.5), for a generator that makes room for labels;
-    /// `None` where the font cannot set it.
+    /// The size of `text` set on one line at `size` in the computed font
+    /// of the instance, for a generator that makes room for labels; `None`
+    /// where the font cannot set it. Measuring counts as reading the
+    /// instance's font properties (SPEC §3.2).
     fn measure(&mut self, text: &str, size: Abs) -> Option<Size>;
 
-    /// Whether the instance's child `child` stands in content for some
-    /// variants only (`#in-variant`, `#except-variant`): it is drawn for
-    /// every variant and left out where a variant does not show it, so
-    /// what it holds should not shape what every variant shows, such as
-    /// an automatic range (SPEC §6.4). `false` by default.
+    /// The size of `text` set on one line at `size` in the computed font
+    /// of the instance's child `child`, or of the instance for `None`. By
+    /// default, in the instance's font ([`GraphicCx::measure`]).
+    fn measure_for(&mut self, child: Option<usize>, text: &str, size: Abs) -> Option<Size> {
+        let _ = child;
+        self.measure(text, size)
+    }
+
+    /// The computed value of the stylesheet property `name`, one the
+    /// generator declares it reads ([`GeneratorDecl::reads`]), written as
+    /// the declaration writes it, for the instance's child `child`, or for
+    /// the instance for `None`. The instance and its children are styled
+    /// before what the generator draws exists, so nothing it draws changes
+    /// these values (SPEC §3.2). `None` for a property the generator does
+    /// not declare, or one the core does not know.
+    fn property(&self, child: Option<usize>, name: &str) -> Option<Value> {
+        let _ = (child, name);
+        None
+    }
+
+    /// Whether the instance's child `child` is shown by some variants of
+    /// the numbering group only: it stands in content for some variants
+    /// (`#in-variant`, `#except-variant`), or a stylesheet hides it in some
+    /// (`display: none`, `show-only`, `hidden`, `answer-space`). It is
+    /// drawn for every variant and left out where a variant does not show
+    /// it, so what it holds should not shape what every variant shows,
+    /// such as an automatic range (SPEC §6.4, §13.3). A child that no
+    /// variant shows is not in the view. `false` by default.
     fn in_some_variants(&self, child: usize) -> bool {
         let _ = child;
         false
@@ -121,6 +169,12 @@ pub struct GraphicItem {
     pub element: Option<Name>,
     /// Its classes, space-separated, as `class:` gives them.
     pub class: Option<EcoString>,
+    /// Its label (`label:`, SPEC §9.1), set beside it as a drawing's own
+    /// primitives' labels are; `None` for none. A label primitive
+    /// ([`Primitive::Label`], [`Primitive::Text`]) has its text instead,
+    /// and a group ([`Primitive::Group`]) takes none: the core leaves it
+    /// out with a warning.
+    pub label: Option<LabelText>,
     /// The primitive.
     pub primitive: Primitive,
 }
@@ -133,8 +187,15 @@ impl GraphicItem {
             within: None,
             element: None,
             class: None,
+            label: None,
             primitive,
         }
+    }
+
+    /// The same, labelled.
+    pub fn label(mut self, label: impl Into<LabelText>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     /// The same, drawn inside the instance's child `child`.
@@ -196,11 +257,128 @@ pub enum Primitive {
         /// The text.
         text: EcoString,
     },
+    /// A shape (`shape`): a rectangle, circle, ellipse, polygon or
+    /// polyline.
+    Shape {
+        /// Its geometry.
+        geometry: Geometry,
+    },
+    /// An arrow through points, with a head at its last (`arrow`).
+    Arrow {
+        /// The points, at least two.
+        points: EcoVec<GraphicPoint>,
+    },
+    /// Primitives drawn and styled together (`group`): a rule on the
+    /// group reaches what it holds (SPEC §9.2). The `within` of what it
+    /// holds is ignored: they are drawn where the group is.
+    Group {
+        /// What it holds, in drawing order.
+        items: EcoVec<GraphicItem>,
+    },
+    /// Text whose words may hold inline maths and quantities, at a point
+    /// (`label`), set as content in the document's fonts (SPEC §9.3).
+    Text {
+        /// The point.
+        at: GraphicPoint,
+        /// The text.
+        text: LabelText,
+    },
+}
+
+/// The geometry of a [`Primitive::Shape`] (SPEC §9.1), in the drawing's own
+/// coordinates.
+///
+/// It is `#[non_exhaustive]`: a `match` on it needs a `_` arm.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum Geometry {
+    /// A rectangle by two opposite corners: `rect(a, b)`.
+    Rect(GraphicPoint, GraphicPoint),
+    /// A circle by its centre and radius: `circle(c, r)`.
+    Circle(GraphicPoint, f64),
+    /// An ellipse by its centre and its radii along `x` and `y`:
+    /// `ellipse(c, rx, ry)`.
+    Ellipse(GraphicPoint, f64, f64),
+    /// A closed polygon by its corners, at least three: `polygon(..)`.
+    Polygon(EcoVec<GraphicPoint>),
+    /// An open line by its points, at least two: `polyline(..)`.
+    Polyline(EcoVec<GraphicPoint>),
+}
+
+/// Text that a generator draws as content (SPEC §9.3): words, inline maths
+/// and quantities, in order, set as one paragraph of the build.
+///
+/// It is `#[non_exhaustive]`: build one with [`LabelText::new`] and its
+/// methods, or from a string.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct LabelText {
+    /// Its pieces, in order.
+    pub pieces: EcoVec<LabelPiece>,
+}
+
+impl LabelText {
+    /// Empty text.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The same, followed by plain text.
+    pub fn text(mut self, text: impl Into<EcoString>) -> Self {
+        self.pieces.push(LabelPiece::Text(text.into()));
+        self
+    }
+
+    /// The same, followed by an inline formula written in native maths, as
+    /// between `$..$`: `"v = 4.9 t"`.
+    pub fn math(mut self, source: impl Into<EcoString>) -> Self {
+        self.pieces.push(LabelPiece::Math(source.into()));
+        self
+    }
+
+    /// The same, followed by a quantity, as `qty(value, unit)` sets it: its
+    /// value in the number format of its language and its unit as units
+    /// are set (SPEC §4.4); `None` for a number alone.
+    pub fn quantity(mut self, value: f64, unit: Option<EcoString>) -> Self {
+        self.pieces.push(LabelPiece::Quantity { value, unit });
+        self
+    }
+}
+
+impl From<&str> for LabelText {
+    fn from(text: &str) -> Self {
+        Self::new().text(text)
+    }
+}
+
+impl From<EcoString> for LabelText {
+    fn from(text: EcoString) -> Self {
+        Self::new().text(text)
+    }
+}
+
+/// A piece of [`LabelText`].
+///
+/// It is `#[non_exhaustive]`: a `match` on it needs a `_` arm.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum LabelPiece {
+    /// Plain text.
+    Text(EcoString),
+    /// An inline formula in native maths, as between `$..$`.
+    Math(EcoString),
+    /// A quantity: a value and its unit, as `unit(..)` writes it.
+    Quantity {
+        /// The value.
+        value: f64,
+        /// The unit; `None` for a number alone.
+        unit: Option<EcoString>,
+    },
 }
 
 /// The title of an axis: a quantity and its unit (SPEC §13.3), which the
-/// core sets as `t / s`, the quantity as a variable of maths and the unit
-/// as units are set (§4.4).
+/// core sets as `t / s` or `t (s)` by its [`AxisTitleForm`], the quantity
+/// as a variable of maths and the unit as units are set (§4.4).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct AxisTitle {
@@ -209,14 +387,50 @@ pub struct AxisTitle {
     /// Its unit, as `unit(..)` writes it: `m s^-1`; `None` for a quantity
     /// without one.
     pub unit: Option<EcoString>,
+    /// How the quantity and its unit are joined, which a generator may
+    /// take from a property it declares (`axis-title-form`); a slash by
+    /// default.
+    pub form: AxisTitleForm,
 }
 
 impl AxisTitle {
-    /// The title of a quantity in a unit.
+    /// The title of a quantity in a unit, with a slash between them.
     pub fn new(quantity: impl Into<EcoString>, unit: Option<EcoString>) -> Self {
         Self {
             quantity: quantity.into(),
             unit,
+            form: AxisTitleForm::Slash,
+        }
+    }
+
+    /// The same, in the form `form`.
+    pub fn form(mut self, form: AxisTitleForm) -> Self {
+        self.form = form;
+        self
+    }
+}
+
+/// How an axis title joins its quantity and unit (SPEC §13.3).
+///
+/// It is `#[non_exhaustive]`: a `match` on it needs a `_` arm.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum AxisTitleForm {
+    /// `v / m s⁻¹`.
+    #[default]
+    Slash,
+    /// `v (m s⁻¹)`.
+    Parentheses,
+}
+
+impl AxisTitleForm {
+    /// The form a keyword names, as a property's value writes it: `slash`
+    /// or `parentheses`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "slash" => Some(Self::Slash),
+            "parentheses" => Some(Self::Parentheses),
+            _ => None,
         }
     }
 }

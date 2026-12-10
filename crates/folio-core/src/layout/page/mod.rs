@@ -2143,6 +2143,19 @@ fn build_pages(
         block: regions.block,
         maths: &lines.maths,
     };
+    // The leaves of layout containers' child flows whose running marks a
+    // page has set, by the container's leaf (#1120).
+    let mut child_marked: HashSet<(usize, usize)> = HashSet::new();
+    // The page style of each master, which may open a layout container for
+    // the body (SPEC §3.3, #1120): a later page's, on the right.
+    let mut page_styles: Vec<(Option<EcoString>, ComputedStyle)> =
+        vec![(None, styled.master(None, false, false).page.clone())];
+    for m in styled.masters.iter().filter(|m| m.name.is_some()) {
+        if !page_styles.iter().any(|(n, _)| *n == m.name) {
+            let page = styled.master(m.name.as_deref(), false, false).page.clone();
+            page_styles.push((m.name.clone(), page));
+        }
+    }
     // The flow of the text in a body of each size its pages' masters have,
     // the default master's first: tables, measured spaces and `min-height`
     // laid out in that body (SPEC §7.1). Lines broken at another width are
@@ -2160,6 +2173,7 @@ fn build_pages(
             master.body.size.height,
             sizes,
             &lines.grids,
+            &page_styles,
             &mut *check,
         ),
     )];
@@ -2201,6 +2215,7 @@ fn build_pages(
             size.height,
             sizes,
             &at_width.grids,
+            &page_styles,
             &mut *check,
         );
         flows.push((size, flow));
@@ -2487,10 +2502,27 @@ fn build_pages(
         let to = state.item + out.next.item + usize::from(ends_inside);
         let lo = flow.marks.partition_point(|(i, _)| *i < from);
         let hi = flow.marks.partition_point(|(i, _)| *i < to);
-        let set: Vec<Mark> = flow.marks[lo..hi.max(lo)]
+        let mut set: Vec<Mark> = flow.marks[lo..hi.max(lo)]
             .iter()
             .map(|(_, m)| m.clone())
             .collect();
+        // And those of the leaves of a layout container's child flow it
+        // sets, each once, at the first page that sets it (#1120).
+        for (k, children) in &out.inner {
+            let item = state.item + k;
+            let Some(super::flow::Leaf::Container(leaf)) = flow.items.get(item).map(|i| &i.leaf)
+            else {
+                continue;
+            };
+            for &c in children {
+                if !child_marked.insert((item, c)) {
+                    continue;
+                }
+                let lo = leaf.flow.marks.partition_point(|(i, _)| *i < c);
+                let hi = leaf.flow.marks.partition_point(|(i, _)| *i <= c);
+                set.extend(leaf.flow.marks[lo..hi].iter().map(|(_, m)| m.clone()));
+            }
+        }
         // Whether the page is the last with content, and the elements it
         // breaks: those the leaf it ends in, or the last it places and the
         // first of the next page, are in (SPEC §3.2, §7.8).
