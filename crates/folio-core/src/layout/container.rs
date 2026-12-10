@@ -304,8 +304,13 @@ impl ContainerLeaf {
                 return false;
             }
         }
-        // The leaves laid out, whole.
-        let lo = read.lo.min(read.hi);
+        // The leaves laid out, whole: none, but for the end, where nothing
+        // else was read.
+        let lo = match (read.lo <= read.hi, read.end) {
+            (true, _) => read.lo,
+            (false, true) => a.items.len(),
+            (false, false) => return true,
+        };
         let hi = if read.end {
             if a.end != b.end || a.floats != b.floats {
                 return false;

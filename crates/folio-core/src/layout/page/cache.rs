@@ -393,8 +393,8 @@ impl Entry {
 /// The layout container leaves of the flow from leaf `first` to `stop`
 /// that the leaves of a run laid out only in part, by their index from
 /// `first`, with what each read of its child flow, its reads merged with
-/// those of its layouts the run `dropped`: a leaf read whole once, or laid
-/// out to no part, is compared whole (#1195).
+/// those of its layouts the run `dropped`, and of those that found no room
+/// for it: a leaf read whole once is compared whole (#1195).
 fn container_views(
     leaves: &[super::run::Placed],
     dropped: &[(usize, Option<ContainerRead>)],
@@ -404,8 +404,7 @@ fn container_views(
     let mut views: Vec<(usize, Option<ContainerRead>)> = Vec::new();
     let laid = leaves.iter().filter_map(|leaf| match &leaf.container {
         Some(laid) => Some((leaf.item, laid.read)),
-        None if leaf.blocked => Some((leaf.item, None)),
-        None => None,
+        None => leaf.blocked.map(|read| (leaf.item, Some(read))),
     });
     for (item, read) in laid.chain(dropped.iter().copied()) {
         if item < first || item >= stop {

@@ -207,7 +207,7 @@ pub(in crate::layout) struct Placed {
     pub(in crate::layout) container: Option<Laid>,
     /// Whether it is a layout container that nothing of fits in the space
     /// left on the page: it moves to the next page.
-    pub(super) blocked: bool,
+    pub(super) blocked: Option<ContainerRead>,
     /// How far it moves down after the boundary before it, to stand on
     /// the page's baseline grid (SPEC §7.3).
     pub(in crate::layout) shift: Abs,
@@ -270,7 +270,7 @@ impl Placed {
         if let Some(piece) = &self.piece {
             return piece.to - piece.from;
         }
-        if self.blocked {
+        if self.blocked.is_some() {
             return Abs::inf();
         }
         if let Some(laid) = &self.container {
@@ -454,7 +454,10 @@ impl<'a> Run<'a> {
                 None,
                 None,
             )
+            .ok()
             .filter(|laid| laid.resume.is_none())
+            // Its room is the height of the whole child flow.
+            .map(|laid| Laid { read: None, ..laid })
             .unwrap_or_else(|| lay_whole(leaf, page.caches, width));
             self.leaves.push(Placed {
                 before,
@@ -464,7 +467,7 @@ impl<'a> Run<'a> {
                 rebroken: false,
                 piece: None,
                 container: Some(laid),
-                blocked: false,
+                blocked: None,
                 shift: Abs::zero(),
             });
             return;
@@ -510,7 +513,10 @@ impl<'a> Run<'a> {
             grid,
             page.note_grid,
         );
-        let blocked = laid.is_none();
+        let (laid, blocked) = match laid {
+            Ok(laid) => (Some(laid), None),
+            Err(read) => (None, Some(read)),
+        };
         if let Some(resume) = laid.as_ref().and_then(|l| l.resume.clone()) {
             self.broken = Some((self.leaves.len(), resume));
             self.next = self.flow.items.len();
@@ -720,7 +726,7 @@ impl<'a> Run<'a> {
                 object: None,
                 rebroken: false,
                 container: None,
-                blocked: false,
+                blocked: None,
                 shift: Abs::zero(),
                 piece: Some(Piece {
                     band: band.clone(),
@@ -817,7 +823,7 @@ impl<'a> Run<'a> {
         if !self.main
             || self.page.grid.is_none()
             || self.leaves.len() != k + 1
-            || self.leaves[k].container.is_none() && !self.leaves[k].blocked
+            || self.leaves[k].container.is_none() && self.leaves[k].blocked.is_none()
             || (top - self.container_top).to_pt().abs() <= EPSILON
         {
             return;
@@ -845,8 +851,11 @@ impl<'a> Run<'a> {
         for leaf in &self.leaves[k..] {
             match &leaf.container {
                 Some(laid) => self.dropped.push((leaf.item, laid.read)),
-                None if leaf.blocked => self.dropped.push((leaf.item, None)),
-                None => {}
+                None => {
+                    if let Some(read) = leaf.blocked {
+                        self.dropped.push((leaf.item, Some(read)));
+                    }
+                }
             }
         }
         self.leaves.truncate(k);
@@ -984,7 +993,7 @@ impl<'a> Run<'a> {
                 rebroken: false,
                 piece: None,
                 container: None,
-                blocked: false,
+                blocked: None,
                 shift: Abs::zero(),
             },
         );
@@ -1030,7 +1039,7 @@ impl<'a> Run<'a> {
             rebroken: false,
             piece: None,
             container: None,
-            blocked: false,
+            blocked: None,
             shift: Abs::zero(),
         };
         match &item.leaf {
@@ -1103,7 +1112,7 @@ impl<'a> Run<'a> {
                         rebroken,
                         piece: None,
                         container: None,
-                        blocked: false,
+                        blocked: None,
                         shift: Abs::zero(),
                     });
                 }
@@ -1255,7 +1264,7 @@ impl<'a> Run<'a> {
                 rebroken: true,
                 piece: None,
                 container: None,
-                blocked: false,
+                blocked: None,
                 shift: Abs::zero(),
             })
             .collect();

@@ -69,8 +69,9 @@ pub(in crate::layout) struct Laid {
 /// Lays out `leaf` from `resume` (its start when `None`) in a region
 /// `width` wide with `room` left in it and fresh regions `full` high after
 /// it; `must` for a fresh region, which the container must place something
-/// in. `None` where nothing fits in a region that is not fresh: the leaf
-/// moves to the next. A container that places nothing in a fresh region,
+/// in. `Err` where nothing fits in a region that is not fresh, with what
+/// the container read of its child flow to find that: the leaf moves to
+/// the next. A container that places nothing in a fresh region,
 /// or breaks without moving on, is a conformance failure: the core lays its
 /// flow out itself from there, so that layout always ends (SPEC §3.3).
 /// With `grid`, the page's baseline grid as it stands from the region's
@@ -95,7 +96,7 @@ pub(in crate::layout) fn lay_container(
     limits: Limits,
     grid: Option<BaselineGrid>,
     note_grid: Option<Abs>,
-) -> Option<Laid> {
+) -> Result<Laid, ContainerRead> {
     let len = leaf.flow.items.len();
     let from = resume
         .and_then(|s| earliest(s, &leaf.flow))
@@ -123,14 +124,19 @@ pub(in crate::layout) fn lay_container(
         Some(&last) if unread(laid.resume.as_ref()) => State::end(last + 1),
         _ => to,
     };
-    // A part that ends the flow depends on where the flow ends.
+    // A part that ends the flow depends on where the flow ends, and one
+    // whose notes go to the page on the notes of the leaves from where it
+    // starts to where it ends (SPEC §7.8).
     let read = laid.read.map(|mut read| {
         if laid.resume.is_none() || to.item >= len {
             read.end = true;
         }
+        if laid.page_notes {
+            read.touch(from.item.min(len), (to.item + 1).min(len));
+        }
         read
     });
-    Some(Laid {
+    Ok(Laid {
         from,
         to,
         read,
@@ -153,7 +159,7 @@ fn lay_from(
     limits: Limits,
     grid: Option<BaselineGrid>,
     note_grid: Option<Abs>,
-) -> Option<Laid> {
+) -> Result<Laid, ContainerRead> {
     let containers = caches.containers;
     let mut cx = Cx {
         leaf,
@@ -183,12 +189,12 @@ fn lay_from(
     let size = Size::new(width, room);
     if let Some(state) = resume.filter(|s| s.data.as_slice() == [FALLBACK]) {
         let from = state.positions.first();
-        return Some(fallback(cx, &flow, from, size));
+        return Ok(fallback(cx, &flow, from, size));
     }
     let Some(container) = containers.get(leaf.index) else {
         // A container its component does not give: laid out as one column.
         let from = resume.and_then(|s| earliest(s, &leaf.flow));
-        return Some(fallback(cx, &flow, from.as_ref(), size));
+        return Ok(fallback(cx, &flow, from.as_ref(), size));
     };
     let regions = match grid {
         Some(grid) => Regions::new(size, full, must).with_grid(grid.step, grid.offset),
@@ -217,8 +223,8 @@ fn lay_from(
         _ => None,
     };
     match laid {
-        Some((fragment, resume)) => Some(cx.finish(fragment, resume)),
-        None if !must => None,
+        Some((fragment, resume)) => Ok(cx.finish(fragment, resume)),
+        None if !must => Err(cx.read),
         None => {
             // Nothing placed, or no progress, in a fresh region: the core
             // continues from the earliest place the container stood at,
@@ -238,7 +244,7 @@ fn lay_from(
                 columns: false,
                 ..cx
             };
-            Some(fallback(cx, &flow, from.as_ref(), size))
+            Ok(fallback(cx, &flow, from.as_ref(), size))
         }
     }
 }
@@ -435,8 +441,10 @@ impl Cx<'_> {
         let lo = i.map_or(0, |i| blocks[i].0);
         match blocks.get(i.map_or(0, |i| i + 1)) {
             Some((next, ..)) => self.read.touch_peek(lo, next + 1),
+            // The last block, which ends at the flow's end: a block that
+            // came to start after it would end it.
             None => {
-                self.read.touch_peek(lo, lo + 1);
+                self.read.touch_peek(lo, self.leaf.flow.items.len() + 1);
                 self.read.len = true;
             }
         }
