@@ -376,6 +376,9 @@ fn diagnostics_follow_typing() {
     client.settle();
     assert_eq!(client.diagnostics(&main), Some(Vec::new()));
 
+    // A client that does not prepare renames is offered rename alone.
+    assert_eq!(client.capabilities["renameProvider"], true);
+
     // Requests other than shutdown are not supported yet.
     let response = client.request("textDocument/hover", json!({}));
     assert!(response.response_result.is_err());
@@ -1044,7 +1047,12 @@ fn a_label_is_renamed_across_content_and_stylesheets() {
     let part_uri = uri(&dir.path().join("part.fol"));
     let sheet_uri = uri(&dir.path().join("styles/main.fsty"));
     let overrides_uri = uri(&dir.path().join("styles/overrides.fsty"));
-    let mut client = Client::start(dir.path(), |_| {});
+    let mut client = Client::start_capable(
+        dir.path(),
+        json!({}),
+        json!({ "rename": { "prepareSupport": true } }),
+        |_| {},
+    );
     client.settle();
     let capabilities = &client.capabilities;
     assert_eq!(capabilities["renameProvider"]["prepareProvider"], true);
