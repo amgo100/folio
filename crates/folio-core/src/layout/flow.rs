@@ -3602,6 +3602,8 @@ impl Builder<'_> {
                 && boxed.extend == Extend::None
                 && boxed.grid_snap == GridSnap::Auto
                 && b.table.is_none()
+                // A backdrop draws one box around all its children.
+                && b.backdrop.is_none()
                 && self.containers.find(&b.style, self.props).is_none()
                 && !self.containers.sets_any(index, &b.style, parent)
                 && b.children.iter().any(|c| matches!(c, TextFlow::Block(_)))

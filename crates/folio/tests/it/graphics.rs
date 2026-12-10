@@ -897,6 +897,36 @@ fn backdrops() {
         docx.diagnostics
     );
 
+    // A leading minus negates a relative length, and a primitive reaching
+    // too far around its box is left out with a warning, the others kept.
+    let far = "render example { backdrop: shape(rect((0%, -(0% - 2pt)), (100%, 100%)), class: \"frame\") \
+               path((0%, 0%), (10000%, 0%)); }\n\
+               example { backdrop-break: clone; }\n";
+    let w = world(far, EXAMPLE);
+    let messages: Vec<String> = diagnostics(&w)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("this backdrop primitive reaches far outside its box")),
+        "{messages:?}"
+    );
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{messages:?}"
+    );
+    let (shapes, _) = drawn(&w);
+    let wide = shapes
+        .iter()
+        .filter(|s| span(&s.points).0.1 > 2000.0)
+        .count();
+    let frames = shapes.iter().filter(|s| s.points.len() >= 4).count();
+    assert!(wide == 0 && frames >= 1, "{shapes:?}");
+
     // A backdrop draws primitives only, at points of its box.
     for (part, expected) in [
         ("\"x\"", "a backdrop holds graphic primitives only"),

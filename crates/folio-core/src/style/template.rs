@@ -915,6 +915,16 @@ impl Compile<'_> {
     fn box_len(&self, expr: ast::Expr<'_>) -> Option<BoxLen<eval::Length>> {
         match expr {
             ast::Expr::Parenthesized(p) => self.box_len(p.expr()),
+            ast::Expr::Unary(unary) if unary.op() == ast::UnOp::Neg => {
+                let a = self.box_len(unary.expr())?;
+                Some(BoxLen {
+                    ratio: folio_component::Scalar::new(-a.ratio.get()),
+                    length: eval::Length {
+                        abs: a.length.abs * -1.0,
+                        em: -a.length.em,
+                    },
+                })
+            }
             ast::Expr::Binary(binary)
                 if matches!(binary.op(), ast::BinOp::Add | ast::BinOp::Sub) =>
             {

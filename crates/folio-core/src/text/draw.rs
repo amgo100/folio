@@ -20,8 +20,8 @@ use crate::eval::{self, Content, Element};
 use crate::locate::Origin;
 use crate::locate::StyledChildren;
 use crate::style::{
-    Backdrop, BoxGeometry, Child, ComputedStyle, NodeName, StyledNode, TemplateDrawing,
-    content_elements, styled_children,
+    Backdrop, BoxGeometry, BoxLen, BoxPoint, Child, ComputedStyle, NodeName, StyledNode,
+    TemplateDrawing, content_elements, styled_children,
 };
 
 /// The width of a generated drawing, such as a plot, that `width` does not
@@ -511,6 +511,19 @@ impl Collector<'_> {
         if items.is_empty() {
             return;
         }
+        // Layout leaves out a primitive that reaches further around its box
+        // than a page's largest side allows; say so where it is far out.
+        if let Some(far) = items.iter().find(|item| reaches_far(&item.geometry)) {
+            self.report_once(
+                "backdrop-far".into(),
+                Diagnostic::warning(
+                    far.span,
+                    "this backdrop primitive reaches far outside its box, and is left out \
+                     where it would make the drawing more than 14400pt across",
+                )
+                .with_hint("keep a backdrop's ratios between -100% and 200% of its box"),
+            );
+        }
         let slice = !matches!(
             self.value(style, "backdrop-break"),
             Some(Value::Keyword(k)) if k.as_str() == "clone"
@@ -519,7 +532,10 @@ impl Collector<'_> {
             self.report_once(
                 "backdrop-slice".into(),
                 Diagnostic::warning(
-                    element.span,
+                    backdrop
+                        .items
+                        .first()
+                        .map_or(element.span, |drawn| drawn.span),
                     "`backdrop-break: slice` is not implemented yet, so a block broken across \
                      pages draws its whole backdrop on each page, as `clone` does",
                 )
@@ -536,7 +552,8 @@ impl Collector<'_> {
                 Diagnostic::warning(
                     element.span,
                     "Word and PowerPoint draw no backdrop yet, so this element's backdrop is \
-                     left out there; its text is written as it is",
+                     left out there, unless the element is written as a picture; its text is \
+                     written as it is",
                 )
                 .with_hint("backdrops in Office files are #1144"),
             );
@@ -1296,5 +1313,24 @@ mod tests {
         assert_eq!(tick_text(0.1 + 0.2, '.'), "0.3");
         assert_eq!(tick_text(-1.5, ','), "\u{2212}1,5");
         assert_eq!(tick_text(-0.0, '.'), "0");
+    }
+}
+
+/// Whether a backdrop primitive reaches more than its box's size outside
+/// it, or more than half a page's largest side: a coordinate's ratio
+/// outside -100% to 200%, or its length past 7200pt either way.
+fn reaches_far(geometry: &BoxGeometry<Abs>) -> bool {
+    let far =
+        |l: &BoxLen<Abs>| !(-1.0..=2.0).contains(&l.ratio.get()) || l.length.to_pt().abs() > 7200.0;
+    let point = |(x, y): &BoxPoint<Abs>| far(x) || far(y);
+    match geometry {
+        BoxGeometry::Rect(a, b) => point(a) || point(b),
+        BoxGeometry::Circle(c, r) => point(c) || far(r),
+        BoxGeometry::Ellipse(c, rx, ry) => point(c) || far(rx) || far(ry),
+        BoxGeometry::Polygon(ps)
+        | BoxGeometry::Polyline(ps)
+        | BoxGeometry::Arrow(ps)
+        | BoxGeometry::Path { points: ps, .. } => ps.iter().any(point),
+        BoxGeometry::Group => false,
     }
 }

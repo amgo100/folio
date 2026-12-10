@@ -104,7 +104,9 @@ pub(super) fn drawings(
 /// slice of it (SPEC §5.3): each point's ratios of the box and lengths
 /// resolved, `y` up from its foot, a circle's radius a ratio of the box's
 /// shorter side and an ellipse's radii of its width and height (a negative
-/// radius drawn as none), drawn as a
+/// radius drawn as none, and a primitive reaching so far around the box
+/// that the drawing would be more than `MAX_SIDE` across left out), drawn
+/// as a
 /// drawing's primitives are, with the box's top-left corner at `(0, 0)`.
 pub(in crate::layout) fn backdrop(
     backdrop: &TextBackdrop,
@@ -120,6 +122,23 @@ pub(in crate::layout) fn backdrop(
     };
     let points = |ps: &EcoVec<BoxPoint<Abs>>| ps.iter().map(point).collect::<EcoVec<_>>();
     let zero = folio_component::Scalar::ZERO;
+    // Every primitive within this much of the box on each side keeps the
+    // drawing within `MAX_SIDE`, with room for strokes and arrow heads.
+    let (mx, my) = (
+        ((MAX_SIDE - w) / 2.0 - 100.0).max(0.0),
+        ((MAX_SIDE - h) / 2.0 - 100.0).max(0.0),
+    );
+    let within = |kind: &DrawKind| {
+        let (points, (rx, ry)) = match kind {
+            DrawKind::Shape { points, radii, .. } => (points, (radii.0.get(), radii.1.get())),
+            DrawKind::Path { points, .. } | DrawKind::Arrow { points } => (points, (0.0, 0.0)),
+            _ => return true,
+        };
+        points.iter().all(|(x, y)| {
+            let (x, y) = (x.get(), y.get());
+            x - rx >= -mx && x + rx <= w + mx && y - ry >= -my && y + ry <= h + my
+        })
+    };
     let items: EcoVec<DrawItem> = backdrop
         .items
         .iter()
@@ -168,6 +187,11 @@ pub(in crate::layout) fn backdrop(
                 BoxGeometry::Arrow(ps) => DrawKind::Arrow { points: points(ps) },
                 BoxGeometry::Group => return None,
             };
+            // Left out where it would make the drawing too large to draw
+            // at all (the text stage warns of such primitives).
+            if !within(&kind) {
+                return None;
+            }
             Some(DrawItem {
                 kind,
                 look: item.look.clone(),
