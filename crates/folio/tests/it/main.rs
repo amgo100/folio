@@ -72,6 +72,7 @@ mod office_fonts;
 mod origins;
 mod overfull;
 mod overrides;
+mod packages;
 mod page_refs;
 mod pages;
 mod pdf;

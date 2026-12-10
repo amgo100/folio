@@ -1,0 +1,14 @@
+// The default look of the house style's elements.
+
+callout {
+  padding: 2mm 3mm;
+  border-left: 1.5pt solid #1f5fa8;
+  space-before: 6pt;
+  space-after: 6pt;
+}
+
+render callout {
+  header: strong(word(callout-note) " " counter() if field(title) { ": " field(title) });
+}
+
+render keyword { body: strong(slot()); }

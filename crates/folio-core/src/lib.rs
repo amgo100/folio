@@ -27,6 +27,7 @@ pub mod locale;
 pub mod locate;
 pub mod mapping;
 pub mod model;
+pub mod package;
 pub mod pipeline;
 pub mod project;
 pub mod resolve;
