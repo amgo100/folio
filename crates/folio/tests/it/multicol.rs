@@ -587,3 +587,25 @@ fn incremental_layout_of_a_balanced_set_matches_a_fresh_build() {
         assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
     }
 }
+
+#[test]
+fn in_a_language_written_right_to_left_the_first_column_is_on_the_right() {
+    let sheet = format!("{SHEET}.rtl {{ lang: \"he\"; column-rule: 0.4pt solid; }}\n");
+    let world = world_with(&document(2, "two rtl"), &sheet);
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    // The set starts in the right-hand column, and continues in the left.
+    assert!(x_of(page, "Paragraph 0").unwrap() > half);
+    assert!(
+        page_runs(page)
+            .iter()
+            .any(|(p, t)| p.x < half && !t.contains("Before") && !t.contains("After"))
+    );
+    // The rule stands in the middle of the gap all the same.
+    let left = Abs::mm(15.0);
+    let column = (Abs::mm(118.0) - Abs::pt(12.0)) / 2.0;
+    let rules = page_rules(page);
+    assert_eq!(rules.len(), 1);
+    assert!((rules[0].0 - (left + column + Abs::pt(6.0))).to_pt().abs() < 0.01);
+}

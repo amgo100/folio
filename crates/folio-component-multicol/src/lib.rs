@@ -171,13 +171,43 @@ struct Geometry {
     gap: Abs,
     /// How wide the region is.
     width: Abs,
+    /// Whether the columns run from right to left, as the set's language
+    /// writes.
+    rtl: bool,
 }
 
 impl Geometry {
-    /// Where column `i` starts, from the left of the region.
+    /// Where column `i` starts, from the left of the region: the first
+    /// column at the start of the set's lines, on the left in a language
+    /// written left to right and on the right in one written right to
+    /// left.
     fn x(&self, i: usize) -> Abs {
-        (self.column + self.gap) * i as f64
+        let from_start = (self.column + self.gap) * i as f64;
+        if self.rtl {
+            self.width - self.column - from_start
+        } else {
+            from_start
+        }
     }
+
+    /// The middle of the gap before column `i`, from the left of the
+    /// region.
+    fn gap_middle(&self, i: usize) -> Abs {
+        if self.rtl {
+            self.x(i) + self.column + self.gap / 2.0
+        } else {
+            self.x(i) - self.gap / 2.0
+        }
+    }
+}
+
+/// Whether a language tag names a language written right to left.
+fn right_to_left(tag: &str) -> bool {
+    let language = tag.split(['-', '_']).next().unwrap_or("");
+    matches!(
+        language.to_ascii_lowercase().as_str(),
+        "ar" | "he" | "iw" | "fa" | "ur" | "yi" | "ps" | "dv" | "sd" | "ug" | "ckb" | "syr"
+    )
 }
 
 impl LayoutContainer for ColumnSet {
@@ -206,11 +236,13 @@ impl LayoutContainer for ColumnSet {
             count -= 1;
         }
         let column = ((width - gap * (count - 1) as f64) / count as f64).max(Abs::zero());
+        let rtl = matches!(cx.value(flow, "lang"), Some(Value::Str(tag)) if right_to_left(&tag));
         let geometry = Geometry {
             count,
             column,
             gap,
             width,
+            rtl,
         };
         let at = resume.and_then(|r| r.positions.first().cloned());
         let Some(mut filled) = fill(
@@ -283,7 +315,7 @@ impl Filled {
             && height > Abs::zero()
         {
             for i in 1..self.columns {
-                let x = geometry.x(i) - geometry.gap / 2.0;
+                let x = geometry.gap_middle(i);
                 let mut path = Path::new();
                 path.move_to(Point::new(x, Abs::zero()));
                 path.line_to(Point::new(x, height));
