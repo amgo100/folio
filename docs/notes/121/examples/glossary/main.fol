@@ -1,0 +1,82 @@
+#element gloss() {
+  kind: block
+  body: blocks
+}
+
+= Glossary
+
+== Motion
+
+#gloss(class: "set")[
+/ Displacement: the distance from a fixed point in a stated direction; a vector.
+
+/ Velocity: the rate of change of displacement.
+
+/ Speed: the rate of change of distance travelled, a scalar.
+
+/ Acceleration: the rate of change of velocity, which may change its size, its direction or both.
+
+/ Free fall: motion under gravity alone, with no other force acting.
+
+/ Projectile: an object launched into the air that then moves under gravity alone, its horizontal and vertical motions independent of each other.
+
+/ Terminal velocity: the steady speed reached when the drag on a falling object balances its weight.
+
+/ Range: the horizontal distance a projectile travels before it lands.
+
+/ Time of flight: the time from launch to landing.
+
+/ Inertia: the tendency of an object to stay at rest or keep moving with a constant velocity.
+
+/ Momentum: the product of mass and velocity, conserved in every collision when no external force acts on the objects colliding.
+]
+
+== Waves
+
+#gloss(class: "set")[
+/ Amplitude: the greatest displacement of a point on the wave from its rest position.
+
+/ Wavelength: the distance between two neighbouring points in phase.
+
+/ Frequency: the number of complete waves passing a point each second.
+
+/ Period: the time for one complete oscillation.
+
+/ Phase difference: how far one oscillation is ahead of another, as a fraction of a cycle or an angle.
+
+/ Superposition: where two waves meet, the resultant displacement is the sum of the displacements of the two.
+
+/ Coherence: two sources are coherent when they have the same frequency and a constant phase difference.
+
+/ Stationary wave: the pattern of nodes and antinodes formed when two waves of the same frequency and amplitude travel in opposite directions through each other.
+
+/ Node: a point on a stationary wave that does not move.
+]
+
+== Electricity
+
+#gloss(class: "set")[
+/ Current: the rate of flow of charge.
+
+/ Potential difference: the energy transferred per unit charge between two points.
+
+/ Electromotive force: the energy transferred to each unit of charge by a source, such as a cell.
+
+/ Resistance: the potential difference across a component divided by the current through it.
+
+/ Resistivity: a property of a material, the resistance of a sample one metre long with a cross-sectional area of one square metre.
+
+/ Internal resistance: the resistance of a source itself, which makes its terminal potential difference fall as the current it supplies rises.
+
+/ Ohmic conductor: a conductor whose current is proportional to the potential difference across it at a constant temperature.
+
+/ Kirchhoff's first law: the total current into a junction equals the total current out of it, because charge is conserved.
+
+/ Kirchhoff's second law: around any closed loop the sum of the electromotive forces equals the sum of the potential differences.
+
+/ Potential divider: two or more resistors in series across a supply, which share its potential difference in the ratio of their resistances.
+
+/ Superconductor: a material whose resistance falls to zero below a critical temperature.
+
+/ Semiconductor: a material whose number of free charge carriers, and so its conductivity, rises with temperature.
+]
