@@ -477,23 +477,13 @@ impl Manifest {
     }
 
     /// Warnings, for a build of `variant`, about a `lang` whose language is
-    /// not an ISO 639 code (D-591-1), and about keys that this compiler
-    /// reads but does not act on yet, at each one that is given:
-    /// `allow-local-packages`, as components and packages declare no
-    /// formatting mode yet (SPEC §5.5). None depends on the variant any more, which the
+    /// not an ISO 639 code (D-591-1). It does not depend on the variant any more, which the
     /// signature keeps for its callers. A declared component that cannot be
     /// hosted is reported with the components
     /// ([`crate::component::unhosted`]).
     pub fn not_implemented(&self, _variant: Option<&Name>) -> Vec<Diagnostic> {
         let given = |span: DiagSpan| !matches!(span.get(), DiagSpanKind::Detached);
         let mut out = Vec::new();
-        let formatting = &self.formatting;
-        if given(formatting.allow_local_packages.span) {
-            out.push(unread(
-                formatting.allow_local_packages.span,
-                "allow-local-packages",
-            ));
-        }
         // D-591-1: a tag whose language is not an ISO 639 code is used,
         // with no rules of its own.
         let lang = &self.project.lang;
@@ -1117,15 +1107,6 @@ fn reserved_output(file: &str, entry: &ProjectPath, components: &Components) -> 
         return None;
     };
     Some(Invalid::new(message).with_hint(HINT))
-}
-
-/// A warning that a manifest key is read but has no effect yet.
-fn unread(span: DiagSpan, key: &str) -> Diagnostic {
-    Diagnostic::warning(
-        span,
-        eco_format!("`{key}` is not implemented yet, so it has no effect"),
-    )
-    .with_hint("components and packages do not declare a formatting mode yet")
 }
 
 /// The manifest's file name, in the project directory.

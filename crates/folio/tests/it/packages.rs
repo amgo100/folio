@@ -329,6 +329,20 @@ fn a_lint_function_that_fails_is_an_error_in_the_package() {
         diagnostics(&world)
     );
 
+    // A message about a field the element does not have.
+    let unknown = LIB.replace(
+        "(message: \"a callout has no title\", field: \"title\")",
+        "(message: \"m\", field: \"titel\")",
+    );
+    let world = world_with("", &[("house/lib.fol", &unknown), ("main.fol", main)]);
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/house`: lint `house.callout-title`: `callout` has no field `titel`"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+
     // An evaluation error points into the package's file.
     let failing = LIB.replace(
         "(message: \"a callout has no title\", field: \"title\")",
@@ -557,17 +571,6 @@ fn a_package_may_not_take_the_project_s_namespace() {
         )),
         "{:?}",
         diagnostics(&world)
-    );
-}
-
-/// A package's formatting mode is not checked yet, which a warning says.
-#[test]
-fn a_package_s_formatting_has_no_effect_yet() {
-    let package = PACKAGE.replace("style = ", "formatting = \"strict\"\nstyle = ");
-    let world = world_with("", &[("house/folio-package.toml", &package)]);
-    assert_eq!(
-        diagnostics(&world),
-        ["package `formatting` has no effect yet: a package's formatting mode is not checked"]
     );
 }
 
