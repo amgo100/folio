@@ -1390,3 +1390,111 @@ fn a_set_that_starts_with_a_spanning_block_sets_it_first() {
         diagnostics(&world)
     );
 }
+
+/// The world of a set with sections: paragraphs, then `= Section` with
+/// `head` as its heading markup and more paragraphs, and `inner` in the
+/// middle of that section, the style adding `.wide` spanning and `.box`
+/// padding (#1197).
+fn section_world(head: &str, inner: &str) -> (World, String) {
+    let mut main = String::from("#cols.set(class: \"two\")[\n");
+    for p in 0..3 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 25)));
+    }
+    main.push_str(head);
+    main.push_str("\n\n");
+    for p in 3..8 {
+        if p == 5 {
+            main.push_str(inner);
+            main.push_str("\n\n");
+        }
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 25)));
+    }
+    main.push_str("]\n");
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.wide {{ cols.span: true; }}\n.box {{ padding: 4pt; }}\n"),
+        )
+        .unwrap();
+    (world, main)
+}
+
+/// Where the run holding `needle` stands, by page and height.
+fn at(pages: &Pages, needle: &str) -> (usize, f64) {
+    let (page, p) = find(pages, needle);
+    (page, p.y.to_pt())
+}
+
+/// A heading that spans the columns as the first child of its section is
+/// seen through the section and spans them: what follows it stands below
+/// it, what comes before above it (#1197).
+#[test]
+fn a_spanning_heading_that_starts_a_section_spans_the_set() {
+    let (world, _) = section_world("#heading(level: 1, class: \"wide\")[Wide heading]", "");
+    let pages = pages(&world);
+    let head = at(&pages, "Wide heading");
+    for p in 0..3 {
+        assert!(at(&pages, &format!("Paragraph {p}:")) < head, "{p}");
+    }
+    for p in 3..8 {
+        assert!(at(&pages, &format!("Paragraph {p}:")) > head, "{p}");
+    }
+}
+
+/// A spanning block in the middle of a section spans the set; one inside a
+/// block with a box of its own stays in its column (#1197).
+#[test]
+fn a_spanning_block_inside_a_section_spans_unless_boxed() {
+    let wide = format!("#cols.set(class: \"wide\")[Spanning: {}]", prose(7, 40));
+    let (world, _) = section_world("= Section", &wide);
+    let pages = pages(&world);
+    let (page, _) = find(&pages, "Spanning:");
+    let line = page_runs(&pages.pages[page])
+        .into_iter()
+        .find(|(_, t)| t.contains("Spanning:"))
+        .unwrap();
+    assert!(line.1.chars().count() > 60, "{line:?}");
+    let span = at(&pages, "Spanning:");
+    for p in 5..8 {
+        assert!(at(&pages, &format!("Paragraph {p}:")) > span, "{p}");
+    }
+    // Inside a padded block, it is part of that block, in its column.
+    let boxed = format!("#cols.set(class: \"box\")[{wide}]");
+    let (world, _) = section_world("= Section", &boxed);
+    let pages = self::pages(&world);
+    let (page, _) = find(&pages, "Spanning:");
+    let line = page_runs(&pages.pages[page])
+        .into_iter()
+        .find(|(_, t)| t.contains("Spanning:"))
+        .unwrap();
+    assert!(line.1.chars().count() < 45, "{line:?}");
+}
+
+/// Edits to a set whose spanning heading is in a section give what a
+/// fresh build gives (#1197).
+#[test]
+fn incremental_layout_of_a_set_with_sections_matches_a_fresh_build() {
+    let head = "#heading(level: 1, class: \"wide\")[Wide heading]";
+    let (mut world, source) = section_world(head, "");
+    let mut text = source.clone();
+    for (from, to) in [
+        ("Paragraph 1:", "Paragraph one, longer than it was:"),
+        ("Wide heading", "Wide heading, edited"),
+        ("Paragraph 6:", "P6:"),
+    ] {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let mut fresh = self::world(&text);
+        fresh
+            .set_source(
+                "main.fsty",
+                &format!("{SHEET}.wide {{ cols.span: true; }}\n.box {{ padding: 4pt; }}\n"),
+            )
+            .unwrap();
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+    }
+}
