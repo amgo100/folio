@@ -6,7 +6,7 @@ A trolley released from rest on a ramp speeds up steadily. Its measured speeds l
 
 #figure(caption: [Speed against time for the trolley.])[
 #plot(x: (0, 4, "t", "s"), y: (0, 20, "v", "m s^-1"), alt: "Measured speeds of the trolley, rising from 0 to 17 metres per second in 3.5 seconds, close to the line v = 4.9 t.")[
-  #series(data: csv("assets/trolley.csv"), x: "t", y: "v", class: "measured")
+  #series(data: csv("assets/trolley.csv"), x: "t", y: "v", errors: "dv", class: "measured")
   #series(fn: t => 4.9 * t, domain: (0, 4), class: "model")
 ]
 ] <fig:vt>
