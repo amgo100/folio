@@ -120,10 +120,12 @@ impl Containers {
     }
 
     /// Whether a block of `style`, inside a block of `parent`, sets a
-    /// property of container `index`'s component: to other than its initial
-    /// value, and for an inherited property, other than its parent's, which
-    /// it would take anyway. Such a block is one the container sees
-    /// (#1197).
+    /// property of container `index`'s component: to other than the value
+    /// it would take where nothing declares it, its parent's for an
+    /// inherited property, and otherwise its initial value as computed in
+    /// the block, an initial value in `em` at the block's font size, as the
+    /// style stage computes it (#1204). Such a block is one the container
+    /// sees (#1197).
     pub(super) fn sets_any(
         &self,
         index: usize,
@@ -145,8 +147,11 @@ impl Containers {
                     let property = props.get(id);
                     // An inherited property is set where it differs from the
                     // value it inherits; another, where it is not initial.
-                    let inherited = property.inherited && Some(value) == parent.value(props, id);
-                    Some(*value != property.initial && !inherited)
+                    if property.inherited && Some(value) == parent.value(props, id) {
+                        return Some(false);
+                    }
+                    let size = super::master::length(style, props, "font-size");
+                    Some(*value != initial_at(&property.initial, size))
                 })
                 .unwrap_or(false)
         })
@@ -172,6 +177,16 @@ impl Containers {
                 Some((decl.name.clone(), style.value(props, id)?.clone()))
             })
             .collect()
+    }
+}
+
+/// An initial value as the style stage computes it in a block of font size
+/// `size`: its `em` lengths absolute (`style::computed`).
+fn initial_at(value: &Value, size: Abs) -> Value {
+    match value {
+        Value::Em(em) => Value::Length(em.at(size)),
+        Value::Array(items) => Value::Array(items.iter().map(|v| initial_at(v, size)).collect()),
+        other => other.clone(),
     }
 }
 
