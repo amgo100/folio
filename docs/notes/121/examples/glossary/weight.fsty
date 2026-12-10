@@ -1,2 +1,2 @@
-// The weight under comparison; build.sh writes it for each build.
+// The weight under comparison; build.py writes it for each build.
 .set, page.glossary { balance-weight: 1; }
