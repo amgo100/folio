@@ -200,18 +200,28 @@ impl LayoutContainer for ColumnSet {
     }
 
     /// The top and foot of each column, where the floats of the set stand
-    /// at the column's width (SPEC §3.3, §7.5). The core places them in the
-    /// regions `flow_into` fills; the strips say which edges they take.
-    fn float_areas(&self, flow: &ChildFlow, regions: &Regions) -> EcoVec<FloatArea> {
+    /// at the column's width (SPEC §3.3, §7.5), its columns `cols.gap`
+    /// apart, as `layout` sets them. The core places them in the regions
+    /// `flow_into` fills; the strips say which edges they take.
+    fn float_areas(
+        &self,
+        flow: &ChildFlow,
+        regions: &Regions,
+        cx: &dyn LayoutCx,
+    ) -> EcoVec<FloatArea> {
         let count = match flow.trigger {
             Value::Int(n) => n.clamp(1, MAX_COLUMNS),
             _ => 1,
         };
+        let gap = match cx.value(flow, "gap") {
+            Some(Value::Length(gap)) => gap.max(Abs::zero()),
+            _ => GAP,
+        };
         let width = regions.size.width;
-        let column = ((width - GAP * (count - 1) as f64) / count as f64).max(Abs::zero());
+        let column = ((width - gap * (count - 1) as f64) / count as f64).max(Abs::zero());
         let mut areas = EcoVec::new();
         for i in 0..count {
-            let x = (column + GAP) * i as f64;
+            let x = (column + gap) * i as f64;
             areas.push(FloatArea::new(x, column, FloatEdge::Top));
             areas.push(FloatArea::new(x, column, FloatEdge::Bottom));
         }

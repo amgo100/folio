@@ -256,14 +256,17 @@ Layout containers are the most demanding extension point and are specified in de
 
 ```rust
 trait LayoutContainer: Send + Sync {
-    /// Minimum and maximum content widths, for use inside `auto` table tracks.
+    /// Minimum and maximum content widths, for use inside `auto` table tracks (§7.4);
+    /// by default the core's measures of the child flow set as one column.
     fn measure(&self, flow: &ChildFlow, cx: &mut dyn LayoutCx) -> IntrinsicSizes;
 
     fn layout(&self, flow: &ChildFlow, regions: &Regions,
               resume: Option<&ContainerState>, cx: &mut dyn LayoutCx) -> ContainerResult;
 
     /// The float areas it offers in its regions (§7.5); none by default.
-    fn float_areas(&self, flow: &ChildFlow, regions: &Regions) -> EcoVec<FloatArea>;
+    /// `cx` answers `value` only: nothing is laid out here.
+    fn float_areas(&self, flow: &ChildFlow, regions: &Regions,
+                   cx: &dyn LayoutCx) -> EcoVec<FloatArea>;
 }
 
 struct ContainerDecl { name: Name, trigger: Name }  // the property that opens it
@@ -277,11 +280,16 @@ struct ChildFlow {
 struct Regions {
     size: Size,               // the first region: its width, and the height left in it
     full: Abs,                // the height of a fresh region after it
-    exclusions: EcoVec<Rect>, // none until floats and wrap (§7.5, §7.7)
+    exclusions: EcoVec<Rect>, // empty in v1: the core places a container's floats in its regions
     baseline_grid: Option<Abs>,  // the page's grid, its step
     grid_offset: Abs,            // where its first line stands below the region's top
     must_progress: bool,
 }
+
+struct FloatArea { x: Abs, width: Abs, edge: FloatEdge }  // a strip of a region; v1 reads its edge
+enum FloatEdge { Top, Bottom }
+
+struct IntrinsicSizes { min: Abs, max: Abs }
 
 enum ContainerResult {
     Done(Fragment),
@@ -291,8 +299,10 @@ enum ContainerResult {
 
 struct ContainerState { positions: EcoVec<FlowPosition>, data: EcoVec<i64> }
 
+struct FlowPosition { code: EcoVec<u64> }  // the core's, opaque to the container
+
 struct FlowPiece {
-    fragment: Fragment,
+    fragment: Fragment,           // placed unchanged, as a group: the core finds the part by it
     next: Option<FlowPosition>,   // where the flow continues
     empty: bool,                  // nothing placed
     cost: f64,                    // what the break that ends it costs
@@ -308,10 +318,12 @@ struct BlockPeek {
 }
 
 trait LayoutCx {
-    /// Lays the child flow out from `from` into a region of `size`.
+    /// Lays the child flow out from `from` into a region of `size`, a size per call.
     fn flow_into(&mut self, flow: &ChildFlow, from: Option<&FlowPosition>,
                  size: Size, force: bool) -> FlowPiece;
-    /// The same, the region ending before `before` at the latest.
+    /// The notes of the regions filled from now on at each region's foot.
+    fn notes_in_regions(&mut self);
+    /// The same as `flow_into`, the region ending before `before` at the latest.
     fn flow_into_before(&mut self, flow: &ChildFlow, from: Option<&FlowPosition>,
                         before: &FlowPosition, size: Size, force: bool) -> FlowPiece;
     /// Exactly one block the look-ahead sees: the one at `from`, or the rest of it.
@@ -319,14 +331,13 @@ trait LayoutCx {
                   size: Size, force: bool) -> FlowPiece;
     /// The block `from` stands at the start of or inside.
     fn peek(&mut self, flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek>;
-    /// The notes of the regions filled from now on at each region's foot.
-    fn notes_in_regions(&mut self);
     fn measure(&mut self, flow: &ChildFlow) -> IntrinsicSizes;
     fn value(&self, flow: &ChildFlow, property: &str) -> Option<Value>;
 }
 
 struct Fragment {
-    /* positioned boxes */
+    /* size, source, instance, positioned items */
+    artifact: bool,           // decoration or repeated content, not content (§11.1)
     first_baseline: Abs,      // so that surrounding text can snap to the baseline grid
     last_baseline: Abs,
     keep_with_next: bool,     // keep and break constraints across the container boundary
@@ -334,6 +345,7 @@ struct Fragment {
 }
 ```
 
+- **Frozen.** This is version 1 of the interface (`folio-component = "1"`, §3.5), frozen for 1.0: within it, changes are additive only. A new method of `LayoutContainer` or `LayoutCx` comes with a default (of `LayoutCx`, only `flow_into`, `measure` and `value` are required, and the core is its only implementor outside tests), and a new field or variant comes with the type's constructors: every type of the interface is `#[non_exhaustive]` and built with constructors (`Regions::new`, `FlowPiece::new`, `FloatArea::new`), but for `ContainerResult::Break`, which containers build with its two fields, so that it gains none and anything more comes as a new variant. What the core gives a container in version 1 it keeps giving: `Regions::exclusions` stays empty and the core reads only the edges of float areas; a later version that fills the one or places floats by the strips' places does so for a container that asks, through a method with a default. A container places each `FlowPiece`'s fragment unchanged, as a group, since the core finds the part by its size and items; to decorate or clip a part, it wraps it. `Value` and the drawing types belong to the whole interface of §3.2, so a container matches a `Value` with a wildcard arm. A container written against version 1 keeps building and laying out the same; the registry refuses one that targets a version the compiler does not host, naming both (#1123). The rustdoc of `folio_component::container` holds a worked example container. Unequal columns need nothing more: each `flow_into` call takes a size of its own, and the core breaks the flow's paragraphs again at that width.
 - **Opening.** A component declares each container with its name and the property of its own that opens it (`ContainerDecl`), and gives the container through `Component::layout_container`. The registry checks that the names are unique and that the trigger is one of the component's properties and not inherited, as every block inside the element would open the container again. A container opens on an element with content whose computed value of the trigger is neither the property's initial value nor `none`; where several would, the first the components declare opens. The element's own box (its spaces, padding, borders and background) stays in the flow around it; its content becomes the container's child flow, built as the flow of a table cell is, its outermost box the element's content box. The child flow is one leaf of the flow around it.
 - The core page builder owns pages, floats, margin notes and footnotes. It lays a container out when it reaches the container's leaf, with the regions available to it: the element's content box at the page's width, the height left on the page below what comes before the leaf and above what closes after it, and the height of a fresh page's body. The container lays its child flow out by calling back into the core through `LayoutCx`: `flow_into` breaks the child flow into a region of a given size as the page builder breaks a page (its lines, keeps, widows and orphans), from a position the core gave before, and returns the part as a fragment as wide as the region and as tall as its content, or as the region where notes stand at its foot (the groups inside it no taller), with where the flow continues. A region that continues the child flow drops the spaces and leading before the part's first leaf, as a page's top does. The child flow starts without the spaces before its first leaf that would collapse with the spaces before it (those before any padding, border or float of its first blocks), nor the leading there unless a box that opens before it shows (a background, a border, `min-height` or ruled lines): they stand before the container's leaf, inside the element's padding and border, where they collapse as they would without the container and drop at a page's top. What stands inside its first blocks' padding stays, and drops where the container's leaf starts a page, as at a page's top. So the columns of a set start level, with or without a baseline grid (#876). With `force`, the region takes at least the flow's first line or block. A container arranges what the core breaks: a column set calls `flow_into` once per column. A piece reports what the break that ends it costs (`cost`): the penalty of the boundary the core broke at, from widows, orphans, broken keeps and a heading at the region's foot. It is zero where the flow ends in the region or a break is forced there. It also reports the height of its last line (`last_line`), so a container can score candidate heights as the page builder scores breaks (Decision recorded: D-1125-1 = A). A container looks ahead with `peek`: the block of the child flow a position stands at the start of or inside, with where it starts and ends (from which it peeks at the next), the computed values of the container's component's properties for it, whether it is breakable, and whether the position peeked from stands at its start. Positions are opaque and may carry floats waiting for a region, so a container tells two of the same place by `here`, not by comparing them. `flow_into_before` ends a region before a position even where what follows would fit; floats that wait there get a region of their own first. `flow_block` lays out exactly one block the look-ahead sees in a region of its own, broken where it is breakable and too tall. The blocks the look-ahead sees are the child flow's top-level blocks, looking through any block that draws no box of its own (no padding, border or background, no keep, break, `min-height`, ruled lines, extent or grid snap of its own, not a grid or a layout container), sets none of the container's component's properties and holds blocks, such as a section: its children are blocks of the flow in its place, in document order, and positions point into it (#1197). A block sets a property where its value differs from the one it takes where nothing declares it: its parent's for an inherited property, else the initial value as computed in the block, an initial value in `em` at the block's own font size, so a relative initial value does not make every block one the look-ahead sees (#1204). A block that draws a box is seen whole. So a column set stops its columns before a block that spans them, sets that block across them and goes on below (Decision recorded: D-1126-1 = B). The methods are additive: a context without look-ahead peeks nothing, and lays out `flow_into_before` and `flow_block` as `flow_into`. A block with `break-before: column` in the child flow ends the region before it, unless it is the region's first leaf, and the next region starts at it, so the container moves to its next column, or breaks to the next page from its last; in the page's own flow it falls where it falls (#1180). Such a block inside a grid's cell does the same: at the start of a cell it ends the region before the cell's row, and further into the cell it breaks the row there, where the row may break (`row-breakable: true`), as a page break inside a cell does (§7.4, #1185). The lines of the child flow a container's fragment holds are among the page's lines (`Page::lines`), in the order the fragment holds the parts `flow_into` returned, which a column set gives column by column, numbered as the container's regions break them; the page lists those paragraphs (`Page::contained`), so that a writer does not read their numbers as the lines of the build's paragraphs at the body's width (#1185). `value` reads the element's computed properties, the container's component's by unqualified name.
 - **Footnotes.** The footnotes anchored in a container's child flow go to the foot of the page, as the body's do: the notes of the part a container sets on a page, those anchored in the child flow between where the part starts and where it ends, join the page's notes in the order of their anchors when the page builder reaches the container's leaf. Where they do not fit below the container, it is laid out again in a region as much shorter as they need, twice at most; then the page breaks before the container, or, when it is the page's first leaf, its notes are split, continued in the footnote queue, or overflow with a warning as any page's (§7.8). A container can ask for its notes at the foot of each region `flow_into` fills instead, through `LayoutCx::notes_in_regions`, below a separator as at a page's foot, so the notes of a column stand at the column's foot; what of them does not fit in that region is left out with a `page-overflow` warning. A container's notes are drawn in the box of the container's element, which holds their anchors. The notes set at the foot of a region are drawn as a page's are (§7.8): each inside the box of the paragraph its anchor is in, within the part's fragment, with the separator in the part, so that PDF tags each as a `Note` after its anchor and the preview and span maps find it with its paragraph (#876). Decision recorded: D-84-1 = B, #739.
