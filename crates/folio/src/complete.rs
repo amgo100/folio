@@ -333,7 +333,12 @@ fn block(lead: &str) -> Block {
             b'{' => {
                 let head = lead[statement..i].trim_start();
                 open.push(
-                    if open.last() == Some(&Open::Render) || head.starts_with("render") {
+                    if open.last() == Some(&Open::Render)
+                        || (head == "render"
+                            || head.starts_with("render ")
+                            || head.starts_with("render\t")
+                            || head.starts_with("render\n"))
+                    {
                         Open::Render
                     } else if head.starts_with("@export") {
                         Open::Export

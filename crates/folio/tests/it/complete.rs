@@ -98,6 +98,9 @@ fn stylesheet_places_are_read_past_comments_and_blocks() {
     // A render template is code: nothing.
     let found = offered("render figure {\n  box(fi");
     assert!(found.is_empty(), "{found:?}");
+    // A selector that only starts like `render` is a rule.
+    let found = offered("renderer {\n  space-be");
+    assert_eq!(found, ["space-before"]);
 }
 
 /// A `#` in a link or escaped completes nothing.
