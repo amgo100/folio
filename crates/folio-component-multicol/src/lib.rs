@@ -47,9 +47,9 @@
 use ecow::{EcoString, EcoVec};
 use folio_component::{
     Abs, BlockPeek, ChildFlow, Color, Component, ComponentManifest, ComponentName, ContainerDecl,
-    ContainerResult, ContainerState, Dash, Declarations, Em, FlowPosition, Fragment, FragmentItem,
-    LayoutContainer, LayoutCx, LineCap, Name, Path, Point, PropertyDecl, PropertyType, Regions,
-    Shape, Size, Stroke, Target, Value,
+    ContainerResult, ContainerState, Dash, Declarations, Em, FloatArea, FloatEdge, FlowPosition,
+    Fragment, FragmentItem, LayoutContainer, LayoutCx, LineCap, Name, Path, Point, PropertyDecl,
+    PropertyType, Regions, Shape, Size, Stroke, Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -227,6 +227,28 @@ fn right_to_left(tag: &str) -> bool {
 }
 
 impl LayoutContainer for ColumnSet {
+    /// The top and foot of each column, where a float of the set whose
+    /// `float-area` is `container` stands at its column's width (SPEC §3.3,
+    /// §7.5, §13.2), here where it fits or at its column's top or foot, and
+    /// counts toward its column's height in balancing. The core reads the
+    /// edges the areas stand at and places each float in the region
+    /// [`LayoutCx::flow_into`] fills, a column, so the strips' places are
+    /// the columns' without their gaps, which this call cannot read.
+    fn float_areas(&self, flow: &ChildFlow, regions: &Regions) -> EcoVec<FloatArea> {
+        let count = match flow.trigger {
+            Value::Int(n) => n.clamp(1, MAX_COLUMNS) as usize,
+            _ => 1,
+        };
+        let column = regions.size.width / count as f64;
+        let mut areas = EcoVec::new();
+        for i in 0..count {
+            let x = column * i as f64;
+            areas.push(FloatArea::new(x, column, FloatEdge::Top));
+            areas.push(FloatArea::new(x, column, FloatEdge::Bottom));
+        }
+        areas
+    }
+
     fn layout(
         &self,
         flow: &ChildFlow,
