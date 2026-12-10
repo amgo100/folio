@@ -11,7 +11,7 @@ use folio_component::conformance::{Sample, Suite};
 use folio_component_multicol::Multicol;
 use host::FolioHost;
 
-const MANIFEST: &str = r#"
+pub(super) const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
 edition = "2027"
@@ -23,13 +23,13 @@ styles = ["styles/main.fsty"]
 targets = ["pdf", "docx", "pptx", "live"]
 "#;
 
-const STYLES: &str = "page { page-size: A5; }\n\
+pub(super) const STYLES: &str = "page { page-size: A5; }\n\
                       .two { columns: 2; column-gap: 4mm; column-rule: 0.4pt solid; }\n\
                       .three { columns: 3; footnote-columns: per-column; }\n";
 
 /// A two-column set long enough to break across pages, with a note, and a
 /// three-column set whose notes stand under its columns.
-fn notes() -> String {
+pub(super) fn notes() -> String {
     let mut out = String::from(
         "#doc(title: [Columns])\n\n#element set() {\n  kind: block\n  body: blocks\n}\n\n\
          Before the sets.\n\n#set(class: \"two\")[\n",

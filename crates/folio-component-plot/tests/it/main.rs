@@ -5,4 +5,6 @@
 
 mod dependency_direction;
 mod generator;
+mod golden;
 mod plots;
+mod suite;
