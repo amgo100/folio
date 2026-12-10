@@ -186,8 +186,8 @@ impl Display for RenameError {
             ),
             Self::Computed(name) => write!(
                 f,
-                "the label `{name}` is given by a script, not written where it is defined: \
-                 change it where the script makes it"
+                "the label `{name}` reaches its element through a script, not written where \
+                 the element is: change it where the script makes or binds it"
             ),
         }
     }
@@ -219,14 +219,15 @@ pub fn rename_label(world: &World, from: &str, to: &str) -> Result<Rename, Renam
                 Some(ecow::eco_format!("{}:{line}", at.path)),
             ));
         }
-        let given = document_labels(world)?;
+        let (given, read) = document_labels(world)?;
         if given.contains(to) {
             return Err(RenameError::InUse(to.into(), None));
         }
         let found = occurrences(world, from);
-        let defined = found
-            .iter()
-            .any(|o| matches!(o.kind, OccurrenceKind::Label | OccurrenceKind::Id));
+        // A definition in a file no build reads defines nothing.
+        let defined = found.iter().any(|o| {
+            matches!(o.kind, OccurrenceKind::Label | OccurrenceKind::Id) && read.contains(&o.path)
+        });
         if given.contains(from) && !defined {
             return Err(RenameError::Computed(from.into()));
         }
@@ -247,10 +248,18 @@ pub fn rename_label(world: &World, from: &str, to: &str) -> Result<Rename, Renam
 
 /// The labels the elements of every build's document have, in each
 /// version of a shuffled paper, and the lines of their formulas, however
-/// they were given. A document that cannot be evaluated refuses the
-/// rename: its labels, which scripts may give, are not known.
-fn document_labels(world: &World) -> Result<BTreeSet<EcoString>, RenameError> {
+/// they were given; and the sources the builds read. A document that
+/// cannot be evaluated, or holds a construct that failed to (an `error`
+/// marker), refuses the rename: the labels its scripts give are not known.
+type Labels = (BTreeSet<EcoString>, BTreeSet<EcoString>);
+
+/// See [`Labels`].
+fn document_labels(world: &World) -> Result<Labels, RenameError> {
     fn in_element(element: &Element, out: &mut BTreeSet<EcoString>) {
+        // A failed construct may have given labels: none is known.
+        if element.name.namespace.is_none() && element.name.name.as_str() == "error" {
+            out.insert(ERROR.into());
+        }
         out.extend(element.label.clone());
         for (_, value) in element.fields.iter() {
             in_value(value, out);
@@ -278,8 +287,13 @@ fn document_labels(world: &World) -> Result<BTreeSet<EcoString>, RenameError> {
             _ => {}
         }
     }
-    let mut keys: Vec<_> = world
-        .versioned_builds()
+    let builds = world.versioned_builds();
+    let mut read = BTreeSet::new();
+    for build in &builds {
+        let (files, _) = crate::sources_read(world, build).map_err(|_| RenameError::Unevaluated)?;
+        read.extend(files.iter().map(|f| EcoString::from(f.path.as_str())));
+    }
+    let mut keys: Vec<_> = builds
         .into_iter()
         .map(|build| (build.variant, build.version))
         .collect();
@@ -300,8 +314,15 @@ fn document_labels(world: &World) -> Result<BTreeSet<EcoString>, RenameError> {
             _ => return Err(RenameError::Unevaluated),
         }
     }
-    Ok(out)
+    if out.remove(ERROR) {
+        return Err(RenameError::Unevaluated);
+    }
+    Ok((out, read))
 }
+
+/// What [`document_labels`] collects for an `error` marker: no label can
+/// be written so.
+const ERROR: &str = " error";
 
 /// Calls `f` on `node` and everything inside it, in order.
 fn visit(node: &LinkedNode<'_>, f: &mut impl FnMut(&LinkedNode<'_>)) {
@@ -341,6 +362,17 @@ fn written(node: &LinkedNode<'_>) -> Vec<(EcoString, Range<usize>, OccurrenceKin
 fn tex_labels(text: &str) -> impl Iterator<Item = (&str, Range<usize>)> {
     text.match_indices("\\label")
         .filter_map(move |(at, command)| {
+            // `\\label` is a line break and text; after `%` on its line, a
+            // comment.
+            let trailing = |t: &str| t.len() - t.trim_end_matches('\\').len();
+            let before = &text[..at];
+            let line = &before[before.rfind('\n').map_or(0, |i| i + 1)..];
+            let commented = line
+                .match_indices('%')
+                .any(|(i, _)| trailing(&line[..i]) % 2 == 0);
+            if trailing(before) % 2 == 1 || commented {
+                return None;
+            }
             let rest = &text[at + command.len()..];
             // `\labelx` is another command.
             if rest.starts_with(|c: char| c.is_ascii_alphabetic()) {
@@ -555,8 +587,21 @@ mod tests {
             rename(&versioned, "main.fol", at, "qB"),
             Err(RenameError::InUse("qB".into(), None))
         );
+        // A construct that failed to evaluate may have given labels.
+        let broken = world_of(&[("main.fol", "#figure[A] <a>\n\n#nope()\n")]);
+        assert_eq!(
+            rename(&broken, "main.fol", 12, "b"),
+            Err(RenameError::Unevaluated)
+        );
+        // LaTeX math's labels are definitions; not those in a comment or
+        // after a line break.
+        let main = "$:tex a % \\label{eq:c}\n b \\\\label{eq:d} \\label{eq:b}$\n";
+        let tex = world_of(&[("main.fol", main)]);
+        assert!(occurrences(&tex, "eq:c").is_empty());
+        assert!(occurrences(&tex, "eq:d").is_empty());
+        assert_eq!(occurrences(&tex, "eq:b").len(), 1);
         // LaTeX math's labels are definitions.
-        let main = "$:tex E = m c^2 \\label{eq:e}$\n\nSee @eq:e.\n";
+        let main = "$:tex E = m c^2 \\label{eq:e} $\n\nSee @eq:e.\n";
         let tex = world_of(&[("main.fol", main)]);
         let at = main.find("eq:e").unwrap() + 1;
         assert_eq!(label_at(&tex, "main.fol", at).unwrap().0, "eq:e");
@@ -564,7 +609,7 @@ mod tests {
         let renamed = rename(&tex, "main.fol", at, "eq:energy").unwrap();
         assert_eq!(
             renamed.files[0].1.apply(main),
-            "$:tex E = m c^2 \\label{eq:energy}$\n\nSee @eq:energy.\n"
+            "$:tex E = m c^2 \\label{eq:energy} $\n\nSee @eq:energy.\n"
         );
         // The cursor just after the name names it.
         assert_eq!(label_at(&world, "main.fol", 14).unwrap().0, "a");
