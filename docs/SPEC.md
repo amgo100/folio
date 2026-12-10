@@ -1482,7 +1482,8 @@ They show the same diagnostics. A diagnostic has a severity, an optional code na
 | `folio fmt [--check] [--diagnostics human\|json]` | Canonical formatting of `.fol` and `.fsty` files |
 | `folio promote <file:line[:column]> [--class name [--sheet file]]` | Move a local override into a stylesheet |
 | `folio query <selector>` | Print elements as JSON, such as all questions with their marks |
-| `folio components` | List available components, versions and the targets they support |
+| `folio components [--json]` | List the components a project can use (first-party and packages): versions, interface versions, namespaces, the targets they map, formatting modes and locks; `--json` as a versioned document (`docs/components-json.md`) |
+| `folio components update [--bind name=component]` | Lock the project's packages in `folio.lock` by version and the hash of their files, and bind unqualified names (§3.6, §4.1) |
 | `folio fonts lock [family…] [--update]` | Lock the system fonts a project uses in `folio.lock` and store them in the font cache (§2.5) |
 | `folio lsp [--root dir]` | Run the language server over standard input and output (§12.3) |
 | `folio toolchain install [version]` | Install a compiler version into the local toolchain cache; builds run the version pinned in `folio.toml` (§2.4) |

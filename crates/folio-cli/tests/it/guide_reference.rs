@@ -439,12 +439,18 @@ fn cli_commands_match_help() {
     // subcommands one for each of them.
     let mut supported = BTreeSet::new();
     for command in help_commands(&folio_plain(&["--help"])) {
-        let subcommands = help_commands(&folio_plain(&[&command, "--help"]));
-        if subcommands.is_empty() {
-            supported.insert(command);
-        } else {
-            supported.extend(subcommands.iter().map(|sub| format!("{command} {sub}")));
+        let help = folio_plain(&[&command, "--help"]);
+        let subcommands = help_commands(&help);
+        // A command that also runs without a subcommand, as `folio
+        // components` lists the components, has a section of its own.
+        let alone = help.lines().any(|l| {
+            l.trim_start().trim_start_matches("Usage:").trim()
+                == format!("folio {command} [OPTIONS]")
+        });
+        if subcommands.is_empty() || alone {
+            supported.insert(command.clone());
         }
+        supported.extend(subcommands.iter().map(|sub| format!("{command} {sub}")));
     }
     let sections: BTreeSet<String> = documented.keys().cloned().collect();
     assert_eq!(sections, supported, "the commands of cli.md");

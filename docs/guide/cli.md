@@ -20,6 +20,7 @@ wrote out/main-answers.pdf
 | [`folio query`](#folio-query) | Lists elements as JSON |
 | [`folio promote`](#folio-promote) | Moves a local override into a stylesheet |
 | [`folio fonts lock`](#folio-fonts-lock) | Locks system fonts in `folio.lock` |
+| [`folio components`](#folio-components) | Lists the components a project can use |
 | [`folio components update`](#folio-components-update) | Locks the project's packages in `folio.lock` |
 | [`folio toolchain install`](#folio-toolchain-install) | Installs another compiler version |
 | [`folio lsp`](#folio-lsp) | Runs the language server for an editor |
@@ -257,6 +258,25 @@ folio fonts lock "Libertinus Serif"
 - It skips a font whose licence forbids embedding it in a PDF.
 - It never changes an existing lock without `--update`. A locked face whose installed file has changed is an error.
 - Bundled fonts and fonts in the project's `fonts/` folder need no lock. See [fonts](#fonts).
+
+## `folio components`
+
+Lists the components a project can use: those that come with Folio and the packages it declares, with each one's version, interface version, namespace, the targets it maps its elements to, its formatting mode, and for a package its path and whether `folio.lock` locks it:
+
+```sh
+$ folio components
+exam 0.0.0: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict
+@school/house 1.0.0: package; interface 1; namespace house; targets pdf, docx, pptx, live; local; path house-style; locked at 1.0.0
+```
+
+| Argument or option | Meaning |
+| --- | --- |
+| `--json` | Print the list as one JSON document on standard output, described in [components-json.md](../components-json.md) |
+| `--root <DIR>` | The project folder |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+
+- A component the project switches off with `disable` is listed as `disabled`.
+- A package with errors is left out of the list; its errors are printed, and the command ends with status 1.
 
 ## `folio components update`
 
