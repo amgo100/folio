@@ -4,7 +4,8 @@
 // and a click on a page selects its source (`window/showDocument`, which
 // the language client handles). Folio: Inspect Styles shows, in a panel
 // beside the editor, which rules style the element at the cursor
-// (`folio/styles`).
+// (`folio/styles`). Go to Definition on an element that no file declares
+// opens its schema page (`folio-schema:`, from `folio/schema`).
 const vscode = require('vscode');
 const { LanguageClient, TransportKind } = require('vscode-languageclient/node');
 
@@ -48,6 +49,23 @@ exports.activate = (context) => {
       if (editor) reveal(editor);
     } catch (e) {
       vscode.window.showErrorMessage(`Folio: cannot open the preview: ${e.message || e}`);
+    }
+  }));
+
+  // The schema pages of elements no file declares, as Markdown.
+  context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider('folio-schema', {
+    provideTextDocumentContent: async (uri) => {
+      try {
+        const answer = await client.sendRequest('folio/schema', { uri: uri.toString() });
+        return answer.text;
+      } catch (e) {
+        return `The schema of this element is not available: ${e.message || e}`;
+      }
+    },
+  }));
+  context.subscriptions.push(vscode.workspace.onDidOpenTextDocument((document) => {
+    if (document.uri.scheme === 'folio-schema' && document.languageId !== 'markdown') {
+      vscode.languages.setTextDocumentLanguage(document, 'markdown');
     }
   }));
 

@@ -29,6 +29,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod definition;
 pub mod diag;
 mod docx;
 pub mod explain;

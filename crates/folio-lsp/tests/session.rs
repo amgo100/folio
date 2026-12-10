@@ -1243,3 +1243,157 @@ fn the_styles_of_an_element_are_explained() {
     assert!(response.response_result.is_err());
     client.shut_down();
 }
+
+/// Copies a directory with what it holds.
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// Go-to-definition (SPEC §12.3): from an element's call or a selector's
+/// element name to its `#element` declaration, in the project or a package
+/// (unqualified and qualified), or to its schema page (`folio-schema:`,
+/// whose text `folio/schema` answers) for a built-in element; from a
+/// reference or an id selector to the label; from a token's use, in a
+/// stylesheet or content, to its definition.
+#[test]
+fn definitions_are_found() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/packages");
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus, dir.path());
+    let main = format!(
+        "{}\n#element aside() {{\n  kind: block\n}}\n\n#aside[See @c:units.]\n\n\
+         #emph(override: (color: tok.accent))[Red]\n\n#figure(caption: [A ramp.])[Ramp]\n",
+        fs::read_to_string(dir.path().join("main.fol")).unwrap()
+    );
+    fs::write(dir.path().join("main.fol"), &main).unwrap();
+    let sheet = format!(
+        "{}\n$accent: #b03a2e;\naside {{ color: $accent; }}\n#{{c:units}} {{ space-before: 4pt; }}\n",
+        fs::read_to_string(dir.path().join("styles/notes.fsty")).unwrap()
+    );
+    fs::write(dir.path().join("styles/notes.fsty"), &sheet).unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/notes.fsty"));
+    let lib_uri = uri(&dir.path().join("house-style/lib.fol"));
+    let lib = fs::read_to_string(dir.path().join("house-style/lib.fol")).unwrap();
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    assert_eq!(client.capabilities["definitionProvider"], true);
+
+    // The line and character of a byte of a text, which is ASCII here.
+    let position = |text: &str, byte: usize| {
+        let line = text[..byte].matches('\n').count();
+        let start = text[..byte].rfind('\n').map_or(0, |i| i + 1);
+        json!({ "line": line, "character": byte - start })
+    };
+    let definition = |client: &mut Client, uri: &str, text: &str, needle: &str, offset: usize| {
+        let byte = text.find(needle).unwrap_or_else(|| panic!("{needle}")) + offset;
+        let response = client.request(
+            "textDocument/definition",
+            json!({ "textDocument": { "uri": uri }, "position": position(text, byte) }),
+        );
+        response.response_result.expect("an answer")
+    };
+    let at = |uri: &str, text: &str, needle: &str| {
+        let byte = text.find(needle).unwrap();
+        json!({ "uri": uri, "start": position(text, byte) })
+    };
+    let first =
+        |answer: &Value| json!({ "uri": answer[0]["uri"], "start": answer[0]["range"]["start"] });
+
+    // A package's element, unqualified and qualified, in content and a
+    // selector: its name in its declaration.
+    let callout = at(&lib_uri, &lib, "callout(");
+    assert_eq!(
+        first(&definition(&mut client, &main_uri, &main, "#callout(", 2)),
+        callout
+    );
+    assert_eq!(
+        first(&definition(
+            &mut client,
+            &main_uri,
+            &main,
+            "#house.callout",
+            8
+        )),
+        callout
+    );
+    assert_eq!(
+        first(&definition(
+            &mut client,
+            &sheet_uri,
+            &sheet,
+            "house.callout[",
+            7
+        )),
+        callout
+    );
+    assert_eq!(
+        first(&definition(&mut client, &sheet_uri, &sheet, "callout {", 1)),
+        callout
+    );
+    // The project's own element.
+    let aside = at(&main_uri, &main, "aside()");
+    assert_eq!(
+        first(&definition(&mut client, &main_uri, &main, "#aside[", 2)),
+        aside
+    );
+    assert_eq!(
+        first(&definition(&mut client, &sheet_uri, &sheet, "aside {", 1)),
+        aside
+    );
+    // A built-in element: its schema page.
+    let found = definition(&mut client, &main_uri, &main, "#figure(caption", 2);
+    assert_eq!(found[0]["uri"], "folio-schema:/figure.md");
+    let response = client.request("folio/schema", json!({ "uri": "folio-schema:/figure.md" }));
+    let text = response.response_result.expect("a page")["text"].clone();
+    let text = text.as_str().unwrap();
+    assert!(text.starts_with("# `figure`"), "{text}");
+    assert!(text.contains("`caption`"), "{text}");
+    // A reference and an id selector: the label.
+    let label = at(&main_uri, &main, "c:units>");
+    assert_eq!(
+        first(&definition(&mut client, &main_uri, &main, "@c:units.", 2)),
+        label
+    );
+    assert_eq!(
+        first(&definition(
+            &mut client,
+            &sheet_uri,
+            &sheet,
+            "#{c:units}",
+            3
+        )),
+        label
+    );
+    // A token, in a stylesheet and in content: its definition.
+    let token = at(&sheet_uri, &sheet, "$accent:");
+    assert_eq!(
+        first(&definition(
+            &mut client,
+            &sheet_uri,
+            &sheet,
+            "color: $accent",
+            9
+        )),
+        token
+    );
+    assert_eq!(
+        first(&definition(&mut client, &main_uri, &main, "tok.accent", 5)),
+        token
+    );
+    // Plain text: nothing.
+    assert_eq!(
+        definition(&mut client, &main_uri, &main, "Newton's", 2),
+        json!([])
+    );
+    client.shut_down();
+}

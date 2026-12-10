@@ -16,6 +16,12 @@ What it does:
 - **Rename Symbol** (F2) on a label, a reference to it (`@fig:ball`) or an
   id selector (`#{fig:ball}`) renames it in every content file and
   stylesheet of the project;
+- **Go to Definition** (F12) on an element's call (`#callout`) or an
+  element name in a selector (`callout { .. }`) opens its `#element`
+  declaration, in the project or a package; on a built-in element, or one
+  of a component written in Rust, it opens a page of the element's fields.
+  On a reference (`@fig:ball`) or an id selector (`#{fig:ball}`) it goes to
+  the label, and on a token (`$accent`, `tok.accent`) to its definition;
 - **Folio: Inspect Styles** (Command Palette) opens a panel beside the
   editor that shows which rules style the element at the cursor: each
   property's value and where it comes from, the declaration that sets it

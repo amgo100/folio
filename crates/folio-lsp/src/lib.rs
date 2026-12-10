@@ -48,6 +48,13 @@
 //! [`folio::rename`]; a name the project already uses is refused
 //! (D-1154-1).
 //!
+//! Go-to-definition (`textDocument/definition`) goes from an element's call
+//! or a selector's element name to its `#element` declaration, from a
+//! label's reference to the label and from a token's use to its
+//! definitions, through [`folio::definition`]; an element no file declares
+//! has a schema page, `folio-schema:/<name>.md`, whose text the request
+//! `folio/schema` answers (D-1155-1).
+//!
 //! The request `folio/styles`, with a `textDocument`, a `position` and
 //! optionally a `variant` and a `target`, answers which rules style the
 //! element at the position in that build: every computed property, where
