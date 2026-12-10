@@ -132,6 +132,11 @@ pub struct TextDrawing {
 pub struct TextBackdrop {
     /// Its primitives, in drawing order.
     pub items: EcoVec<BackdropItem>,
+    /// Whether a block broken across pages fits it to the box its slices
+    /// make when set one above another, each slice drawing its part cut
+    /// at the break lines (`backdrop-break: slice`); else each slice draws
+    /// it whole, fitted to its own border box (`clone`).
+    pub slice: bool,
 }
 
 /// A primitive of a backdrop.
@@ -477,9 +482,9 @@ impl Collector<'_> {
 
     /// Records the backdrop of `element`'s block (SPEC §5.3): each
     /// primitive with its look resolved from the style its template's
-    /// expansion gave it. Warns, once per build, that `backdrop-break:
-    /// slice` draws as `clone` (#1212), and that Word and PowerPoint draw no
-    /// backdrop yet (#1144).
+    /// expansion gave it, and how a block broken across pages draws it
+    /// (`backdrop-break`). Warns, once per build, that Word and PowerPoint
+    /// draw no backdrop yet (#1144).
     pub(super) fn backdrop(
         &mut self,
         element: &Element,
@@ -528,20 +533,6 @@ impl Collector<'_> {
             self.value(style, "backdrop-break"),
             Some(Value::Keyword(k)) if k.as_str() == "clone"
         );
-        if slice {
-            self.report_once(
-                "backdrop-slice".into(),
-                Diagnostic::warning(
-                    backdrop
-                        .items
-                        .first()
-                        .map_or(element.span, |drawn| drawn.span),
-                    "`backdrop-break: slice` is not implemented yet, so a block broken across \
-                     pages draws its whole backdrop on each page, as `clone` does",
-                )
-                .with_hint("set `backdrop-break: clone` to say so; slicing is #1212"),
-            );
-        }
         if matches!(
             self.build.target(self.db),
             folio_component::Target::Docx | folio_component::Target::Pptx
@@ -560,7 +551,7 @@ impl Collector<'_> {
         }
         // The element's own block, which the caller has just opened.
         if let Some(block) = self.blocks.last_mut() {
-            block.backdrop = Some(Arc::new(TextBackdrop { items }));
+            block.backdrop = Some(Arc::new(TextBackdrop { items, slice }));
         }
     }
 

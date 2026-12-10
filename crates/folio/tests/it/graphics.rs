@@ -871,18 +871,71 @@ fn backdrops() {
         );
     }
 
-    // `slice` is not implemented yet: drawn as `clone`, with a warning.
-    let sliced = FRAME.replace("backdrop-break: clone; ", "");
+    // With `slice`, the initial value, no warning: the backdrop is fitted
+    // to the slices stacked and cut at the breaks (#1212). The tab on the
+    // box's top edge stands on the first page only, and the frame is open
+    // where the page breaks: its cut outline paints nothing above the
+    // break on the second page, and its sides run to the break on the
+    // first.
+    let sliced = FRAME.replace("backdrop-break: clone; ", "")
+        + "example > backdrop path.tab { stroke: 2pt #00ff00; }\n";
     let w = world(&sliced, EXAMPLE);
     let messages: Vec<String> = diagnostics(&w)
         .iter()
         .map(|d| d.message.to_string())
         .collect();
     assert!(
-        messages
-            .iter()
-            .any(|m| m.starts_with("`backdrop-break: slice` is not implemented yet")),
+        !messages.iter().any(|m| m.contains("not implemented")),
         "{messages:?}"
+    );
+    let w = world(&sliced, &long);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert!(pages.pages.len() >= 3);
+    let red = |s: &Drawn| {
+        s.stroke.contains("r: 255, g: 0, b: 0") || s.fill.contains("r: 255, g: 0, b: 0")
+    };
+    let green = |s: &Drawn| {
+        s.stroke.contains("r: 0, g: 255, b: 0") || s.fill.contains("r: 0, g: 255, b: 0")
+    };
+    let mut tops = Vec::new();
+    for (i, page) in pages.pages.iter().enumerate().take(3) {
+        let mut shapes = Vec::new();
+        let mut runs = Vec::new();
+        walk(&page.fragment, Point::zero(), &mut shapes, &mut runs);
+        let frame: Vec<&Drawn> = shapes.iter().filter(|s| red(s)).collect();
+        assert!(!frame.is_empty(), "page {i}: {shapes:?}");
+        // The tab only where the block starts.
+        assert_eq!(
+            shapes.iter().any(&green),
+            i == 0,
+            "page {i}: {shapes:?}"
+        );
+        let top = frame
+            .iter()
+            .flat_map(|s| s.points.iter().map(|p| p.1))
+            .fold(f64::INFINITY, f64::min);
+        tops.push(top);
+    }
+    // On a page the block continues on, nothing of the frame stands above
+    // the top of the body, where the slice starts: it is cut there.
+    let body_top = pages.pages[1].master.body.origin.y.to_pt();
+    assert!((tops[1] - body_top).abs() < 0.01, "{tops:?} {body_top}");
+    // The same backdrop drawn whole on each slice (`clone`) keeps its frame
+    // closed on every page, as before.
+    let w = world(FRAME, &long);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    let mut shapes = Vec::new();
+    walk(
+        &pages.pages[1].fragment,
+        Point::zero(),
+        &mut shapes,
+        &mut Vec::new(),
+    );
+    assert!(
+        shapes
+            .iter()
+            .any(|s| s.stroke.contains("r: 255, g: 0, b: 0")),
+        "{shapes:?}"
     );
 
     // Word draws no backdrop yet, with a warning, and no picture of the

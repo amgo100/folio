@@ -2177,7 +2177,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     };
     // Space moved above a block for a line the page does not hold goes.
     run.unsnap_after(found.end);
-    let (fragment, used, margin, keepouts, baselines) =
+    let (fragment, used, margin, keepouts, baselines, slices) =
         assemble(&run, &notes, &floats, &found, first);
     let relaxed = if found.forced {
         EcoVec::new()
@@ -2358,6 +2358,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         handed: floats.handed_before(found.end),
         margin: margin.into_iter().collect(),
         bleeds,
+        slices: slices.into_iter().collect(),
     };
     (out, run, found.read)
 }
