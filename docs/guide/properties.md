@@ -287,3 +287,15 @@ The multicol component sets an element's content in columns. Its properties appl
 | `multicol.column-span` | `none`, or `all` for a block that spans every column of its set, such as a heading: the columns above it are balanced, and the set goes on in columns below it | `none` | no | yes, but not for figures yet |
 | `multicol.footnote-columns` | `page` (a set's footnotes at the foot of the page) or `per-column` (each at the foot of its column) | `page` | no | yes |
 | `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks, as the cost of one line of difference between the columns, where a widow or an orphan costs 150; at `1` a column a line taller is preferred to an awkward break | `1` | no | yes |
+
+## Plot
+
+The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. It adds one property of its own, read by its fits.
+
+```
+fit { stroke: 0.8pt dashed; show-equation: true; }
+```
+
+| Property | Values | Initial | Inherited | At present |
+| --- | --- | --- | --- | --- |
+| `plot.show-equation` | `true` to set a fit's equation beside its curve, in the axes' quantities, each coefficient to the fit's `digits` significant figures | `false` | no | yes |

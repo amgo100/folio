@@ -758,6 +758,7 @@ dependencies = [
  "folio",
  "folio-component",
  "folio-testkit",
+ "libm",
  "semver",
 ]
 

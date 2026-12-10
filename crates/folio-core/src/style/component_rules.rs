@@ -10,7 +10,7 @@ use super::*;
 #[rustfmt::skip]
 pub(super) const SHEETS: &[Precompiled] = &[
     Precompiled { component: "exam", text: TEXT_0, items: 73, rules: sheet_0 },
-    Precompiled { component: "plot", text: TEXT_1, items: 9, rules: sheet_1 },
+    Precompiled { component: "plot", text: TEXT_1, items: 10, rules: sheet_1 },
     Precompiled { component: "timer", text: TEXT_2, items: 1, rules: sheet_2 },
     Precompiled { component: "inputs", text: TEXT_3, items: 0, rules: sheet_3 },
     Precompiled { component: "multicol", text: TEXT_4, items: 0, rules: sheet_4 },
@@ -112,7 +112,7 @@ fn sheet_0(b: &mut Builder<'_>) {
 
 // The default stylesheet of the component `plot`.
 #[rustfmt::skip]
-const TEXT_1: &str = "// The default look of plots (SPEC §13.3): series in a palette of colours\n// that print apart in greyscale too, axes in ink, gridlines (graph paper)\n// left out until a rule shows them.\nplot     { palette: #1f5fa8, #c0392b, #2e8540, #7d3c98; font-size: 9pt; }\nseries   { stroke-width: 1pt; line-join: round; }\nplot axis { stroke: 0.6pt #1a1a1a; }\ngridline { display: none; stroke: 0.3pt #b0b0b0; }\n// A data series' points carry its symbols (`series.measured point`), so its\n// line marks none of its own. Error bars are lines of their own, with a bar\n// at each end, in the series' colour: solid and drawn even where the series\n// has no line (`stroke: none`).\nseries > path { symbol: none; }\nerrorbar { stroke: 0.6pt solid; dash: solid; symbol: none; head: bar; tail: bar; }\n// An end of an error bar that the plot's edge cuts off is no end of the\n// error, so it has no bar.\nerrorbar > path.cut-tail { tail: none; }\nerrorbar > path.cut-head { head: none; }\n// The names of an axis of categories stand below their places.\nplot label.category { label-side: below; }\n";
+const TEXT_1: &str = "// The default look of plots (SPEC §13.3): series in a palette of colours\n// that print apart in greyscale too, axes in ink, gridlines (graph paper)\n// left out until a rule shows them.\nplot     { palette: #1f5fa8, #c0392b, #2e8540, #7d3c98; font-size: 9pt; }\nseries   { stroke-width: 1pt; line-join: round; }\nplot axis { stroke: 0.6pt #1a1a1a; }\ngridline { display: none; stroke: 0.3pt #b0b0b0; }\n// A data series' points carry its symbols (`series.measured point`), so its\n// line marks none of its own. Error bars are lines of their own, with a bar\n// at each end, in the series' colour: solid and drawn even where the series\n// has no line (`stroke: none`).\nseries > path { symbol: none; }\nerrorbar { stroke: 0.6pt solid; dash: solid; symbol: none; head: bar; tail: bar; }\n// An end of an error bar that the plot's edge cuts off is no end of the\n// error, so it has no bar.\nerrorbar > path.cut-tail { tail: none; }\nerrorbar > path.cut-head { head: none; }\n// The names of an axis of categories stand below their places.\nplot label.category { label-side: below; }\n// A fit's curve is dashed and drawn even where its series has no line.\nfit { stroke: 0.8pt dashed; stroke-width: 0.8pt; dash: dashed; symbol: none; }\n";
 
 #[rustfmt::skip]
 fn sheet_1(b: &mut Builder<'_>) {
@@ -125,6 +125,7 @@ fn sheet_1(b: &mut Builder<'_>) {
     b.rule(7, sel(vec![(None, compound(qel("plot", "errorbar"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(el("path"), &["cut-tail"], None, vec![], vec![]))]), vec![("tail", val(eval::Value::None))]);
     b.rule(8, sel(vec![(None, compound(qel("plot", "errorbar"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(el("path"), &["cut-head"], None, vec![], vec![]))]), vec![("head", val(eval::Value::None))]);
     b.rule(9, sel(vec![(None, compound(qel("plot", "plot"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("label"), &["category"], None, vec![], vec![]))]), vec![("label-side", kw("below"))]);
+    b.rule(10, sel(vec![(None, compound(qel("plot", "fit"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.8, 0.0)), kw("dashed")])), ("stroke-width", val(len(0.8, 0.0))), ("dash", kw("dashed")), ("symbol", val(eval::Value::None))]);
 }
 
 // The default stylesheet of the component `timer`.

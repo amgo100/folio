@@ -7,6 +7,7 @@ A trolley released from rest on a ramp speeds up steadily. Its measured speeds l
 #figure(caption: [Speed against time for the trolley.])[
 #plot(x: (0, 4, "t", "s"), y: (0, 20, "v", "m s^-1"), alt: "Measured speeds of the trolley, rising from 0 to 17 metres per second in 3.5 seconds, close to the line v = 4.9 t.")[
   #series(data: csv("assets/trolley.csv"), x: "t", y: "v", errors: "dv", class: "measured")
+  #fit(of: "measured", model: "linear")
   #series(fn: t => 4.9 * t, domain: (0, 4), class: "model")
 ]
 ] <fig:vt>
@@ -42,5 +43,16 @@ The class measured how long each student took to catch a falling ruler.
 #figure(caption: [Reaction times of the class.])[
 #plot(x: (2, 4, "t", "s"), y: (auto, auto, "f", "s^-1"), alt: "A histogram of reaction times from 2 to 4 seconds, most between 2.4 and 2.8 seconds.")[
   #series(data: csv("assets/reaction.csv"), x: "time", kind: "histogram", bins: (2, 2.4, 2.6, 2.8, 3.0, 4.0), density: true, class: "times")
+]
+]
+
+= Stretching a spring
+
+The extension of a spring is proportional to the load on it, so a line through the origin fits the measurements, and its gradient gives the spring constant.
+
+#figure(caption: [Extension of a spring against load.])[
+#plot(class: "spring", x: (0, 6, "F", "N"), y: (0, 12, "x", "cm"), alt: "Measured extensions rising in a straight line from the origin to 11 centimetres at 5.5 newtons, with the fitted line x = 1.97 F through the origin.")[
+  #series(data: (("F", "x"), (1, 2.1), (2, 3.8), (3, 6.0), (4, 7.9), (5, 9.7), (5.5, 10.9)), x: "F", y: "x", class: "spring-data")
+  #fit(of: "spring-data", model: "proportional", domain: (0, 6))
 ]
 ]
