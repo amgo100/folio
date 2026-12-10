@@ -1,0 +1,32 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 960.00 × 540.00, 3 page(s)
+page 1 960.00 × 540.00, 1 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 23.52..23.52
+    box (0.00, 0.00) 864.00 × 28.71 main.fol:1:2 baselines 23.52..23.52
+      box (0.00, 0.00) 864.00 × 28.71 main.fol:1:2 baselines 23.52..23.52 keep penalty 10000
+        text (0.00, 23.52) NewCM10-Bold 17.60 w 93.67 11 glyph(s) "Projectiles"
+page 2 960.00 × 540.00, 4 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 17.45..104.14
+    box (0.00, 0.00) 864.00 × 107.14 main.fol:1:2 baselines 17.45..104.14
+      box (0.00, 0.00) 864.00 × 107.14 main.fol:3:2 baselines 17.45..104.14
+        box (0.00, 0.00) 864.00 × 107.14 main.fol:4:3 baselines 17.45..104.14
+          box (0.00, 0.00) 864.00 × 25.57 main.fol:4:3 baselines 17.45..17.45 keep penalty 10000
+            text (0.00, 17.45) NewCM10-Bold 15.40 w 35.79 4 glyph(s) "Task"
+          box (0.00, 33.27) 864.00 × 22.74 main.fol:6:3 baselines 15.97..15.97
+            text (0.00, 15.97) NewCM10-Regular 11.00 w 137.71 27 glyph(s) "Work through the questions."
+          box (0.00, 61.50) 864.00 × 22.74 main.fol:8:3 baselines 15.97..15.97
+            text (0.00, 15.97) NewCM10-Regular 11.00 w 50.92 10 glyph(s) "Time left: "
+            text (50.92, 15.97) SourceCodePro-Regular 11.00 w 33.00 5 glyph(s) "05:00"
+          box (0.00, 89.74) 864.00 × 17.40 main.fol:10:4 baselines 14.40..14.40
+            text (0.00, 14.40) SourceCodePro-Regular 11.00 w 33.00 5 glyph(s) fill #7a7a7aff "01:00"
+page 3 960.00 × 540.00, 2 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 17.45..49.24
+    box (0.00, 0.00) 864.00 × 52.43 main.fol:1:2 baselines 17.45..49.24
+      box (0.00, 0.00) 864.00 × 52.43 main.fol:13:2 baselines 17.45..49.24
+        box (0.00, 0.00) 864.00 × 52.43 main.fol:14:3 baselines 17.45..49.24
+          box (0.00, 0.00) 864.00 × 25.57 main.fol:14:3 baselines 17.45..17.45 keep penalty 10000
+            text (0.00, 17.45) NewCM10-Bold 15.40 w 60.23 7 glyph(s) "Plenary"
+          box (0.00, 33.27) 864.00 × 19.16 main.fol:16:3 baselines 15.97..15.97
+            text (0.00, 15.97) NewCM10-Regular 11.00 w 108.05 22 glyph(s) "Discuss your answers: "
+            text (108.05, 15.97) SourceCodePro-Regular 11.00 w 33.00 5 glyph(s) "01:30"
+            text (141.05, 15.97) NewCM10-Regular 11.00 w 3.06 1 glyph(s) "."

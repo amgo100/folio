@@ -576,6 +576,7 @@ version = "0.0.0"
 dependencies = [
  "ecow",
  "folio-component",
+ "libm",
  "semver",
 ]
 
