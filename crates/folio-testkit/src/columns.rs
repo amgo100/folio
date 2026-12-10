@@ -4,7 +4,8 @@
 //! allows with `gap` between them; each takes the child flow where the one
 //! before ended, as tall as the region; the set breaks where its last
 //! column is full, and a set that ends in its region is balanced.
-//! `per-column: true` sets its notes under each column. It is what
+//! `per-column: true` sets its notes under each column, and the top and
+//! foot of each column are float areas. It is what
 //! multicol will be as a component, kept to the interface a component
 //! sees (`folio-component`). The container tests of `folio` include this
 //! file by its path, as a module of their own, so it imports only `std`,
@@ -19,8 +20,8 @@ use ecow::EcoVec;
 use folio_component::{
     Abs, Body, ChildFlow, Component, ComponentManifest, ComponentName, ContainerDecl,
     ContainerResult, ContainerState, ContentKind, Declarations, ElementKind, ElementSchema,
-    FlowPosition, Fragment, LayoutContainer, LayoutCx, Name, Point, PropertyDecl, PropertyType,
-    Regions, Size, Target, Value,
+    FloatArea, FloatEdge, FlowPosition, Fragment, LayoutContainer, LayoutCx, Name, Point,
+    PropertyDecl, PropertyType, Regions, Size, Target, Value,
 };
 
 /// The most columns a set has.
@@ -144,6 +145,25 @@ impl LayoutContainer for ColumnSet {
             }
         }
         ContainerResult::Done(best)
+    }
+
+    /// The top and foot of each column, where the floats of the set stand
+    /// at the column's width (SPEC §3.3, §7.5). The core places them in the
+    /// regions `flow_into` fills; the strips say which edges they take.
+    fn float_areas(&self, flow: &ChildFlow, regions: &Regions) -> EcoVec<FloatArea> {
+        let count = match flow.trigger {
+            Value::Int(n) => n.clamp(1, MAX_COLUMNS),
+            _ => 1,
+        };
+        let width = regions.size.width;
+        let column = ((width - GAP * (count - 1) as f64) / count as f64).max(Abs::zero());
+        let mut areas = EcoVec::new();
+        for i in 0..count {
+            let x = (column + GAP) * i as f64;
+            areas.push(FloatArea::new(x, column, FloatEdge::Top));
+            areas.push(FloatArea::new(x, column, FloatEdge::Bottom));
+        }
+        areas
     }
 }
 

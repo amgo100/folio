@@ -917,3 +917,357 @@ fn notes_under_a_column_stand_on_the_grid_of_notes() {
         "{plain:?}"
     );
 }
+
+/// Figures for the float tests: a box 30mm tall, at the top of its area.
+const FIGURES: &str = "figure.box { min-height: 30mm; border: 0.5pt; }\n\
+                       figure.top { placement: top; }\n\
+                       figure.page-area { float-area: page; }\n";
+
+/// A set of six short paragraphs with a figure of `class` anchored
+/// before its fifth, which the balanced set puts in its second column.
+fn figure_document(class: &str) -> String {
+    let mut out = format!(
+        "Before the set. {}\n\n#cols.set(class: \"two\")[\n",
+        prose(0, 40)
+    );
+    for p in 0..6 {
+        if p == 4 {
+            out.push_str(&format!(
+                "#figure(class: \"{class}\")[][Caption of the figure]\n\n"
+            ));
+        }
+        out.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 25)));
+    }
+    out.push_str("]\n\nAfter the set. ");
+    out.push_str(&prose(99, 30));
+    out.push('\n');
+    out
+}
+
+fn figure_world(class: &str) -> World {
+    let mut world = world(&figure_document(class));
+    world
+        .set_source("main.fsty", &format!("{SHEET}{FIGURES}"))
+        .unwrap();
+    world
+}
+
+/// The page, place and text of the run holding `needle`.
+fn find(pages: &Pages, needle: &str) -> (usize, Point) {
+    pages
+        .pages
+        .iter()
+        .enumerate()
+        .find_map(|(i, page)| {
+            page_runs(page)
+                .into_iter()
+                .find(|(_, t)| t.contains(needle))
+                .map(|(p, _)| (i, p))
+        })
+        .unwrap_or_else(|| panic!("no run holds {needle:?}"))
+}
+
+/// A figure anchored in a set's second column floats to the top of that
+/// column, at the column's width, by default (`float-area: container`,
+/// D-1121-1): below the text before the set, beside the first column.
+#[test]
+fn a_figure_in_a_column_floats_to_the_top_of_its_column() {
+    let pages = pages(&figure_world("box top"));
+    let (page, caption) = find(&pages, "Caption of the figure");
+    let (set_page, _) = find(&pages, "Paragraph 0:");
+    let (_, before) = find(&pages, "Before the set.");
+    assert_eq!(page, set_page);
+    // In the second column: right of the middle of the body (15mm, 59mm).
+    assert!(caption.x > Abs::mm(74.0), "{caption:?}");
+    // At its top: below the text before the set, and above every line of
+    // the second column.
+    assert!(caption.y > before.y, "{caption:?}");
+    let column_two: Vec<_> = page_runs(&pages.pages[page])
+        .into_iter()
+        .filter(|(p, t)| p.x > Abs::mm(74.0) && t.chars().count() > 3 && !t.contains("Caption"))
+        .map(|(p, _)| p.y)
+        .collect();
+    assert!(
+        column_two.iter().all(|&y| y > caption.y),
+        "{column_two:?} {caption:?}"
+    );
+}
+
+/// With `float-area: page` the figure goes to the top of the page's body,
+/// above the text before the set (D-1121-1).
+#[test]
+fn a_figure_with_float_area_page_floats_to_the_top_of_the_page() {
+    let pages = pages(&figure_world("box top page-area"));
+    let (page, caption) = find(&pages, "Caption of the figure");
+    let (before_page, before) = find(&pages, "Before the set.");
+    assert_eq!(page, before_page);
+    assert!(caption.y < before.y, "{caption:?} {before:?}");
+    // The text of the set is still all there, once.
+    let all: String = pages.pages.iter().map(page_text).collect();
+    for p in 0..6 {
+        assert_eq!(all.matches(&format!("Paragraph {p}:")).count(), 1, "{p}");
+    }
+}
+
+/// Edits to a set that holds a column float, and to the float itself, give
+/// what a fresh build gives (SPEC §3.3).
+#[test]
+fn incremental_layout_of_a_set_with_floats_matches_a_fresh_build() {
+    for class in ["box top", "box top page-area", "box"] {
+        let source = figure_document(class);
+        let mut world = figure_world(class);
+        let edits = [
+            ("Paragraph 1:", "Paragraph one, longer than it was:"),
+            ("Caption of the figure", "Caption of the figure, edited"),
+            ("Paragraph 5:", "P5:"),
+        ];
+        let mut text = source.clone();
+        for (from, to) in edits {
+            let start = text.find(from).unwrap();
+            world
+                .edit_source("main.fol", start..start + from.len(), to)
+                .unwrap();
+            text.replace_range(start..start + from.len(), to);
+            let mut fresh = self::world(&text);
+            fresh
+                .set_source("main.fsty", &format!("{SHEET}{FIGURES}"))
+                .unwrap();
+            assert_eq!(
+                pages(&world).hashes,
+                pages(&fresh).hashes,
+                "{class}: after {from:?}"
+            );
+            assert_eq!(pdf(&world), pdf(&fresh), "{class}: after {from:?}");
+        }
+    }
+}
+
+/// A sidenote anchored in a set's second column is set in the page's
+/// margin column, level with its anchor line, as one in the body is (SPEC
+/// §3.3, §7.6); with no margin column it is an error, as one in the body
+/// is (D-81-1).
+#[test]
+fn a_sidenote_in_a_column_is_set_in_the_margin_beside_its_line() {
+    let main =
+        document(4, "two").replace("Paragraph 3:", "Paragraph#sidenote[Marginal remark.] 3:");
+    let mut world = world(&main);
+    world.set_source("main.fsty", &extended_sheet()).unwrap();
+    let pages = pages(&world);
+    let (page, note) = find(&pages, "Marginal remark.");
+    // The run after the anchor, on its line.
+    let (anchor_page, anchor) = find(&pages, " 3: ");
+    assert_eq!(page, anchor_page);
+    // In the margin column: right of the body (15mm and 83mm).
+    assert!(note.x > Abs::mm(98.0), "{note:?}");
+    assert!(
+        (note.y - anchor.y).to_pt().abs() < 0.01,
+        "{note:?} {anchor:?}"
+    );
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{:?}",
+        diagnostics(&world)
+    );
+    // Without a margin column, the note is an error.
+    let mut world = self::world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}page {{ margin-column: none; }}\n"),
+        )
+        .unwrap();
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("margin-column")),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
+/// A column float too tall for any column's float area waits, region by
+/// region, and after `max-defer` regions gets a column of its own, as a
+/// float that waits `max-defer` pages gets a page of floats (SPEC §7.5):
+/// layout ends, and every paragraph, the figure and the set's footnote
+/// are set once.
+#[test]
+fn a_column_float_that_fits_no_area_waits_and_gets_a_column_of_its_own() {
+    // A footnote in the set, which only the page that sets its anchor
+    // sets, even where the set's floats wait past its text.
+    let main = figure_document("tall").replace(
+        "Paragraph 5:",
+        "Paragraph 5#footnote[The only note of the set.]:",
+    );
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}figure.tall {{ min-height: 140mm; border: 0.5pt; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert_eq!(all.matches("Caption of the figure").count(), 1, "{all}");
+    assert_eq!(all.matches("The only note of the set.").count(), 1, "{all}");
+    for p in 0..5 {
+        assert_eq!(all.matches(&format!("Paragraph {p}:")).count(), 1, "{p}");
+    }
+    assert_eq!(all.matches("Paragraph 5").count(), 1, "{all}");
+}
+
+/// The footnote in a column float is set, once, as the footnotes of the
+/// set are (SPEC §7.5, §7.8).
+#[test]
+fn a_footnote_in_a_column_float_is_set() {
+    let main = figure_document("box top").replace(
+        "Caption of the figure",
+        "Caption of the figure#footnote[A note in the caption.]",
+    );
+    let mut world = world(&main);
+    world
+        .set_source("main.fsty", &format!("{SHEET}{FIGURES}"))
+        .unwrap();
+    let all: String = pages(&world).pages.iter().map(page_text).collect();
+    assert_eq!(all.matches("A note in the caption.").count(), 1, "{all}");
+}
+
+/// A figure that starts a set at the top of a later page is set, in the
+/// container's area or the page's (#1121 review).
+#[test]
+fn a_figure_that_starts_a_set_at_a_page_top_is_set() {
+    for class in ["box top", "box top page-area"] {
+        let main = format!(
+            "Before the set.\n\n#cols.set(class: \"two page\")[\n\
+             #figure(class: \"{class}\")[][Caption of the figure]\n\n{}\n\n]\n",
+            prose(3, 200)
+        );
+        let mut world = world(&main);
+        world
+            .set_source(
+                "main.fsty",
+                &format!("{SHEET}{FIGURES}.page {{ break-before: page; }}\n"),
+            )
+            .unwrap();
+        let pages = pages(&world);
+        let (page, _) = find(&pages, "Caption of the figure");
+        assert_eq!(page, 1, "{class}");
+        let all: String = pages.pages.iter().map(page_text).collect();
+        assert_eq!(all.matches("Caption of the figure").count(), 1, "{class}");
+    }
+}
+
+/// The lines of a set's child flow are among its pages' lines, in reading
+/// order: each column top to bottom, the first column first (#1180).
+#[test]
+fn a_sets_lines_are_its_pages_lines_in_reading_order() {
+    let world = world(&document(40, "two"));
+    let pages = pages(&world);
+    let text = folio::text(&world, Target::Pdf, None).unwrap().unwrap();
+    let paragraph = |p: usize| {
+        text.paragraphs
+            .iter()
+            .position(|t| t.shaped.text().starts_with(&format!("Paragraph {p}:")))
+            .unwrap()
+    };
+    let order: Vec<usize> = (0..40).map(paragraph).collect();
+    let mut seen = Vec::new();
+    for (i, page) in pages.pages.iter().enumerate() {
+        assert!(!page.lines.is_empty(), "page {i} reports no lines");
+        for line in &page.lines {
+            if let Some(at) = order.iter().position(|&p| p == line.paragraph) {
+                seen.push((at, line.line));
+            }
+        }
+    }
+    // Every line of the set, once, in order.
+    let mut sorted = seen.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(seen, sorted);
+    assert_eq!(seen.first(), Some(&(0, 0)));
+    assert_eq!(seen.last().map(|l| l.0), Some(39));
+}
+
+/// `break-before: column` in a set moves its block to the top of the next
+/// column; in the page's own flow it falls where it falls, without a
+/// warning (#1180, SPEC §13.2).
+#[test]
+fn a_column_break_moves_a_block_to_the_next_column() {
+    let main = document(3, "two").replace(
+        "Paragraph 1:",
+        "#cols.set(class: \"brk\")[Broken off.]\n\nParagraph 1:",
+    );
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.brk {{ break-before: column; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let (page, broken) = find(&pages, "Broken off.");
+    let (_, first) = find(&pages, "Paragraph 0:");
+    assert_eq!(page, 0);
+    // At the top of the second column, level with the set's first line.
+    assert!(broken.x > Abs::mm(74.0), "{broken:?}");
+    assert!(
+        (broken.y - first.y).to_pt().abs() < 0.01,
+        "{broken:?} {first:?}"
+    );
+    let warned = |world: &World| {
+        diagnostics(world)
+            .iter()
+            .any(|d| d.message.contains("column breaks"))
+    };
+    assert!(!warned(&world));
+    // In the page's own flow, nothing moves.
+    let plain = main.replace("class: \"two\"", "class: \"plain\"");
+    let mut world = self::world(&plain);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.brk {{ break-before: column; }}\n"),
+        )
+        .unwrap();
+    let pages = self::pages(&world);
+    let (page, _) = find(&pages, "Broken off.");
+    assert_eq!(page, 0);
+    assert!(!warned(&world));
+}
+
+/// Where the core sets a container's flow as one column itself, a column
+/// break falls where it falls: no page breaks, nothing left out (#1180).
+#[test]
+fn a_column_break_in_a_flow_the_core_sets_as_one_column_is_ignored() {
+    let main = document(6, "two")
+        .replace(
+            "Paragraph 2:",
+            "#cols.set(class: \"brk\")[Broken off.]\n\nParagraph 2:",
+        )
+        .replace(
+            "Paragraph 4:",
+            "#cols.set(class: \"brk\")[Broken again.]\n\nParagraph 4:",
+        );
+    let mut world = world_with(&main, true);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.brk {{ break-before: column; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let mut plain = world_with(&main, true);
+    plain.set_source("main.fsty", SHEET).unwrap();
+    assert_eq!(pages.pages.len(), self::pages(&plain).pages.len());
+    let all: String = pages.pages.iter().map(page_text).collect();
+    for needle in [
+        "Broken off.",
+        "Broken again.",
+        "Paragraph 5:",
+        "After the set.",
+    ] {
+        assert_eq!(all.matches(needle).count(), 1, "{needle}");
+    }
+}

@@ -11,8 +11,8 @@ use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
 use super::super::flow::{
-    Band, BlockObject, Boundary, Caches, Constraint, Flow, KEEP, Leaf, Note, ParagraphInfo, Part,
-    UNBREAKABLE, Walk,
+    Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, KEEP, Leaf, Note, ParagraphInfo,
+    Part, UNBREAKABLE, Walk,
 };
 use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
@@ -81,6 +81,15 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// layout container whose leaf starts a page whose top drops the spaces
     /// before it (SPEC §3.3).
     pub(in crate::layout) drops_start: bool,
+    /// For a region of a layout container's child flow, the float areas
+    /// the container offers in it: the floats they cannot take are handed
+    /// back to the page builder (SPEC §3.3, D-1121-1). `None` elsewhere.
+    pub(in crate::layout) container_floats: Option<super::floats::Edges>,
+    /// Whether a block that asks for a column break ends the region before
+    /// it, unless it is the region's first leaf (`break-before: column`,
+    /// SPEC §13.2): in the regions of a layout container, not where the
+    /// core sets a container's flow as one column itself.
+    pub(in crate::layout) column_breaks: bool,
 }
 
 /// How far a block reaches past the body on a page, into the margin
@@ -430,6 +439,7 @@ impl<'a> Run<'a> {
                 None,
                 false,
                 false,
+                Limits::DEFAULT,
                 None,
                 None,
             )
@@ -485,6 +495,7 @@ impl<'a> Run<'a> {
             resume,
             true,
             must && !self.first,
+            page.limits,
             grid,
             page.note_grid,
         );
@@ -531,6 +542,8 @@ impl<'a> Run<'a> {
             places_notes: true,
             outer_right: self.page.outer_right,
             drops_start: false,
+            container_floats: None,
+            column_breaks: false,
         }
     }
 
@@ -1619,12 +1632,15 @@ pub(super) fn break_page<'a>(
 ) -> Break {
     run.get(0).expect("a page starts at a leaf");
     // The floats that left the flow before the first leaf join the
-    // document's first page; on a later page, the page before took them.
-    let mut y = if first {
+    // document's first page, or the region of a layout container that
+    // starts its child flow at a page's top; on a later page, the page
+    // before took them.
+    let starts = run.page.drops_start && run.page.state == State::START;
+    let mut y = if first || starts {
         let before = floats.len();
         floats.anchor(run, 0, Abs::zero(), height);
         floats.notes_since(before, notes, 0);
-        floats.walk(run, 0, Walk::Through)
+        floats.walk(run, 0, if first { Walk::Through } else { Walk::Top })
     } else {
         run.leaves[0].before.walk(Walk::Top, |_, _| {})
     };
@@ -1646,6 +1662,10 @@ pub(super) fn break_page<'a>(
         let movable = exclusions.is_empty() && run.bleeds.is_empty();
         y += run.snap(k, y, movable);
         y += run.leaves[k].height();
+        // A layout container's floats join the page beside the content
+        // and the notes above them, and its leaf may be laid out again for
+        // them, so what it reserves is read after.
+        let handed = hand_floats(run, floats, notes, k, &mut y, height - reserved);
         reserved += run.reserve(k);
         if run.page.places_notes {
             notes.anchor(run, k);
@@ -1684,6 +1704,11 @@ pub(super) fn break_page<'a>(
                 notes.keep_before(k);
                 run.relay(k, room);
                 y += run.leaves[k].height() - old;
+                // Its floats are those of the new layout, beside the notes
+                // before it, as they joined first.
+                if let Some(handed) = handed {
+                    rehand_floats(run, floats, notes, k, handed, y, height - reserved);
+                }
                 notes.anchor(run, k);
             }
         }
@@ -1728,7 +1753,7 @@ pub(super) fn break_page<'a>(
             };
         }
         let overflow = (bottom - space).max(Abs::zero());
-        if last || boundary.forced {
+        if last || boundary.forced || boundary.column && run.page.column_breaks {
             return Break {
                 end: k + 1,
                 read: k + 1,
@@ -1781,6 +1806,182 @@ pub(super) fn break_page<'a>(
         y += floats.walk(run, k + 1, Walk::Through);
         k += 1;
     }
+}
+
+/// The floats layout container leaf `k`, the last read, hands back (SPEC
+/// §3.3, D-1121-1), as the flow holds them, each with how far below the
+/// leaf's top it left the child flow.
+fn container_floats<'a>(run: &Run<'a>, k: usize) -> Vec<(&'a Arc<Float>, Abs)> {
+    let flow: &'a Flow = run.flow;
+    let (Some(laid), Leaf::Container(leaf)) = (
+        run.leaves[k].container.as_ref(),
+        &flow.items[run.leaves[k].item].leaf,
+    ) else {
+        return Vec::new();
+    };
+    let leaf: &'a super::super::container::ContainerLeaf = leaf;
+    laid.floats
+        .iter()
+        .filter_map(|(float, at)| child_float(&leaf.flow, float).map(|f| (f, *at)))
+        .collect()
+}
+
+/// How the floats a layout container leaf handed back joined: what
+/// [`rehand_floats`] replaces when the leaf is laid out again.
+#[derive(Debug, Copy, Clone)]
+enum Handed {
+    /// They joined the page's floats after its first `mark` entries, the
+    /// leaf's top `top` below the top of the body, taking `taken` from the
+    /// body; placed where they fit if `place`, else all waiting.
+    Page {
+        mark: usize,
+        top: Abs,
+        taken: Abs,
+        place: bool,
+    },
+    /// In a region of a layout container, they went on to the page builder
+    /// after the region's first `mark` handed floats.
+    Region { mark: usize, top: Abs },
+}
+
+/// The floats layout container leaf `k` hands back join the page, as the
+/// floats anchored at it do, from where each left the child flow below its
+/// top, `y` less the leaf's height (SPEC §3.3, §7.5, D-1121-1). Where they
+/// take room from the top or foot of the body, the container is laid out
+/// again once in the room they leave, and the floats of that layout join
+/// instead; where it does not fit there, it keeps its first layout and its
+/// floats wait. `y` moves by the change in its height. `height` is what
+/// the body's content may fill with no float at its top or foot; the notes
+/// anchored before the leaf take their part of it. In a region of a layout
+/// container, the floats go on to the page builder with the region's.
+/// Returns how they joined, for [`rehand_floats`], for every layout
+/// container leaf of the page's or region's own flow, and `None` for any
+/// other leaf.
+fn hand_floats<'a>(
+    run: &mut Run<'a>,
+    floats: &mut FloatSet<'a>,
+    notes: &mut NoteSet<'a>,
+    k: usize,
+    y: &mut Abs,
+    height: Abs,
+) -> Option<Handed> {
+    if !run.is_main() || run.leaves[k].container.is_none() {
+        return None;
+    }
+    let list = container_floats(run, k);
+    let top = *y - run.leaves[k].height();
+    if run.page.container_floats.is_some() {
+        let mark = floats.handed.len();
+        hand_up(floats, &list, k, top);
+        return Some(Handed::Region { mark, top });
+    }
+    let mark = floats.len();
+    if list.is_empty() {
+        return Some(Handed::Page {
+            mark,
+            top,
+            taken: Abs::zero(),
+            place: true,
+        });
+    }
+    let space = noted_space(floats, notes, *y, height);
+    let areas = floats.top + floats.bottom;
+    floats.hand(&list, k, top, space, true);
+    let mut taken = floats.top + floats.bottom - areas;
+    let mut place = true;
+    let room = run.room - taken;
+    if taken.to_pt() > EPSILON && room > Abs::zero() {
+        floats.truncate(mark);
+        let (old, before) = (run.room, run.leaves[k].height());
+        run.relay(k, room);
+        place = run.leaves[k].container.is_some();
+        if !place {
+            run.relay(k, old);
+        }
+        *y += run.leaves[k].height() - before;
+        floats.hand(&container_floats(run, k), k, top, space, place);
+        taken = floats.top + floats.bottom - areas;
+    }
+    floats.notes_since(mark, notes, k);
+    Some(Handed::Page {
+        mark,
+        top,
+        taken,
+        place,
+    })
+}
+
+/// The floats `list` of layout container leaf `k`, whose top stands `top`
+/// below the top of a container's region, go on to the page builder with
+/// the region's (D-1121-1); leaf `k + 1` and later end the region after
+/// the container.
+fn hand_up(floats: &mut FloatSet<'_>, list: &[(&Arc<Float>, Abs)], k: usize, top: Abs) {
+    floats.handed.extend(
+        list.iter()
+            .map(|&(float, at)| (float.clone(), k + 1, top + at)),
+    );
+}
+
+/// What the body's content may fill beside the notes placed so far, with
+/// the content `y` tall, in a body whose content may fill `height` with no
+/// float at its top or foot.
+fn noted_space(floats: &FloatSet<'_>, notes: &NoteSet<'_>, y: Abs, height: Abs) -> Abs {
+    let left = height - floats.top - floats.bottom;
+    height - notes.place(left - y, false).height
+}
+
+/// The floats of layout container leaf `k`, laid out again, replace those
+/// of its earlier layout (`handed`), the content `y` tall. Placed as those
+/// were, and waiting where they would take more room from the body than
+/// those took, as the leaf was not laid out in that room.
+fn rehand_floats<'a>(
+    run: &Run<'a>,
+    floats: &mut FloatSet<'a>,
+    notes: &mut NoteSet<'a>,
+    k: usize,
+    handed: Handed,
+    y: Abs,
+    height: Abs,
+) {
+    let list = container_floats(run, k);
+    match handed {
+        Handed::Region { mark, top } => {
+            floats.handed.truncate(mark);
+            hand_up(floats, &list, k, top);
+        }
+        Handed::Page {
+            mark,
+            top,
+            taken,
+            place,
+        } => {
+            floats.truncate(mark);
+            let space = noted_space(floats, notes, y, height);
+            let areas = floats.top + floats.bottom;
+            floats.hand(&list, k, top, space, place);
+            if (floats.top + floats.bottom - areas - taken).to_pt() > EPSILON {
+                floats.truncate(mark);
+                floats.hand(&list, k, top, space, false);
+            }
+            floats.notes_since(mark, notes, k);
+        }
+    }
+}
+
+/// `float` among the floats of `flow` and of the layout containers in it,
+/// as the flow holds it.
+fn child_float<'f>(flow: &'f Flow, float: &Arc<Float>) -> Option<&'f Arc<Float>> {
+    flow.items
+        .iter()
+        .flat_map(|item| item.floats.iter())
+        .chain(flow.floats.iter())
+        .find(|f| Arc::ptr_eq(f, float))
+        .or_else(|| {
+            flow.items.iter().find_map(|item| match &item.leaf {
+                Leaf::Container(leaf) => child_float(&leaf.flow, float),
+                _ => None,
+            })
+        })
 }
 
 /// Whether a page that starts with a line of a paragraph holds the notes
@@ -1977,6 +2178,14 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
                     lines.push((leaf.item - start, line, Some(cell.path.clone())));
                 }
             }
+        } else if let Some(laid) = &leaf.container {
+            // The lines of a layout container's child flow, in the order it
+            // reads them, by their paths into it (SPEC §3.3).
+            for (child, line, path) in &laid.lines {
+                let mut full = EcoVec::from([(0, *child)]);
+                full.extend(path.iter().flatten().copied());
+                lines.push((leaf.item - start, *line, Some(full)));
+            }
         }
     }
     let rebroken = placed
@@ -2077,6 +2286,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             .map(|(_, span)| *span)
             .collect(),
         floats: floats.left(),
+        handed: floats.handed_before(found.end),
         margin: margin.into_iter().collect(),
         bleeds,
     };

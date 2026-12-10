@@ -1,0 +1,12 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/notes.fsty"]
+
+# A school's house style as a package component (SPEC §3.4, D-1148-1): its
+# elements, a property, its default stylesheet with a render template, its
+# words and a lint, used by unqualified and qualified names.
+[components]
+"@school/house" = { path = "house-style" }

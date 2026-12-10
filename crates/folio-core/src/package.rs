@@ -1,0 +1,864 @@
+//! Package components (SPEC §3.4, §3.6, decision D-1148-1): components
+//! written in Folio's own language and stylesheets, declared in
+//! `[components]` by a path.
+//!
+//! A package is a directory with a manifest, [`PACKAGE_MANIFEST`], its
+//! content files and its stylesheets. Its content files declare elements
+//! as a project's do (`#element`, SPEC §4.3), collected from the package's
+//! entry file and the files it imports inside the package; its manifest
+//! declares properties with their initial values, the words it generates
+//! and its lints; its stylesheet, if it names one, is its default
+//! stylesheet, whose `render` blocks are its templates. Each package is
+//! hosted as a component in the namespace its name gives (`house` for
+//! `@school/house`), so content, stylesheets, counters, references and lints
+//! treat its elements as they treat a native component's.
+//!
+//! The files of a package are sources and data files of the world like the
+//! project's, under the package's root ([`package_root`]): its directory,
+//! when the directory is in the project, and otherwise a path that no file
+//! of the project can have, `@school/house` for the package `@school/house`
+//! (`folio::loader` reads them there). A diagnostic in a package's file
+//! therefore names the package and the file (`@school/house/lib.fol`).
+//!
+//! A package runs nothing but its lint functions, which the evaluator runs
+//! in its sandbox, with its limits (SPEC §14.3): a lint calls a function of
+//! the package's entry file with each instance of its element, as a
+//! dictionary of the instance's fields ([`lint`]).
+
+use ecow::{EcoString, EcoVec, eco_format};
+use folio_component::{
+    Component, ComponentManifest, Declarations, Instance, InstanceTree, LintDiagnostic, LintReads,
+    LocaleString, Name, PropertyDecl, Registered, Registry, Target, Value as Plain,
+};
+use folio_syntax::{DiagSpan, FileId};
+
+use crate::db::{BuildMode, Db, FileKind, Project, data_file, report_read, source_file};
+use crate::diag::{self, Diagnostic};
+use crate::eval::{Array, Dict, Value};
+use crate::project::{
+    ComponentName, ComponentSource, PACKAGE_MANIFEST, PackageLint, PackageManifest, ProjectPath,
+    RelativePath,
+};
+
+/// A package in use: its manifest, its files' root and its component.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct Package {
+    /// Where its files are in the world ([`package_root`]).
+    pub root: ProjectPath,
+    /// Its manifest.
+    pub manifest: PackageManifest,
+    /// The path of its entry file in the world.
+    pub entry: ProjectPath,
+    /// The component that hosts it.
+    pub registered: Registered,
+}
+
+impl Package {
+    /// The namespace of its elements and properties.
+    pub fn namespace(&self) -> Name {
+        self.registered.manifest.namespace()
+    }
+
+    /// Whether a path in the world is one of its files.
+    pub fn contains(&self, path: &ProjectPath) -> bool {
+        is_under(path, &self.root)
+    }
+}
+
+/// Where the files of a package declared by `path` are in the world: the
+/// directory's own path when it is in the project, and otherwise the
+/// package's name, which starts with `@` (`@school/house`), or `@` and the
+/// name for an unscoped one (`@house`). `None` for a path that names the
+/// project directory itself.
+pub fn package_root(name: &ComponentName, path: &RelativePath) -> Option<ProjectPath> {
+    if !leaves_project(path) {
+        return ProjectPath::new(path.as_str());
+    }
+    let name = name.as_str();
+    match name.strip_prefix('@') {
+        Some(_) => ProjectPath::new(name),
+        None => ProjectPath::new(&format!("@{name}")),
+    }
+}
+
+/// Whether a package's path leaves the project: whether it starts with a
+/// `..` segment, which a normalised relative path has only at its start.
+pub fn leaves_project(path: &RelativePath) -> bool {
+    let path = path.as_str();
+    path == ".." || path.starts_with("../")
+}
+
+/// Whether a path is `dir` or under it.
+fn is_under(path: &ProjectPath, dir: &ProjectPath) -> bool {
+    path.as_str()
+        .strip_prefix(dir.as_str())
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// The package whose files hold a path in the world, if one does.
+pub fn package_of<'a>(packages: &'a [Package], path: &ProjectPath) -> Option<&'a Package> {
+    packages.iter().find(|p| p.contains(path))
+}
+
+/// The packages a project declares in `[components]` by a path, that no
+/// native component of the same name stands for, in declaration order,
+/// each read, checked and registered as a component. A package that
+/// cannot be is reported and left out; the build that uses its names then
+/// fails at them.
+///
+/// Reads the manifest, the packages' manifests and the files they declare
+/// with, so an edit of a project's content outside a declaration, or of a
+/// package's file outside its declarations, gives an equal result.
+#[salsa::tracked(returns(ref))]
+pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
+    let registry = project.components(db);
+    let manifest = project.manifest(db);
+    let mut out: EcoVec<Package> = EcoVec::new();
+    for decl in &manifest.components.declared {
+        let ComponentSource::Path(path) = &decl.source else {
+            continue;
+        };
+        if registry.get(decl.name.v.as_str()).is_some() {
+            continue;
+        }
+        let at = decl.name.span;
+        // The namespace of the project's own elements (SPEC §4.3).
+        if decl.name.v.namespace().as_str() == crate::eval::PROJECT {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    at,
+                    eco_format!(
+                        "package `{}` has the namespace `{}`, which holds the elements the \
+                         project declares",
+                        decl.name.v,
+                        crate::eval::PROJECT
+                    ),
+                )
+                .with_hint("give the package another name"),
+            );
+            continue;
+        }
+        let Some(root) = package_root(&decl.name.v, &path.v) else {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    path.span,
+                    eco_format!("package `{}` cannot be the project directory", decl.name.v),
+                )
+                .with_hint("put the package in a directory of its own"),
+            );
+            continue;
+        };
+        // Two packages whose files would share a root.
+        if let Some(other) = out
+            .iter()
+            .find(|p| is_under(&root, &p.root) || is_under(&p.root, &root))
+        {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    path.span,
+                    eco_format!(
+                        "the files of package `{}` would be among those of package `{}`",
+                        decl.name.v,
+                        other.manifest.name.v
+                    ),
+                )
+                .with_hint("give each package a directory of its own"),
+            );
+            continue;
+        }
+        if let Some(package) = read_package(db, project, &decl.name.v, at, &path.v, root) {
+            check_pin(db, project, &package, at);
+            out.push(package);
+        }
+    }
+    // Locks of components the project no longer declares.
+    let manifest = project.manifest(db);
+    for locked in &project.lockfile(db).components {
+        let declared = manifest
+            .components
+            .declared
+            .iter()
+            .any(|d| d.name.v == locked.name.v);
+        if !declared {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    locked.name.span,
+                    eco_format!(
+                        "`folio.lock` locks component `{}`, which the project does not declare",
+                        locked.name.v
+                    ),
+                )
+                .with_code(PIN_CODE)
+                .with_hint("`folio components update` removes the lock"),
+            );
+        }
+    }
+    out
+}
+
+/// The code of the diagnostics about package pins (SPEC §3.6, §4.1): a
+/// package not locked in `folio.lock`, or changed since it was locked,
+/// which `folio components update` settles.
+pub const PIN_CODE: &str = "package-pin";
+
+/// Checks a package against its lock in `folio.lock` (SPEC §3.6, §4.1): a
+/// package locked at another version, or whose files no longer have the
+/// locked hash, is an error, until `folio components update` locks it
+/// again; one not locked is a warning, an error in a CI build, and nothing
+/// in watch mode, which keeps no output. `at` is its declaration.
+///
+/// The package's [`Package`] does not hold its hash, so an edit of one of
+/// its files re-runs the check but leaves the components as they were.
+fn check_pin(db: &dyn Db, project: Project, package: &Package, at: DiagSpan) {
+    let name = &package.manifest.name.v;
+    let hint = "`folio components update` locks the package again, at its version and the \
+                hash of its files";
+    let Some(locked) = project.lockfile(db).component(name.as_str()) else {
+        let mode = *project.mode(db);
+        if mode == BuildMode::Watch {
+            return;
+        }
+        let message = eco_format!(
+            "package `{name}` is not locked in `folio.lock`, so the output depends on whatever \
+             its directory holds"
+        );
+        let diagnostic = match mode {
+            BuildMode::Ci => Diagnostic::error(at, message),
+            _ => Diagnostic::warning(at, message),
+        };
+        diag::report(
+            db,
+            diagnostic.with_code(PIN_CODE).with_hint(
+                "`folio components update` locks it in `folio.lock` at its version and the \
+                 hash of its files",
+            ),
+        );
+        return;
+    };
+    if locked.version.v != package.manifest.version.v {
+        diag::report(
+            db,
+            Diagnostic::error(
+                locked.version.span,
+                eco_format!(
+                    "package `{name}` is locked at version {}, but its manifest gives {}",
+                    locked.version.v,
+                    package.manifest.version.v
+                ),
+            )
+            .with_code(PIN_CODE)
+            .with_related(package.manifest.version.span, "the package's version")
+            .with_hint(hint),
+        );
+        return;
+    }
+    // Watch mode keeps no output, and hashing reads every file of the
+    // package; the builds that write output check the files.
+    if *project.mode(db) == BuildMode::Watch {
+        return;
+    }
+    let hash = package_hash(db, project, package.root.clone());
+    if hash != locked.hash.v.0 {
+        diag::report(
+            db,
+            Diagnostic::error(
+                locked.hash.span,
+                eco_format!(
+                    "the files of package `{name}` changed since it was locked at version {}",
+                    locked.version.v
+                ),
+            )
+            .with_code(PIN_CODE)
+            .with_hint(
+                "a package's version and files are locked together; a new version of a \
+                        package gives it a new version number",
+            )
+            .with_hint(hint),
+        );
+    }
+}
+
+/// The SHA-256 hash of the files of the package whose files are at `root`
+/// (SPEC §3.6, §4.1): of each file under the root that the world has, in
+/// the order of their paths, its path relative to the root, a zero byte,
+/// its length as eight bytes, least significant first, and its contents. A
+/// source counts as its text, without the byte order mark the loader leaves
+/// out; a file that cannot be read, or a source the loader could not take,
+/// counts as [`UNREADABLE`] in place of its length and contents.
+#[salsa::tracked(returns(copy))]
+pub fn package_hash(db: &dyn Db, project: Project, root: ProjectPath) -> [u8; 32] {
+    let mut files: std::collections::BTreeMap<&str, Option<&[u8]>> =
+        std::collections::BTreeMap::new();
+    fn relative<'a>(path: &'a ProjectPath, root: &ProjectPath) -> Option<&'a str> {
+        path.as_str()
+            .strip_prefix(root.as_str())
+            .and_then(|rest| rest.strip_prefix('/'))
+    }
+    let sources = project.sources(db);
+    for (path, file) in sources {
+        if let Some(rel) = relative(path, &root) {
+            files.insert(rel, Some(file.source(db).text().as_bytes()));
+        }
+    }
+    let unreadable = project.unreadable(db);
+    for path in unreadable.keys() {
+        if let Some(rel) = relative(path, &root) {
+            files.insert(rel, None);
+        }
+    }
+    let data = project.files(db);
+    for (path, file) in data {
+        if let Some(rel) = relative(path, &root) {
+            files.insert(rel, file.content(db).try_load().ok().map(|b| &b[..]));
+        }
+    }
+    let mut buf = Vec::new();
+    for (rel, bytes) in files {
+        buf.extend_from_slice(rel.as_bytes());
+        buf.push(0);
+        match bytes {
+            Some(bytes) => {
+                buf.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+                buf.extend_from_slice(bytes);
+            }
+            None => buf.extend_from_slice(&UNREADABLE),
+        }
+    }
+    folio_fonts::FontHash::of(&buf).0
+}
+
+/// What a file of a package that cannot be read counts as in its hash
+/// ([`package_hash`]), in place of its length and contents: a length no
+/// file has.
+pub const UNREADABLE: [u8; 8] = u64::MAX.to_le_bytes();
+
+/// What `folio components update` locks (SPEC §3.6, §4.1): the name,
+/// version and hash of each package the project uses, in declaration
+/// order.
+pub fn pins(db: &dyn Db, project: Project) -> Vec<(ComponentName, semver::Version, [u8; 32])> {
+    packages(db, project)
+        .iter()
+        .map(|p| {
+            (
+                p.manifest.name.v.clone(),
+                p.manifest.version.v.clone(),
+                package_hash(db, project, p.root.clone()),
+            )
+        })
+        .collect()
+}
+
+/// Reads, checks and registers one package.
+fn read_package(
+    db: &dyn Db,
+    project: Project,
+    name: &ComponentName,
+    at: DiagSpan,
+    path: &RelativePath,
+    root: ProjectPath,
+) -> Option<Package> {
+    let join = |rel: &str| ProjectPath::new(&format!("{}/{rel}", root.as_str()));
+    let manifest_path = join(PACKAGE_MANIFEST)?;
+    report_read(db, manifest_path.clone(), FileKind::Data);
+    let Some(file) = data_file(db, project, manifest_path) else {
+        diag::report(
+            db,
+            Diagnostic::error(
+                at,
+                eco_format!(
+                    "package `{name}` has no `{PACKAGE_MANIFEST}` in `{}`",
+                    path.as_str()
+                ),
+            )
+            .with_hint(eco_format!(
+                "a package's directory holds its manifest, `{PACKAGE_MANIFEST}`, with its name \
+                 and version under `[package]`"
+            )),
+        );
+        return None;
+    };
+    let text = file.bytes(db);
+    let Ok(text) = std::str::from_utf8(text) else {
+        diag::report(
+            db,
+            Diagnostic::error(
+                at,
+                eco_format!("the `{PACKAGE_MANIFEST}` of package `{name}` is not UTF-8"),
+            ),
+        );
+        return None;
+    };
+    let manifest = match PackageManifest::parse(text, file.id(db).unwrap_or(FileId::DETACHED)) {
+        Ok(manifest) => manifest,
+        Err(errors) => {
+            for error in errors {
+                diag::report(db, prefixed(name, error.into()));
+            }
+            return None;
+        }
+    };
+    if &manifest.name.v != name {
+        diag::report(
+            db,
+            Diagnostic::error(
+                manifest.name.span,
+                eco_format!(
+                    "the package is named `{}`, but the project declares it as `{name}`",
+                    manifest.name.v
+                ),
+            )
+            .with_related(at, "declared here")
+            .with_hint("declare the package in `[components]` by the name its manifest gives"),
+        );
+        return None;
+    }
+
+    // A package's formatting mode is read, and not yet checked (SPEC §5.5).
+    if !manifest.formatting.span.is_detached() {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                manifest.formatting.span,
+                "package `formatting` has no effect yet: a package's formatting mode is not \
+                 checked",
+            ),
+        );
+    }
+
+    // The elements: those of the entry file and the files it imports and
+    // includes inside the package.
+    let entry = join(manifest.entry.v.as_str())?;
+    if source_file(db, project, entry.clone()).is_none() {
+        diag::report(
+            db,
+            Diagnostic::error(
+                manifest.entry.span,
+                eco_format!(
+                    "package `{name}` has no entry file `{}`",
+                    manifest.entry.v.as_str()
+                ),
+            )
+            .with_hint(eco_format!(
+                "a package declares its elements in its entry file, `{}` unless `entry` names \
+                 another",
+                crate::project::DEFAULT_ENTRY
+            )),
+        );
+        return None;
+    }
+    let declared = crate::eval::declared_from(db, project, entry.clone(), |_, dep| {
+        if is_under(&dep.path, &root) {
+            return true;
+        }
+        diag::report(
+            db,
+            Diagnostic::error(
+                dep.span,
+                eco_format!("a file of package `{name}` cannot read files outside the package"),
+            )
+            .with_hint("a package reads only its own files"),
+        );
+        false
+    });
+    let elements = crate::eval::check_declared(
+        db,
+        &declared,
+        |_| None,
+        "a counter names built-in elements or elements the package declares",
+    );
+    let mut declarations = Declarations::new();
+    declarations.elements = elements.declarations.elements.clone();
+    let mut words: Vec<LocaleString> = elements.declarations.locale_strings.to_vec();
+
+    // The words of the manifest, which agree with the elements' words.
+    for entry in &manifest.words {
+        for (lang, text) in &entry.words {
+            match words
+                .iter()
+                .find(|w| w.key == entry.key.v && w.lang.eq_ignore_ascii_case(lang.v.as_str()))
+            {
+                Some(other) if other.text != *text => diag::report(
+                    db,
+                    Diagnostic::error(
+                        lang.span,
+                        eco_format!(
+                            "the word for `{}` in `{}` is already declared as {:?}",
+                            entry.key.v,
+                            lang.v.as_str(),
+                            other.text
+                        ),
+                    ),
+                ),
+                Some(_) => {}
+                None => words.push(LocaleString::new(
+                    lang.v.as_str(),
+                    entry.key.v.clone(),
+                    text.clone(),
+                )),
+            }
+        }
+    }
+    declarations.locale_strings = words.into_iter().collect();
+
+    declarations.properties = manifest
+        .properties
+        .iter()
+        .map(|p| {
+            PropertyDecl::new(p.name.v.clone(), p.ty.v.clone(), p.initial.v.clone())
+                .with_inherited(p.inherited)
+                .with_effect(p.effect)
+        })
+        .collect();
+
+    // The default stylesheet, with its render templates.
+    if let Some(style) = &manifest.style {
+        let path = join(style.v.as_str())?;
+        report_read(db, path.clone(), FileKind::Stylesheet);
+        match source_file(db, project, path) {
+            Some(sheet) => {
+                declarations.stylesheet = Some(sheet.source(db).text().into());
+            }
+            None => {
+                diag::report(
+                    db,
+                    Diagnostic::error(
+                        style.span,
+                        eco_format!("package `{name}` has no stylesheet `{}`", style.v.as_str()),
+                    ),
+                );
+                return None;
+            }
+        }
+    }
+
+    // The lints: each checks an element of the package, reading fields it
+    // has.
+    let mut reads: Option<EcoVec<Name>> = Some(EcoVec::new());
+    let mut lints_ok = true;
+    for lint in &manifest.lints {
+        let Some(schema) = declarations
+            .elements
+            .iter()
+            .find(|e| e.name == lint.element.v)
+        else {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    lint.element.span,
+                    eco_format!("package `{name}` declares no element `{}`", lint.element.v),
+                )
+                .with_hint("a lint checks the instances of one of the package's elements"),
+            );
+            lints_ok = false;
+            continue;
+        };
+        match &lint.reads {
+            None => reads = None,
+            Some(fields) => {
+                for field in fields {
+                    if schema.field(field.v.as_str()).is_none()
+                        && !folio_component::UNIVERSAL_FIELDS.contains(&field.v.as_str())
+                    {
+                        diag::report(
+                            db,
+                            Diagnostic::error(
+                                field.span,
+                                eco_format!("`{}` has no field `{}`", lint.element.v, field.v),
+                            ),
+                        );
+                        lints_ok = false;
+                    }
+                    if let Some(reads) = &mut reads
+                        && !reads.contains(&field.v)
+                    {
+                        reads.push(field.v.clone());
+                    }
+                }
+            }
+        }
+    }
+    if !lints_ok {
+        return None;
+    }
+    declarations.lint_reads = match reads {
+        Some(fields) if !manifest.lints.is_empty() => LintReads::Fields(fields),
+        _ => LintReads::All,
+    };
+
+    let component = PackageComponent {
+        manifest: ComponentManifest::new(
+            name.clone(),
+            manifest.version.v.clone(),
+            [Target::Pdf, Target::Docx, Target::Pptx, Target::Live],
+        ),
+        declarations,
+    };
+    let mut registry = Registry::new();
+    if let Err(errors) = registry.register(component) {
+        for error in errors {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    manifest.name.span,
+                    eco_format!("package `{name}`: {}", error.message),
+                ),
+            );
+        }
+        return None;
+    }
+    let registered = registry.components().next().cloned()?;
+    Some(Package {
+        root,
+        manifest,
+        entry,
+        registered,
+    })
+}
+
+/// A diagnostic about a package's manifest, named after the package.
+fn prefixed(name: &ComponentName, mut diagnostic: Diagnostic) -> Diagnostic {
+    diagnostic.message = eco_format!("package `{name}`: {}", diagnostic.message);
+    diagnostic
+}
+
+/// The component that hosts a package: its declarations. Its lints are
+/// functions of the package that the core calls with the database
+/// ([`lint`]), so the component's own call returns none.
+struct PackageComponent {
+    manifest: ComponentManifest,
+    declarations: Declarations,
+}
+
+impl Component for PackageComponent {
+    fn manifest(&self) -> ComponentManifest {
+        self.manifest.clone()
+    }
+
+    fn declarations(&self) -> Declarations {
+        self.declarations.clone()
+    }
+}
+
+/// Whether a hosted component is a package's.
+pub fn is_package(db: &dyn Db, project: Project, component: &Registered) -> bool {
+    packages(db, project)
+        .iter()
+        .any(|p| p.registered.name() == component.name())
+}
+
+/// Runs the lints of the package with namespace `namespace` over a view of
+/// its instances (SPEC §3.2, D-1148-1): for each lint, the function it
+/// names, of the package's entry file, is called with each instance of its
+/// element, in document order, as a dictionary: the instance's fields by
+/// name, `label` (its label, or `none`), and each of its parts (its body,
+/// slots and content fields) as `none` when it holds no content and as an
+/// array of the package's instances inside it otherwise, each such a
+/// dictionary too. The function returns `none`, a message, or an array of
+/// messages, where a message is a string (a warning) or a dictionary with
+/// `message` and optionally `severity` (`"warning"` or `"error"`) and
+/// `field` (a field of the element). What it cannot evaluate, or a value of
+/// another kind, is an error in the package.
+pub fn lint(
+    db: &dyn Db,
+    project: Project,
+    namespace: &Name,
+    view: &InstanceTree,
+) -> EcoVec<LintDiagnostic> {
+    let packages = packages(db, project);
+    let Some(package) = packages.iter().find(|p| &p.namespace() == namespace) else {
+        return EcoVec::new();
+    };
+    let name = &package.manifest.name.v;
+    let mut out = EcoVec::new();
+    for lint in &package.manifest.lints {
+        let instances: Vec<&Instance> = view
+            .iter()
+            .filter(|i| i.name.name == lint.element.v)
+            .collect();
+        if instances.is_empty() {
+            continue;
+        }
+        for instance in instances {
+            let arg = instance_value(instance);
+            let result = crate::eval::call_package_function(
+                db,
+                project,
+                &package.entry,
+                lint.function.v.as_str(),
+                arg,
+            );
+            let value = match result {
+                Ok(value) => value,
+                Err(mut error) => {
+                    error.message =
+                        eco_format!("lint `{}.{}`: {}", namespace, lint.name.v, error.message);
+                    if error.span.is_detached() {
+                        error.span = lint.function.span;
+                    }
+                    diag::report(db, prefixed(name, error));
+                    // One report per lint is enough.
+                    break;
+                }
+            };
+            match messages(lint, instance, &value) {
+                Ok(found) => out.extend(found),
+                Err(message) => {
+                    diag::report(
+                        db,
+                        prefixed(
+                            name,
+                            Diagnostic::error(
+                                lint.function.span,
+                                eco_format!("lint `{}.{}`: {message}", namespace, lint.name.v),
+                            )
+                            .with_hint(
+                                "a lint function returns `none`, a message, or an array of \
+                                 messages: strings, or dictionaries with `message`, \
+                                 `severity` and `field`",
+                            ),
+                        ),
+                    );
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The lint diagnostics a lint function's result gives for an instance.
+fn messages(
+    lint: &PackageLint,
+    instance: &Instance,
+    value: &Value,
+) -> Result<Vec<LintDiagnostic>, EcoString> {
+    let one = |value: &Value| -> Result<LintDiagnostic, EcoString> {
+        match value {
+            Value::Str(message) => Ok(LintDiagnostic::warning(
+                lint.name.v.clone(),
+                instance.location,
+                message.clone(),
+            )),
+            Value::Dict(dict) => {
+                let Some(Value::Str(message)) = dict.get("message") else {
+                    return Err("a message dictionary has no string `message`".into());
+                };
+                let mut found = match dict.get("severity") {
+                    None | Some(Value::None) => LintDiagnostic::warning(
+                        lint.name.v.clone(),
+                        instance.location,
+                        message.clone(),
+                    ),
+                    Some(Value::Str(s)) if s == "warning" => LintDiagnostic::warning(
+                        lint.name.v.clone(),
+                        instance.location,
+                        message.clone(),
+                    ),
+                    Some(Value::Str(s)) if s == "error" => LintDiagnostic::error(
+                        lint.name.v.clone(),
+                        instance.location,
+                        message.clone(),
+                    ),
+                    Some(other) => {
+                        return Err(eco_format!(
+                            "`severity` is `\"warning\"` or `\"error\"`, not {}",
+                            other.repr()
+                        ));
+                    }
+                };
+                for (key, _) in dict.iter() {
+                    if !["message", "severity", "field"].contains(&key.as_str()) {
+                        return Err(eco_format!("a message dictionary has no key `{key}`"));
+                    }
+                }
+                match dict.get("field") {
+                    None | Some(Value::None) => {}
+                    Some(Value::Str(field)) => match Name::new(field) {
+                        Some(field) => found = found.with_field(field),
+                        None => return Err(eco_format!("`{field}` is not a field name")),
+                    },
+                    Some(other) => {
+                        return Err(eco_format!(
+                            "`field` is a field's name, not {}",
+                            other.repr()
+                        ));
+                    }
+                }
+                Ok(found)
+            }
+            other => Err(eco_format!(
+                "a message is a string or a dictionary, not {}",
+                other.repr()
+            )),
+        }
+    };
+    match value {
+        Value::None => Ok(Vec::new()),
+        Value::Array(items) => items.as_slice().iter().map(one).collect(),
+        other => Ok(vec![one(other)?]),
+    }
+}
+
+/// An instance as the dictionary a lint function receives.
+fn instance_value(instance: &Instance) -> Value {
+    let mut dict = Dict::new();
+    for (name, value) in &instance.fields {
+        dict.insert(name.as_str().into(), from_plain(value));
+    }
+    for part in &instance.parts {
+        let value = if part.empty {
+            Value::None
+        } else {
+            Value::Array(part.children.iter().map(instance_value).collect::<Array>())
+        };
+        dict.insert(part.name.as_str().into(), value);
+    }
+    if dict.get("label").is_none() {
+        let label = match &instance.label {
+            Some(label) => Value::Label(label.clone()),
+            None => Value::None,
+        };
+        dict.insert("label".into(), label);
+    }
+    Value::Dict(dict)
+}
+
+/// A component's plain value as a script's.
+fn from_plain(value: &Plain) -> Value {
+    use crate::eval::{Angle, Duration, Fraction, Length};
+    match value {
+        Plain::None => Value::None,
+        Plain::Auto => Value::Auto,
+        Plain::Bool(b) => Value::Bool(*b),
+        Plain::Int(i) => Value::Int(*i),
+        Plain::Number(n) => Value::Float(*n),
+        Plain::Str(s) => Value::Str(s.clone()),
+        Plain::Keyword(k) => Value::Str(k.as_str().into()),
+        Plain::Length(abs) => Value::Length(Length {
+            abs: *abs,
+            em: folio_component::Em::new(0.0),
+        }),
+        Plain::Em(em) => Value::Length(Length {
+            abs: folio_component::Abs::pt(0.0),
+            em: *em,
+        }),
+        Plain::Ratio(r) => Value::Ratio(*r),
+        Plain::Color(c) => Value::Color(*c),
+        Plain::Duration(d) => Value::Duration(Duration(*d)),
+        Plain::Angle(a) => Value::Angle(Angle(*a)),
+        Plain::Fraction(f) => Value::Fraction(Fraction(*f)),
+        Plain::Call(..) => Value::None,
+        Plain::Array(items) => Value::Array(items.iter().map(from_plain).collect::<Array>()),
+        Plain::Dict(pairs) => {
+            let mut dict = Dict::new();
+            for (k, v) in pairs {
+                dict.insert(k.as_str().into(), from_plain(v));
+            }
+            Value::Dict(dict)
+        }
+    }
+}
