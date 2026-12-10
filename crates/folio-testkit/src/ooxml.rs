@@ -24,10 +24,13 @@ use std::io::{Cursor, Read};
 use folio::{BuildMode, Target};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::content::{EMU_PER_PT, Picture, Run};
+use folio_ooxml::deck::{Deck, DeckSlide, Layout, Shape as DeckShape};
+use folio_ooxml::docx::drawing::InlineDrawing;
 use folio_ooxml::docx::{BuiltinStyle, Docx, Field, Inline, Paragraph, RunFormat};
 use folio_ooxml::media::Image;
 use folio_ooxml::pptx::{Frame, Pptx, Shape, Slide, TextBox};
 use folio_ooxml::provenance::ProvenanceId;
+use folio_ooxml::shapes;
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
@@ -119,7 +122,313 @@ pub fn samples() -> Vec<Package> {
                 .expect("the sample PPTX")
                 .bytes,
         },
+        Package {
+            name: "folio-ooxml-shapes.docx".into(),
+            bytes: shapes_docx()
+                .write(&options)
+                .expect("the shapes DOCX")
+                .bytes,
+        },
+        Package {
+            name: "folio-ooxml-shapes.pptx".into(),
+            bytes: shapes_deck()
+                .write(&options)
+                .expect("the shapes PPTX")
+                .bytes,
+        },
     ]
+}
+
+/// A drawing of every kind of primitive the shapes writer writes (SPEC
+/// §9.4, #1143): a group of a rectangle with a translucent fill and a
+/// circle, a dashed line with a drawn head and tail, a closed polygon, a
+/// smooth open path, hatching as strokes, a symbol, and labels of text and
+/// of a formula, 200 by 120 points.
+pub fn sample_drawing() -> shapes::Drawing {
+    use shapes::{
+        Cap, Drawing, End, EndKind, Geometry, Group, Item, Join, Label, Line, Look, Path, Piece,
+        Preset, Rgba, Segment, Shape,
+    };
+    let pt = |x: i64, y: i64| (x * EMU_PER_PT, y * EMU_PER_PT);
+    let blue = Rgb(0x25, 0x63, 0xEB);
+    let line = |dash: Vec<i64>| Line {
+        color: Rgba::opaque(Rgb(0x1F, 0x29, 0x37)),
+        width: EMU_PER_PT,
+        dash,
+        cap: Cap::Butt,
+        join: Join::Miter,
+        head: None,
+        tail: None,
+    };
+    let path = |segments: Vec<Segment>, filled: bool| Path {
+        segments,
+        filled,
+        stroked: !filled,
+    };
+    let shape = |name: &str, geometry, fill, line, p| {
+        Item::Shape(Shape {
+            name: name.into(),
+            geometry,
+            fill,
+            line,
+            provenance: ProvenanceId(p),
+        })
+    };
+    let look = Look {
+        font: "DejaVu Sans".into(),
+        size: 1000,
+        color: Rgb(0x1F, 0x29, 0x37),
+        bold: false,
+        italic: false,
+    };
+    let span = folio_syntax::Span::detached();
+    let formula = folio_math::Formula::row(
+        folio_math::Row::new([
+            folio_math::Node::symbol('v', span),
+            folio_math::Node::symbol('=', span),
+            folio_math::Node::number("12".into(), span),
+        ]),
+        span,
+    );
+    let math = folio_ooxml::omml::Math {
+        formula,
+        number: folio_math::NumberFormat::POINT,
+        vector: folio_math::layout::VectorStyle::BoldUpright,
+        line: None,
+        display: false,
+        paragraph: false,
+        provenance: ProvenanceId(31),
+    };
+    Drawing {
+        width: 200 * EMU_PER_PT,
+        height: 120 * EMU_PER_PT,
+        name: "draw".into(),
+        alt: "A box, a ball and the velocity of the ball".into(),
+        items: vec![
+            Item::Group(Group {
+                name: "group.body".into(),
+                items: vec![
+                    shape(
+                        "shape.box",
+                        Geometry::Preset {
+                            kind: Preset::Rect,
+                            at: pt(10, 60),
+                            width: 60 * EMU_PER_PT,
+                            height: 40 * EMU_PER_PT,
+                        },
+                        Some(Rgba {
+                            rgb: blue,
+                            alpha: 96,
+                        }),
+                        Some(line(Vec::new())),
+                        21,
+                    ),
+                    shape(
+                        "shape.ball",
+                        Geometry::Preset {
+                            kind: Preset::Ellipse,
+                            at: pt(90, 70),
+                            width: 20 * EMU_PER_PT,
+                            height: 20 * EMU_PER_PT,
+                        },
+                        Some(Rgba::opaque(blue)),
+                        None,
+                        22,
+                    ),
+                ],
+                provenance: ProvenanceId(20),
+            }),
+            shape(
+                "arrow.velocity",
+                Geometry::Line {
+                    from: pt(110, 80),
+                    to: pt(170, 40),
+                },
+                None,
+                Some(Line {
+                    head: Some(End {
+                        kind: EndKind::Stealth,
+                        size: 6 * EMU_PER_PT,
+                        drawn: vec![path(
+                            vec![
+                                Segment::Move(pt(170, 40)),
+                                Segment::Line(pt(162, 41)),
+                                Segment::Line(pt(165, 44)),
+                                Segment::Line(pt(165, 48)),
+                                Segment::Close,
+                            ],
+                            true,
+                        )],
+                    }),
+                    tail: Some(End {
+                        kind: EndKind::Bar,
+                        size: 4 * EMU_PER_PT,
+                        drawn: vec![path(
+                            vec![Segment::Move(pt(108, 77)), Segment::Line(pt(112, 83))],
+                            false,
+                        )],
+                    }),
+                    ..line(vec![3 * EMU_PER_PT, 2 * EMU_PER_PT])
+                }),
+                23,
+            ),
+            shape(
+                "shape.ground",
+                Geometry::Custom(vec![path(
+                    vec![
+                        Segment::Move(pt(0, 100)),
+                        Segment::Line(pt(200, 100)),
+                        Segment::Line(pt(200, 110)),
+                        Segment::Line(pt(0, 110)),
+                        Segment::Close,
+                    ],
+                    true,
+                )]),
+                Some(Rgba::opaque(Rgb(0xE5, 0xE7, 0xEB))),
+                None,
+                24,
+            ),
+            shape(
+                "shape.ground hatching",
+                Geometry::Custom(
+                    (0..10)
+                        .map(|i| {
+                            path(
+                                vec![
+                                    Segment::Move(pt(i * 20, 110)),
+                                    Segment::Line(pt(i * 20 + 10, 100)),
+                                ],
+                                false,
+                            )
+                        })
+                        .collect(),
+                ),
+                None,
+                Some(Line {
+                    width: EMU_PER_PT / 2,
+                    ..line(Vec::new())
+                }),
+                24,
+            ),
+            shape(
+                "path.trajectory",
+                Geometry::Custom(vec![path(
+                    vec![
+                        Segment::Move(pt(100, 70)),
+                        Segment::Cubic(pt(120, 10), pt(160, 10), pt(190, 95)),
+                    ],
+                    false,
+                )]),
+                None,
+                Some(line(vec![EMU_PER_PT, 2 * EMU_PER_PT])),
+                25,
+            ),
+            shape(
+                "path.trajectory symbol",
+                Geometry::Custom(vec![path(
+                    vec![
+                        Segment::Move(pt(145, 28)),
+                        Segment::Line(pt(148, 31)),
+                        Segment::Line(pt(145, 34)),
+                        Segment::Line(pt(142, 31)),
+                        Segment::Close,
+                    ],
+                    true,
+                )]),
+                Some(Rgba::opaque(Rgb(0xDC, 0x26, 0x26))),
+                None,
+                25,
+            ),
+            Item::Label(Label {
+                name: "label.title".into(),
+                at: pt(10, 10),
+                width: 80 * EMU_PER_PT,
+                height: 14 * EMU_PER_PT,
+                pieces: vec![Piece::Run {
+                    text: "Box & ball <1>".into(),
+                    look: Look {
+                        bold: true,
+                        ..look.clone()
+                    },
+                    provenance: ProvenanceId(30),
+                }],
+                provenance: ProvenanceId(30),
+            }),
+            Item::Label(Label {
+                name: "arrow.velocity label".into(),
+                at: pt(150, 50),
+                width: 46 * EMU_PER_PT,
+                height: 14 * EMU_PER_PT,
+                pieces: vec![
+                    Piece::Math {
+                        math,
+                        look: look.clone(),
+                        fallback: "v equals 12".into(),
+                    },
+                    Piece::Run {
+                        text: " m/s".into(),
+                        look,
+                        provenance: ProvenanceId(32),
+                    },
+                ],
+                provenance: ProvenanceId(23),
+            }),
+        ],
+        provenance: ProvenanceId(19),
+    }
+}
+
+/// A Word document of a paragraph and the sample drawing in the line.
+fn shapes_docx() -> Docx {
+    let drawing = sample_drawing();
+    let fallback = Picture {
+        image: Image::Png(PNG.to_vec()),
+        width: drawing.width,
+        height: drawing.height,
+        alt: drawing.alt.clone(),
+        provenance: drawing.provenance,
+    };
+    Docx {
+        theme: theme(),
+        ..Docx::of_paragraphs(vec![
+            Paragraph {
+                content: vec![Inline::Run(Run::new(TITLE, ProvenanceId(1)).into())],
+                ..Paragraph::new(BuiltinStyle::Title)
+            },
+            Paragraph {
+                content: vec![Inline::Drawing(Box::new(InlineDrawing {
+                    drawing,
+                    fallback,
+                }))],
+                ..Paragraph::new(BuiltinStyle::Normal)
+            },
+        ])
+    }
+}
+
+/// A deck of one slide that holds the sample drawing.
+fn shapes_deck() -> Deck {
+    let drawing = sample_drawing();
+    let frame = Frame {
+        x: 72 * EMU_PER_PT,
+        y: 72 * EMU_PER_PT,
+        width: drawing.width * 2,
+        height: drawing.height * 2,
+    };
+    let mut slide = DeckSlide::new(0);
+    slide.shapes.push(DeckShape::Drawing {
+        frame,
+        drawing: Box::new(drawing),
+    });
+    Deck {
+        theme: theme(),
+        layouts: vec![Layout {
+            name: "Blank".into(),
+            placeholders: Vec::new(),
+        }],
+        slides: vec![slide],
+        ..Deck::default()
+    }
 }
 
 /// A PNG of 4 by 4 pixels in the accent colour.

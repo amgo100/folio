@@ -253,6 +253,13 @@ fn check_deck(
                 found.drawn.push(GAP);
             }
         }
+        // Drawings written as shapes (SPEC §9.4): their descriptions and
+        // their labels' text, of what the variant shows.
+        for shape in &slide.shapes {
+            if let folio_ooxml::deck::Shape::Drawing { drawing, .. } = shape {
+                shown_drawing(drawing, &shown_id, found);
+            }
+        }
         // The text boxes, a display formula's and its fallback's, and the
         // formulas of the title, the body, groups' panels and tables' cells.
         let mut bodies: Vec<(&folio_ooxml::deck::TextBody, bool)> = Vec::new();
@@ -308,6 +315,72 @@ fn check_deck(
     let extracted = written.and_then(folio_ooxml::extract::extract_text)?;
     search_in(hidden, &extracted.pages, &extracted.strings, allow, found);
     Some(extracted.unread)
+}
+
+/// Adds to [`Found::drawn`] the description and the labels' text of a
+/// drawing written as shapes, where `shown` says the variant shows them:
+/// its runs, and its formulas as their Office Math runs and readings.
+fn shown_drawing(
+    drawing: &folio_ooxml::shapes::Drawing,
+    shown: &dyn Fn(folio_ooxml::provenance::ProvenanceId) -> bool,
+    found: &mut Found<'_>,
+) {
+    use folio_ooxml::shapes::Piece;
+    if shown(drawing.provenance) {
+        found.drawn.push_str(&drawing.alt);
+        found.drawn.push(GAP);
+    }
+    for label in drawing.labels() {
+        for piece in &label.pieces {
+            match piece {
+                Piece::Run {
+                    text, provenance, ..
+                } if shown(*provenance) => found.drawn.push_str(text),
+                Piece::Math { math, fallback, .. } if shown(math.provenance) => {
+                    if let Some(text) = folio_ooxml::omml::text(math) {
+                        found.drawn.push_str(&text);
+                        found.drawn.push(GAP);
+                    }
+                    found.drawn.push_str(fallback);
+                }
+                _ => {}
+            }
+            found.drawn.push(GAP);
+        }
+    }
+}
+
+/// Calls `f` on every drawing written as shapes in a Word document's
+/// blocks, in its tables' cells and its text boxes.
+fn docx_drawings(
+    blocks: &[folio_ooxml::docx::Block],
+    f: &mut dyn FnMut(&folio_ooxml::shapes::Drawing),
+) {
+    use folio_ooxml::docx::{Block, Inline, drawing::Floated};
+    for block in blocks {
+        match block {
+            Block::Paragraph(paragraph) => {
+                for inline in &paragraph.content {
+                    match inline {
+                        Inline::Drawing(drawing) => f(&drawing.drawing),
+                        Inline::Anchored(anchored) => {
+                            if let Floated::TextBox(blocks) = &anchored.content {
+                                docx_drawings(blocks, f);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Block::Table(table) => {
+                for row in &table.rows {
+                    for cell in &row.cells {
+                        docx_drawings(&cell.content, f);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Checks the text pieces the runs of an Office file hold
@@ -740,7 +813,10 @@ fn check_docx(
     let named = |id: folio_ooxml::provenance::ProvenanceId| made.provenance.get(id.0 as usize);
     let check = |(at, location): &(Span, Location), found: &mut Found<'_>| {
         if let Some(leak) = instance(*location).or_else(|| node(source_ref(*at))) {
-            found.provenance(leak, "the text, a field or a picture of the document");
+            found.provenance(
+                leak,
+                "the text, a field, a picture or a shape of the document",
+            );
         }
     };
     match written {
@@ -784,6 +860,11 @@ fn check_docx(
             }
         }
     }
+    // Drawings written as shapes (SPEC §9.4): their labels' text, of what
+    // the variant shows.
+    docx_drawings(&made.docx.body, &mut |drawing| {
+        shown_drawing(drawing, &shown_id, found)
+    });
     // And the words a stylesheet's `content` gives the headers and
     // footers, which are no content: the variant shows them, as it does
     // the words of a template (SPEC §6.4). Their fields' results, page

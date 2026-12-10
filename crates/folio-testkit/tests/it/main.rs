@@ -9,4 +9,5 @@ mod fuzz;
 mod golden;
 mod leaks;
 mod refdoc;
+mod shapes;
 mod svg_text;
