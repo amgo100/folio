@@ -674,6 +674,137 @@ fn without_a_grid_a_columns_lines_keep_their_leading() {
     assert!(off > 10);
 }
 
+/// Without a grid to snap them, a set's columns start level: the spaces
+/// before the first column's first paragraph collapse with those before
+/// the set, as they would without a container, rather than push the first
+/// column below the second (#876).
+#[test]
+fn without_a_grid_a_sets_columns_start_level() {
+    let sheet = format!("{SHEET}paragraph {{ space-before: 9pt; }}\n");
+    let first_line = |class: &str| {
+        let mut world = world(&document(3, class));
+        world.set_source("main.fsty", &sheet).unwrap();
+        let runs = page_runs(&pages(&world).pages[0]);
+        let first = runs
+            .iter()
+            .find(|(_, t)| t.starts_with("Paragraph 0"))
+            .map(|(p, _)| p.y)
+            .expect("the set's first line");
+        (runs, first)
+    };
+    // Where the first line stands when the element opens no container.
+    let (_, plain) = first_line("plain");
+    let (runs, first) = first_line("two");
+    assert!(
+        (first - plain).to_pt().abs() < 0.01,
+        "the set's first line at {first:?}, without columns at {plain:?}"
+    );
+    // The second column's first line: the topmost line right of the middle
+    // of the body (15mm and 59mm), below the paragraph before the set.
+    let before = runs
+        .iter()
+        .filter(|(p, t)| t.starts_with("Before") || p.x < Abs::mm(74.0) && p.y < first)
+        .map(|(p, _)| p.y)
+        .max_by(|a, b| a.to_pt().total_cmp(&b.to_pt()))
+        .expect("the paragraph before the set");
+    let second = runs
+        .iter()
+        .filter(|(p, t)| p.x > Abs::mm(74.0) && t.chars().count() > 3 && p.y > before)
+        .map(|(p, _)| p.y)
+        .min_by(|a, b| a.to_pt().total_cmp(&b.to_pt()))
+        .expect("a second column");
+    assert!(
+        (first - second).to_pt().abs() < 0.01,
+        "first column at {first:?}, second at {second:?}"
+    );
+}
+
+/// The spaces before a paragraph that starts a padded block at the top of
+/// a set stay inside the block's padding, as they would without the
+/// container, and drop where the set starts a page, as they would at the
+/// page's top: only those that collapse with the spaces before the set
+/// leave the child flow (#876).
+#[test]
+fn a_padded_block_that_starts_a_set_keeps_its_first_paragraphs_space() {
+    let sheet = format!(
+        "{SHEET}paragraph {{ space-before: 9pt; }}\n.boxed {{ padding: 4pt; }}\n\
+         .page {{ break-before: page; }}\n"
+    );
+    let first_line = |class: &str, page: usize| {
+        let main = document(3, class).replacen(
+            "Paragraph 0:",
+            "#cols.set(class: \"boxed\")[Paragraph 0:",
+            1,
+        );
+        let main = main.replacen("\n\nParagraph 1:", "]\n\nParagraph 1:", 1);
+        let mut world = world(&main);
+        world.set_source("main.fsty", &sheet).unwrap();
+        page_runs(&pages(&world).pages[page])
+            .into_iter()
+            .find(|(_, t)| t.starts_with("Paragraph 0"))
+            .map(|(p, _)| p.y)
+            .expect("the set's first line")
+    };
+    for (class, page) in [("", 0), (" page", 1)] {
+        let plain = first_line(&format!("plain{class}"), page);
+        let first = first_line(&format!("two{class}"), page);
+        assert!(
+            (first - plain).to_pt().abs() < 0.01,
+            "{class}: the set's first line at {first:?}, without columns at {plain:?}"
+        );
+    }
+}
+
+/// Whether `fragment` or a group inside it draws text holding `needle`.
+fn holds(fragment: &Fragment, needle: &str) -> bool {
+    fragment.items.iter().any(|(_, item)| match item {
+        folio::FragmentItem::Group(group) => holds(group, needle),
+        folio::FragmentItem::Text(run) => run.text.contains(needle),
+        _ => false,
+    })
+}
+
+/// The groups of `fragment` and those inside them that draw text holding
+/// `needle` themselves, not in a group of their own.
+fn drawing<'f>(fragment: &'f Fragment, needle: &str, out: &mut Vec<&'f Fragment>) {
+    for (_, item) in &fragment.items {
+        match item {
+            folio::FragmentItem::Group(group) => drawing(group, needle, out),
+            folio::FragmentItem::Text(run) if run.text.contains(needle) => {
+                out.push(fragment);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A note set under a column is drawn inside the box of the paragraph
+/// that anchors it, as a page's footnotes are (SPEC §3.3, §7.8), so that
+/// PDF tags it after its anchor (#876).
+#[test]
+fn a_note_under_a_column_is_drawn_in_its_anchors_paragraph() {
+    let main = document(3, "two").replace(
+        "Paragraph 1:",
+        "Paragraph 1#footnote[Underneath the column.]:",
+    );
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.two {{ cols.per-column: true; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let mut boxes = Vec::new();
+    for page in &pages.pages {
+        drawing(&page.fragment, "Paragraph 1", &mut boxes);
+    }
+    let [paragraph] = boxes.as_slice() else {
+        panic!("one box draws the anchor's line: {}", boxes.len());
+    };
+    assert!(holds(paragraph, "Underneath the column."));
+}
+
 /// A world of `main` on a 15pt grid, with `style` added and a box 30mm by
 /// 40mm (`box.svg`) for a figure that text wraps around.
 fn grid_world(main: &str, style: &str) -> World {
