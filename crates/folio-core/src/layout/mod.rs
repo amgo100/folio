@@ -390,6 +390,7 @@ pub(super) fn report_broken(
 /// reports of [`lines`] read: each paragraph's objects as it was broken
 /// with them, and the widths of the blocks of displays. `check` runs
 /// between paragraphs and may unwind.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn lines_at(
     text: &Text,
     props: &Properties,
