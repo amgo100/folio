@@ -108,7 +108,9 @@ mod decl;
 mod element;
 mod error;
 mod generate;
-pub(crate) use self::generate::is_wrapper;
+pub(crate) use self::generate::{
+    DrawInputs, DrawKey, Drawn, Shown, drawing, instance_children, is_wrapper,
+};
 mod graphic;
 mod grid;
 mod library;

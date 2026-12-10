@@ -29,8 +29,10 @@
 //!   component's element instances that [`Component::aggregate`] computes
 //!   from an [`InstanceTree`], such as an exam's total marks.
 //! - **Graphic generators**: [`GeneratorDecl`]s, elements whose instances
-//!   [`Component::generate`] draws as graphic [`Primitive`]s, sampling
-//!   functions and measuring text through a [`GraphicCx`].
+//!   [`Component::generate`] draws in the Style stage as graphic
+//!   [`Primitive`]s, reading the computed values of the properties it
+//!   declares, sampling functions and measuring text through a
+//!   [`GraphicCx`].
 //! - **Runtime behaviour**: [`RuntimeDecl`]s, dynamic elements whose
 //!   [`RuntimeBehaviour`] declares a [`RuntimeSignature`] (states and
 //!   published values, which `bind:` and triggers are checked against) and
@@ -96,8 +98,8 @@ pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox};
 pub use self::furniture::{FurnitureDecl, Mark, PageView, RESERVED_FURNITURE};
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
 pub use self::graphic::{
-    AxisTitle, GeneratorDecl, Graphic, GraphicCx, GraphicItem, GraphicPoint, GraphicProblem,
-    Primitive,
+    AxisTitle, AxisTitleForm, GeneratorDecl, Geometry, Graphic, GraphicCx, GraphicItem,
+    GraphicPoint, GraphicProblem, LabelPiece, LabelText, Primitive,
 };
 pub use self::image::{Image, ImageFormat, Orientation};
 pub use self::instance::{Instance, InstanceTree, Part};
