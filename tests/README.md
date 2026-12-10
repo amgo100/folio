@@ -160,6 +160,35 @@ failure the test writes the image it got to `target/golden/<name>.png` and
 says how many pixels differ. The same test also sends every page's
 display list through the wire format and back.
 
+## Component conformance
+
+Every component runs the conformance suite of `folio-component` (SPEC
+§3.5, §14.2) in its own integration tests: a `Suite` made from a function
+that makes the component, one or more `Sample` projects that use each of
+its elements and together build for every target, and optional `Probe`
+edits, run on `FolioHost` (`crates/folio-testkit/src/conformance.rs`),
+which builds the samples with `folio` in worlds whose only component is
+the one under test. A component crate includes that file by its path, as
+`folio` includes the column container, so it needs only `folio` among its
+dev-dependencies:
+
+```bash
+cargo test -p folio-component-exam --test it suite::   # the exam runs the suite
+cargo test -p folio-component --test it suite::        # the suite itself, on a toy host
+```
+
+The suite checks declarations, determinism, totality and incremental
+behaviour (the module documentation of `folio_component::conformance`
+lists what each covers) and fails with every failure listed. Part of the
+determinism check runs the same test again in a child process of the test
+binary, with `FOLIO_CONFORMANCE_CHILD` naming the directory it writes its
+builds to, another `RAYON_NUM_THREADS`, time zone and locale; a failure
+there names the build that differs. An `unread` probe is an edit that
+changes nothing the component's lints, aggregates and computed fields
+read, made outside the instances' own markup (through a binding, say),
+since an edit inside an instance's markup gives it a new location; a
+`read` probe changes a field they read.
+
 ## Office checks
 
 There is no hosted CI and no Windows runner (SPEC §14.2, decision
