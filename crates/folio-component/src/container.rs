@@ -322,8 +322,9 @@ impl FlowPiece {
     }
 }
 
-/// The next top-level block of a child flow, as [`LayoutCx::peek`] gives
-/// it (SPEC §3.3, D-1126-1).
+/// A block of a child flow, as [`LayoutCx::peek`] gives it: one of its
+/// top-level blocks, or of those inside a block that draws no box of its
+/// own, such as a section (SPEC §3.3, D-1126-1, #1197).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct BlockPeek {
@@ -425,7 +426,8 @@ pub trait LayoutCx {
         self.flow_into(flow, from, size, force)
     }
 
-    /// Lays out exactly one top-level block of `flow` into a region of
+    /// Lays out exactly one block of `flow`, as [`LayoutCx::peek`] sees it,
+    /// into a region of
     /// `size`: the one that starts at `from`, or the rest of the one `from`
     /// is inside, broken where it is breakable and too tall, as
     /// [`LayoutCx::flow_into`] breaks a region; a block that spans the
@@ -440,8 +442,10 @@ pub trait LayoutCx {
         self.flow_into(flow, from, size, force)
     }
 
-    /// The top-level block of `flow` that `from` stands at the start of or
-    /// inside (the first where `None`), or `None` where the flow has ended
+    /// The block of `flow` that `from` stands at the start of or inside: a
+    /// top-level block, or one inside a block that draws no box of its own,
+    /// sets none of the container's component's properties and holds blocks
+    /// (#1197) (the first where `None`), or `None` where the flow has ended
     /// (SPEC §3.3, D-1126-1); its `end` peeks at the next.
     fn peek(&mut self, flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek> {
         let _ = (flow, from);
