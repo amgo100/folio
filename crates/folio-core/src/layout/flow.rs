@@ -58,7 +58,7 @@ use super::cache::Cache;
 use super::container::{ContainerLeaf, Containers};
 use super::grid::{GridLayout, Measurer, Place, bands, total};
 use super::master::{
-    BlockBox, BreakBefore, GridSnap, MAX_RULE_LINES, Rules, Sides, length, stroke,
+    BlockBox, BreakBefore, Extend, GridSnap, MAX_RULE_LINES, Rules, Sides, length, stroke,
 };
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::page::{MAX_ANSWER_SCALE, SizeBlock, SizeObject, SpaceHeight};
@@ -3507,6 +3507,65 @@ impl Builder<'_> {
         (flow, builder.cells)
     }
 
+    /// Adds to `out` the blocks of `children` that container `index` sees,
+    /// by their instances, with their styles: each, or, for one that draws
+    /// no box of its own, sets none of the container's component's
+    /// properties and holds blocks, those it holds (#1197).
+    fn seen_blocks(
+        &self,
+        index: usize,
+        children: &[TextFlow],
+        parent: &ComputedStyle,
+        out: &mut HashMap<Location, ComputedStyle>,
+    ) {
+        for child in children {
+            let TextFlow::Block(b) = child else { continue };
+            // A float that leaves the flow adds no leaf to it.
+            if b.float && self.floats {
+                continue;
+            }
+            let boxed = BlockBox::of(&b.style, self.props, b.span, Abs::zero(), Abs::zero());
+            let sides = |s: &Sides<Abs>| {
+                [s.top, s.right, s.bottom, s.left]
+                    .iter()
+                    .all(|v| *v == Abs::zero())
+            };
+            let plain = sides(&boxed.padding)
+                && [
+                    &boxed.border.top,
+                    &boxed.border.right,
+                    &boxed.border.bottom,
+                    &boxed.border.left,
+                ]
+                .iter()
+                .all(|s| s.is_none())
+                && boxed.background.is_none()
+                && !boxed.keep_with_next
+                && !boxed.keep_together
+                && boxed.breakable
+                && boxed.break_before == BreakBefore::Auto
+                && boxed.min_height == Abs::zero()
+                && boxed.rules.is_none()
+                && boxed.extend == Extend::None
+                && boxed.grid_snap == GridSnap::Auto
+                && b.table.is_none()
+                && self.containers.find(&b.style, self.props).is_none()
+                && !self.containers.sets_any(index, &b.style, parent)
+                && b.children.iter().any(|c| matches!(c, TextFlow::Block(_)))
+                // Not an element a render template shows, whose pieces are
+                // blocks of its own instance.
+                && !b
+                    .children
+                    .iter()
+                    .any(|c| matches!(c, TextFlow::Block(c) if c.location == b.location));
+            if plain {
+                self.seen_blocks(index, &b.children, &b.style, out);
+            } else {
+                out.insert(b.location, b.style.clone());
+            }
+        }
+    }
+
     /// The leaf of `block`, whose box is `boxed`, that container `index`
     /// lays out (SPEC §3.3): the block's content as a flow of its own,
     /// built as a cell's is, its outermost box the block's content box.
@@ -3574,26 +3633,36 @@ impl Builder<'_> {
         builder
             .pending
             .push(Event::Open(content.clone(), Location::DETACHED));
-        // The top-level blocks, by the leaf each starts at (D-1126-1); a
-        // block that adds no leaf, such as a float, is none.
-        let mut blocks = Vec::new();
         for child in block.children {
-            let start = builder.items.len();
-            let style = match child {
-                TextFlow::Paragraph(i) => {
-                    builder.paragraph(*i);
-                    None
-                }
+            match child {
+                TextFlow::Paragraph(i) => builder.paragraph(*i),
                 TextFlow::Block(b) => {
                     let child = content.child(&b.style, self.props, b.span);
                     let child = self.shared.block(child, self.now);
                     builder.block(b, child);
-                    Some(b.style.clone())
                 }
-            };
-            if builder.items.len() > start {
-                blocks.push((start, style));
             }
+        }
+        // The blocks a container sees (D-1126-1, #1197): the content's,
+        // looking through those that draw no box of their own and hold
+        // blocks, such as sections; each by the leaf it starts at.
+        let mut seen = HashMap::new();
+        self.seen_blocks(index, block.children, &block.style, &mut seen);
+        let mut blocks: Vec<(usize, Option<Location>, Option<ComputedStyle>)> = Vec::new();
+        let mut last: Option<Option<Location>> = None;
+        for (i, item) in builder.items.iter().enumerate() {
+            let key = item
+                .stack
+                .iter()
+                .skip(1)
+                .find(|(_, l)| seen.contains_key(l))
+                .map(|(_, l)| *l);
+            // A paragraph in no block the container sees is a block of its
+            // own.
+            if key.is_none() || last != Some(key) {
+                blocks.push((i, key, key.and_then(|l| seen.get(&l).cloned())));
+            }
+            last = Some(key);
         }
         if builder.items.is_empty() {
             builder.leaf(Leaf::Empty, Origin::Empty);
