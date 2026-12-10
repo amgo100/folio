@@ -555,8 +555,9 @@ struct PageOut {
     /// (`bleed`, SPEC §7.6): the margin column sets them where their
     /// anchors put them, as the text beside them wraps around them.
     bleeds: EcoVec<(Location, Abs)>,
-    /// The margin notes anchored in table cells and layout containers on
-    /// the page, which no margin column sets (SPEC §7.6, D-81-1).
+    /// The margin notes anchored in table cells on the page, and in the
+    /// layout containers inside them, which no margin column sets (SPEC
+    /// §7.6, D-81-1).
     margin_unplaced: EcoVec<Span>,
     /// Whether its layout depends on its side: it places a `wrap` float
     /// against its inner or outer side, or a margin figure that reaches

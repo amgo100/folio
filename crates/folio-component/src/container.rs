@@ -48,9 +48,13 @@ pub trait LayoutContainer: Send + Sync {
 
     /// The float areas the container offers in the region of `regions`,
     /// beside the top and foot of the page's body (SPEC §3.3, §7.5), such
-    /// as the top of each column of a column set. The default offers none.
-    /// The core places no float in them until containers place floats: a
-    /// float in a container's child flow stays in that flow.
+    /// as the top and foot of each column of a column set. The core reads
+    /// the edges they stand at: a float of the child flow with
+    /// `float-area: container` stands at the top or foot of the region
+    /// [`LayoutCx::flow_into`] fills where it is anchored, where an area
+    /// stands at that edge, and the region is that much shorter for the
+    /// flow. The default offers none, so the child flow's floats go to the
+    /// page's float areas (D-1121-1).
     fn float_areas(&self, flow: &ChildFlow, regions: &Regions) -> EcoVec<FloatArea> {
         let _ = (flow, regions);
         EcoVec::new()
@@ -152,7 +156,8 @@ pub struct Regions {
     /// the next page.
     pub full: Abs,
     /// The parts of the region that content must keep out of, from its
-    /// top-left corner: none until floats and wrap (SPEC §7.5, §7.7).
+    /// top-left corner: none, as the core places a container's floats
+    /// inside the regions [`LayoutCx::flow_into`] fills (SPEC §3.3, §7.5).
     pub exclusions: EcoVec<crate::geom::Rect>,
     /// The distance between the lines of the baseline grid, when the region
     /// has one (SPEC §7.3). The core sets the child flow's lines on it in

@@ -1041,3 +1041,85 @@ fn incremental_layout_of_a_set_with_floats_matches_a_fresh_build() {
         }
     }
 }
+
+/// A sidenote anchored in a set's second column is set in the page's
+/// margin column, level with its anchor line, as one in the body is (SPEC
+/// §3.3, §7.6); with no margin column it is an error, as one in the body
+/// is (D-81-1).
+#[test]
+fn a_sidenote_in_a_column_is_set_in_the_margin_beside_its_line() {
+    let main =
+        document(4, "two").replace("Paragraph 3:", "Paragraph#sidenote[Marginal remark.] 3:");
+    let mut world = world(&main);
+    world.set_source("main.fsty", &extended_sheet()).unwrap();
+    let pages = pages(&world);
+    let (page, note) = find(&pages, "Marginal remark.");
+    // The run after the anchor, on its line.
+    let (anchor_page, anchor) = find(&pages, " 3: ");
+    assert_eq!(page, anchor_page);
+    // In the margin column: right of the body (15mm and 83mm).
+    assert!(note.x > Abs::mm(98.0), "{note:?}");
+    assert!(
+        (note.y - anchor.y).to_pt().abs() < 0.01,
+        "{note:?} {anchor:?}"
+    );
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{:?}",
+        diagnostics(&world)
+    );
+    // Without a margin column, the note is an error.
+    let mut world = self::world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}page {{ margin-column: none; }}\n"),
+        )
+        .unwrap();
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("margin-column")),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
+/// A column float too tall for any column's float area waits, region by
+/// region, and after `max-defer` regions gets a column of its own, as a
+/// float that waits `max-defer` pages gets a page of floats (SPEC §7.5):
+/// layout ends, and every paragraph and the figure are set once.
+#[test]
+fn a_column_float_that_fits_no_area_waits_and_gets_a_column_of_its_own() {
+    let mut world = world(&figure_document("tall"));
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}figure.tall {{ min-height: 140mm; border: 0.5pt; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert_eq!(all.matches("Caption of the figure").count(), 1, "{all}");
+    for p in 0..6 {
+        assert_eq!(all.matches(&format!("Paragraph {p}:")).count(), 1, "{p}");
+    }
+}
+
+/// The footnote in a column float is set, once, as the footnotes of the
+/// set are (SPEC §7.5, §7.8).
+#[test]
+fn a_footnote_in_a_column_float_is_set() {
+    let main = figure_document("box top").replace(
+        "Caption of the figure",
+        "Caption of the figure#footnote[A note in the caption.]",
+    );
+    let mut world = world(&main);
+    world
+        .set_source("main.fsty", &format!("{SHEET}{FIGURES}"))
+        .unwrap();
+    let all: String = pages(&world).pages.iter().map(page_text).collect();
+    assert_eq!(all.matches("A note in the caption.").count(), 1, "{all}");
+}

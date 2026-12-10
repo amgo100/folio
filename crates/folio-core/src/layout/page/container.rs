@@ -13,7 +13,7 @@ use folio_syntax::Span;
 use std::sync::Arc;
 
 use super::super::container::{ContainerLeaf, Containers};
-use super::super::flow::{Caches, Float, Flow};
+use super::super::flow::{Caches, Float, Flow, Note};
 use super::super::master::BaselineGrid;
 use super::floats::{Edges, Waiting};
 use super::run::{PageRequest, layout_page};
@@ -52,6 +52,10 @@ pub(in crate::layout) struct Laid {
     /// page builder (SPEC §3.3, D-1121-1), each with how far below the top
     /// of its fragment it left the child flow.
     pub(in crate::layout) floats: EcoVec<(Arc<Float>, Abs)>,
+    /// The margin notes anchored in the child flow it places, each with
+    /// its anchor line's baseline from the top of its fragment, which the
+    /// page's margin column sets (SPEC §3.3, §7.6).
+    pub(in crate::layout) margin: EcoVec<(Arc<Note>, Abs)>,
 }
 
 /// Lays out `leaf` from `resume` (its start when `None`) in a region
@@ -283,11 +287,13 @@ struct Cx<'a> {
 }
 
 /// What a part of a child flow holds, from its top: the baselines of its
-/// lines of text, and the floats it hands back to the page builder.
+/// lines of text, the floats it hands back to the page builder, and its
+/// margin notes with their anchor lines' baselines.
 #[derive(Debug, Clone, Default)]
 struct PieceMarks {
     baselines: EcoVec<Abs>,
     floats: EcoVec<(Arc<Float>, Abs)>,
+    margin: EcoVec<(Arc<Note>, Abs)>,
 }
 
 impl Cx<'_> {
@@ -316,6 +322,7 @@ impl Cx<'_> {
         Laid {
             baselines: baselines.into_iter().collect(),
             floats: marks.floats,
+            margin: marks.margin,
             fragment,
             resume,
             items: items.into_iter().collect(),
@@ -435,6 +442,7 @@ impl LayoutCx for Cx<'_> {
             PieceMarks {
                 baselines: out.baselines.clone(),
                 floats: out.handed.clone(),
+                margin: out.margin.clone(),
             },
         ));
         FlowPiece::new(fragment, next, false)
@@ -474,6 +482,8 @@ fn piece_marks(
         out.baselines.extend(marks.baselines.iter().map(|&b| y + b));
         out.floats
             .extend(marks.floats.iter().map(|(f, at)| (f.clone(), y + *at)));
+        out.margin
+            .extend(marks.margin.iter().map(|(n, at)| (n.clone(), y + *at)));
         return;
     }
     for (pos, item) in &fragment.items {

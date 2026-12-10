@@ -2243,8 +2243,9 @@ struct Builder<'a> {
     space_at: &'a SpaceIndex,
     /// The running marks set so far ([`Flow::marks`]).
     marks: Vec<(usize, Mark)>,
-    /// Whether floats leave this flow (SPEC §7.5): only the build's own,
-    /// not a note's, a cell's, a container's or measured content's.
+    /// Whether floats leave this flow (SPEC §7.5): the build's own and a
+    /// layout container's in it, not a note's, a cell's or measured
+    /// content's.
     floats: bool,
     /// The floats that left the flow since the last leaf, anchored before
     /// the next ([`Item::floats`], [`Flow::floats`]).
