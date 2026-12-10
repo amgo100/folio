@@ -3,7 +3,7 @@
 This directory holds two things:
 
 - the Office check of Folio's own DOCX and PPTX output (SPEC §14.2, decision D-88-1): `check.py`, the Open XML SDK validator in `validator/`, the Windows probes `probe-outputs.ps1` and `probe-restyle.ps1`, and `m5-checklist.md`, the Windows session that closes M5, with its results in `m5-results.md` (next section);
-- hand-written DOCX and PPTX files that test the Office assumptions of SPEC §16.2 (issue #37), the scripts that measure what Word and PowerPoint make of them, and the results. The results drove the revisions of §7.3, §10.3, §10.4, §11.2 and §13.2.
+- hand-written DOCX and PPTX files that test the Office assumptions of SPEC §16.2 (issues #37 and #1142), the scripts that measure what Word, PowerPoint and LibreOffice make of them, and the results. The results drove the revisions of §7.3, §10.3, §10.4, §11.2 and §13.2.
 
 ## The Office check
 
@@ -58,13 +58,15 @@ Word and PowerPoint (Microsoft 365) on Windows 11, through `probe-outputs.ps1` o
 | `docx/numbering-gaps.docx` | An exam with hidden questions and parts, exported three ways (lists X, Y and Z); chapter-numbered figure captions with `STYLEREF` and `SEQ \s 1`; `SEQ` resets with `\r n`; a gapped chapter number | §11.2 |
 | `pptx/effects.pptx` | Entrances and exits (slide 1), emphasis effects (2), paragraph-level effects (3), a custom motion path (4), simultaneous swaps of three shape pairs (5), and a swap of two pictures (6) | §10.2, §10.4 |
 | `pptx/motion-chain.pptx` | A projectile (12 m/s at 50°, played over 4 s) as one motion path (slide 1), as 8 chained segments written relative to the launch point (2) or to each segment's start (3), and as 4 (4) and 16 (5) segments | §10.3 |
+| `docx/drawingml.docx`, `pptx/drawingml.pptx` | The same seven panels of DrawingML, one per page (shapes anchored to the page, `wps:wsp` and `wpg:wgp`) or slide (`p:sp` and `p:grpSp`): preset geometry (`rect`, `roundRect`, `ellipse`, `line`, flipped) and custom geometry (`a:custGeom` with cubic Béziers, an open path with a fill set, a self-crossing pentagram, nested squares of the same and of opposite winding, and as two `a:path` elements); dashes (every `prstDash`, `custDash`, Folio's dashed and dotted), caps, joins and 50% alpha on a fill and a line; every `tailEnd` type in every `w` and `len` at 0.6, 1.2 and 2.4pt, with Folio's five heads drawn as shapes beside them; text boxes at exact places with zero insets and no autofit, wrapped and not, one that its text runs out of, and Office Math in them (`a14:m` with a picture fallback, `m:oMath` in `w:txbxContent`); groups in a child space, scaled, offset, nested and stretched | §5.3, §9.2, §9.4, §11.2, §11.3 |
+| `docx/decorations.docx` | Block decorations as #1144 would write them: a group (a light rounded box, a stripe and a dashed edge) anchored behind the text (`behindDoc`) at a block's first paragraph, from the column and the paragraph, sized for its exact 14pt lines. Paragraph borders and shading as the control (D0); a block on one page (D1); a one-cell table with the group anchored in the cell (`layoutInCell` 1 and 0, from the column or the margin) or at the paragraph before (T1–T4); a block split across pages with a decoration per part (S1) or one for the whole (S2); and two layouts Word did not make: lines longer than the decoration was sized for (R1), and a split two lines earlier than the decorations were placed for (R2) | §5.3, §11.2 |
 | `pptx/math-a14.pptx` | Three display equations (fraction, scripts, n-ary sum, matrix in delimiters) and one inline equation as OMML in `a14:m` with a picture fallback (slide 1); the same with a `Choice` that no application supports, which forces the fallback (slide 2). The fallback pictures are red and labelled "image fallback" | §8.3 |
 
 `pptx/math-fallback/fallback.typ` and `pptx/swap/swap.typ` draw the pictures (`typst compile --ppi 150 fallback.typ eq{p}.png`, `typst compile --ppi 150 swap.typ state{p}.png`). Every numbered paragraph in `numbering-gaps.docx` says which label it expects.
 
 ## Running the assumption probes
 
-Regenerate the fixtures (standard library Python; the output is byte-identical on every run):
+Regenerate the fixtures (standard library Python; the output is byte-identical on every run with the same zlib, while another build of zlib may compress the same parts to other bytes):
 
 ```
 python tests/office/generate.py
@@ -79,6 +81,19 @@ python tests/office/analyse.py <dir>
 ```
 
 The Word probe exports each document to XPS, whose glyph origins give exact baselines, and to PDF for viewing; `analyse.py` reads the PDF of `extended-block.docx` with Poppler's `pdftotext -bbox` for the words' boxes, so it needs Poppler where it runs (the probe's output directory can be copied to Linux to analyse). For that file the probe also records each section's margins and columns and each note's wrap and position as Word reads them. It reads list labels and field results before and after a field update, and inserts a question in two places. The PowerPoint probe reads every shape and effect back through the object model, exports the slides as PNG, saves a copy and reads that again.
+
+## Results
+
+### DrawingML shapes, groups and decorations (#1142)
+
+```
+python tests/office/generate.py
+powershell -File tests/office/probe-drawing.ps1 -Out <dir>
+python tests/office/measure.py <dir>
+python tests/office/measure.py <file.pdf> [<application>] [--json <out.json>]
+```
+
+`probe-drawing.ps1` opens `drawingml.docx`, `decorations.docx` and `drawingml.pptx` in Word and PowerPoint, exports each to PDF, records every shape as the object model reads it (place, size, line ends, text frame, a group's children), saves a copy and reads it again, into `drawing.json`. Then it makes three edits to fresh copies of `decorations.docx` and exports a PDF after each: three paragraphs inserted before the D1 block (`insert-before`), D1's first line lengthened to three lines (`lengthen`), and two filler lines deleted before the S1 block (`delete-before`). `measure.py` reads a directory of the probe's PDFs, or one PDF from any application (LibreOffice's from `soffice --headless --convert-to pdf`, as `check.py` runs it). It renders each panel's areas with Poppler's `pdftoppm` and finds each shape by its colour, which is unique where it looks; it reads text boxes and decorated blocks from the word boxes of `pdftotext -bbox`. For each line width it matches Folio's five heads, as the same application drew them, to the closest line end of the type each would map to (`stealth`, `triangle`, `arrow` for `open`, `oval` for `dot`; DrawingML has no bar), and calls a match faithful within 10% in width and length.
 
 ## Results
 
@@ -120,11 +135,11 @@ List labels, against the expected 1. (a) (b) 2. (a) 4. (a) (c) 5. (a) 7. (a):
 - Word continues numbering across instances of one abstract list: in list X, Question 5 is 5 without an override on level 0.
 - A question inserted after 2(a) (Enter at its end, then Shift+Tab) is 3, and Question 4 stays 4. One inserted at the start of Question 4 (Enter before its text) takes that instance's start, 4, and Question 4 becomes 5.
 
-### OMML in `a14:m` (§8.3): confirmed in PowerPoint; LibreOffice and Keynote not tested
+### OMML in `a14:m` (§8.3): confirmed in PowerPoint; LibreOffice shows the fallback; Keynote not tested
 
 PowerPoint takes the `a14:m` branch for all four equations, inline math between runs included. It renders them as native equations (`math-a14/slide1.png` in the probe's output directory) and keeps both the OMML and the fallback when it saves. Slide 2 shows the fallback pictures, so the fallback markup is valid. Math runs need their own size (`a:rPr sz`); they do not take it from the paragraph.
 
-Not tested: LibreOffice and Keynote (neither available on the test machine), and PowerPoint versions before Microsoft 365. §16.2 keeps the LibreOffice and Keynote row open.
+Not tested in M0: LibreOffice and Keynote (neither available on the test machine), and PowerPoint versions before Microsoft 365. In December 2026 (#1142) LibreOffice 24.2.7 Impress showed the fallback picture of every equation of `math-a14.pptx`, slide 1 included, and of both text boxes with formulas in `drawingml.pptx`. §16.2 keeps the row open for Keynote.
 
 ### Effect vocabulary (§10.2, §10.4): confirmed
 
@@ -189,6 +204,19 @@ In this run the probe could not read the notes' positions: it read them from the
 
 The same December run measured the other Word fixtures again, with the same results as in November: the column sets above line for line, the baseline grid within 0.1pt, and in `numbering-gaps.docx` the same two "(c)" labels in lists X and Y, with list Z as expected.
 
+### DrawingML shapes, groups and decorations (§5.3, §9.2, §9.4, §11.2, §11.3): LibreOffice measured; Word and PowerPoint to come
+
+LibreOffice 24.2.7 on Linux, December 2026, Writer for the DOCX files and Impress for the PPTX, through `soffice --headless --convert-to pdf` and `measure.py`. The Word and PowerPoint run of `probe-drawing.ps1` is still to come; §16.2 keeps both rows open until it has. Lengths in points, at 600 dpi (a pixel is 0.12pt; 1200 dpi for line ends).
+
+- **Geometry.** Every preset and custom shape lies where it is written, to within 0.15pt in both applications, a line's flips included. A `roundRect` with `adj` 25000 has a corner radius of 20.1pt for 20. Four cubic Béziers and the preset `ellipse` fill the same area (0.997 and 0.996 of the circle). An open path with `fill="none"` is not filled although the shape has a fill.
+- **Fill rule.** Even-odd, in both: the pentagram's centre is empty, and nested squares leave a hole whichever way they wind. Two `a:path` elements fill each on its own, so the inner square is filled over the outer.
+- **Dashes.** Every `prstDash` has the dash and gap lengths of ECMA-376 (20.1.10.48) to within 0.1 of a width, starting with a dash at the line's start; the line ends wherever the pattern does. `custDash` 3 2 is Folio's `dashed` exactly. With round caps the caps are inside the dash lengths, not added to them (dashes of 3 widths stay 3), except that a dash shorter than a width is drawn a width long: `custDash` with an empty dash (the least `d` the schema allows, 1) and round caps gives dots two widths across, three widths apart. Folio's `dotted` (round dots a width across, two widths apart) is `sysDot` with round caps.
+- **Caps, joins and alpha.** Flat, round and square caps reach 0, 4 and 4pt beyond the ends of an 8pt line. A 53° join of a 6pt line reaches 6.7 (miter), 3.0 (round) and 1.3pt (bevel) beyond the apex, as the geometry gives. 50% alpha on a fill and on a line blends exactly: (237, 146, 146) over white, (110, 19, 19) over black.
+- **Line ends.** Width and length are 2, 3 and 5 times the line's width for `sm`, `med` and `lg`, set independently, but not less than for a line about 2pt wide (3.9, 5.9 and 9.9pt at 0.6 and 1.2pt; 4.8, 7.2 and 12.0pt at 2.4pt). `arrow` (open) is about half a width wider. Triangle, stealth and arrow end with their tip at the line's end point; oval and diamond are centred on it. Folio's heads (4pt plus one and a half line widths long) match a line end within 10% only for `triangle` at 1.2 and 2.4pt in Impress and 1.2pt in Writer, and `dot` (as `oval` `med`/`med`) at 1.2 and 2.4pt. Folio's `stealth` is narrower than DrawingML's (0.8 of its length against 1 for equal sizes) and misses by 16–20% everywhere; `open` misses by 12–17%; `bar` has no line end. So the writer draws heads, at least where no match holds in Word and PowerPoint too.
+- **Text boxes.** Both put the first word at the box's inset corner, with zero insets and with PowerPoint's 7.2 and 3.6pt alike. Impress puts the glyphs' tops 0.7pt lower than Writer for 18pt text. A box too short for its text draws it out of the box, unclipped. **Office Math in a text box:** Impress shows the `a14:m` fallback picture. **Writer drops `m:oMath` in `w:txbxContent`** and draws the text around it with nothing where the formula was, inline or display.
+- **Groups.** Children land where the group's child space maps them, scaled, offset, nested at half scale and stretched to twice the width, to within 0.15pt. A group's scale changes neither line widths (1pt lines stay 1pt at 2×, ½× and 2 × 1) nor text: the label "G1 text 9pt" is 10.2pt wide in a group scaled 2× and stretched 2× across, as outside any group.
+- **Decorations (Writer).** A group behind the text, anchored at a paragraph from the column and the paragraph, lands on its block to within 0.6pt: the paragraph's top for `relativeFrom="paragraph"` is above its space before. Anchored in a one-cell table's cell from the column, it lands the same with `layoutInCell` 1 or 0, and so does one anchored at the paragraph before the table; from the margin inside the cell it is 12pt to the right, the cell's margin, so Writer measures "margin" in a cell from the cell's text. A block split across pages with a decoration per part, each anchored at its part's first paragraph, is decorated on both pages. One decoration for the whole runs from the block's first line past the body's foot to the page's edge, and the next page has none. Where the lines take more room than the decoration was sized for (R1), it ends 84pt above the text's end; where the page breaks two lines earlier (R2), the first decoration reaches 23pt past the body's foot, below two lines, and the second, anchored at line 5, leaves lines 3 and 4 bare on the next page. The decoration moves with its anchor but never grows, shrinks or splits.
+
 ## Notes for the writers
 
 What a writer must do that the specification does not spell out:
@@ -197,4 +225,6 @@ What a writer must do that the specification does not spell out:
 - **Effect XML.** The behaviours of each preset follow what PowerPoint writes for it (`generate.py`, `effect_def`). PowerPoint maps them back to its presets by `presetClass` and `presetID`.
 - **First automatic effect.** An effect that starts with the slide has `nodeType="afterEffect"` in a click group whose start conditions are `delay="indefinite"` and `evt="onBegin"` on the main sequence.
 - **DOCX compatibility mode.** `w:compatSetting compatibilityMode=15` keeps Word out of compatibility mode, whose layout differs.
+- **DrawingML line ends.** `headEnd` is at a path's first point and `tailEnd` at its last, so Folio's `head` (at the last point) is a `tailEnd` and `tail` a `headEnd`. `custDash` lengths are in thousandths of a percent of the line's width, and a dash may not be empty (`d` at least 1).
+- **Groups.** A group's child space scales its children's geometry only, not their line widths or text, so a group need not be written at scale 1 for its lines to stay true.
 - **Office COM from PowerShell.** A Word `Paragraph` object follows its paragraph mark, so after a split it refers to the second half. PowerShell variable names are case-insensitive, so `$s` and `$S` are the same variable.

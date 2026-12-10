@@ -13,8 +13,10 @@ tests, and what was observed, is in `README.md`.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import zipfile
+from dataclasses import dataclass, replace
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -1461,6 +1463,922 @@ def math_a14() -> None:
     )
 
 
+# --- §9.2, §9.4, §5.3, §11.2: DrawingML shapes, groups and decorations -----
+#
+# Issue #1142. The same panels of shapes go into a Word document (each on a
+# page of its own, anchored to the page) and a PowerPoint deck (each on a
+# slide), so the two applications draw identical DrawingML. `measure.py`
+# imports this module for the panels' geometry and the checks it makes on a
+# PDF of either file.
+
+WPS_URI = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+WPG_URI = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"
+WPG_NS = (
+    DRAWING_NS
+    + ' xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"'
+    + f' xmlns:m="{M_NS}"'
+)
+LABEL_RGB = "6B7280"
+
+
+@dataclass(frozen=True)
+class Stroke:
+    """An outline: width in points, colour, opacity in percent, a preset or
+    custom dash (dash and gap lengths in line widths), cap, join, and the
+    line ends: `head` is DrawingML's headEnd, at the path's first point,
+    `tail` its tailEnd, at the last; each is (type, w, len)."""
+
+    w: float = 1.0
+    rgb: str = "111827"
+    alpha: int | None = None
+    dash: str | None = None
+    cust: tuple[tuple[float, float], ...] | None = None
+    cap: str | None = None
+    join: str | None = None
+    head: tuple[str, str, str] | None = None
+    tail: tuple[str, str, str] | None = None
+
+
+@dataclass(frozen=True)
+class GPath:
+    """A subpath list of commands in points from the shape's top left:
+    ("M", x, y), ("L", x, y), ("C", x1, y1, x2, y2, x, y), ("Z",)."""
+
+    cmds: tuple
+    fill: bool = True
+    stroke: bool = True
+
+
+@dataclass(frozen=True)
+class Shape:
+    """A shape at (x, y, w, h) in points: a preset geometry, or custom
+    paths (each `a:path` filled on its own)."""
+
+    name: str
+    x: float
+    y: float
+    w: float
+    h: float
+    prst: str = "rect"
+    adj: int | None = None
+    paths: tuple[GPath, ...] = ()
+    fill: str | None = None
+    fill_alpha: int | None = None
+    stroke: Stroke | None = Stroke()
+    flip_h: bool = False
+    flip_v: bool = False
+
+
+@dataclass(frozen=True)
+class TextBox:
+    """A text box at (x, y, w, h) with exact lines 1.2 times the font size,
+    no autofit, top-anchored. `insets` are left, top, right, bottom in
+    points. `math` adds an inline formula after the text ("inline") or a
+    display formula as a second paragraph ("display")."""
+
+    name: str
+    x: float
+    y: float
+    w: float
+    h: float
+    text: str
+    size: float = 9
+    rgb: str = LABEL_RGB
+    insets: tuple[float, float, float, float] = (0, 0, 0, 0)
+    wrap: bool = False
+    outline: str | None = None
+    math: str | None = None
+
+
+@dataclass(frozen=True)
+class Group:
+    """A group at (x, y, w, h) in its parent's space whose children are
+    placed in the child space `ch` (x, y, w, h)."""
+
+    name: str
+    x: float
+    y: float
+    w: float
+    h: float
+    ch: tuple[float, float, float, float]
+    children: tuple
+
+
+def moved(item, dx: float, dy: float):
+    return replace(item, x=item.x + dx, y=item.y + dy)
+
+
+def dml_fill(rgb: str | None, alpha: int | None = None) -> str:
+    if rgb is None:
+        return "<a:noFill/>"
+    a = f'<a:alpha val="{alpha * 1000}"/>' if alpha is not None else ""
+    return f'<a:solidFill><a:srgbClr val="{rgb}">{a}</a:srgbClr></a:solidFill>'
+
+
+def dml_geom(s: Shape) -> str:
+    if not s.paths:
+        av = f'<a:gd name="adj" fmla="val {s.adj}"/>' if s.adj is not None else ""
+        return f'<a:prstGeom prst="{s.prst}"><a:avLst>{av}</a:avLst></a:prstGeom>'
+
+    def pt(x: float, y: float) -> str:
+        return f'<a:pt x="{round(x * 100)}" y="{round(y * 100)}"/>'
+
+    paths = []
+    for p in s.paths:
+        attrs = f' w="{round(s.w * 100)}" h="{round(s.h * 100)}"'
+        if not p.fill:
+            attrs += ' fill="none"'
+        if not p.stroke:
+            attrs += ' stroke="0"'
+        body = ""
+        for c in p.cmds:
+            if c[0] == "M":
+                body += f"<a:moveTo>{pt(*c[1:])}</a:moveTo>"
+            elif c[0] == "L":
+                body += f"<a:lnTo>{pt(*c[1:])}</a:lnTo>"
+            elif c[0] == "C":
+                body += f"<a:cubicBezTo>{pt(*c[1:3])}{pt(*c[3:5])}{pt(*c[5:7])}</a:cubicBezTo>"
+            else:
+                body += "<a:close/>"
+        paths.append(f"<a:path{attrs}>{body}</a:path>")
+    return (
+        "<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>"
+        '<a:rect l="0" t="0" r="r" b="b"/>'
+        f'<a:pathLst>{"".join(paths)}</a:pathLst></a:custGeom>'
+    )
+
+
+def dml_line(st: Stroke | None) -> str:
+    if st is None:
+        return "<a:ln><a:noFill/></a:ln>"
+    cap = f' cap="{st.cap}"' if st.cap else ""
+    dash = ""
+    if st.dash:
+        dash = f'<a:prstDash val="{st.dash}"/>'
+    elif st.cust:
+        dash = "<a:custDash>" + "".join(
+            f'<a:ds d="{round(d * 100000)}" sp="{round(g * 100000)}"/>' for d, g in st.cust
+        ) + "</a:custDash>"
+    join = {"round": "<a:round/>", "bevel": "<a:bevel/>", "miter": '<a:miter lim="800000"/>',
+            None: ""}[st.join]
+    ends = ""
+    for tag, end in (("headEnd", st.head), ("tailEnd", st.tail)):
+        if end:
+            ends += f'<a:{tag} type="{end[0]}" w="{end[1]}" len="{end[2]}"/>'
+    return (
+        f'<a:ln w="{emu(st.w)}"{cap}>{dml_fill(st.rgb, st.alpha)}{dash}{join}{ends}</a:ln>'
+    )
+
+
+def dml_xfrm(x: float, y: float, w: float, h: float, flip_h=False, flip_v=False,
+             ch: tuple[float, float, float, float] | None = None) -> str:
+    flip = (' flipH="1"' if flip_h else "") + (' flipV="1"' if flip_v else "")
+    chx = ""
+    if ch is not None:
+        chx = (f'<a:chOff x="{emu(ch[0])}" y="{emu(ch[1])}"/>'
+               f'<a:chExt cx="{emu(ch[2])}" cy="{emu(ch[3])}"/>')
+    return (f'<a:xfrm{flip}><a:off x="{emu(x)}" y="{emu(y)}"/>'
+            f'<a:ext cx="{emu(w)}" cy="{emu(h)}"/>{chx}</a:xfrm>')
+
+
+def dml_sppr(s: Shape, x: float, y: float) -> str:
+    return (dml_xfrm(x, y, s.w, s.h, s.flip_h, s.flip_v) + dml_geom(s)
+            + dml_fill(s.fill, s.fill_alpha) + dml_line(s.stroke))
+
+
+def box_sppr(t: TextBox, x: float, y: float) -> str:
+    line = Stroke(0.5, t.outline) if t.outline else None
+    return (dml_xfrm(x, y, t.w, t.h) + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+            "<a:noFill/>" + dml_line(line))
+
+
+# Formulas for the text boxes, as in math-a14.pptx: the kinetic energy
+# inline and the first display equation.
+def kinetic(r) -> str:
+    return (ssub(r("E"), r("k", False)) + r("=", False) + frac(r("1", False), r("2", False))
+            + r("m") + ssup(r("v"), r("2", False)))
+
+
+def display_eq(r) -> str:
+    return (r("v") + r("=", False) + frac(r("Δ", False) + r("s"), r("Δ", False) + r("t"))
+            + r(",", False) + r("  ", False) + ssubsup(r("x"), r("1", False), r("2", False)))
+
+
+# --- PresentationML
+
+class SpIds:
+    def __init__(self) -> None:
+        self.n = 1
+
+    def __call__(self) -> int:
+        self.n += 1
+        return self.n
+
+
+def p_item(item, ids: SpIds, media: list, x: float | None = None,
+           y: float | None = None) -> str:
+    """A shape, text box or group on a slide; inside a group, (x, y) are
+    its place in the group's child space (as written)."""
+    x = item.x if x is None else x
+    y = item.y if y is None else y
+    if isinstance(item, Group):
+        children = "".join(p_item(c, ids, media) for c in item.children)
+        return (
+            f'<p:grpSp><p:nvGrpSpPr><p:cNvPr id="{ids()}" name="{escape(item.name)}"/>'
+            "<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"
+            f"<p:grpSpPr>{dml_xfrm(x, y, item.w, item.h, ch=item.ch)}</p:grpSpPr>"
+            f"{children}</p:grpSp>"
+        )
+    if isinstance(item, Shape):
+        return (
+            f'<p:sp><p:nvSpPr><p:cNvPr id="{ids()}" name="{escape(item.name)}"/><p:cNvSpPr/>'
+            f"<p:nvPr/></p:nvSpPr><p:spPr>{dml_sppr(item, x, y)}</p:spPr></p:sp>"
+        )
+    return p_text_box(item, ids, media, x, y)
+
+
+def p_run(text: str, size: float, rgb: str) -> str:
+    return (f'<a:r><a:rPr lang="en-GB" sz="{round(size * 100)}" dirty="0">{dml_fill(rgb)}'
+            f'<a:latin typeface="Calibri"/></a:rPr><a:t>{escape(text)}</a:t></a:r>')
+
+
+def p_text_box(t: TextBox, ids: SpIds, media: list, x: float, y: float) -> str:
+    spacing = f'<a:lnSpc><a:spcPts val="{round(t.size * 120)}"/></a:lnSpc>'
+    ppr = f'<a:pPr algn="l">{spacing}<a:spcBef><a:spcPts val="0"/></a:spcBef></a:pPr>'
+    end = f'<a:endParaRPr lang="en-GB" sz="{round(t.size * 100)}"/>'
+
+    def r(text: str, italic: bool = True) -> str:
+        return mr(text, italic, round(t.size * 100))
+
+    paras = f"<a:p>{ppr}{p_run(t.text, t.size, t.rgb)}"
+    if t.math == "inline":
+        paras += (f'<a14:m xmlns:a14="{A14_NS}"><m:oMath xmlns:m="{M_NS}">{kinetic(r)}'
+                  f"</m:oMath></a14:m>{p_run(' in joules.', t.size, t.rgb)}")
+    paras += f"{end}</a:p>"
+    if t.math == "display":
+        paras += (f'<a:p>{ppr}<a14:m xmlns:a14="{A14_NS}"><m:oMathPara xmlns:m="{M_NS}">'
+                  '<m:oMathParaPr><m:jc m:val="left"/></m:oMathParaPr>'
+                  f"<m:oMath>{display_eq(r)}</m:oMath></m:oMathPara></a14:m>{end}</a:p>")
+    l, tp, rt, b = (emu(v) for v in t.insets)
+    wrap = "square" if t.wrap else "none"
+
+    def shape(spid: int, body: str, sppr: str) -> str:
+        return (
+            f'<p:sp><p:nvSpPr><p:cNvPr id="{spid}" name="{escape(t.name)}"/>'
+            '<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>'
+            f"<p:spPr>{sppr}</p:spPr><p:txBody>"
+            f'<a:bodyPr wrap="{wrap}" lIns="{l}" tIns="{tp}" rIns="{rt}" bIns="{b}" '
+            f'rtlCol="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/>{body}'
+            "</p:txBody></p:sp>"
+        )
+
+    spid = ids()
+    choice = shape(spid, paras, box_sppr(t, x, y))
+    if t.math is None:
+        return choice
+    # The fallback: the same box filled with the equation's picture, as
+    # math-a14.pptx has it (red, labelled "image fallback").
+    rid = f"rId{len(media) + 2}"
+    media.append((rid, f"tb{len(media) + 1}.png", fallback_png(4 if t.math == "inline" else 1)))
+    fill = (f'<a:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch>'
+            "</a:blipFill>")
+    sppr = dml_xfrm(x, y, t.w, t.h) + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>' + fill
+    return alternate(choice, shape(spid, "<a:p/>", sppr), "a14")
+
+
+# --- WordprocessingML
+
+class DocPr:
+    def __init__(self) -> None:
+        self.n = 0
+
+    def __call__(self) -> int:
+        self.n += 1
+        return self.n
+
+
+def w_math_run(size: float):
+    def r(text: str, italic: bool = True) -> str:
+        sty = "" if italic else '<m:rPr><m:sty m:val="p"/></m:rPr>'
+        return (f'<m:r>{sty}<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/>'
+                f'<w:sz w:val="{round(size * 2)}"/></w:rPr><m:t>{escape(text)}</m:t></m:r>')
+    return r
+
+
+def w_text_paras(t: TextBox) -> str:
+    ppr = (f'<w:pPr><w:spacing w:before="0" w:after="0" w:line="{round(t.size * 24)}" '
+           'w:lineRule="exact"/><w:jc w:val="left"/></w:pPr>')
+    rpr = (f'<w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:color w:val="{t.rgb}"/>'
+           f'<w:sz w:val="{round(t.size * 2)}"/><w:szCs w:val="{round(t.size * 2)}"/>')
+    r = w_math_run(t.size)
+    body = run(t.text, rpr)
+    if t.math == "inline":
+        body += f"<m:oMath>{kinetic(r)}</m:oMath>" + run(" in joules.", rpr)
+    out = f"<w:p>{ppr}{body}</w:p>"
+    if t.math == "display":
+        out += (f'<w:p>{ppr}<m:oMathPara><m:oMathParaPr><m:jc m:val="left"/></m:oMathParaPr>'
+                f"<m:oMath>{display_eq(r)}</m:oMath></m:oMathPara></w:p>")
+    return out
+
+
+def wps_item(item, ids: DocPr, x: float, y: float, in_group: bool) -> str:
+    """A shape, text box or nested group as Word writes it inside a group
+    (`in_group`, with its own cNvPr) or as an anchor's graphic."""
+    cnv = f'<wps:cNvPr id="{ids()}" name="{escape(item.name)}"/>' if in_group else ""
+    if isinstance(item, Group):
+        children = "".join(wps_item(c, ids, c.x, c.y, True) for c in item.children)
+        xfrm = dml_xfrm(x, y, item.w, item.h, ch=item.ch)
+        if in_group:
+            return (f'<wpg:grpSp><wpg:cNvPr id="{ids()}" name="{escape(item.name)}"/>'
+                    f"<wpg:cNvGrpSpPr/><wpg:grpSpPr>{xfrm}</wpg:grpSpPr>{children}</wpg:grpSp>")
+        return (f"<wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr>{xfrm}</wpg:grpSpPr>{children}"
+                "</wpg:wgp>")
+    if isinstance(item, Shape):
+        return (f"<wps:wsp>{cnv}<wps:cNvSpPr/><wps:spPr>{dml_sppr(item, x, y)}</wps:spPr>"
+                "<wps:bodyPr/></wps:wsp>")
+    l, tp, rt, b = (emu(v) for v in item.insets)
+    wrap = "square" if item.wrap else "none"
+    return (
+        f'<wps:wsp>{cnv}<wps:cNvSpPr txBox="1"/><wps:spPr>{box_sppr(item, x, y)}</wps:spPr>'
+        f"<wps:txbx><w:txbxContent>{w_text_paras(item)}</w:txbxContent></wps:txbx>"
+        f'<wps:bodyPr rot="0" vert="horz" wrap="{wrap}" lIns="{l}" tIns="{tp}" rIns="{rt}" '
+        f'bIns="{b}" anchor="t" anchorCtr="0"><a:noAutofit/></wps:bodyPr></wps:wsp>'
+    )
+
+
+def w_anchor(item, ids: DocPr, *, behind: bool = False, rel_h: str = "page",
+             rel_v: str = "page", layout_in_cell: bool = True) -> str:
+    """`item` as a floating object, in front of the text (or behind it),
+    wrapped by nothing, placed (item.x, item.y) from `rel_h` and `rel_v`."""
+    did = ids()
+    group = isinstance(item, Group)
+    graphic = wps_item(item, ids, 0, 0, False)
+    return (
+        f'<w:r><mc:AlternateContent><mc:Choice Requires="{"wpg" if group else "wps"}">'
+        "<w:drawing>"
+        f'<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" '
+        f'relativeHeight="{251658240 + did}" behindDoc="{1 if behind else 0}" locked="0" '
+        f'layoutInCell="{1 if layout_in_cell else 0}" allowOverlap="1">'
+        '<wp:simplePos x="0" y="0"/>'
+        f'<wp:positionH relativeFrom="{rel_h}"><wp:posOffset>{emu(item.x)}</wp:posOffset>'
+        "</wp:positionH>"
+        f'<wp:positionV relativeFrom="{rel_v}"><wp:posOffset>{emu(item.y)}</wp:posOffset>'
+        "</wp:positionV>"
+        f'<wp:extent cx="{emu(item.w)}" cy="{emu(item.h)}"/>'
+        '<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>'
+        f'<wp:docPr id="{did}" name="{escape(item.name)}"/><wp:cNvGraphicFramePr/>'
+        f'<a:graphic><a:graphicData uri="{WPG_URI if group else WPS_URI}">{graphic}'
+        "</a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice>"
+        "</mc:AlternateContent></w:r>"
+    )
+
+
+# --- The panels -------------------------------------------------------------
+#
+# Each panel is 540 x 480pt. On a slide it stands at (40, 40) under a
+# caption, on an A4 page at (28, 100) under its title. A check names what
+# measure.py measures and in which panel coordinates.
+
+PANEL_PPTX = (40.0, 40.0)
+PANEL_DOCX = (28.0, 100.0)
+
+
+@dataclass
+class Panel:
+    key: str
+    title: str
+    items: list = dataclasses.field(default_factory=list)
+    checks: list = dataclasses.field(default_factory=list)
+
+
+def label(name: str, x: float, y: float, text: str, w: float = 120) -> TextBox:
+    return TextBox(f"label {name}", x, y, w, 12, text)
+
+
+def circle_cmds(cx: float, cy: float, r: float, clockwise: bool = True) -> tuple:
+    k = 0.5523 * r
+    if clockwise:  # y grows downwards: right, bottom, left, top
+        return (("M", cx + r, cy), ("C", cx + r, cy + k, cx + k, cy + r, cx, cy + r),
+                ("C", cx - k, cy + r, cx - r, cy + k, cx - r, cy),
+                ("C", cx - r, cy - k, cx - k, cy - r, cx, cy - r),
+                ("C", cx + k, cy - r, cx + r, cy - k, cx + r, cy), ("Z",))
+    return (("M", cx + r, cy), ("C", cx + r, cy - k, cx + k, cy - r, cx, cy - r),
+            ("C", cx - k, cy - r, cx - r, cy - k, cx - r, cy),
+            ("C", cx - r, cy + k, cx - k, cy + r, cx, cy + r),
+            ("C", cx + k, cy + r, cx + r, cy + k, cx + r, cy), ("Z",))
+
+
+def square_cmds(x: float, y: float, s: float, clockwise: bool = True) -> tuple:
+    pts = [(x, y), (x + s, y), (x + s, y + s), (x, y + s)]
+    if not clockwise:
+        pts = [pts[0]] + pts[:0:-1]
+    return (("M", *pts[0]),) + tuple(("L", *p) for p in pts[1:]) + (("Z",),)
+
+
+def cubic_range(p0: float, p1: float, p2: float, p3: float) -> tuple[float, float]:
+    """The least and greatest value of a cubic Bézier coordinate."""
+    vals = [((1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2
+             + t ** 3 * p3) for t in (k / 1000 for k in range(1001))]
+    return min(vals), max(vals)
+
+
+WAVE_TOP, WAVE_BOTTOM = cubic_range(50, -20, 120, 50)
+
+
+def cubic_at(t: float, p0: float, p1: float, p2: float, p3: float) -> float:
+    return (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3 * p3
+
+
+# A point of each lobe of the open wave, on the curve: the fill, were it
+# closed, lies between there and the chord through its ends.
+WAVE_LOBES = [(cubic_at(t, 0, 30, 60, 120), cubic_at(t, 50, -20, 120, 50)) for t in (0.2, 0.8)]
+
+
+def geometry_panel() -> Panel:
+    """Preset and custom geometry. Every shape has its own outline and fill
+    colour, by which measure.py finds it."""
+    p = Panel("geometry", "Preset and custom geometry (SPEC §9.1, §9.4; #1142)")
+
+    def add(s: Shape, text: str, checks: list) -> None:
+        p.items.append(s)
+        p.items.append(label(s.name, s.x, s.y + s.h + 4, text, 150))
+        p.checks.extend(checks)
+
+    def bbox(s: Shape) -> dict:
+        # A line with flat caps grows across itself only.
+        half = s.stroke.w / 2
+        grow = (half, half)
+        if s.prst == "line":
+            length = math.hypot(s.w, s.h)
+            grow = (half * s.h / length, half * s.w / length)
+        return {"kind": "bbox", "name": s.name, "rgb": s.stroke.rgb,
+                "box": (s.x, s.y, s.w, s.h), "grow": grow}
+
+    rect = Shape("rect", 20, 30, 120, 80, fill="FDE68A", stroke=Stroke(1, "B45309"))
+    add(rect, "rect", [bbox(rect)])
+    rr = Shape("roundRect", 170, 30, 120, 80, prst="roundRect", adj=25000, fill="FBCFE8",
+               stroke=Stroke(1, "BE185D"))
+    add(rr, "roundRect, adj 25000 (radius 20pt)",
+        [bbox(rr), {"kind": "corner", "name": rr.name, "rgb": "BE185D",
+                    "corner": (rr.x, rr.y), "radius": 20, "w": 1}])
+    el = Shape("ellipse", 320, 30, 160, 80, prst="ellipse", fill="C7D2FE",
+               stroke=Stroke(1, "4338CA"))
+    add(el, "ellipse", [bbox(el)])
+    ln = Shape("line", 20, 140, 120, 60, prst="line", stroke=Stroke(2, "0F766E"))
+    add(ln, "line, top left to bottom right",
+        [bbox(ln), {"kind": "samples", "name": ln.name, "rgb": "0F766E",
+                    "points": [(26, 143, True), (134, 197, True), (26, 197, False),
+                               (134, 143, False)]}])
+    lf = Shape("line flipV", 170, 140, 120, 60, prst="line", flip_v=True,
+               stroke=Stroke(2, "A16207"))
+    add(lf, "line, flipV: bottom left to top right",
+        [bbox(lf), {"kind": "samples", "name": lf.name, "rgb": "A16207",
+                    "points": [(176, 197, True), (284, 143, True), (176, 143, False),
+                               (284, 197, False)]}])
+    lh = Shape("line horizontal", 320, 170, 160, 0, prst="line", stroke=Stroke(2, "7C2D12"))
+    add(lh, "line, no height", [bbox(lh)])
+
+    # Custom geometry.
+    bc = Shape("bezier circle", 20, 230, 100, 100, paths=(GPath(circle_cmds(50, 50, 50)),),
+               fill="BFDBFE", stroke=Stroke(1, "1D4ED8"))
+    add(bc, "custGeom: 4 cubic Béziers",
+        [bbox(bc), {"kind": "area", "name": bc.name, "rgb": "BFDBFE",
+                    "box": (bc.x, bc.y, bc.w, bc.h), "expected": math.pi * 49.5 ** 2}])
+    pe = Shape("preset circle", 140, 230, 100, 100, prst="ellipse", fill="BBF7D0",
+               stroke=Stroke(1, "15803D"))
+    add(pe, "prstGeom ellipse, the same size",
+        [bbox(pe), {"kind": "area", "name": pe.name, "rgb": "BBF7D0",
+                    "box": (pe.x, pe.y, pe.w, pe.h), "expected": math.pi * 49.5 ** 2}])
+    wave = Shape("open wave", 260, 230, 120, 100, fill="FECACA", stroke=Stroke(1.5, "B91C1C"),
+                 paths=(GPath((("M", 0, 50), ("C", 30, -20, 60, 120, 120, 50)), fill=False),))
+    add(wave, "open path, fill=\"none\", with a fill set",
+        [bbox(wave) | {"box": (260, 230 + WAVE_TOP, 120, WAVE_BOTTOM - WAVE_TOP)},
+         {"kind": "absent", "name": wave.name, "rgb": "FECACA",
+          "points": [(wave.x + x, wave.y + (y + 50) / 2) for x, y in WAVE_LOBES]}])
+    star = []
+    for k in range(5):
+        a = math.radians(-90 + k * 144)
+        star.append((55 + 50 * math.cos(a), 52 + 50 * math.sin(a)))
+    sc = (("M", *star[0]),) + tuple(("L", *q) for q in star[1:]) + (("Z",),)
+    st = Shape("pentagram", 400, 230, 110, 100, paths=(GPath(sc),), fill="E9D5FF",
+               stroke=Stroke(1, "7E22CE"))
+    add(st, "self-crossing pentagram",
+        [{"kind": "fill_rule", "name": st.name, "rgb": "E9D5FF", "inside": (455, 284),
+          "control": (455, 248)}])
+
+    def nested(name, x, cmds_paths, fill, line, text):
+        s = Shape(name, x, 370, 80, 80, paths=cmds_paths, fill=fill, stroke=Stroke(1, line))
+        add(s, text, [{"kind": "fill_rule", "name": name, "rgb": fill, "inside": (x + 40, 410),
+                       "control": (x + 10, 380)}])
+
+    nested("nested same", 20,
+           (GPath(square_cmds(0, 0, 80) + square_cmds(20, 20, 40)),),
+           "FED7AA", "C2410C", "two subpaths, same winding")
+    nested("nested opposite", 140,
+           (GPath(square_cmds(0, 0, 80) + square_cmds(20, 20, 40, False)),),
+           "A5F3FC", "0E7490", "two subpaths, opposite winding")
+    nested("nested paths", 260,
+           (GPath(square_cmds(0, 0, 80)), GPath(square_cmds(20, 20, 40))),
+           "D9F99D", "4D7C0F", "two a:path elements")
+    return p
+
+
+# Folio's dashes (folio-core `text::draw`): dashed is 3 widths on and 2 off,
+# dotted dots 2 widths apart with round caps.
+DASHES = [
+    ("solid", None, None, None), ("dot", "dot", None, None), ("dash", "dash", None, None),
+    ("lgDash", "lgDash", None, None), ("dashDot", "dashDot", None, None),
+    ("lgDashDot", "lgDashDot", None, None), ("lgDashDotDot", "lgDashDotDot", None, None),
+    ("sysDash", "sysDash", None, None), ("sysDot", "sysDot", None, None),
+    ("sysDashDot", "sysDashDot", None, None), ("sysDashDotDot", "sysDashDotDot", None, None),
+    ("custDash 3 2 (Folio dashed)", None, ((3, 2),), None),
+    ("custDash 3 2, round cap", None, ((3, 2),), "rnd"),
+    # A dash may not be empty: d is at least 1, a thousandth of a percent.
+    ("custDash 0.00001 2, round cap (Folio dotted)", None, ((0.00001, 2),), "rnd"),
+    ("sysDot, round cap", "sysDot", None, "rnd"),
+    ("custDash 4 1 1 1", None, ((4, 1), (1, 1)), None),
+]
+DASH_W = 2.0
+DASH_RGB = "1E3A8A"
+
+
+def strokes_panel() -> Panel:
+    """Dashes, caps, joins and opacity."""
+    p = Panel("strokes", "Dashes, caps, joins and opacity (SPEC §9.2; #1142)")
+    for i, (name, prst, cust, cap) in enumerate(DASHES):
+        y = 34 + i * 22
+        s = Shape(f"dash {name}", 170, y, 360, 0, prst="line",
+                  stroke=Stroke(DASH_W, DASH_RGB, dash=prst, cust=cust, cap=cap))
+        p.items += [s, label(s.name, 0, y - 6, name, 165)]
+        p.checks.append({"kind": "dash", "name": s.name, "rgb": DASH_RGB, "from": (170, y),
+                         "to": (530, y), "w": DASH_W})
+    y0 = 400
+    for i, cap in enumerate(("flat", "rnd", "sq")):
+        x = 20 + i * 70
+        s = Shape(f"cap {cap}", x, y0 + 20, 40, 0, prst="line", stroke=Stroke(8, "9D174D", cap=cap))
+        p.items += [s, label(s.name, x - 10, y0 + 40, f"cap {cap}", 60)]
+        p.checks.append({"kind": "cap", "name": s.name, "rgb": "9D174D", "from": (x, y0 + 20),
+                         "to": (x + 40, y0 + 20), "w": 8})
+    for i, join in enumerate(("miter", "round", "bevel")):
+        x = 230 + i * 60
+        s = Shape(f"join {join}", x, y0, 40, 40, fill=None, stroke=Stroke(6, "065F46", join=join),
+                  paths=(GPath((("M", 0, 0), ("L", 20, 40), ("L", 40, 0)), fill=False),))
+        p.items += [s, label(s.name, x - 5, y0 + 50, f"join {join}", 55)]
+        p.checks.append({"kind": "join", "name": s.name, "rgb": "065F46", "apex": (x + 20, y0 + 40),
+                         "w": 6})
+    p.items.append(Shape("black bar", 420, y0, 12, 50, fill="000000", stroke=None))
+    a = Shape("alpha fill", 410, y0 + 10, 50, 30, fill="DC2626", fill_alpha=50, stroke=None)
+    b = Shape("alpha line", 470, y0 + 25, 60, 0, prst="line",
+              stroke=Stroke(10, "DC2626", alpha=50))
+    p.items += [a, b, label("alpha", 410, y0 + 50, "fill and line at 50% alpha", 130)]
+    p.checks += [{"kind": "colour", "name": "alpha fill over white", "point": (450, y0 + 25),
+                  "expected": (237, 147, 147)},
+                 {"kind": "colour", "name": "alpha fill over black", "point": (426, y0 + 25),
+                  "expected": (110, 19, 19)},
+                 {"kind": "colour", "name": "alpha line over white", "point": (500, y0 + 25),
+                  "expected": (237, 147, 147)}]
+    return p
+
+
+LINE_END_TYPES = ["triangle", "stealth", "arrow", "oval", "diamond"]
+LINE_END_SIZES = [(w, ln) for w in ("sm", "med", "lg") for ln in ("sm", "med", "lg")]
+FOLIO_HEADS = ["stealth", "triangle", "open", "bar", "dot"]
+LINE_END_WIDTHS = [0.6, 1.2, 2.4]
+
+
+def folio_head(kind: str, x1: float, cy: float, lw: float, name: str) -> tuple[list, float]:
+    """Folio's head of `kind` at its default length (SPEC §9.2: 4pt plus one
+    and a half line widths) with its tip at (x1, cy), heading right, as
+    folio-draw's `head` module draws it, and how far the line stops short."""
+    s = 4 + 1.5 * lw
+    filled = dict(fill="000000", stroke=None)
+    if kind == "stealth":
+        cmds = (("M", s, 0.4 * s), ("L", 0, 0), ("L", 0.3 * s, 0.4 * s), ("L", 0, 0.8 * s), ("Z",))
+        return [Shape(name, x1 - s, cy - 0.4 * s, s, 0.8 * s, paths=(GPath(cmds),),
+                      **filled)], 0.6 * s
+    if kind == "triangle":
+        cmds = (("M", s, 0.35 * s), ("L", 0, 0), ("L", 0, 0.7 * s), ("Z",))
+        return [Shape(name, x1 - s, cy - 0.35 * s, s, 0.7 * s, paths=(GPath(cmds),),
+                      **filled)], 0.9 * s
+    if kind == "open":
+        cmds = (("M", 0, 0), ("L", s, 0.45 * s), ("L", 0, 0.9 * s))
+        return [Shape(name, x1 - s, cy - 0.45 * s, s, 0.9 * s, paths=(GPath(cmds, fill=False),),
+                      fill=None, stroke=Stroke(lw, "000000", cap="rnd", join="miter"))], 0
+    if kind == "bar":
+        return [Shape(name, x1, cy - s / 2, 0, s, prst="line",
+                      stroke=Stroke(lw, "000000", cap="flat"))], 0
+    return [Shape(name, x1 - s / 2, cy - s / 2, s, s, prst="ellipse", **filled)], 0
+
+
+def line_ends_panel(lw: float) -> Panel:
+    """Each DrawingML line end type in every width and length at one line
+    width, at the end of a horizontal line (tailEnd), and Folio's five heads
+    drawn as shapes in the last row."""
+    p = Panel(f"line-ends-{lw}", f"Line ends at {lw}pt: tailEnd type × w × len, and Folio's "
+              "heads drawn (SPEC §9.2; #1142)")
+    x0, col, y0, row = 70, 52, 50, 66
+    for j, (w, ln) in enumerate(LINE_END_SIZES):
+        p.items.append(label(f"col {j}", x0 + j * col, 30, f"{w}/{ln}", col))
+    p.items.append(label("cols", 0, 30, "w/len", 68))
+    rows = LINE_END_TYPES + ["Folio"]
+    for i, kind in enumerate(rows):
+        cy = y0 + i * row + row / 2
+        text = kind if kind != "Folio" else "Folio, drawn"
+        p.items.append(label(f"row {i}", 0, cy - 6, text, 68))
+        cells = LINE_END_SIZES if kind != "Folio" else FOLIO_HEADS
+        for j, cell in enumerate(cells):
+            a, b = x0 + j * col + 6, x0 + j * col + 40
+            name = (f"end {lw} {kind} {cell[0]} {cell[1]}" if kind != "Folio"
+                    else f"end {lw} Folio {cell}")
+            if kind == "Folio":
+                head, setback = folio_head(cell, b, cy, lw, name + " head")
+                p.items.append(Shape(name, a, cy, b - setback - a, 0, prst="line",
+                                     stroke=Stroke(lw, "000000", cap="flat")))
+                p.items += head
+                p.items.append(label(name + " label", x0 + j * col, cy + 16, cell, col))
+            else:
+                p.items.append(Shape(name, a, cy, b - a, 0, prst="line",
+                                     stroke=Stroke(lw, "000000", tail=(kind, cell[0], cell[1]))))
+            p.checks.append({"kind": "line_end", "name": name, "type": kind,
+                             "size": cell, "w": lw, "from": (a, cy), "to": (b, cy)})
+    return p
+
+
+def text_boxes_panel() -> Panel:
+    """Text boxes at exact places, with zero insets and no autofit, and
+    Office Math in them."""
+    p = Panel("text-boxes",
+              "Text boxes and Office Math in them (SPEC §9.3, §11.2, §11.3; #1142)")
+    boxes = [
+        TextBox("TB1", 20, 40, 240, 30, "TB1 exact place, zero insets", 18, "111827",
+                outline="9CA3AF"),
+        TextBox("TB2", 290, 40, 240, 30, "TB2 insets 7.2 and 3.6pt", 18, "111827",
+                insets=(7.2, 3.6, 7.2, 3.6), outline="9CA3AF"),
+        TextBox("TB3", 20, 100, 240, 60, "TB3 wrapped in a box of fixed width that breaks "
+                "onto further lines at the box's edge", 12, "111827", wrap=True,
+                outline="9CA3AF"),
+        TextBox("TB4", 290, 100, 240, 20, "TB4 two lines in a box one line tall, "
+                "without autofit, so that the second runs out of it below", 12, "111827",
+                wrap=True, outline="9CA3AF"),
+        TextBox("TB5", 20, 200, 500, 30, "TB5 Kinetic energy is ", 18, "111827",
+                outline="9CA3AF", math="inline"),
+        TextBox("TB6", 20, 260, 500, 90, "TB6 a display formula follows", 18, "111827",
+                outline="9CA3AF", math="display"),
+    ]
+    p.items += boxes
+    for t in boxes:
+        # Below the box, the words of TB4 only, which run out of it.
+        below = 40 if t.name == "TB4" else 4
+        p.checks.append({"kind": "text", "name": t.name, "box": (t.x, t.y, t.w, t.h),
+                         "insets": t.insets, "size": t.size, "math": t.math, "wrap": t.wrap,
+                         "below": below})
+    return p
+
+
+def groups_panel() -> Panel:
+    """Groups whose children are placed in a child space: scaled, offset,
+    nested and stretched."""
+    p = Panel("groups", "Groups with a child coordinate space (SPEC §5.3, §9.4; #1142)")
+
+    def child_boxes(g: Group, parent=(0.0, 0.0, 1.0, 1.0)) -> list:
+        """The page boxes of a group's shapes: (name, rgb, box, line scale)."""
+        ox, oy, sx, sy = parent
+        gx, gy = ox + g.x * sx, oy + g.y * sy
+        gsx, gsy = sx * g.w / g.ch[2], sy * g.h / g.ch[3]
+        out = []
+        for c in g.children:
+            if isinstance(c, Group):
+                out += child_boxes(c, (gx - g.ch[0] * gsx, gy - g.ch[1] * gsy, gsx, gsy))
+            elif isinstance(c, Shape):
+                out.append((c.name, c.stroke.rgb, (gx + (c.x - g.ch[0]) * gsx,
+                                                   gy + (c.y - g.ch[1]) * gsy,
+                                                   c.w * gsx, c.h * gsy), c.stroke.w))
+        return out
+
+    g1 = Group("G1 scaled 2x", 20, 40, 240, 160, (0, 0, 120, 80), (
+        Shape("G1 rect", 0, 0, 120, 80, fill="DBEAFE", stroke=Stroke(1, "1D4ED8")),
+        Shape("G1 ellipse", 10, 10, 40, 40, prst="ellipse", stroke=Stroke(1, "B91C1C")),
+        Shape("G1 arrow", 60, 10, 50, 40, prst="line",
+              stroke=Stroke(1, "15803D", tail=("triangle", "med", "med"))),
+        TextBox("G1 text", 10, 58, 100, 14, "G1 text 9pt", 9, "111827"),
+    ))
+    g2 = Group("G2 offset", 290, 40, 120, 80, (1000, 2000, 120, 80), (
+        Shape("G2 rect", 1000, 2000, 120, 80, stroke=Stroke(1, "7E22CE")),
+        Shape("G2 ellipse", 1040, 2020, 40, 40, prst="ellipse", stroke=Stroke(1, "C2410C")),
+    ))
+    inner = Group("G3 inner, half scale", 130, 10, 100, 140, (0, 0, 200, 280), (
+        Shape("G3 inner rect", 0, 0, 200, 280, fill="ECFCCB", stroke=Stroke(1, "4D7C0F")),
+        Shape("G3 inner ellipse", 20, 40, 160, 160, prst="ellipse", stroke=Stroke(1, "BE185D")),
+    ))
+    g3 = Group("G3 nested", 20, 240, 240, 160, (0, 0, 240, 160), (
+        Shape("G3 rect", 0, 0, 240, 160, stroke=Stroke(1, "0E7490")),
+        inner,
+    ))
+    g4 = Group("G4 stretched x2", 290, 240, 240, 80, (0, 0, 120, 80), (
+        Shape("G4 ellipse", 0, 0, 120, 80, prst="ellipse", stroke=Stroke(1, "A16207")),
+        TextBox("G4 text", 10, 33, 100, 14, "G4 text 9pt", 9, "111827"),
+    ))
+    ref = TextBox("G0 text", 290, 140, 100, 14, "G0 text 9pt", 9, "111827")
+    p.items += [g1, g2, g3, g4, ref,
+                label("G1", 20, 204, "scaled 2x: chExt half of ext", 240),
+                label("G2", 290, 124, "chOff (1000, 2000)", 120),
+                label("G0", 290, 156, "the same text, not grouped", 200),
+                label("G3", 20, 404, "nested: inner group at half scale", 240),
+                label("G4", 290, 324, "stretched 2x across only", 240)]
+    for g in (g1, g2, g3, g4):
+        for name, rgb, box, w in child_boxes(g):
+            if box[3] == 0 or name.endswith("arrow"):
+                continue
+            p.checks.append({"kind": "bbox", "name": name, "rgb": rgb, "box": box,
+                             "grow": (w / 2, w / 2)})
+            p.checks.append({"kind": "thickness", "name": name, "rgb": rgb,
+                             "at": (box[0] + box[2] / 2, box[1]), "w": w})
+    for name in ("G0", "G1", "G4"):
+        p.checks.append({"kind": "word_width", "name": f"{name} text", "word": name})
+    return p
+
+
+def drawing_panels() -> list[Panel]:
+    return ([geometry_panel(), strokes_panel()]
+            + [line_ends_panel(w) for w in LINE_END_WIDTHS]
+            + [text_boxes_panel(), groups_panel()])
+
+
+def drawingml_pptx() -> None:
+    slides = []
+    for panel in drawing_panels():
+        ids = SpIds()
+        media: list = []
+        shapes = "".join(p_item(moved(item, *PANEL_PPTX), ids, media) for item in panel.items)
+        cap = p_text_box(TextBox("caption", 40, 10, 880, 24, panel.title, 16, "111827"),
+                         ids, media, 40, 10)
+        slides.append((slide_xml(cap + shapes), media))
+    pptx_package(HERE / "pptx" / "drawingml.pptx", slides)
+
+
+def drawingml_docx() -> None:
+    body = []
+    ids = DocPr()
+    for i, panel in enumerate(drawing_panels()):
+        title_rpr = '<w:b/><w:sz w:val="24"/>'
+        ppr = ('<w:pageBreakBefore/>' if i else "") + '<w:spacing w:after="0"/>'
+        anchors = "".join(w_anchor(moved(item, *PANEL_DOCX), ids) for item in panel.items)
+        body.append(para(run(panel.title, title_rpr) + anchors, ppr))
+    body.append(sect_pr(kind="nextPage"))
+    docx_package(HERE / "docx" / "drawingml.docx", "".join(body), docx_styles(),
+                 namespaces=WPG_NS)
+
+
+# --- Block decorations in Word (#1144): a group behind the text ------------
+
+DECO_LINE = 14.0  # exact lines, in points
+DECO_PAD = 6.0  # the decoration's padding above and below the text
+DECO_INDENT = 12.0  # the text's indent from the decoration's sides
+DECO_FILL, DECO_STRIPE, DECO_EDGE = "DBEAFE", "1D4ED8", "93C5FD"
+BODY_W = (PAGE_W - 2 * MARGIN) / 20  # 451.3pt
+LINES_PER_PAGE = 49  # floor((841.9 - 144) / 14)
+
+
+def decoration(name: str, w: float, h: float, x: float = 0, y: float = 0) -> Group:
+    """The decoration: a light rounded box with a stripe on its left and a
+    dashed edge, a group in its own child space of points."""
+    return Group(name, x, y, w, h, (0, 0, w, h), (
+        Shape(f"{name} box", 0, 0, w, h, prst="roundRect", adj=6000, fill=DECO_FILL,
+              stroke=Stroke(0.75, DECO_EDGE, dash="dash")),
+        Shape(f"{name} stripe", 0, 0, 4, h, fill=DECO_STRIPE, stroke=None),
+    ))
+
+
+@dataclass(frozen=True)
+class DecoCase:
+    """One decorated block. `parts` lists, for each decoration, the block
+    line its anchor paragraph starts and how many lines it covers, with
+    whether it is padded above and below. `extra_words` makes each line a
+    sentence long enough to wrap, so the block is taller than its
+    decoration was sized for."""
+
+    tag: str
+    title: str
+    lines: int
+    parts: tuple[tuple[int, int, bool, bool], ...]
+    kind: str = "paragraphs"
+    filler: int = 0
+    extra_words: int = 0
+
+
+DECO_CASES = [
+    DecoCase("D0", "paragraph borders and shading, the control", 6, (), kind="borders"),
+    DecoCase("D1", "a group behind the text, anchored at the first paragraph", 6,
+             ((1, 6, True, True),)),
+    DecoCase("T1", "one-cell table, anchored in the cell, layoutInCell 1", 4,
+             ((1, 4, True, True),), kind="table-cell"),
+    DecoCase("T2", "one-cell table, anchored in the cell, layoutInCell 0", 4,
+             ((1, 4, True, True),), kind="table-cell-out"),
+    DecoCase("T3", "one-cell table, anchored at the paragraph before", 4,
+             ((1, 4, True, True),), kind="table-before"),
+    DecoCase("T4", "one-cell table, in the cell, from the margin", 4,
+             ((1, 4, True, True),), kind="table-margin"),
+    DecoCase("S1", "split block, a decoration per part", 10,
+             ((1, 4, True, False), (5, 6, False, True)), filler=LINES_PER_PAGE - 4),
+    DecoCase("S2", "split block, one decoration for the whole", 10,
+             ((1, 10, True, True),), filler=LINES_PER_PAGE - 4),
+    DecoCase("R1", "decoration for six lines, the text takes more", 6,
+             ((1, 6, True, True),), extra_words=18),
+    DecoCase("R2", "split planned after line 4, two lines more before", 10,
+             ((1, 4, True, False), (5, 6, False, True)), filler=LINES_PER_PAGE - 2),
+]
+
+
+def deco_height(n: int, top: bool, bottom: bool) -> float:
+    return n * DECO_LINE + (DECO_PAD if top else 0) + (DECO_PAD if bottom else 0)
+
+
+def decorations() -> None:
+    """Decorated blocks in Word: what the block decorations of the M6 plan
+    write. Every line is an exact 14pt line, one per paragraph, without
+    widow control, so the lines fall where the decorations were sized for.
+    Each case starts a page with a reference line (`PAGE...`) at the top of
+    the body."""
+    exact = (f'<w:spacing w:before="0" w:after="0" w:line="{round(DECO_LINE * 20)}" '
+             'w:lineRule="exact"/>')
+    plain = f"<w:widowControl w:val=\"0\"/>{exact}"
+    ids = DocPr()
+    body = []
+    pad = round(DECO_PAD * 20)
+    ind = f'<w:ind w:left="{round(DECO_INDENT * 20)}" w:right="{round(DECO_INDENT * 20)}"/>'
+
+    def block_line(case: DecoCase, k: int, anchors: str = "", inner: bool = False) -> str:
+        """Line k (from 1) of the block, with the space above the first and
+        below the last (outside a table, whose cell margins pad it)."""
+        before = pad if k == 1 and not inner else 0
+        after = pad if k == case.lines and not inner else 0
+        sp = (f'<w:spacing w:before="{before}" w:after="{after}" '
+              f'w:line="{round(DECO_LINE * 20)}" w:lineRule="exact"/>')
+        extra = (" " + filler(k, case.extra_words)) if case.extra_words else ""
+        border = ""
+        if case.kind == "borders":
+            edge = f'w:val="single" w:sz="6" w:space="4" w:color="{DECO_EDGE}"'
+            border = (f'<w:pBdr><w:top {edge}/><w:left w:val="single" w:sz="24" w:space="4" '
+                      f'w:color="{DECO_STRIPE}"/><w:bottom {edge}/><w:right {edge}/></w:pBdr>'
+                      f'<w:shd w:val="clear" w:color="auto" w:fill="{DECO_FILL}"/>')
+        text = f"{case.tag}L{k} line {k} of the block{extra}"
+        return para(anchors + run(text), f'<w:widowControl w:val="0"/>{border}{sp}'
+                    + ("" if inner else ind))
+
+    for i, case in enumerate(DECO_CASES):
+        brk = "<w:pageBreakBefore/>" if i and case.tag not in ("D1", "T2", "T3", "T4") else ""
+        if i == 0 or brk:
+            body.append(para(run(f"PAGE{case.tag} reference line at the top of the body"),
+                             f"{brk}<w:widowControl w:val=\"0\"/>{exact}"))
+        body.append(para(run(f"CASE{case.tag} {case.title}", "<w:b/>"), plain))
+        for k in range(case.filler - 2 if case.filler else 1):
+            body.append(para(run(f"{case.tag}F{k + 1} filler line {k + 1}"), plain))
+
+        def anchors_at(k: int, rel_h: str = "column", layout_in_cell: bool = True,
+                       dx: float = 0, dy: float = 0) -> str:
+            out = ""
+            for j, (start, n, top, bottom) in enumerate(case.parts):
+                if start == k:
+                    g = decoration(f"{case.tag} decoration {j + 1}", BODY_W,
+                                   deco_height(n, top, bottom), dx, dy)
+                    out += w_anchor(g, ids, behind=True, rel_h=rel_h, rel_v="paragraph",
+                                    layout_in_cell=layout_in_cell)
+            return out
+
+        if case.kind in ("paragraphs", "borders"):
+            for k in range(1, case.lines + 1):
+                body.append(block_line(case, k, anchors_at(k)))
+        else:
+            # A one-cell table as wide as the body, its cell padded as the
+            # decoration is.
+            before = ""
+            dx, dy, rel_h, in_cell = -DECO_INDENT, -DECO_PAD, "column", True
+            if case.kind == "table-cell-out":
+                in_cell = False
+            elif case.kind == "table-margin":
+                rel_h, dx = "margin", 0
+            elif case.kind == "table-before":
+                before, dx, dy = anchors_at(1, "column", True, 0, DECO_LINE), 0, 0
+            body.append(para(before + run(f"{case.tag}B the paragraph before the table"), plain))
+            cell = "".join(
+                block_line(case, k, anchors_at(k, rel_h, in_cell, dx, dy)
+                           if case.kind != "table-before" else "", inner=True)
+                for k in range(1, case.lines + 1))
+            w = round(BODY_W * 20)
+            mar = (f'<w:top w:w="{pad}" w:type="dxa"/><w:left w:w="{round(DECO_INDENT * 20)}" '
+                   f'w:type="dxa"/><w:bottom w:w="{pad}" w:type="dxa"/>'
+                   f'<w:right w:w="{round(DECO_INDENT * 20)}" w:type="dxa"/>')
+            body.append(
+                f'<w:tbl><w:tblPr><w:tblW w:w="{w}" w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/>'
+                f'<w:tblLayout w:type="fixed"/><w:tblCellMar>{mar}</w:tblCellMar></w:tblPr>'
+                f'<w:tblGrid><w:gridCol w:w="{w}"/></w:tblGrid><w:tr><w:tc><w:tcPr>'
+                f'<w:tcW w:w="{w}" w:type="dxa"/></w:tcPr>{cell}</w:tc></w:tr></w:tbl>')
+        body.append(para(run(f"{case.tag}A the paragraph after the block"), plain))
+    body.append(sect_pr(kind="nextPage"))
+    docx_package(HERE / "docx" / "decorations.docx", "".join(body), docx_styles(),
+                 namespaces=WPG_NS)
+
+
 def main() -> None:
     columns_balance()
     baseline_grid()
@@ -1469,6 +2387,9 @@ def main() -> None:
     effects()
     motion_chain()
     math_a14()
+    drawingml_docx()
+    drawingml_pptx()
+    decorations()
 
 
 if __name__ == "__main__":
