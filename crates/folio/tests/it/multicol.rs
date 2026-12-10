@@ -514,3 +514,20 @@ fn columns_whose_gaps_fill_the_width_keep_inside_it() {
     let all: String = pages.pages.iter().map(page_text).collect();
     assert!(all.contains("After the set."));
 }
+
+/// `footnote-columns: page`, the initial value, sets a set's notes at the
+/// page's foot, as no declaration does (D-1124-1 = A).
+#[test]
+fn footnote_columns_page_is_the_initial_value() {
+    let main = document(2, "two").replace(
+        "Paragraph 0:",
+        "Paragraph 0#footnote[A note at the page's foot.]:",
+    );
+    let plain = world(&main);
+    let page = world_with(
+        &main,
+        &format!("{SHEET}.two {{ footnote-columns: page; }}\n"),
+    );
+    assert_eq!(pages(&plain).hashes, pages(&page).hashes);
+    assert!(warnings(&diagnostics(&page)).is_empty());
+}
