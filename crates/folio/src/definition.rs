@@ -250,7 +250,7 @@ fn token_definitions(world: &World, token: &str) -> Vec<Target> {
 /// The sources the project's builds read, in every version, less hidden
 /// ones; every source but hidden ones while no build can say what it
 /// reads, such as when a query fails.
-fn files_read(world: &World) -> std::collections::BTreeSet<EcoString> {
+pub(crate) fn files_read(world: &World) -> std::collections::BTreeSet<EcoString> {
     let mut read = std::collections::BTreeSet::new();
     let mut known = false;
     for build in world.versioned_builds() {

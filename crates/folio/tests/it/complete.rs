@@ -66,3 +66,50 @@ fn a_component_element_completes_unqualified_and_qualified() {
     world.set_source("main.fol", text).unwrap();
     assert!(labels(&world, text).contains(&"marks".to_owned()));
 }
+
+/// What a stylesheet completes, past comments, in `@export theme` and
+/// render blocks, and straight after a property's `:`.
+#[test]
+fn stylesheet_places_are_read_past_comments_and_blocks() {
+    let manifest = format!("{MANIFEST}styles = [\"s.fsty\"]\n");
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let mut offered = |text: &str| -> Vec<String> {
+        world.set_source("s.fsty", text).unwrap();
+        complete::complete(&world, "s.fsty", text.len())
+            .map(|c| c.items.into_iter().map(|i| i.label.to_string()).collect())
+            .unwrap_or_default()
+    };
+    // A comment before an `@variant` block: selectors there.
+    let found = offered("$ink: #000;\n// Exam only\n@variant exam {\n  fig");
+    assert!(found.contains(&"figure".to_owned()), "{found:?}");
+    // A comment with a colon in a rule's block: properties still.
+    let found = offered("figure {\n  // Note: spacing\n  space-be");
+    assert_eq!(found, ["space-before"]);
+    // Straight after the colon.
+    let found = offered("paragraph {\n  align:ce");
+    assert_eq!(found, ["center"]);
+    // The theme's slots, and tokens for their values.
+    let found = offered("$ink: #000;\n@export theme {\n  acc");
+    assert!(found.contains(&"accent1".to_owned()), "{found:?}");
+    assert!(!found.contains(&"figure".to_owned()), "{found:?}");
+    let found = offered("$ink: #000;\n@export theme {\n  accent1: $");
+    assert_eq!(found, ["$ink"]);
+    // A render template is code: nothing.
+    let found = offered("render figure {\n  box(fi");
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// A `#` in a link or escaped completes nothing.
+#[test]
+fn a_hash_in_a_link_completes_nothing() {
+    let mut world = World::new(MANIFEST).unwrap();
+    for text in ["See https://example.org/page#", "A \\#"] {
+        world.set_source("main.fol", text).unwrap();
+        let found = complete::complete(&world, "main.fol", text.len());
+        assert!(
+            found.as_ref().is_none_or(|c| c.items.is_empty()),
+            "{text}: {found:?}"
+        );
+    }
+}

@@ -92,6 +92,13 @@ pub fn complete(world: &World, path: &str, byte: usize) -> Option<Completion> {
         .take_while(|(_, c)| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
         .last()
         .map_or(byte, |(i, _)| i);
+    // In a stylesheet, `:` is part of a name only in a label (`#{fig:ball}`);
+    // elsewhere it ends a property or starts a pseudo-class.
+    let start = if path.ends_with(".fsty") && !before[..start].ends_with("#{") {
+        before[start..].rfind(':').map_or(start, |i| start + i + 1)
+    } else {
+        start
+    };
     let typed = &before[start..];
     let lead = &before[..start];
     let items = if path.ends_with(".fsty") {
@@ -115,14 +122,26 @@ fn content(
     typed: &str,
     byte: usize,
 ) -> Option<Vec<Item>> {
+    // Not in a string, raw text or a link (`page#`).
+    let root = LinkedNode::new(source.root());
+    let quoted = root.leaf_at(byte, Side::Before).is_some_and(|leaf| {
+        matches!(leaf.kind(), SyntaxKind::Str | SyntaxKind::Link)
+            || leaf.parent().is_some_and(|p| p.kind() == SyntaxKind::Raw)
+    });
+    if quoted {
+        return None;
+    }
     if lead.ends_with('@') {
         return Some(labels(world, typed));
     }
-    if lead.ends_with('#') && !lead.ends_with("\\#") {
+    // A `#` not escaped by a backslash, which an escaped one may stand
+    // before (`\\#`).
+    let hash = lead.strip_suffix('#');
+    let escapes = hash.map_or(0, |rest| rest.len() - rest.trim_end_matches('\\').len());
+    if hash.is_some() && escapes.is_multiple_of(2) {
         return Some(elements(world, typed, true));
     }
     // Where an argument of an element's call starts.
-    let root = LinkedNode::new(source.root());
     // The name typed, or else the `(` or `,` before the spaces typed: an
     // unclosed call's arguments may not hold the spaces after them.
     let anchor = if typed.is_empty() {
@@ -215,6 +234,17 @@ fn stylesheet(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
             }
             Some(properties(world, typed))
         }
+        Block::Slot => {
+            if lead.ends_with(['$', '#', '@']) {
+                return None;
+            }
+            Some(slots(typed))
+        }
+        Block::SlotValue => lead
+            .ends_with('$')
+            .then(|| tokens(world, typed))
+            .or_else(|| (!lead.ends_with(['#', '@', '"'])).then(|| tokens(world, typed))),
+        Block::None => None,
         Block::Value(property) => {
             if lead.ends_with('$') {
                 return Some(tokens(world, typed));
@@ -237,33 +267,63 @@ enum Block {
     Property,
     /// After the `:` of the property named.
     Value(EcoString),
+    /// In `@export theme { .. }`, where a theme slot is mapped.
+    Slot,
+    /// After a theme slot's `:`.
+    SlotValue,
+    /// Where nothing is completed: in a render template.
+    None,
+}
+
+/// What kind of block a `{` opens.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Open {
+    /// A rule's block of declarations.
+    Rule,
+    /// An at-rule's block of rules: `@variant`, `@target`.
+    At,
+    /// `@export theme`: declarations that map theme slots.
+    Export,
+    /// A render template, which is code.
+    Render,
 }
 
 /// Where in a stylesheet the end of `lead` is, by the braces before it:
 /// `#{label}` and strings and comments do not count.
 fn block(lead: &str) -> Block {
-    // Whether each open block is a rule's (`true`) or an at-rule's.
-    let mut open: Vec<bool> = Vec::new();
+    let mut open: Vec<Open> = Vec::new();
     // Where the text of the current statement starts.
     let mut statement = 0;
     let bytes = lead.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
+            // A comment is no part of the statement it stands before.
             b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                let begin = i;
                 i = lead[i..].find('\n').map_or(bytes.len(), |n| i + n);
+                if lead[statement..begin].trim().is_empty() {
+                    statement = i;
+                }
                 continue;
             }
             b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                let begin = i;
                 i = lead[i + 2..]
                     .find("*/")
                     .map_or(bytes.len(), |n| i + 2 + n + 2);
+                if lead[statement..begin].trim().is_empty() {
+                    statement = i;
+                }
                 continue;
             }
+            // To the closing quote, past escaped ones.
             b'"' => {
-                i = lead[i + 1..]
-                    .find('"')
-                    .map_or(bytes.len(), |n| i + 1 + n + 1);
+                let mut j = i + 1;
+                while j < bytes.len() && bytes[j] != b'"' {
+                    j += if bytes[j] == b'\\' { 2 } else { 1 };
+                }
+                i = (j + 1).min(bytes.len());
                 continue;
             }
             b'#' if bytes.get(i + 1) == Some(&b'{') => {
@@ -271,7 +331,18 @@ fn block(lead: &str) -> Block {
                 continue;
             }
             b'{' => {
-                open.push(!lead[statement..i].trim_start().starts_with('@'));
+                let head = lead[statement..i].trim_start();
+                open.push(
+                    if open.last() == Some(&Open::Render) || head.starts_with("render") {
+                        Open::Render
+                    } else if head.starts_with("@export") {
+                        Open::Export
+                    } else if head.starts_with('@') {
+                        Open::At
+                    } else {
+                        Open::Rule
+                    },
+                );
                 statement = i + 1;
             }
             b'}' => {
@@ -283,14 +354,36 @@ fn block(lead: &str) -> Block {
         }
         i += 1;
     }
-    if open.last() != Some(&true) {
-        return Block::Selector;
-    }
     let current = &lead[statement.min(lead.len())..];
-    match current.split_once(':') {
-        Some((property, _)) => Block::Value(property.trim().into()),
-        None => Block::Property,
+    match (open.last(), current.split_once(':')) {
+        (None | Some(Open::At), _) => Block::Selector,
+        (Some(Open::Render), _) => Block::None,
+        (Some(Open::Export), Some(_)) => Block::SlotValue,
+        (Some(Open::Export), None) => Block::Slot,
+        (Some(Open::Rule), Some((property, _))) => Block::Value(property.trim().into()),
+        (Some(Open::Rule), None) => Block::Property,
     }
+}
+
+/// The slots of the Office theme that `@export theme` maps, starting with
+/// `typed` (SPEC §11.2).
+fn slots(typed: &str) -> Vec<Item> {
+    let colours = folio_core::style::COLOR_SLOTS
+        .iter()
+        .map(|s| (*s, "colour slot of the Office theme"));
+    let fonts = folio_core::style::FONT_SLOTS
+        .iter()
+        .map(|s| (*s, "font slot of the Office theme"));
+    colours
+        .chain(fonts)
+        .filter(|(slot, _)| slot.starts_with(typed))
+        .map(|(slot, detail)| Item {
+            label: slot.into(),
+            kind: ItemKind::Property,
+            detail: detail.into(),
+            insert: eco_format!("{slot}: "),
+        })
+        .collect()
 }
 
 /// The labels the project writes, that start with `typed`, each once.
@@ -339,12 +432,24 @@ fn elements(world: &World, typed: &str, calls: bool) -> Vec<Item> {
             });
         }
     };
+    let host = folio_core::db::component_host(db, project).as_ref();
+    // The project's own elements first: their names win over built-in ones.
+    let mut components: Vec<_> = host.into_iter().flat_map(|h| h.components()).collect();
+    components.sort_by_key(|c| c.name().as_str() != folio_core::eval::PROJECT);
+    for component in components
+        .iter()
+        .filter(|c| c.name().as_str() == folio_core::eval::PROJECT)
+    {
+        for schema in &component.declarations.elements {
+            push(schema.name.as_str().into(), "this project".into());
+        }
+    }
     for builtin in folio_core::model::builtins() {
         if !calls || builtin.callable {
             push(builtin.schema.name.as_str().into(), "built in".into());
         }
     }
-    let Some(host) = folio_core::db::component_host(db, project).as_ref() else {
+    let Some(host) = host else {
         return items;
     };
     for component in host.components() {
@@ -469,10 +574,16 @@ fn keywords(world: &World, property: &str, typed: &str) -> Vec<Item> {
     let Some(prop) = QualifiedName::new(property)
         .and_then(|n| props.find(&n))
         .or_else(|| {
-            // An unqualified name of a component's property.
+            // An unqualified name of a component's property, as the
+            // lockfile binds it.
+            let host = folio_core::db::component_host(world.db(), world.project()).as_ref()?;
+            let resolved = host.property(&QualifiedName::new(property)?).ok()?;
+            let ns = resolved.component.manifest.namespace();
             props
                 .iter()
-                .find(|(_, p)| p.name.name.as_str() == property)
+                .find(|(_, p)| {
+                    p.name.name.as_str() == property && p.name.namespace.as_ref() == Some(&ns)
+                })
                 .map(|(id, _)| id)
         })
     else {
@@ -526,9 +637,16 @@ fn collect_keywords(ty: &PropertyType, out: &mut Vec<EcoString>) {
 /// after their `$`.
 fn tokens(world: &World, typed: &str) -> Vec<Item> {
     let mut found: BTreeMap<EcoString, EcoString> = BTreeMap::new();
-    for path in world.source_paths() {
-        let path = path.as_str();
-        if !path.ends_with(".fsty") || path.split('/').any(|p| p.starts_with('.')) {
+    // The project's stylesheets that its builds read: a package's tokens
+    // are its own (D-385-1).
+    let packages = folio_core::package::packages(world.db(), world.project());
+    let read = crate::definition::files_read(world);
+    for project_path in world.source_paths() {
+        let path = project_path.as_str();
+        if !path.ends_with(".fsty")
+            || !read.contains(path)
+            || folio_core::package::package_of(packages, project_path).is_some()
+        {
             continue;
         }
         let Some(source) = world.source(path) else {
