@@ -55,7 +55,7 @@ fn a_bound_name_keeps_its_meaning_after_a_clash() {
          now has one too"
     );
     assert!(
-        clashes[0].hints[0].contains("write `exam.question` or `house.question` to choose"),
+        clashes[0].hints[0].contains("write `exam.question` or `house.question` where it is used"),
         "{:?}",
         clashes[0].hints
     );

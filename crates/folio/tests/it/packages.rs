@@ -329,6 +329,20 @@ fn a_lint_function_that_fails_is_an_error_in_the_package() {
         diagnostics(&world)
     );
 
+    // A message about a field the element does not have.
+    let unknown = LIB.replace(
+        "(message: \"a callout has no title\", field: \"title\")",
+        "(message: \"m\", field: \"titel\")",
+    );
+    let world = world_with("", &[("house/lib.fol", &unknown), ("main.fol", main)]);
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/house`: lint `house.callout-title`: `callout` has no field `titel`"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+
     // An evaluation error points into the package's file.
     let failing = LIB.replace(
         "(message: \"a callout has no title\", field: \"title\")",

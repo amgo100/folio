@@ -25,6 +25,8 @@
 //! the package's entry file with each instance of its element, as a
 //! dictionary of the instance's fields ([`lint`]).
 
+use std::borrow::Cow;
+
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Component, ComponentManifest, Declarations, Formatting, Instance, InstanceTree, LintDiagnostic,
@@ -170,6 +172,29 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
             continue;
         }
         if let Some(package) = read_package(db, project, &decl.name.v, at, &path.v, root) {
+            // A namespace that a component in use or another package has.
+            let namespace = package.namespace();
+            let taken = registry
+                .components()
+                .filter(|c| manifest.components.is_enabled(c.name().as_str()))
+                .map(|c| c.name().clone())
+                .chain(out.iter().map(|p| p.manifest.name.v.clone()))
+                .find(|other| other.namespace() == namespace);
+            if let Some(other) = taken {
+                diag::report(
+                    db,
+                    Diagnostic::error(
+                        at,
+                        eco_format!(
+                            "package `{}` has the namespace `{namespace}`, which component \
+                             `{other}` has too",
+                            decl.name.v
+                        ),
+                    )
+                    .with_hint("two components with the same namespace cannot be used together"),
+                );
+                continue;
+            }
             check_pin(db, project, &package, at);
             out.push(package);
         }
@@ -432,11 +457,13 @@ fn check_pin(db: &dyn Db, project: Project, package: &Package, at: DiagSpan) {
 /// the order of their paths, its path relative to the root, a zero byte,
 /// its length as eight bytes, least significant first, and its contents. A
 /// source counts as its text, without the byte order mark the loader leaves
-/// out; a file that cannot be read, or a source the loader could not take,
+/// out and with its lines ended by a line feed alone, so that a checkout
+/// that ends them with a carriage return too hashes alike; a file that
+/// cannot be read, or a source the loader could not take,
 /// counts as [`UNREADABLE`] in place of its length and contents.
 #[salsa::tracked(returns(copy))]
 pub fn package_hash(db: &dyn Db, project: Project, root: ProjectPath) -> [u8; 32] {
-    let mut files: std::collections::BTreeMap<&str, Option<&[u8]>> =
+    let mut files: std::collections::BTreeMap<&str, Option<Cow<'_, [u8]>>> =
         std::collections::BTreeMap::new();
     fn relative<'a>(path: &'a ProjectPath, root: &ProjectPath) -> Option<&'a str> {
         path.as_str()
@@ -446,7 +473,13 @@ pub fn package_hash(db: &dyn Db, project: Project, root: ProjectPath) -> [u8; 32
     let sources = project.sources(db);
     for (path, file) in sources {
         if let Some(rel) = relative(path, &root) {
-            files.insert(rel, Some(file.source(db).text().as_bytes()));
+            // Line endings as a checkout on any platform has them.
+            let text = file.source(db).text();
+            let bytes = match text.contains("\r\n") {
+                true => Cow::Owned(text.replace("\r\n", "\n").into_bytes()),
+                false => Cow::Borrowed(text.as_bytes()),
+            };
+            files.insert(rel, Some(bytes));
         }
     }
     let unreadable = project.unreadable(db);
@@ -458,7 +491,13 @@ pub fn package_hash(db: &dyn Db, project: Project, root: ProjectPath) -> [u8; 32
     let data = project.files(db);
     for (path, file) in data {
         if let Some(rel) = relative(path, &root) {
-            files.insert(rel, file.content(db).try_load().ok().map(|b| &b[..]));
+            files.insert(
+                rel,
+                file.content(db)
+                    .try_load()
+                    .ok()
+                    .map(|b| Cow::Borrowed(&b[..])),
+            );
         }
     }
     let mut buf = Vec::new();
@@ -468,7 +507,7 @@ pub fn package_hash(db: &dyn Db, project: Project, root: ProjectPath) -> [u8; 32
         match bytes {
             Some(bytes) => {
                 buf.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
-                buf.extend_from_slice(bytes);
+                buf.extend_from_slice(&bytes);
             }
             None => buf.extend_from_slice(&UNREADABLE),
         }
@@ -506,9 +545,12 @@ pub fn bindings(db: &dyn Db, project: Project) -> Vec<NameBinding> {
     let lockfile = project.lockfile(db);
     let packages = packages(db, project);
     let registry = project.components(db);
+    // A binding names a first-party component or a locked one (SPEC
+    // §4.1): the packages are locked with their bindings.
     let components: Vec<&Registered> = registry
         .components()
         .filter(|c| manifest.components.is_enabled(c.name().as_str()))
+        .filter(|c| crate::project::is_first_party(c.name()))
         .chain(packages.iter().map(|p| &p.registered))
         .collect();
     let mut out: Vec<NameBinding> = Vec::new();
@@ -939,7 +981,8 @@ pub fn lint(
                     break;
                 }
             };
-            match messages(lint, instance, &value) {
+            let schema = package.registered.element(lint.element.v.as_str());
+            match messages(lint, instance, &value, schema) {
                 Ok(found) => out.extend(found),
                 Err(message) => {
                     diag::report(
@@ -970,6 +1013,7 @@ fn messages(
     lint: &PackageLint,
     instance: &Instance,
     value: &Value,
+    schema: Option<&folio_component::ElementSchema>,
 ) -> Result<Vec<LintDiagnostic>, EcoString> {
     let one = |value: &Value| -> Result<LintDiagnostic, EcoString> {
         match value {
@@ -1012,10 +1056,19 @@ fn messages(
                 }
                 match dict.get("field") {
                     None | Some(Value::None) => {}
-                    Some(Value::Str(field)) => match Name::new(field) {
-                        Some(field) => found = found.with_field(field),
-                        None => return Err(eco_format!("`{field}` is not a field name")),
-                    },
+                    Some(Value::Str(field)) => {
+                        let known = schema.is_some_and(|s| s.field(field).is_some())
+                            || folio_component::UNIVERSAL_FIELDS.contains(&field.as_str());
+                        match Name::new(field) {
+                            Some(name) if known => found = found.with_field(name),
+                            _ => {
+                                return Err(eco_format!(
+                                    "`{}` has no field `{field}`",
+                                    lint.element.v
+                                ));
+                            }
+                        }
+                    }
                     Some(other) => {
                         return Err(eco_format!(
                             "`field` is a field's name, not {}",

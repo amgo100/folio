@@ -662,6 +662,10 @@ impl Loader {
         if is_hidden(rel) {
             return Ok(());
         }
+        // The files of a package outside the project hold these paths.
+        if self.package_roots.iter().any(|root| is_under(rel, root)) {
+            return Ok(());
+        }
         if rel.is_empty() {
             update.changed.extend(self.load(world, warnings)?);
             return Ok(());
@@ -1393,13 +1397,21 @@ pub fn requested_bindings(
     };
     let db = world.db();
     let project = world.project();
-    let host = folio_core::db::component_host(db, project);
-    let Some(registered) = host
-        .iter()
-        .flat_map(|h| h.components())
+    // A binding names a first-party component or a package that is locked
+    // with it (SPEC §4.1).
+    let packages = folio_core::package::packages(db, project);
+    let first_party = project
+        .components(db)
+        .components()
+        .filter(|c| world.manifest().components.is_enabled(c.name().as_str()))
+        .filter(|c| folio_core::project::is_first_party(c.name()));
+    let Some(registered) = first_party
+        .chain(packages.iter().map(|p| &p.registered))
         .find(|c| c.name().as_str() == component)
     else {
-        return Err(format!("the project uses no component `{component}`"));
+        return Err(format!(
+            "the project uses no first-party component or package `{component}`"
+        ));
     };
     let mut out = Vec::new();
     for property in [false, true] {

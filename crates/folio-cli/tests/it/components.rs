@@ -176,6 +176,16 @@ fn update_binds_names_and_bind_rebinds_them() {
         lock.contains("\"question\" = \"@school/house\"\n"),
         "{lock}"
     );
+    let output = folio(
+        &root,
+        &["components", "update", "--bind", "question=project"],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("the project uses no first-party component or package `project`"),
+        "{}",
+        stderr(&output)
+    );
     let output = folio(&root, &["components", "update", "--bind", "question=plot"]);
     assert_eq!(output.status.code(), Some(1));
     assert!(
