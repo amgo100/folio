@@ -1723,3 +1723,109 @@ fn incremental_layout_of_a_set_with_sections_matches_a_fresh_build() {
         assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
     }
 }
+
+/// A page reference to a heading late in a column set nested in another,
+/// both breaking across pages, gives the page that sets the heading, not
+/// the first page of the nested set: page references are found by the
+/// locations the pages' fragments name (#1185).
+#[test]
+fn a_page_reference_into_a_nested_set_gives_the_page_that_sets_it() {
+    let mut inner = String::new();
+    for p in 0..36 {
+        if p == 30 {
+            inner.push_str("= The late heading <late>\n\n");
+        }
+        inner.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 50)));
+    }
+    let main = format!(
+        "#cols.set(class: \"two\")[\nOuter words. {}\n\n#cols.set(class: \"two\")[\n{inner}]\n]\n\n\
+         The heading is on page REF #ref(<late>, form: \"page\") END.\n",
+        prose(3, 30)
+    );
+    let world = world(&main);
+    let pages = pages(&world);
+    let texts: Vec<String> = pages.pages.iter().map(page_text).collect();
+    let on = texts
+        .iter()
+        .position(|t| t.contains("The late heading"))
+        .expect("the heading is set");
+    assert!(on > 0, "the nested set breaks before the heading");
+    let all = texts.concat();
+    let start = all.find("REF").expect("the reference") + 3;
+    let end = all[start..].find("END").unwrap() + start;
+    let number: String = all[start..end]
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    assert_eq!(number, (on + 1).to_string(), "{}", &all[start..end]);
+}
+
+/// `break-before: column` inside a grid's cell in a set ends the column
+/// there: in the middle of a row that may break, the row breaks there, and
+/// at the start of a cell, the row starts the next column (#1185).
+#[test]
+fn a_column_break_inside_a_cell_ends_the_column() {
+    let sheet =
+        format!("{SHEET}.brk {{ break-before: column; }}\n.rows {{ row-breakable: true; }}\n");
+    let make = |cell: &str| {
+        // A set that goes on past its first page, which is not balanced.
+        let rest: String = (0..30)
+            .map(|p| format!("Paragraph {p}: {}\n\n", prose(p + 1, 60)))
+            .collect();
+        let main = format!(
+            "#cols.set(class: \"two\")[\nFirst words.\n\n\
+             #grid(class: \"rows\", column-tracks: (1fr, 1fr))[\n{cell}\n#cell[Beside.]\n]\n\n{rest}]\n"
+        );
+        let mut world = world(&main);
+        world.set_source("main.fsty", &sheet).unwrap();
+        world
+    };
+    // In the middle of a cell.
+    let world = make("#cell[Before the break.\n\n#cols.set(class: \"brk\")[Broken off.]]");
+    let pages = pages(&world);
+    eprintln!("DBG {:?}", page_runs(&pages.pages[0]));
+    let (page, broken) = find(&pages, "Broken off.");
+    let (_, first) = find(&pages, "First words.");
+    assert_eq!(page, 0);
+    assert!(broken.x > Abs::mm(74.0), "{broken:?}");
+    assert!(
+        (broken.y - first.y).to_pt().abs() < 0.01,
+        "{broken:?} {first:?}"
+    );
+    let (_, before) = find(&pages, "Before the break.");
+    assert!(before.x < Abs::mm(74.0), "{before:?}");
+    // At the start of a later row's cell.
+    let world = make(
+        "#cell[The first row.]\n#cell[Its other cell.]\n\
+         #cell[#cols.set(class: \"brk\")[Broken off.] More of it.]",
+    );
+    let laid = self::pages(&world);
+    let (_, broken) = find(&laid, "Broken off.");
+    let (_, row) = find(&laid, "The first row.");
+    assert!(row.x < Abs::mm(74.0), "{row:?}");
+    assert!(broken.x > Abs::mm(74.0), "{broken:?}");
+}
+
+/// The pages list the paragraphs a set's child flow sets, whose lines they
+/// number as the set's columns break them, so that the DOCX writer does not
+/// read those numbers as the build's lines' (#1185).
+#[test]
+fn the_pages_list_the_paragraphs_a_set_sets() {
+    let world = world(&document(6, "two"));
+    let pages = pages(&world);
+    let first = &pages.pages[0];
+    assert!(!first.contained.is_empty());
+    // The paragraph before the set is the body's.
+    let body = first.lines.first().expect("a line").paragraph;
+    assert!(!first.contained.contains(&body), "{:?}", first.contained);
+    for p in &first.contained {
+        assert!(first.lines.iter().any(|l| l.paragraph == *p), "{p}");
+    }
+    let plain = self::world(&document(6, "plain"));
+    assert!(
+        self::pages(&plain)
+            .pages
+            .iter()
+            .all(|p| p.contained.is_empty())
+    );
+}

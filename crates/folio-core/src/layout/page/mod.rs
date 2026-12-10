@@ -338,6 +338,11 @@ pub struct Page {
     pub fragment: Fragment,
     /// The lines on the page, in order.
     pub lines: EcoVec<LineRef>,
+    /// The paragraphs of `lines` that a layout container's child flow sets
+    /// (SPEC §3.3), in order, once each: their lines are numbered as the
+    /// container's regions break them, not as [`lines`](super::lines)
+    /// breaks them at the body's width.
+    pub contained: EcoVec<usize>,
     /// Its master (SPEC §7.1).
     pub master: PageMaster,
     /// The baselines of the body's lines of text, from the page's top, in
@@ -540,9 +545,11 @@ struct PageOut {
     /// The `wrap` floats anchored on the page that fit beside none of its
     /// text and wait for the top of the next (SPEC §7.7).
     wrap_moved: EcoVec<Span>,
-    /// For each layout container the page sets, its leaf counted from the
-    /// page's first, and the leaves of its child flow it sets there.
-    inner: EcoVec<(usize, EcoVec<usize>)>,
+    /// For each layout container the page sets, the path to it, its leaf
+    /// counted from the page's first and, for one nested in another's
+    /// child flow, its leaves of the child flows it is nested in, and the
+    /// leaves of its child flow it sets there (#1185).
+    inner: EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
     /// The floats the page leaves waiting for the next, in order (SPEC
     /// §7.5).
     floats: EcoVec<Waiting>,
@@ -1191,6 +1198,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 out.push(Page {
                     fragment,
                     lines: EcoVec::new(),
+                    contained: EcoVec::new(),
                     master,
                     baselines: EcoVec::new(),
                 });
@@ -2415,6 +2423,7 @@ fn build_pages(
             pages.push(Page {
                 fragment,
                 lines: EcoVec::new(),
+                contained: EcoVec::new(),
                 master: page_master,
                 baselines: EcoVec::new(),
             });
@@ -2510,7 +2519,10 @@ fn build_pages(
             .collect();
         // And those of the leaves of a layout container's child flow it
         // sets, each once, at the first page that sets it (#1120).
-        for (k, children) in &out.inner {
+        for (path, children) in &out.inner {
+            let [k] = path.as_slice() else {
+                continue;
+            };
             let item = state.item + k;
             let Some(super::flow::Leaf::Container(leaf)) = flow.items.get(item).map(|i| &i.leaf)
             else {
@@ -2688,6 +2700,22 @@ fn build_pages(
             }
         }
         hashes.push(keyed(hash));
+        let mut contained: Vec<usize> = Vec::new();
+        for (k, _, cell) in &out.lines {
+            let item = state.item + k;
+            if cell.is_some()
+                && matches!(
+                    flow.items.get(item).map(|i| &i.leaf),
+                    Some(super::flow::Leaf::Container(_))
+                )
+                && let Some(p) = cell
+                    .as_ref()
+                    .and_then(|path| cell_origin(&flow.cells, item, path))
+                && !contained.contains(&p)
+            {
+                contained.push(p);
+            }
+        }
         let lines = out
             .lines
             .iter()
@@ -2725,6 +2753,7 @@ fn build_pages(
         pages.push(Page {
             fragment,
             lines,
+            contained: contained.into_iter().collect(),
             baselines: out
                 .baselines
                 .iter()
@@ -2829,6 +2858,7 @@ fn build_pages(
         pages.push(Page {
             fragment,
             lines: EcoVec::new(),
+            contained: EcoVec::new(),
             master: page_master,
             baselines: EcoVec::new(),
         });
@@ -2963,7 +2993,7 @@ fn view_of(number: usize, carried: &[Mark], set: &[Mark]) -> PageView {
 fn place(
     flow: &Flow,
     items: std::ops::Range<usize>,
-    inner: &[(usize, EcoVec<usize>)],
+    inner: &[(EcoVec<usize>, EcoVec<usize>)],
     seen: &mut (HashSet<usize>, HashSet<Location>),
     into: &mut (HashSet<usize>, HashSet<Location>),
 ) {
@@ -3018,6 +3048,75 @@ fn place(
             _ => {}
         }
     }
+    /// The leaves of the child flow of the container at `path` that the
+    /// page sets.
+    fn set_of<'i>(
+        inner: &'i [(EcoVec<usize>, EcoVec<usize>)],
+        path: &[usize],
+    ) -> Option<&'i [usize]> {
+        inner
+            .iter()
+            .find(|(p, _)| p.as_slice() == path)
+            .map(|(_, set)| set.as_slice())
+    }
+    /// The paragraphs of the child flow of container `leaf`, at `path`,
+    /// from `source`, that the page sets: of a container nested in it,
+    /// only those of the parts it sets, as for the outermost (#1185).
+    fn contained(
+        leaf: &super::container::ContainerLeaf,
+        source: &super::flow::CellSource,
+        path: &[usize],
+        inner: &[(EcoVec<usize>, EcoVec<usize>)],
+        out: &mut Vec<usize>,
+    ) {
+        for &c in set_of(inner, path).unwrap_or(&[]) {
+            if let Some(Origin::Paragraph(p)) = source.origins.get(c) {
+                out.push(*p);
+            }
+            let at = source.cells.partition_point(|(i, _)| *i < c);
+            let Some((_, nested)) = source.cells.get(at).filter(|(i, _)| *i == c) else {
+                continue;
+            };
+            let mut deeper = path.to_vec();
+            deeper.push(c);
+            match (leaf.flow.items.get(c).map(|i| &i.leaf), nested.as_slice()) {
+                (Some(super::flow::Leaf::Container(child)), [source])
+                    if set_of(inner, &deeper).is_some() =>
+                {
+                    contained(child, source, &deeper, inner, out);
+                }
+                _ => cells(nested, out),
+            }
+        }
+    }
+    /// The block instances of the child flow of container `leaf`, at
+    /// `path`, that the page sets, as [`contained`] gives its paragraphs.
+    fn contained_blocks(
+        leaf: &super::container::ContainerLeaf,
+        path: &[usize],
+        inner: &[(EcoVec<usize>, EcoVec<usize>)],
+        seen: &mut (HashSet<usize>, HashSet<Location>),
+        into: &mut (HashSet<usize>, HashSet<Location>),
+    ) {
+        for &c in set_of(inner, path).unwrap_or(&[]) {
+            let Some(child) = leaf.flow.items.get(c) else {
+                continue;
+            };
+            for (_, location) in &child.stack {
+                if seen.1.insert(*location) {
+                    into.1.insert(*location);
+                }
+            }
+            let mut deeper = path.to_vec();
+            deeper.push(c);
+            match &child.leaf {
+                super::flow::Leaf::Container(nested) if set_of(inner, &deeper).is_some() => {
+                    contained_blocks(nested, &deeper, inner, seen, into);
+                }
+                other => blocks(other, seen, into),
+            }
+        }
+    }
     let mut paragraphs = Vec::new();
     let first = items.start;
     for k in items {
@@ -3031,19 +3130,8 @@ fn place(
             match (&flow.items[k].leaf, sources.as_slice()) {
                 // A layout container's child flow, of which the page sets
                 // the leaves `inner` names.
-                (super::flow::Leaf::Container(_), [source]) => {
-                    let set = inner.iter().find(|(i, _)| *i == k - first);
-                    for &c in set.map(|(_, set)| set.as_slice()).unwrap_or(&[]) {
-                        if let Some(Origin::Paragraph(p)) = source.origins.get(c) {
-                            paragraphs.push(*p);
-                        }
-                        let at = source.cells.partition_point(|(i, _)| *i < c);
-                        if let Some((i, nested)) = source.cells.get(at)
-                            && *i == c
-                        {
-                            cells(nested, &mut paragraphs);
-                        }
-                    }
+                (super::flow::Leaf::Container(leaf), [source]) => {
+                    contained(leaf, source, &[k - first], inner, &mut paragraphs);
                 }
                 _ => cells(sources, &mut paragraphs),
             }
@@ -3054,20 +3142,9 @@ fn place(
                 into.1.insert(*location);
             }
         }
-        let set = inner
-            .iter()
-            .find(|(i, _)| *i == k - first)
-            .map(|(_, set)| set);
-        match (&item.leaf, set) {
-            (super::flow::Leaf::Container(leaf), Some(set)) => {
-                for child in set.iter().filter_map(|&c| leaf.flow.items.get(c)) {
-                    for (_, location) in &child.stack {
-                        if seen.1.insert(*location) {
-                            into.1.insert(*location);
-                        }
-                    }
-                    blocks(&child.leaf, seen, into);
-                }
+        match &item.leaf {
+            super::flow::Leaf::Container(leaf) if set_of(inner, &[k - first]).is_some() => {
+                contained_blocks(leaf, &[k - first], inner, seen, into);
             }
             _ => blocks(&item.leaf, seen, into),
         }

@@ -3402,6 +3402,9 @@ impl Builder<'_> {
                 // A request for an odd or even page wins over a plain one.
                 breaks = Some(breaks.flatten().or(request));
             }
+            // So does one that asks for a column break, in a layout
+            // container's child flow (SPEC §13.2, #1185).
+            let column = self.columns && band.cells.iter().any(|c| column_at_start(&c.flow));
             self.leaf(Leaf::Band(band), Origin::Empty);
             if let Some(parity) = breaks
                 && self.items.len() > 1
@@ -3409,6 +3412,12 @@ impl Builder<'_> {
             {
                 item.before.forced = true;
                 item.before.parity = item.before.parity.or(parity);
+            }
+            if column
+                && self.items.len() > 1
+                && let Some(item) = self.items.last_mut()
+            {
+                item.before.column = true;
             }
         }
         // A break between the header bands, or directly after them, costs
@@ -3466,7 +3475,9 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
-            columns: false,
+            // A cell of a grid in a layout container's child flow keeps its
+            // column breaks, which its band passes to its row (#1185).
+            columns: self.columns,
             masters: &[],
             anchored: EcoVec::new(),
             clears: Vec::new(),
