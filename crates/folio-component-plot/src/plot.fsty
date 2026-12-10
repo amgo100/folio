@@ -11,3 +11,7 @@ gridline { display: none; stroke: 0.3pt #b0b0b0; }
 // has no line (`stroke: none`).
 series > path { symbol: none; }
 errorbar { stroke: 0.6pt solid; dash: solid; symbol: none; head: bar; tail: bar; }
+// An end of an error bar that the plot's edge cuts off is no end of the
+// error, so it has no bar.
+errorbar > path.cut-tail { tail: none; }
+errorbar > path.cut-head { head: none; }

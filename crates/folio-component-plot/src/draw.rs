@@ -362,16 +362,25 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                         d.ex.map(|e| ((p.0 - e, p.1), (p.0 + e, p.1))),
                     ];
                     for (a, b) in ends.into_iter().flatten() {
-                        if let Some((a, b)) = clip(a, b, (x0, x1), (y0, y1)) {
-                            bars.push(
-                                GraphicItem::new(Primitive::Path {
-                                    points: [at(a), at(b)].into_iter().collect(),
-                                    closed: false,
-                                    smooth: false,
-                                })
-                                .wrapped(errorbar.clone())
-                                .within(i),
-                            );
+                        if let Some((ca, cb)) = clip(a, b, (x0, x1), (y0, y1)) {
+                            let mut item = GraphicItem::new(Primitive::Path {
+                                points: [at(ca), at(cb)].into_iter().collect(),
+                                closed: false,
+                                smooth: false,
+                            })
+                            .wrapped(errorbar.clone())
+                            .within(i);
+                            // An end the plot's edge cuts off is no end of
+                            // the error: the default stylesheet gives it no
+                            // bar (`errorbar > path.cut-tail`, `.cut-head`).
+                            let cut: Vec<&str> = [(ca != a, "cut-tail"), (cb != b, "cut-head")]
+                                .into_iter()
+                                .filter_map(|(cut, class)| cut.then_some(class))
+                                .collect();
+                            if !cut.is_empty() {
+                                item = item.class(cut.join(" "));
+                            }
+                            bars.push(item);
                         }
                     }
                     // The point, a path of one point that its symbol marks.
@@ -531,9 +540,17 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
                     .and_then(|(_, v)| number(v)),
                 _ => None,
             };
-            let error = |k: &Option<EcoString>| k.as_deref().and_then(get).map(f64::abs);
+            let error = |k: &Option<EcoString>| match (k, row) {
+                (Some(k), Value::Dict(pairs)) => read_error(
+                    pairs
+                        .iter()
+                        .find(|(n, _)| n.as_str() == k.as_str())
+                        .map(|(_, v)| v),
+                ),
+                _ => Ok(None),
+            };
             match get(&kx).zip(get(&ky)) {
-                Some(p) => points.push(Datum {
+                Some(p) => points.push(Raw {
                     p,
                     ex: error(&kex),
                     ey: error(&key_),
@@ -547,19 +564,32 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
                 format!("{bad} of the data's rows have no numbers at `{kx}` and `{ky}`, so they are left out"),
             );
         }
-        return points;
+        return checked_errors(points, at, out);
     }
     // The first row is a header where `x` or `y` name columns, or where a
     // cell it has in the first two columns is text that is no number.
-    let names = ["x", "y", "errors", "xerrors"]
+    // An error column the series names makes the first row a header only
+    // where that row holds its name, so that data without a header keeps
+    // its first row.
+    let names = ["x", "y"]
         .iter()
         .any(|f| matches!(series.field(f), Some(Value::Str(_))));
+    let error_names: Vec<EcoString> = ["errors", "xerrors"]
+        .iter()
+        .filter_map(|f| match series.field(f) {
+            Some(Value::Str(name)) => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
     let header = rows.first().and_then(cells).filter(|cells| {
         names
             || cells
                 .iter()
                 .take(2)
                 .any(|c| number(c).is_none() && !matches!(c, Value::Str(s) if s.trim().is_empty()))
+            || cells.iter().any(|c| {
+                matches!(c, Value::Str(s) if error_names.iter().any(|n| s.trim() == n.as_str()))
+            })
     });
     let column = |field: &str, fallback: usize, out: &mut Graphic| -> Option<usize> {
         match series.field(field) {
@@ -596,9 +626,11 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
         let point = cells(row).and_then(|cells| {
             let x = cells.get(cx).and_then(number)?;
             let y = cells.get(cy).and_then(number)?;
-            let error =
-                |c: Option<usize>| c.and_then(|c| cells.get(c)).and_then(number).map(f64::abs);
-            Some(Datum {
+            let error = |c: Option<usize>| match c {
+                Some(c) => read_error(cells.get(c)),
+                None => Ok(None),
+            };
+            Some(Raw {
                 p: (x, y),
                 ex: error(cex),
                 ey: error(cey),
@@ -625,6 +657,55 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
                  (the first is row {first})",
                 bad.len()
             ),
+        );
+    }
+    checked_errors(points, at, out)
+}
+
+/// A point of data as read, its errors not yet checked.
+struct Raw {
+    p: GraphicPoint,
+    ex: Result<Option<f64>, ()>,
+    ey: Result<Option<f64>, ()>,
+}
+
+/// An error as a cell gives it: its size where it holds a number, nothing
+/// where it is blank or missing, and `Err` where it holds something else.
+fn read_error(cell: Option<&Value>) -> Result<Option<f64>, ()> {
+    match cell {
+        None | Some(Value::None) => Ok(None),
+        Some(Value::Str(s)) if s.trim().is_empty() => Ok(None),
+        Some(v) => number(v)
+            .filter(|e| e.is_finite())
+            .map(|e| Some(e.abs()))
+            .ok_or(()),
+    }
+}
+
+/// The points with their errors, an error that is no number, or reaches
+/// past what a number holds, left out with a warning.
+fn checked_errors(raw: Vec<Raw>, at: usize, out: &mut Graphic) -> Vec<Datum> {
+    let mut bad = 0;
+    let mut keep = |e: Result<Option<f64>, ()>, v: f64| match e {
+        Ok(Some(e)) if (v - e).is_finite() && (v + e).is_finite() => Some(e),
+        Ok(None) => None,
+        _ => {
+            bad += 1;
+            None
+        }
+    };
+    let points = raw
+        .into_iter()
+        .map(|r| Datum {
+            p: r.p,
+            ex: keep(r.ex, r.p.0),
+            ey: keep(r.ey, r.p.1),
+        })
+        .collect();
+    if bad > 0 {
+        out.problem(
+            Some(at),
+            format!("{bad} of the data's errors are not numbers, so their points have no error bars there"),
         );
     }
     points
@@ -1654,6 +1735,81 @@ mod tests {
         );
         let found = bars(&g);
         assert!(close(found[1][1], (2.0, 5.0)), "{found:?}");
+    }
+
+    /// An error bar the plot's edge cuts off says so by its classes, so
+    /// that the cut end has no bar; an error column alone makes no header
+    /// of a first row of numbers; an error that is no number draws no bar,
+    /// with a warning.
+    #[test]
+    fn cut_bars_headers_and_bad_errors() {
+        let p = |rows: Value, fields: Vec<(&'static str, Value)>, y: Option<(f64, f64)>| {
+            let mut f = vec![("data", rows)];
+            f.extend(fields);
+            let axes = match y {
+                Some((a, b)) => vec![("x", arr([n(0.0), n(4.0)])), ("y", arr([n(a), n(b)]))],
+                None => vec![],
+            };
+            plot(axes, vec![instance("series", f)])
+        };
+        let classes = |g: &Graphic| -> Vec<Option<String>> {
+            g.items
+                .iter()
+                .filter(|i| i.element.as_ref().is_some_and(|e| e.as_str() == ERRORBAR))
+                .map(|i| i.class.as_ref().map(|c| c.to_string()))
+                .collect()
+        };
+        // A bar from 2 to 6 in a plot up to 5: its head is cut.
+        let rows = arr([
+            arr([s("t"), s("v"), s("dv")]),
+            arr([s("1"), s("4"), s("2")]),
+            arr([s("2"), s("2"), s("1")]),
+        ]);
+        let g = draw(
+            &p(
+                rows,
+                vec![("x", s("t")), ("y", s("v")), ("errors", s("dv"))],
+                Some((0.0, 5.0)),
+            ),
+            &mut Funcs(vec![], 0),
+        );
+        assert_eq!(classes(&g), [Some("cut-head".into()), None]);
+
+        // No header: the error column named alone keeps the first row.
+        let rows = arr([arr([n(1.0), n(2.0), n(0.5)]), arr([n(2.0), n(4.0), n(0.5)])]);
+        let g = draw(
+            &p(rows, vec![("errors", s("dv"))], None),
+            &mut Funcs(vec![], 0),
+        );
+        let marks = g
+            .items
+            .iter()
+            .filter(|i| i.element.as_ref().is_some_and(|e| e.as_str() == POINT))
+            .count();
+        assert_eq!(marks, 2, "{:?}", g.problems);
+
+        // An error that is no number: no bar, and a warning.
+        let rows = arr([
+            arr([s("t"), s("v"), s("dv")]),
+            arr([s("1"), s("2"), s("n/a")]),
+            arr([s("2"), s("3"), s("0.5")]),
+        ]);
+        let g = draw(
+            &p(
+                rows,
+                vec![("x", s("t")), ("y", s("v")), ("errors", s("dv"))],
+                None,
+            ),
+            &mut Funcs(vec![], 0),
+        );
+        assert_eq!(classes(&g).len(), 1);
+        assert!(
+            g.problems
+                .iter()
+                .any(|p| p.message.contains("errors are not numbers")),
+            "{:?}",
+            g.problems
+        );
     }
 
     /// Rows of dictionaries name their errors by key.
