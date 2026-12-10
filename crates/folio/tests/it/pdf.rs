@@ -315,6 +315,7 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         bottoms: &bottoms,
         placed: &placed,
         float_blocks: &float_map,
+        written: HashSet::new(),
         page: 0,
         out: String::new(),
     };
@@ -322,6 +323,18 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         w.out.push_str(top);
     }
     w.block(&text.root);
+    // A placed float whose line is written by no paragraph found here (a
+    // grid cell's) is still written, last, rather than lost.
+    let mut left: Vec<Location> = placed
+        .floats
+        .iter()
+        .filter(|l| !w.written.contains(*l))
+        .copied()
+        .collect();
+    left.sort();
+    for location in left {
+        w.placed_float(&location);
+    }
     w.reach(on_page.len());
     w.out
 }
@@ -731,6 +744,8 @@ struct Expected<'a> {
     /// they are drawn, and the blocks of floats by location.
     placed: &'a ContainerFloats,
     float_blocks: &'a HashMap<Location, &'a TextBlock>,
+    /// The placed floats written so far.
+    written: HashSet<Location>,
     page: usize,
     out: String,
 }
@@ -777,6 +792,9 @@ impl Expected<'_> {
     /// Writes a float a layout container draws in its regions, where it is
     /// drawn.
     fn placed_float(&mut self, location: &Location) {
+        if !self.written.insert(*location) {
+            return;
+        }
         if let Some(block) = self.float_blocks.get(location).copied() {
             self.block_content(block);
         }
