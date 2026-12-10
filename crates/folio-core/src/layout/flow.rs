@@ -874,6 +874,7 @@ impl Hash for Boundary {
         self.parts.hash(state);
         self.penalty.to_bits().hash(state);
         self.forced.hash(state);
+        self.column.hash(state);
         self.parity.hash(state);
         self.constraints.hash(state);
     }
@@ -1560,6 +1561,17 @@ fn first_paragraph(block: &TextBlock) -> Option<usize> {
 /// Whether a block that opens at the start of `flow` asks for a page break
 /// before it, with the parity of the page after: what a cell's flow, which
 /// keeps no break before its first leaf, asks of its row.
+/// Whether a block that starts `flow` asks for a column break (`break-before:
+/// column`), which a hidden block makes before its space, as the content
+/// would (SPEC §6.3, §13.2).
+fn column_at_start(flow: &Flow) -> bool {
+    flow.items.first().is_some_and(|first| {
+        first.before.parts.iter().any(
+            |part| matches!(part, Part::Open(block, _) if block.break_before == BreakBefore::Column),
+        )
+    })
+}
+
 fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
     let first = flow.items.first()?;
     // Every block that starts there asks, as a boundary forces a break
@@ -3555,6 +3567,13 @@ impl Builder<'_> {
                     // content and its first block start (#849), and a cell
                     // asks its row for it (#593).
                     let first_break = breaks_at_start(&flow);
+                    // So is the column break it asks for (SPEC §13.2).
+                    if sized.break_before == BreakBefore::Auto
+                        && first_break.is_none()
+                        && column_at_start(&flow)
+                    {
+                        sized.break_before = BreakBefore::Column;
+                    }
                     if !matches!(sized.break_before, BreakBefore::Named(_))
                         && let Some(parity) = first_break
                     {
