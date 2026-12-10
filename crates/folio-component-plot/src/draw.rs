@@ -1093,7 +1093,7 @@ mod tests {
 
         let mut peak = Funcs(vec![|x| 1.0 / (1.0 + 2500.0 * (x - 0.5) * (x - 0.5))], 0);
         let g = draw(&p((0.0, 1.0)), &mut peak);
-        assert!(peak.1 > 4 * FIRST_SAMPLES, "{}", peak.1);
+        assert!(peak.1 > line.1 + FIRST_SAMPLES, "{}", peak.1);
         assert!(peak.1 <= FIRST_SAMPLES + 1 + MAX_REFINED);
         let points: Vec<_> = lines(&g).concat();
         let near = points.iter().filter(|p| (p.0 - 0.5).abs() < 0.05).count();
