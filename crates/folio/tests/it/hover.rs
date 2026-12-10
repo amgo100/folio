@@ -15,11 +15,13 @@ fn a_label_shows_its_number_and_reference() {
     let at = main.find("@fig:a").unwrap() + 2;
     let found = hover::hover(&world, "main.fol", at).unwrap();
     assert_eq!(&main[found.range.clone()], "fig:a");
-    // The word and the number are joined by a no-break space.
+    // The figure has no numbering pattern, so no number of its own; a plain
+    // reference shows its counter's value, the word and number joined by
+    // a no-break space.
     assert!(
         found
             .text
-            .contains("`figure`, number 1, referred to as *Figure\u{a0}1*"),
+            .contains("`figure`, a reference reads `Figure\u{a0}1`"),
         "{:?}",
         found.text
     );
@@ -34,4 +36,26 @@ fn a_label_shows_its_number_and_reference() {
     world.set_source("main.fol", "See @nowhere.\n").unwrap();
     let found = hover::hover(&world, "main.fol", 6).unwrap();
     assert!(found.text.contains("No element"), "{}", found.text);
+}
+
+/// A token's value ends at its `;`, or at the `}` of the block it is in.
+#[test]
+fn a_token_shows_its_values() {
+    let manifest = format!("{MANIFEST}styles = [\"s.fsty\"]\n");
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let sheet = "$ink: #111111;\n@variant exam { $ink: #222222 }\nparagraph { color: $ink; }\n";
+    world.set_source("s.fsty", sheet).unwrap();
+    let at = sheet.rfind("$ink").unwrap() + 2;
+    let found = hover::hover(&world, "s.fsty", at).unwrap();
+    assert!(
+        found.text.contains("- `#111111` in s.fsty:1"),
+        "{}",
+        found.text
+    );
+    assert!(
+        found.text.contains("- `#222222` in s.fsty:2"),
+        "{}",
+        found.text
+    );
 }

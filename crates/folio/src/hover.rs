@@ -32,6 +32,15 @@ pub struct Hover {
 /// What hovering a byte of a source shows; `None` where nothing documented
 /// is written there.
 pub fn hover(world: &World, path: &str, byte: usize) -> Option<Hover> {
+    // A query that panics shows nothing, as the long-lived world of an
+    // editor keeps running.
+    crate::stage(world, || hover_at(world, path, byte))
+        .ok()
+        .flatten()
+}
+
+/// [`hover`], unguarded.
+fn hover_at(world: &World, path: &str, byte: usize) -> Option<Hover> {
     if let Some((label, range)) = crate::rename::label_at(world, path, byte) {
         return Some(Hover {
             range,
@@ -57,7 +66,7 @@ fn at_leaf(world: &World, leaf: &LinkedNode<'_>, path: &str) -> Option<Hover> {
     if let Some(token) = crate::definition::token_at(leaf) {
         return Some(Hover {
             range,
-            text: token_text(world, &token),
+            text: token_text(world, &token, path),
         });
     }
     if let Some((namespace, name)) = crate::definition::element_at(world, leaf) {
@@ -128,7 +137,7 @@ fn field_text(world: &World, call: &LinkedNode<'_>, field: &str) -> Option<Strin
     }
     folio_component::UNIVERSAL_FIELDS
         .contains(&field)
-        .then(|| format!("`{field}`\n\nA field every element takes."))
+        .then(|| format!("`{field}`\n\nA field every element takes, `{element}` among them."))
 }
 
 /// A property of the project's first build, by its name as a stylesheet
@@ -172,12 +181,13 @@ fn property_text(world: &World, name: &str) -> Option<String> {
     ))
 }
 
-/// A token's definitions, with their values and places.
-fn token_text(world: &World, token: &str) -> String {
+/// A token's definitions, as a use in the source at `from` sees them,
+/// with their values and places.
+fn token_text(world: &World, token: &str, from: &str) -> String {
     let mut out = format!("`${token}`\n");
-    let found = crate::definition::token_definitions(world, token);
+    let found = crate::definition::token_definitions(world, token, from);
     if found.is_empty() {
-        out.push_str("\nNo stylesheet of the project defines it.\n");
+        out.push_str("\nNo stylesheet defines it.\n");
     }
     for target in found {
         let crate::definition::Target::Source { path, range } = target else {
@@ -186,17 +196,35 @@ fn token_text(world: &World, token: &str) -> String {
         let Some(source) = world.source(&path) else {
             continue;
         };
-        let text = source.text();
-        // The definition's value: what follows its `:` up to its `;`.
-        let rest = &text[range.end..];
-        let value = rest
-            .split_once(':')
-            .map(|(_, v)| v.split(';').next().unwrap_or("").trim())
-            .unwrap_or("");
-        let line = text[..range.start].matches('\n').count() + 1;
-        out.push_str(&format!("\n- `{value}` in {path}:{line}"));
+        // The definition's value: its node's text after the name and `:`,
+        // without the `;` that ends it.
+        let root = LinkedNode::new(source.root());
+        let value = root
+            .leaf_at(range.start, Side::After)
+            .and_then(|name| name.parent().cloned())
+            .filter(|decl| decl.kind() == SyntaxKind::TokenDecl)
+            .map(|decl| {
+                let text = &source.text()[range.end..decl.range().end];
+                let text = text.trim_start().strip_prefix(':').unwrap_or(text);
+                text.trim().trim_end_matches(';').trim().to_owned()
+            })
+            .unwrap_or_default();
+        let line = source.text()[..range.start].matches('\n').count() + 1;
+        out.push_str(&format!("\n- {} in {path}:{line}", code(&value)));
     }
     out
+}
+
+/// Text as Markdown code, fenced by more backticks than it holds in a row.
+fn code(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest + 1);
+    let text = text.replace('\n', " ");
+    if longest > 0 {
+        format!("{fence} {text} {fence}")
+    } else {
+        format!("{fence}{text}{fence}")
+    }
 }
 
 /// What a label names in each variant: the element, its number and how a
@@ -204,6 +232,7 @@ fn token_text(world: &World, token: &str) -> String {
 fn label_text(world: &World, label: &str) -> String {
     let mut out = format!("`<{label}>`\n");
     let mut seen = Vec::new();
+    let mut unresolved = Vec::new();
     let mut any = false;
     for (variant, target) in world.builds() {
         if seen.contains(&variant) {
@@ -211,6 +240,7 @@ fn label_text(world: &World, label: &str) -> String {
         }
         seen.push(variant.clone());
         let Ok(Some(resolution)) = crate::resolve(world, target, variant.as_ref()) else {
+            unresolved.push(variant.clone());
             continue;
         };
         let Some(labelled) = resolution.labels.iter().find(|l| l.label == label) else {
@@ -221,32 +251,58 @@ fn label_text(world: &World, label: &str) -> String {
             .numbers
             .iter()
             .find(|n| n.target == labelled.target)
-            .and_then(|n| {
-                // As formatted, or else the counter's values.
-                n.number.clone().or_else(|| {
-                    let values: Vec<String> = n.values.iter().map(u64::to_string).collect();
-                    (!values.is_empty()).then(|| values.join(".").into())
-                })
-            });
+            .and_then(|n| n.number.clone());
+        // How a plain reference to it reads, one with no supplement.
         let reads = resolution
             .references
             .iter()
-            .find(|r| r.label == label && r.page.is_none())
+            .filter(|r| r.label == label && r.page.is_none())
+            .find(|r| plain_reference(world, r.span))
             .map(|r| r.text.clone());
         let mut line = format!("\n- `{}`", labelled.element);
         if let Some(number) = number {
             line.push_str(&format!(", number {number}"));
         }
         if let Some(reads) = reads {
-            line.push_str(&format!(", referred to as *{reads}*"));
+            line.push_str(&format!(", a reference reads {}", code(&reads)));
         }
         if let Some(variant) = &variant {
             line.push_str(&format!(" (in `{variant}`)"));
         }
         out.push_str(&line);
     }
-    if !any {
+    for variant in &unresolved {
+        match variant {
+            Some(v) => out.push_str(&format!(
+                "\n- not resolved in `{v}`: the document has errors"
+            )),
+            None => out.push_str("\n- not resolved: the document has errors"),
+        }
+    }
+    if !any && unresolved.is_empty() {
         out.push_str("\nNo element any variant shows has this label.\n");
     }
     out
+}
+
+/// Whether the reference made at a span is a plain one, `@label` with no
+/// supplement.
+fn plain_reference(world: &World, span: folio_syntax::Span) -> bool {
+    let Some(location) = crate::diag::locate(&world.snapshot(), span.into()) else {
+        return false;
+    };
+    let Some(source) = world.source(&location.path) else {
+        return false;
+    };
+    let root = LinkedNode::new(source.root());
+    root.leaf_at(location.bytes.start, Side::After)
+        .and_then(|leaf| {
+            std::iter::successors(Some(leaf), |n| n.parent().cloned())
+                .find(|n| n.kind() == SyntaxKind::Ref)
+        })
+        .and_then(|node| {
+            node.cast::<ast::Ref<'_>>()
+                .map(|r| r.supplement().is_none())
+        })
+        .unwrap_or(false)
 }

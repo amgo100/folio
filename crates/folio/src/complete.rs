@@ -79,6 +79,15 @@ pub struct Completion {
 /// What may be written at a byte of a source: `None` where nothing is
 /// completed there.
 pub fn complete(world: &World, path: &str, byte: usize) -> Option<Completion> {
+    // A query that panics completes nothing, as the long-lived world of an
+    // editor keeps running.
+    crate::stage(world, || complete_at(world, path, byte))
+        .ok()
+        .flatten()
+}
+
+/// [`complete`], unguarded.
+fn complete_at(world: &World, path: &str, byte: usize) -> Option<Completion> {
     let source = world.source(path)?;
     let text = source.text();
     if byte > text.len() || !text.is_char_boundary(byte) {

@@ -52,6 +52,13 @@ pub enum Target {
 /// Where what is written at a byte of a source is defined; empty where
 /// nothing defined is written there.
 pub fn definition(world: &World, path: &str, byte: usize) -> Vec<Target> {
+    // A query that panics answers nothing, as the long-lived world of an
+    // editor keeps running.
+    crate::stage(world, || definition_at(world, path, byte)).unwrap_or_default()
+}
+
+/// [`definition`], unguarded.
+fn definition_at(world: &World, path: &str, byte: usize) -> Vec<Target> {
     if is_hidden(path) {
         return Vec::new();
     }
@@ -75,7 +82,7 @@ pub fn definition(world: &World, path: &str, byte: usize) -> Vec<Target> {
             continue;
         };
         if let Some(token) = token_at(&leaf) {
-            return token_definitions(world, &token);
+            return token_definitions(world, &token, path);
         }
         if let Some((namespace, name)) = element_at(world, &leaf) {
             return element_definition(world, namespace.as_deref(), &name)
@@ -204,11 +211,12 @@ pub(crate) fn token_at(leaf: &LinkedNode<'_>) -> Option<EcoString> {
     }
 }
 
-/// The definitions of a token in the stylesheets the project's builds read,
-/// at their top level and in `@variant` and `@target` blocks, by path and
-/// position. A package's stylesheet is left out: its tokens are its own
-/// (D-385-1).
-pub(crate) fn token_definitions(world: &World, token: &str) -> Vec<Target> {
+/// The definitions of a token used in the source at `from`, at the top
+/// level of stylesheets and in their `@variant` and `@target` blocks, by
+/// path and position: in the project's stylesheets that its builds read,
+/// or, for a use in a package's file, in that package's stylesheets alone,
+/// since a package's tokens are its own (D-385-1).
+pub(crate) fn token_definitions(world: &World, token: &str, from: &str) -> Vec<Target> {
     fn visit(node: &LinkedNode<'_>, token: &str, path: &str, found: &mut Vec<Target>) {
         if node.kind() == SyntaxKind::TokenDecl {
             if let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::TokenName)
@@ -226,13 +234,18 @@ pub(crate) fn token_definitions(world: &World, token: &str) -> Vec<Target> {
         }
     }
     let packages = packages(world.db(), world.project());
+    let home = folio_core::project::ProjectPath::new(from)
+        .and_then(|from| package_of(packages, &from))
+        .map(|p| p.root.clone());
     let read = files_read(world);
     let mut found = Vec::new();
     for path in world.source_paths() {
-        if !path.as_str().ends_with(".fsty")
-            || !read.contains(path.as_str())
-            || package_of(packages, path).is_some()
-        {
+        let package = package_of(packages, path).map(|p| &p.root);
+        let mine = match &home {
+            Some(root) => package == Some(root),
+            None => package.is_none() && read.contains(path.as_str()),
+        };
+        if !path.as_str().ends_with(".fsty") || !mine {
             continue;
         }
         if let Some(source) = world.source(path.as_str()) {
