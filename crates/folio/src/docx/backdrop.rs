@@ -5,7 +5,8 @@
 //! Each slice of the element's box that Folio's layout sets on a page is a
 //! group of its own, sized as layout sets the slice and holding what the
 //! backdrop draws in it (`backdrop-break: clone`, §5.3), or with `slice`
-//! a picture of its part of the backdrop, cut at the breaks, anchored behind
+//! its primitives the slice holds whole, those a break cuts a picture of
+//! their parts beside it, anchored behind
 //! the text (`behindDoc`, no wrap) at the slice's first paragraph: the
 //! element's first, or the first of its paragraphs that starts on the
 //! slice's page; around a one-cell table, in its cell.
@@ -232,42 +233,43 @@ pub(super) fn anchor(
             };
             let Some(draft) = draft else { continue };
             after = draft;
-            if sliced {
-                let mut part = Fragment::new(size);
-                part.items.extend(folio_core::layout::backdrop_slice_items(
-                    &drawn,
-                    stacked,
-                    offset,
-                    size.height,
-                    k == 0,
-                    k == last,
-                ));
-                let Some(image) = cx.render.svg_of(&part, Some("")) else {
-                    continue;
-                };
-                let picture = Picture {
-                    image,
-                    width: emu(size.width),
-                    height: emu(size.height),
-                    alt: String::new(),
-                    provenance: id,
-                };
-                let anchored = anchored_at(
-                    Floated::Picture(picture),
-                    size,
-                    place(in_cell, inset_left, inset_top, at, k),
-                    &name,
-                    id,
-                );
-                drafts[draft]
-                    .items
-                    .insert(0, Item::Inline(Inline::Anchored(Box::new(anchored))));
-                continue;
-            }
-            let Some((resolved, origin)) = folio_core::layout::resolve_backdrop(&drawn, size)
+            // The backdrop resolved for the slice: fitted to the slice with
+            // `clone`; with `slice`, fitted to the slices stacked, moved up
+            // by the slices above, the primitives the slice holds whole
+            // kept as shapes and those a break cuts drawn as a picture of
+            // their parts, which Word cannot cut.
+            let fitted = if sliced { stacked } else { size };
+            let Some((mut resolved, origin)) = folio_core::layout::resolve_backdrop(&drawn, fitted)
             else {
                 continue;
             };
+            let origin = match sliced {
+                true => Point::new(origin.x, origin.y - offset),
+                false => origin,
+            };
+            let mut cut = Vec::new();
+            if sliced {
+                let (top, bottom) = (
+                    (k != 0).then_some(Abs::zero()),
+                    (k != last).then_some(size.height),
+                );
+                let mut kept = ecow::EcoVec::new();
+                for item in resolved.items.iter() {
+                    match extent(item).map(|(y0, y1)| (y0 + origin.y, y1 + origin.y)) {
+                        // Wholly above or below the slice: drawn elsewhere.
+                        Some((_, y1)) if top.is_some_and(|t| y1 <= t) => {}
+                        Some((y0, _)) if bottom.is_some_and(|b| y0 >= b) => {}
+                        Some((y0, y1))
+                            if top.is_none_or(|t| y0 >= t) && bottom.is_none_or(|b| y1 <= b) =>
+                        {
+                            kept.push(item.clone())
+                        }
+                        Some(_) => cut.push(item.provenance.span),
+                        None => {}
+                    }
+                }
+                resolved.items = kept;
+            }
             let ids: HashMap<(folio_syntax::Span, Location), _> = drawn
                 .items
                 .iter()
@@ -286,45 +288,82 @@ pub(super) fn anchor(
                     label: &mut label,
                 },
             );
-            // Its picture, the fallback of applications that do not read
-            // Word's groups, and its whole where it cannot be shapes.
-            let mut alone = Fragment::new(size);
-            alone
-                .items
-                .extend(folio_core::layout::backdrop_items(&drawn, size));
-            let Some(image) = cx.render.svg_of(&alone, Some("")) else {
-                continue;
+            // What the backdrop draws in the slice, of the primitives in
+            // `spans` or all of them.
+            let part = |spans: Option<&[folio_syntax::Span]>| {
+                let backdrop = folio_core::text::TextBackdrop {
+                    items: drawn
+                        .items
+                        .iter()
+                        .filter(|item| spans.is_none_or(|s| s.contains(&item.span)))
+                        .cloned()
+                        .collect(),
+                    slice: drawn.slice,
+                };
+                let mut fragment = Fragment::new(size);
+                fragment.items.extend(match sliced {
+                    true => folio_core::layout::backdrop_slice_items(
+                        &backdrop,
+                        stacked,
+                        offset,
+                        size.height,
+                        k == 0,
+                        k == last,
+                    ),
+                    false => folio_core::layout::backdrop_items(&backdrop, size),
+                });
+                fragment
             };
-            let picture = Picture {
-                image,
-                width: emu(size.width),
-                height: emu(size.height),
-                alt: String::new(),
-                provenance: id,
+            let picture_of = |cx: &mut Cx<'_>, fragment: &Fragment| {
+                cx.render.svg_of(fragment, Some("")).map(|image| Picture {
+                    image,
+                    width: emu(size.width),
+                    height: emu(size.height),
+                    alt: String::new(),
+                    provenance: id,
+                })
             };
-            let content = match folio_ooxml::shapes::coverage(&shapes) {
-                Ok(()) => Floated::Drawing(Box::new(InlineDrawing {
-                    drawing: shapes,
-                    fallback: picture,
-                })),
-                Err(uncovered) => {
-                    cx.pictures.push(folio_ooxml::shapes::Fallback {
-                        element: block.element.name.to_string(),
-                        uncovered,
-                    });
-                    Floated::Picture(picture)
-                }
-            };
-            let anchored = anchored_at(
-                content,
-                size,
-                place(in_cell, inset_left, inset_top, at, k),
-                &name,
-                id,
-            );
-            drafts[draft]
-                .items
-                .insert(0, Item::Inline(Inline::Anchored(Box::new(anchored))));
+            let at_place = place(in_cell, inset_left, inset_top, at, k);
+            let mut anchors = Vec::new();
+            if !shapes.items.is_empty() {
+                // Its picture, the fallback of applications that do not read
+                // Word's groups, and its whole where it cannot be shapes.
+                let Some(picture) = picture_of(cx, &part(None)) else {
+                    continue;
+                };
+                let content = match folio_ooxml::shapes::coverage(&shapes) {
+                    Ok(()) => Floated::Drawing(Box::new(InlineDrawing {
+                        drawing: shapes,
+                        fallback: picture,
+                    })),
+                    Err(uncovered) => {
+                        cx.pictures.push(folio_ooxml::shapes::Fallback {
+                            element: block.element.name.to_string(),
+                            uncovered,
+                        });
+                        Floated::Picture(picture)
+                    }
+                };
+                anchors.push(anchored_at(content, size, at_place, &name, id));
+            }
+            if !cut.is_empty()
+                && let Some(picture) = picture_of(cx, &part(Some(&cut)))
+            {
+                let name = format!("{name} cut");
+                anchors.push(anchored_at(
+                    Floated::Picture(picture),
+                    size,
+                    at_place,
+                    &name,
+                    id,
+                ));
+            }
+            // In drawing order: the group, then the cut parts above it.
+            for anchored in anchors.into_iter().rev() {
+                drafts[draft]
+                    .items
+                    .insert(0, Item::Inline(Inline::Anchored(Box::new(anchored))));
+            }
         }
     }
 }
@@ -376,4 +415,33 @@ fn anchored_at(
         overlap: true,
         provenance,
     }
+}
+
+/// How far down a primitive paints, from the drawing's origin: the top and
+/// foot of its marks, grown by the reach of their strokes; `None` for one
+/// that paints nothing.
+fn extent(item: &folio_core::layout::resolved::ResolvedItem) -> Option<(Abs, Abs)> {
+    let mut out: Option<(Abs, Abs)> = None;
+    for mark in &item.marks {
+        let reach = mark.stroke.as_ref().map_or(Abs::zero(), |s| {
+            s.thickness / 2.0 * s.miter_limit.get().max(std::f64::consts::SQRT_2)
+        });
+        for path_item in mark.path.0.iter() {
+            let points: &[Point] = match path_item {
+                folio_component::PathItem::MoveTo(p) | folio_component::PathItem::LineTo(p) => {
+                    std::slice::from_ref(p)
+                }
+                folio_component::PathItem::CubicTo(a, b, c) => &[*a, *b, *c],
+                folio_component::PathItem::ClosePath => &[],
+            };
+            for p in points {
+                let (y0, y1) = (p.y - reach, p.y + reach);
+                out = Some(match out {
+                    None => (y0, y1),
+                    Some((a, b)) => (a.min(y0), b.max(y1)),
+                });
+            }
+        }
+    }
+    out
 }
