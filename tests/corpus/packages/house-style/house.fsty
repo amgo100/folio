@@ -9,6 +9,7 @@ callout {
 
 render callout {
   header: strong(word(callout-note) " " counter() if field(title) { ": " field(title) });
+  body: slot();
 }
 
 render keyword { body: strong(slot()); }
