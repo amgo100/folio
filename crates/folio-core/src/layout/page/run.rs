@@ -645,10 +645,17 @@ impl<'a> Run<'a> {
         // keeps nothing of the cell past it in a part, and a cut stands at
         // it, so that the break is the part's end even after a leaf that
         // adds no height.
+        // And a column break, in a layout container's region (#1185).
+        let columns = self.page.column_breaks;
         let forced: Vec<Option<usize>> = if band.breakable && !repeat {
             runs.iter()
                 .zip(&heights)
-                .map(|(run, h)| (1..h.len()).find(|&m| run.boundary(m).forced))
+                .map(|(run, h)| {
+                    (1..h.len()).find(|&m| {
+                        let b = run.boundary(m);
+                        b.forced || b.column && columns
+                    })
+                })
                 .collect()
         } else {
             vec![None; runs.len()]
@@ -775,6 +782,9 @@ impl<'a> Run<'a> {
                         if b.forced && band.breakable {
                             next.forced = true;
                             next.parity = next.parity.or(b.parity);
+                        }
+                        if b.column && columns && band.breakable {
+                            next.column = true;
                         }
                     }
                     CellAt {
@@ -1934,6 +1944,9 @@ fn hand_floats<'a>(
             run.relay(k, old);
         }
         *y += run.leaves[k].height() - before;
+        // What the content may fill beside the notes with the container
+        // as tall as it is now, not as it was (#1185).
+        let space = noted_space(floats, notes, *y, height);
         floats.hand(&container_floats(run, k), k, top, space, place);
         taken = floats.top + floats.bottom - areas;
     }
@@ -2262,7 +2275,13 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     for (k, leaf) in placed.iter().enumerate() {
         if let Some(laid) = &leaf.container {
             reports.extend(laid.reports.iter().cloned());
-            inner.push((leaf.item - start, laid.items.clone()));
+            let k = leaf.item - start;
+            inner.push((EcoVec::from([k]), laid.items.clone()));
+            for (path, set) in &laid.nested {
+                let mut full = EcoVec::from([k]);
+                full.extend(path.iter().copied());
+                inner.push((full, set.clone()));
+            }
         }
         // A page break asked for inside a cell of a row that may not break
         // is not made: reported on the page that starts the row (#593).
@@ -2271,13 +2290,15 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             && piece.read == k
             && !piece.repeat
         {
-            for &span in &piece.band.dropped {
+            for &(span, column) in &piece.band.dropped {
+                let kind = if column { "column" } else { "page" };
                 reports.push((
                     span,
-                    "this asks for a page break inside a row of a grid that does not break \
-                         there, so no break is made; let the grid's rows break with \
+                    eco_format!(
+                        "this asks for a {kind} break inside a row of a grid that does not \
+                         break there, so no break is made; let the grid's rows break with \
                          `row-breakable: true`"
-                        .into(),
+                    ),
                 ));
             }
         }

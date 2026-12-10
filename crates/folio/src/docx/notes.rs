@@ -680,8 +680,10 @@ struct Found {
 /// The page the anchor of a note stands on: that of the line of its
 /// paragraph (`paragraph`, as an index into the text stage's) that holds
 /// `offset`, where the pages hold as many lines of the paragraph as the
-/// build's lines break it into, else that of its first line. `None` for a
-/// paragraph no page lists, as a layout container's.
+/// build's lines break it into, else that of its first line. A layout
+/// container's paragraph, whose lines the pages number as its regions
+/// break them, not as the build's lines do, takes its first line's page
+/// (SPEC §3.3, #1185). `None` for a paragraph no page lists.
 fn anchor_page(
     pages: &folio_core::layout::Pages,
     lines: Option<&folio_core::layout::Lines>,
@@ -699,6 +701,9 @@ fn anchor_page(
         })
         .collect();
     let first = refs.first()?.0;
+    if pages.pages[first].contained.contains(&paragraph) {
+        return Some(first);
+    }
     let broken = lines.and_then(|l| l.paragraphs.get(paragraph));
     let Some(broken) = broken.filter(|b| b.lines.len() == refs.len()) else {
         return Some(first);
