@@ -3,7 +3,6 @@
 //! flow a container lays out. The page builder lays the leaf out
 //! (`page::container`).
 
-use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ecow::EcoVec;
@@ -12,7 +11,6 @@ use folio_syntax::Span;
 
 use super::flow::Flow;
 use crate::component::ComponentHost;
-use crate::hash::Fx;
 use crate::style::{ComputedStyle, PropId, Properties};
 
 /// The layout containers of the components in use, each with the property
@@ -212,12 +210,141 @@ pub(super) struct ContainerLeaf {
     pub body: Abs,
     /// How tall the child flow is, unbroken, as one column.
     pub height: Abs,
-    /// A hash of the rest, for the page cache's lookups.
-    pub hash: u64,
+}
+
+/// A block of a child flow as [`ContainerLeaf::blocks`] holds it.
+type PeekedBlock = (usize, Option<Location>, Option<ComputedStyle>);
+
+/// The part of a container's child flow that its layout read (#1195):
+/// the leaves `lo..hi`, laid out, and the blocks that start among them;
+/// with `end` the flow's end too, its length, its end boundary and the
+/// floats anchored after its last leaf, `hi` being its length then; and
+/// the blocks that start in `peek`, as the look-ahead tells of them
+/// ([`LayoutCx::peek`](folio_component::LayoutCx::peek)): each block's
+/// start, instance and style and its first leaf's boxes and kind, with
+/// the flow's length where `len`, where a block ends at the flow's end. A
+/// page of the container is the same while the leaf is the same in that
+/// part ([`ContainerLeaf::same_within`]).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) struct ContainerRead {
+    pub lo: usize,
+    pub hi: usize,
+    pub end: bool,
+    pub peek: (usize, usize),
+    pub len: bool,
+}
+
+impl ContainerRead {
+    /// Nothing read yet.
+    pub(super) const NONE: Self = Self {
+        lo: usize::MAX,
+        hi: 0,
+        end: false,
+        peek: (usize::MAX, 0),
+        len: false,
+    };
+
+    /// With leaves `lo..hi` read too.
+    pub(super) fn touch(&mut self, lo: usize, hi: usize) {
+        if lo < hi {
+            self.lo = self.lo.min(lo);
+            self.hi = self.hi.max(hi);
+        }
+    }
+
+    /// With the blocks that start in `lo..hi` peeked at too.
+    pub(super) fn touch_peek(&mut self, lo: usize, hi: usize) {
+        if lo < hi {
+            self.peek = (self.peek.0.min(lo), self.peek.1.max(hi));
+        }
+    }
+
+    /// With both reads.
+    pub(super) fn merge(self, other: Self) -> Self {
+        let mut out = self;
+        out.touch(other.lo, other.hi);
+        out.touch_peek(other.peek.0, other.peek.1);
+        out.end |= other.end;
+        out.len |= other.len;
+        out
+    }
 }
 
 impl ContainerLeaf {
-    /// The leaf, with its hash.
+    /// Whether `other`, the leaf at the same place of another flow, gives
+    /// a container what this one gave it where its layout read `read`:
+    /// the same container, trigger, element, style and widths, and the
+    /// same child flow in that part (#1195).
+    pub(super) fn same_within(&self, other: &Self, read: ContainerRead) -> bool {
+        if self.index != other.index
+            || self.trigger != other.trigger
+            || self.location != other.location
+            || self.span != other.span
+            || self.x != other.x
+            || self.width != other.width
+            || self.body != other.body
+            || self.style != other.style
+        {
+            return false;
+        }
+        let (a, b) = (&self.flow, &other.flow);
+        if (read.end || read.len) && a.items.len() != b.items.len() {
+            return false;
+        }
+        fn blocks(leaf: &ContainerLeaf, lo: usize, hi: usize) -> &[PeekedBlock] {
+            let first = leaf.blocks.partition_point(|(start, ..)| *start < lo);
+            let last = leaf.blocks.partition_point(|(start, ..)| *start < hi);
+            &leaf.blocks[first..last.max(first)]
+        }
+        // The blocks peeked at: what the look-ahead tells of each, its
+        // start, its values, whether its box lets a region break it (the
+        // box found by its instance, which the container does not see)
+        // and the kind of its first leaf.
+        let (lo, hi) = read.peek;
+        if lo < hi {
+            let (x, y) = (blocks(self, lo, hi), blocks(other, lo, hi));
+            let seen = |flow: &Flow, (start, location, _): &PeekedBlock| {
+                let item = flow.items.get(*start)?;
+                let boxed = match location {
+                    Some(location) => item.stack.iter().find(|(_, l)| l == location),
+                    None => item.stack.last(),
+                }
+                .map(|(b, _)| (b.breakable, b.keep_together));
+                Some((boxed, std::mem::discriminant(&item.leaf)))
+            };
+            let same = x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|(p, q)| p.0 == q.0 && p.2 == q.2 && seen(a, p) == seen(b, q));
+            if !same {
+                return false;
+            }
+        }
+        // The leaves laid out, whole: none, but for the end, where nothing
+        // else was read.
+        let lo = match (read.lo <= read.hi, read.end) {
+            (true, _) => read.lo,
+            (false, true) => a.items.len(),
+            (false, false) => return true,
+        };
+        let hi = if read.end {
+            if a.end != b.end || a.floats != b.floats {
+                return false;
+            }
+            a.items.len()
+        } else {
+            read.hi
+        };
+        if lo >= hi {
+            return true;
+        }
+        if hi > a.items.len() || hi > b.items.len() || a.items[lo..hi] != b.items[lo..hi] {
+            return false;
+        }
+        blocks(self, lo, hi) == blocks(other, lo, hi)
+    }
+
+    /// The leaf.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         index: usize,
@@ -230,7 +357,7 @@ impl ContainerLeaf {
         (x, width, body): (Abs, Abs, Abs),
         height: Abs,
     ) -> Self {
-        let mut leaf = Self {
+        Self {
             index,
             trigger,
             location,
@@ -242,11 +369,6 @@ impl ContainerLeaf {
             width,
             body,
             height,
-            hash: 0,
-        };
-        let mut hasher = Fx::default();
-        leaf.hash(&mut hasher);
-        leaf.hash = hasher.finish();
-        leaf
+        }
     }
 }
