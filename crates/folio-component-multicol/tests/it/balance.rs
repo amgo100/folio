@@ -22,6 +22,9 @@ struct Model {
     /// them, and `balance-weight`.
     costly: Vec<(usize, f64)>,
     weight: Option<Value>,
+    /// The leading between lines, which the line heights the model reports
+    /// leave out, as the core's do.
+    leading: f64,
 }
 
 /// The index of the line a position stands at.
@@ -82,6 +85,7 @@ impl LayoutCx for Model {
             "column-fill" => self.fill.clone(),
             "font-size" => Some(Value::Length(Abs::pt(10.0))),
             "balance-weight" => self.weight.clone(),
+            "leading" => Some(Value::Length(Abs::pt(self.leading))),
             _ => None,
         }
     }
@@ -139,7 +143,7 @@ proptest! {
         region in 100.0..900.0f64,
         grid in prop::option::of(Just(12.0)),
     ) {
-        let mut model = Model { heights: heights.clone(), fill: None, calls: 0, costly: vec![], weight: None };
+        let mut model = Model { heights: heights.clone(), fill: None, calls: 0, costly: vec![], weight: None, leading: 0.0 };
         let result = lay_out(&mut model, count, region, grid);
         let fragment = match &result {
             ContainerResult::Done(fragment) => fragment,
@@ -172,6 +176,7 @@ proptest! {
             calls: 0,
             costly: vec![],
             weight: None,
+            leading: 0.0,
         };
         if let ContainerResult::Done(_) = lay_out(&mut ordered, count, region, grid) {
             prop_assert!(matches!(result, ContainerResult::Done(_)));
@@ -186,8 +191,8 @@ proptest! {
         heights in prop::collection::vec(1.0..40.0f64, 1..60),
         count in 2i64..5,
     ) {
-        let mut balanced = Model { heights: heights.clone(), fill: None, calls: 0, costly: vec![], weight: None };
-        let mut ordered = Model { heights, fill: Some(Value::Auto), calls: 0, costly: vec![], weight: None };
+        let mut balanced = Model { heights: heights.clone(), fill: None, calls: 0, costly: vec![], weight: None, leading: 0.0 };
+        let mut ordered = Model { heights, fill: Some(Value::Auto), calls: 0, costly: vec![], weight: None, leading: 0.0 };
         if let (ContainerResult::Done(b), ContainerResult::Done(o)) = (
             lay_out(&mut balanced, count, 2000.0, None),
             lay_out(&mut ordered, count, 2000.0, None),
@@ -209,6 +214,7 @@ fn even_lines_balance_into_equal_columns() {
         calls: 0,
         costly: vec![],
         weight: None,
+        leading: 0.0,
     };
     let ContainerResult::Done(fragment) = lay_out(&mut model, 3, 600.0, None) else {
         panic!("the set ends in its region");
@@ -230,6 +236,7 @@ fn filled_in_order_the_first_column_takes_the_region() {
         calls: 0,
         costly: vec![],
         weight: None,
+        leading: 0.0,
     };
     let ContainerResult::Done(fragment) = lay_out(&mut model, 3, 240.0, None) else {
         panic!("the set ends in its region");
@@ -247,22 +254,27 @@ fn filled_in_order_the_first_column_takes_the_region() {
 /// above the widow's cost it keeps the columns even (D-1125-1).
 #[test]
 fn a_costly_break_is_traded_against_a_line_of_height_by_balance_weight() {
-    let lay = |weight: Option<Value>| {
-        let mut model = Model {
-            heights: vec![12.0; 10],
-            fill: None,
-            calls: 0,
-            costly: vec![(5, 150.0)],
-            weight,
+    // Lines 12pt apart: 9pt of text and 3pt of leading, which the line
+    // heights the core reports leave out.
+    for leading in [0.0, 3.0] {
+        let lay = |weight: Option<Value>| {
+            let mut model = Model {
+                heights: vec![12.0; 10],
+                fill: None,
+                calls: 0,
+                costly: vec![(5, 150.0)],
+                weight,
+                leading,
+            };
+            let ContainerResult::Done(fragment) = lay_out(&mut model, 2, 600.0, None) else {
+                panic!("the set ends in its region");
+            };
+            columns(&fragment)
+                .iter()
+                .map(|c| c.2.len())
+                .collect::<Vec<_>>()
         };
-        let ContainerResult::Done(fragment) = lay_out(&mut model, 2, 600.0, None) else {
-            panic!("the set ends in its region");
-        };
-        columns(&fragment)
-            .iter()
-            .map(|c| c.2.len())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(lay(None), [6, 4]);
-    assert_eq!(lay(Some(Value::Int(1000))), [5, 5]);
+        assert_eq!(lay(None), [6, 4], "leading {leading}");
+        assert_eq!(lay(Some(Value::Int(1000))), [5, 5], "leading {leading}");
+    }
 }

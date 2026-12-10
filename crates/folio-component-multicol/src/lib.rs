@@ -271,7 +271,10 @@ impl LayoutContainer for ColumnSet {
                 Some(Value::Number(n)) => n.get(),
                 _ => 1.0,
             };
-            let line = line_height(cx, flow);
+            let line = Line {
+                estimate: line_height(cx, flow),
+                leading: leading(cx, flow),
+            };
             filled = balance(
                 cx,
                 flow,
@@ -312,7 +315,8 @@ struct Filled {
     /// scores them (widows, orphans, broken keeps, a heading at a column's
     /// foot).
     cost: f64,
-    /// The tallest last line of text of its columns.
+    /// The shortest last line of text of its columns, zero where they
+    /// report none.
     last_line: Abs,
     /// Where the child flow continues, or `None` where it ends.
     next: Option<FlowPosition>,
@@ -352,11 +356,17 @@ const EXTRA_CANDIDATES: usize = 4;
 
 /// The columns of a set that ends in its region, balanced (SPEC §13.2):
 /// as short as they can be while they still hold the rest of the flow,
-/// found by a binary search between the height the material would take
-/// spread evenly and the height of `full`, the columns filled in order.
-/// With a baseline grid the height is a whole number of grid lines. Of
-/// the layouts tried that hold the rest, those within `line` of the
-/// shortest are candidates, and the cheapest by [`score`] wins.
+/// found by a binary search of at most [`MAX_TRIES`] layouts between the
+/// height the material would take spread evenly and the height of `full`,
+/// the columns filled in order. With a baseline grid the height is a whole
+/// number of grid lines. A line is the distance from one of the set's
+/// lines to the next: the shortest last line of a column the core reports
+/// with the set's leading, a whole number of grid lines on a grid, or
+/// `line.estimate` where the core reports none. Of the layouts tried that
+/// hold the rest, those within a line of the shortest are candidates;
+/// where the shortest breaks its columns at a cost, up to
+/// [`EXTRA_CANDIDATES`] taller heights within a line of it are tried too,
+/// and the cheapest by [`score`] wins.
 #[allow(clippy::too_many_arguments)]
 fn balance(
     cx: &mut dyn LayoutCx,
@@ -365,7 +375,7 @@ fn balance(
     geometry: Geometry,
     regions: &Regions,
     full: Filled,
-    line: Abs,
+    line: Line,
     weight: f64,
 ) -> Filled {
     let step = regions.baseline_grid.filter(|s| *s > Abs::zero());
@@ -406,28 +416,44 @@ fn balance(
         .iter()
         .map(|c| c.fragment.size.height)
         .fold(Abs::inf(), Abs::min);
-    // A line is the tallest last line the core reports, or the estimate.
+    // A line, from the body text's lines: the shortest last line any
+    // column reports, so that a tall line (a heading, an inline image)
+    // does not stretch it, with the leading the core's heights leave out.
     let reported = candidates
         .iter()
         .map(|c| c.last_line)
-        .fold(Abs::zero(), Abs::max);
-    let line = if reported > Abs::zero() {
-        reported
+        .filter(|l| *l > Abs::zero())
+        .fold(Abs::inf(), Abs::min);
+    let mut line = if reported.is_finite() {
+        reported + line.leading
     } else {
-        line
+        line.estimate
     };
+    if let Some(step) = step {
+        line = step * (line.to_pt() / step.to_pt()).ceil().max(1.0);
+    }
     // Where the shortest breaks its columns at a cost, taller heights
-    // within a line of it may break them more cheaply: a few are tried.
+    // within a line of it may break them more cheaply: a few are tried,
+    // each a distinct height, grid lines on a grid.
     let cheapest = candidates
         .iter()
         .filter(|c| c.fragment.size.height == shortest)
         .map(|c| c.cost)
         .fold(f64::INFINITY, f64::min);
     if cheapest > 0.0 {
-        for k in 1..=EXTRA_CANDIDATES {
-            let h = shortest + line * (k as f64 / EXTRA_CANDIDATES as f64);
-            let h = height(to_units(h)).min(height(to_units(full_height)));
-            if let Some(filled) = fill(cx, flow, at.clone(), geometry, h, false)
+        let base = to_units(shortest);
+        let top = to_units((shortest + line).min(full_height));
+        let mut tried: Vec<i64> = Vec::new();
+        for k in 1..=EXTRA_CANDIDATES as i64 {
+            let units = match step {
+                Some(_) => base + k,
+                None => base + (top - base) * k / EXTRA_CANDIDATES as i64,
+            };
+            if units <= base || units > top || tried.contains(&units) {
+                continue;
+            }
+            tried.push(units);
+            if let Some(filled) = fill(cx, flow, at.clone(), geometry, height(units), false)
                 && filled.next.is_none()
             {
                 candidates.push(filled);
@@ -514,7 +540,11 @@ fn fill(
         tallest = tallest.max(piece.fragment.size.height);
         height_sum += piece.fragment.size.height;
         cost += piece.cost;
-        last_line = last_line.max(piece.last_line);
+        if piece.last_line > Abs::zero()
+            && (last_line == Abs::zero() || piece.last_line < last_line)
+        {
+            last_line = piece.last_line;
+        }
         fragment.push_fragment(Point::new(geometry.x(i), Abs::zero()), piece.fragment);
         columns += 1;
         at = piece.next;
@@ -555,13 +585,25 @@ fn em(cx: &dyn LayoutCx, flow: &ChildFlow, ems: Em) -> Abs {
 /// The height of a line of the set's text: its font size and its
 /// leading.
 fn line_height(cx: &dyn LayoutCx, flow: &ChildFlow) -> Abs {
-    let size = font_size(cx, flow);
-    let leading = match cx.value(flow, "leading") {
-        Some(Value::Length(l)) => l,
-        Some(Value::Em(e)) => e.at(size),
+    (font_size(cx, flow) * 1.2 + leading(cx, flow)).max(Abs::zero())
+}
+
+/// The set's leading: the space between two of its lines.
+fn leading(cx: &dyn LayoutCx, flow: &ChildFlow) -> Abs {
+    match cx.value(flow, "leading") {
+        Some(Value::Length(l)) => l.max(Abs::zero()),
+        Some(Value::Em(e)) => e.at(font_size(cx, flow)).max(Abs::zero()),
         _ => Abs::zero(),
-    };
-    (size * 1.2 + leading).max(Abs::zero())
+    }
+}
+
+/// What a line of a set's text measures, for balancing: an estimate from
+/// its font size, and its leading, which the core's line heights leave
+/// out.
+#[derive(Debug, Copy, Clone)]
+struct Line {
+    estimate: Abs,
+    leading: Abs,
 }
 
 /// The element's font size.
