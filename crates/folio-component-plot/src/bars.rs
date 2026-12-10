@@ -356,7 +356,7 @@ pub(crate) fn histogram(
                 }
                 k += 1.0;
                 let next = k * w;
-                if !(next > last) {
+                if next <= last {
                     out.problem(
                         Some(at),
                         "the values are too large for bins this narrow; make `bin-width` larger",
