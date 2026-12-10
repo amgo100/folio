@@ -3403,14 +3403,25 @@ impl Builder<'_> {
         builder
             .pending
             .push(Event::Open(content.clone(), Location::DETACHED));
+        // The top-level blocks, by the leaf each starts at (D-1126-1); a
+        // block that adds no leaf, such as a float, is none.
+        let mut blocks = Vec::new();
         for child in &block.children {
-            match child {
-                TextFlow::Paragraph(i) => builder.paragraph(*i),
+            let start = builder.items.len();
+            let style = match child {
+                TextFlow::Paragraph(i) => {
+                    builder.paragraph(*i);
+                    None
+                }
                 TextFlow::Block(b) => {
                     let child = content.child(&b.style, self.props, b.span);
                     let child = self.shared.block(child, self.now);
                     builder.block(b, child);
+                    Some(b.style.clone())
                 }
+            };
+            if builder.items.len() > start {
+                blocks.push((start, style));
             }
         }
         if builder.items.is_empty() {
@@ -3447,6 +3458,7 @@ impl Builder<'_> {
             block.location,
             block.span,
             block.style.clone(),
+            blocks,
             flow,
             (x, width, self.width),
             height,

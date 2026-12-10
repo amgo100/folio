@@ -6,6 +6,7 @@
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use ecow::EcoVec;
 use folio_component::{Abs, LayoutContainer, Location, Name, QualifiedName, Registered, Value};
 use folio_syntax::Span;
 
@@ -103,6 +104,28 @@ impl Containers {
         };
         leaf.style.value(props, id).cloned()
     }
+
+    /// The computed values, for a block of `style`, of the properties of
+    /// container `index`'s component, by their unqualified names (SPEC
+    /// §3.3, D-1126-1).
+    pub(super) fn values(&self, index: usize, style: &ComputedStyle) -> EcoVec<(Name, Value)> {
+        let (Some(props), Some(host)) = (self.props.as_deref(), self.list.get(index)) else {
+            return EcoVec::new();
+        };
+        let namespace = host.component.manifest.namespace();
+        host.component
+            .declarations
+            .properties
+            .iter()
+            .filter_map(|decl| {
+                let id = props.find(&QualifiedName::qualified(
+                    namespace.clone(),
+                    decl.name.clone(),
+                ))?;
+                Some((decl.name.clone(), style.value(props, id)?.clone()))
+            })
+            .collect()
+    }
 }
 
 /// A leaf of the flow that a layout container lays out (SPEC §3.3): the
@@ -122,6 +145,11 @@ pub(super) struct ContainerLeaf {
     /// The element's style, which [`LayoutCx::value`](folio_component::LayoutCx::value)
     /// reads.
     pub style: ComputedStyle,
+    /// The top-level blocks of the child flow, in order: the leaf each
+    /// starts at, and its style, `None` for a paragraph without a block of
+    /// its own, which [`LayoutCx::peek`](folio_component::LayoutCx::peek)
+    /// reads (D-1126-1).
+    pub blocks: Vec<(usize, Option<ComputedStyle>)>,
     /// The child flow, built for a body `body` wide, its outermost box the
     /// element's content box.
     pub flow: Flow,
@@ -146,6 +174,7 @@ impl ContainerLeaf {
         location: Location,
         span: Span,
         style: ComputedStyle,
+        blocks: Vec<(usize, Option<ComputedStyle>)>,
         flow: Flow,
         (x, width, body): (Abs, Abs, Abs),
         height: Abs,
@@ -156,6 +185,7 @@ impl ContainerLeaf {
             location,
             span,
             style,
+            blocks,
             flow,
             x,
             width,

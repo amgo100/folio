@@ -25,10 +25,13 @@ The text of each formula drawn, quantities among them, stands between
 the noncharacters U+FDD0 and U+FDD1 in the expected text. It is compared without white space,
 inside it and next to it: `pdftotext` puts a space between glyphs by the
 gap between them, and math layout spaces a formula's atoms by gaps, not by
-space characters. The rest of the text is compared with its spaces.
+space characters. The rest of the text is compared with its spaces, but for a word space
+that raw mode leaves out where Poppler's default mode keeps it between the
+same two words (see `separated_gaps`, #1186).
 """
 
 import argparse
+import difflib
 import os
 import re
 import shlex
@@ -93,28 +96,58 @@ def extract(command, path):
     return normalise(out.replace(SHY, ""))
 
 
+def separated_gaps(command, path, marked):
+    """The gaps between the words of the marked expected text, by index
+    (the k-th gap is the k-th space of `marked`), that Poppler's default
+    mode extracts as white space between the same two words, in the same
+    place. Its raw mode, which the check reads for content order, starts a
+    word only where the gap between two glyphs is wider than about 0.15 em
+    and drops space glyphs: a justified space that shrinks below that, as a
+    bold Source Serif space at full shrink does (0.214 em less a third,
+    0.143 em), joins its words there although the PDF holds the space
+    (#1186). The default mode takes the space glyph as a word break, so a
+    gap it keeps has a space in the PDF; a space missing from the PDF joins
+    the words in both modes. Words are matched in order (`difflib`), so a
+    pair that the default mode separates elsewhere does not count here."""
+    result = subprocess.run(command + ["-enc", "UTF-8", path, "-"],
+                            capture_output=True, check=True)
+    default = result.stdout.decode("utf-8").replace(SHY, "").split()
+    expected = [unmarked(word) for word in marked.split(" ")]
+    matcher = difflib.SequenceMatcher(None, expected, default, autojunk=False)
+    gaps = set()
+    for a, _, size in matcher.get_matching_blocks():
+        gaps.update(range(a, a + size - 1))
+    return frozenset(gaps)
+
+
 def unmarked(text):
     return text.replace(MATH_START, "").replace(MATH_END, "")
 
 
-def pattern(expected):
+def pattern(expected, separated=frozenset()):
     """A regular expression for the extracted text of the normalised,
     marked `expected`: white space as it is, but any or none inside a
-    formula and next to one. No two white-space items stand side by side,
-    so a text that does not match fails in linear time."""
+    formula and next to one, and at the gaps `separated` holds, which the
+    PDF separates by a space glyph that raw mode may not see
+    ([`separated_gaps`]). No two white-space items stand side by side, so
+    a text that does not match fails in linear time."""
     out = []
     gap = None  # the white space before the next character: None, " " or ""
     maths = False
+    spaces = 0  # the spaces of `expected` so far: the next gap's index + 1
     for c in expected:
         if c in (MATH_START, MATH_END):
             maths = c == MATH_START
             gap = ""
         elif c.isspace():
+            spaces += 1
             # Next to a formula (gap "") any white space may stand.
             gap = "" if maths or gap == "" else " "
         else:
             if maths and gap is None:
                 gap = "" if out else None
+            if gap == " " and spaces - 1 in separated:
+                gap = ""
             if gap is not None:
                 out.append(r"\s*" if gap == "" else r"\s+")
             out.append(re.escape(c))
@@ -125,18 +158,18 @@ def pattern(expected):
     return re.compile("".join(out))
 
 
-def difference(marked, extracted):
+def difference(marked, extracted, separated=frozenset()):
     """Where the extracted text stops matching the marked expected text:
     the end of the longest start of `marked` that matches a start of
     `extracted`, and the end of what it matches there."""
     lo, hi = 0, len(marked)
     while lo < hi:
         k = (lo + hi + 1) // 2
-        if pattern(marked[:k]).match(extracted):
+        if pattern(marked[:k], separated).match(extracted):
             lo = k
         else:
             hi = k - 1
-    return lo, pattern(marked[:lo]).match(extracted).end()
+    return lo, pattern(marked[:lo], separated).match(extracted).end()
 
 
 def normalise(text):
@@ -180,7 +213,8 @@ def main():
                 # what the page sets in between.
                 marked = normalise(re.sub(SHY + r"\n\s*", "", f.read()))
             extracted = extract(pdftotext_cmd, pdf)
-            same = pattern(marked).fullmatch(extracted) is not None
+            separated = separated_gaps(pdftotext_cmd, pdf, marked)
+            same = pattern(marked, separated).fullmatch(extracted) is not None
             ok = compliant and same
             failures += not ok
             status = "ok  " if ok else "FAIL"
@@ -188,7 +222,7 @@ def main():
             text = "text round-trips" if same else "text DIFFERS"
             print(f"{status} {name}: {ua}; {text}")
             if not same:
-                at, to = difference(marked, extracted)
+                at, to = difference(marked, extracted, separated)
                 expected = unmarked(marked)
                 at = len(unmarked(marked[:at]))
                 print(f"     expected: ...{expected[max(0, at - 40):at + 40]!r}")

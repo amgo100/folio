@@ -550,6 +550,12 @@ struct PageOut {
     /// page builder, each with how far below the region's top it left the
     /// child flow (D-1121-1).
     handed: EcoVec<(Arc<super::flow::Float>, Abs)>,
+    /// What the break after the page costs, as the bits of the penalty of
+    /// the boundary it falls at: zero where the flow ends or a break is
+    /// forced there (`FlowPiece::cost`, D-1125-1).
+    cost: u64,
+    /// The height of the page's last line of text, zero where it has none.
+    last_line: Abs,
     /// The sidenotes anchored on the page, set in its margin column, each
     /// with its anchor line's baseline from the top of the body (SPEC §7.6).
     margin: EcoVec<(Arc<super::flow::Note>, Abs)>,
@@ -2457,6 +2463,7 @@ fn build_pages(
             drops_start: false,
             container_floats: None,
             column_breaks: false,
+            until: None,
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         unextended.extend(out.unextended.iter().copied());
@@ -3214,14 +3221,26 @@ fn report_furniture_clashes(db: &dyn Db, host: Option<&ComponentHost>, span: Spa
                             decl.name,
                         ),
                     )
-                    .with_hint(
-                        "a qualified call, such as `exam.turn-over()`, is not supported yet",
-                    ),
+                    .with_hint(eco_format!(
+                        "call one by its component to choose: `{}.{}()` or `{}.{}()`",
+                        first_namespace(host, first),
+                        decl.name,
+                        component.manifest.namespace(),
+                        decl.name
+                    )),
                 ),
                 None => seen.push((&decl.name, component.name())),
             }
         }
     }
+}
+
+/// The namespace of the component in use named `name`.
+fn first_namespace(host: Option<&ComponentHost>, name: &folio_component::ComponentName) -> Name {
+    host.into_iter()
+        .flat_map(ComponentHost::components)
+        .find(|c| c.name() == name)
+        .map_or_else(|| name.namespace(), |c| c.manifest.namespace())
 }
 
 fn report(db: &dyn Db, out: &PageOut) {
