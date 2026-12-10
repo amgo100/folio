@@ -682,3 +682,151 @@ fn a_column_break_starts_the_next_column() {
     assert!(x_of(&pages.pages[1], "Third paragraph").unwrap() < half);
     assert!(warnings(&diagnostics(&world)).is_empty());
 }
+
+/// A glossary of `entries` terms, set wholly in columns by its page.
+fn glossary(entries: usize) -> String {
+    let mut out = String::from("= Glossary\n\n");
+    for e in 0..entries {
+        out.push_str(&format!("/ Entry {e}.: {}\n\n", prose(e + 3, 18)));
+    }
+    out
+}
+
+const PAGE_SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                          margin-inner: 15mm; margin-outer: 15mm; columns: 3; \
+                          column-gap: 4mm; column-rule: 0.4pt solid; }\n\
+                          doc { font: \"Source Serif 4\"; font-size: 9pt; }\n";
+
+/// The width of a column of a three-column page.
+fn third_width() -> Abs {
+    (Abs::mm(118.0) - Abs::mm(8.0)) / 3.0
+}
+
+/// The x at which the columns of a three-column page start.
+fn third(i: usize) -> Abs {
+    Abs::mm(15.0) + (third_width() + Abs::mm(4.0)) * i as f64
+}
+
+/// Whether `x` is inside column `i` of a three-column page.
+fn in_third(x: Abs, i: usize) -> bool {
+    x >= third(i) - Abs::pt(0.5) && x < third(i) + third_width()
+}
+
+/// `page { columns: 3; }` sets the whole body in three columns through the
+/// core's page trigger (#1120, #1128), with the page's gap and rule, and
+/// balances them on the last page.
+#[test]
+fn a_glossary_set_wholly_in_three_columns_balances_on_its_last_page() {
+    let world = world_with(&glossary(120), PAGE_SHEET);
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 2, "{} pages", pages.pages.len());
+    for (i, page) in pages.pages.iter().enumerate() {
+        let runs = page_runs(page);
+        // Each column starts where three columns 4mm apart do.
+        for col in 0..3 {
+            assert!(
+                runs.iter().any(|(p, _)| in_third(p.x, col)),
+                "page {i}: nothing in column {col}"
+            );
+        }
+        // Nothing in the gaps.
+        assert!(runs.iter().all(|(p, _)| (0..3).any(|c| in_third(p.x, c))));
+        // The page's rule, in the middle of each gap.
+        assert_eq!(page_rules(page).len(), 2, "page {i}");
+    }
+    // The last page is balanced: its columns end within a few lines of
+    // each other, well above the body's foot.
+    let last = page_runs(pages.pages.last().unwrap());
+    let foot = |col: usize| {
+        last.iter()
+            .filter(|(p, _)| in_third(p.x, col))
+            .map(|(p, _)| p.y)
+            .reduce(Abs::max)
+            .unwrap()
+    };
+    let (a, c) = (foot(0), foot(2));
+    assert!((a - c).to_pt().abs() < 40.0, "{a:?} {c:?}");
+    assert!(
+        warnings(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+    // Every term once.
+    let all: String = pages.pages.iter().map(page_text).collect();
+    for e in 0..120 {
+        assert_eq!(all.matches(&format!("Entry {e}.")).count(), 1, "{e}");
+    }
+}
+
+#[test]
+fn incremental_layout_of_a_body_in_columns_matches_a_fresh_build() {
+    let source = glossary(120);
+    let mut world = world_with(&source, PAGE_SHEET);
+    let mut text = source.clone();
+    for (from, to) in [
+        ("Entry 5.:", "Entry five, with a longer name.:"),
+        ("Entry 100.:", "E100.:"),
+        ("= Glossary", "= Glossary of terms"),
+    ] {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let fresh = world_with(&text, PAGE_SHEET);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+    // And a stylesheet edit: two columns.
+    let two = PAGE_SHEET.replace("columns: 3;", "columns: 2;");
+    world.set_source("main.fsty", &two).unwrap();
+    let fresh = world_with(&text, &two);
+    assert_eq!(pages(&world).hashes, pages(&fresh).hashes);
+}
+
+/// A named master changes the column count where it starts (#1128): the
+/// notes in two columns, then the glossary's pages in three.
+#[test]
+fn a_named_master_changes_the_column_count_where_it_starts() {
+    let mut main = format!("{ELEMENT}");
+    for p in 0..8 {
+        main.push_str(&format!("Note {p}: {}\n\n", prose(p, 50)));
+    }
+    main.push_str("#set(class: \"glossary\")[\n");
+    main.push_str(&glossary(60));
+    main.push_str("]\n");
+    let sheet = format!(
+        "{}page {{ columns: 2; }}\npage.glossary {{ columns: 3; }}\n\
+         .glossary {{ break-before: page(glossary); }}\n",
+        PAGE_SHEET.replace(" columns: 3;", "")
+    );
+    let world = world_with(&main, &sheet);
+    let pages = pages(&world);
+    let index = |needle: &str| {
+        pages
+            .pages
+            .iter()
+            .position(|p| page_text(p).contains(needle))
+            .unwrap()
+    };
+    let (notes, terms) = (index("Note 0:"), index("Entry 0."));
+    assert!(terms > notes);
+    // Two columns on the notes' first page: the second column starts
+    // halfway across.
+    let half = Abs::mm(15.0) + (Abs::mm(118.0) + Abs::mm(4.0)) / 2.0;
+    assert!(
+        page_runs(&pages.pages[notes])
+            .iter()
+            .any(|(p, _)| (p.x - half).to_pt().abs() < 0.5)
+    );
+    // Three on the glossary's first page.
+    let runs = page_runs(&pages.pages[terms]);
+    for col in 0..3 {
+        assert!(runs.iter().any(|(p, _)| in_third(p.x, col)), "column {col}");
+    }
+    assert!(
+        warnings(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+}
