@@ -42,6 +42,12 @@ struct UpdateArgs {
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
 
+    /// Bind an unqualified element or property name to a component, such
+    /// as `question=exam` after another component added a `question`;
+    /// repeat for several
+    #[arg(long = "bind", value_name = "NAME=COMPONENT")]
+    bind: Vec<String>,
+
     /// When to colour diagnostics
     #[arg(long, value_enum, value_name = "WHEN", default_value_t = Color::Auto)]
     color: Color,
@@ -139,11 +145,77 @@ fn update(args: &UpdateArgs) -> ExitCode {
         ));
     }
 
+    // The bindings of unqualified names (SPEC §3.6): those the compiler
+    // records, then those `--bind` asks for.
+    let mut bindings = folio::loader::package_bindings(&world);
+    for request in &args.bind {
+        let Some((name, component)) = request.split_once('=') else {
+            return fail(format!(
+                "`--bind {request}` is not `NAME=COMPONENT`, such as `question=exam`"
+            ));
+        };
+        match folio::loader::requested_bindings(&world, name.trim(), component.trim()) {
+            Ok(found) => {
+                for wanted in found {
+                    bindings.retain(|b| !(b.property == wanted.property && b.name == wanted.name));
+                    bindings.push(wanted);
+                }
+            }
+            Err(message) => return fail(format!("`--bind {request}`: {message}")),
+        }
+    }
+    let old = lock.bindings.clone();
+    for property in [false, true] {
+        let before = match property {
+            false => &old.elements,
+            true => &old.properties,
+        };
+        for binding in before {
+            if !bindings
+                .iter()
+                .any(|b| b.property == property && b.name == binding.name.v)
+            {
+                lock.remove_binding(property, binding.name.v.as_str());
+                notes.push(format!(
+                    "removed the binding of `{}`, as `{}` no longer has it",
+                    binding.name.v, binding.component.v
+                ));
+            }
+        }
+    }
+    let mut bound = 0;
+    for binding in &bindings {
+        let before = match binding.property {
+            false => old.element(binding.name.as_str()),
+            true => old.property(binding.name.as_str()),
+        };
+        match before {
+            Some(component) if component == &binding.component => continue,
+            Some(component) => notes.push(format!(
+                "bound `{}` to `{}` (it was bound to `{component}`)",
+                binding.name, binding.component
+            )),
+            None => bound += 1,
+        }
+        lock.set_binding(
+            binding.property,
+            binding.name.clone(),
+            binding.component.clone(),
+        );
+    }
+    if bound > 0 {
+        notes.push(format!(
+            "bound {bound} unqualified {} to the components that have {}",
+            if bound == 1 { "name" } else { "names" },
+            if bound == 1 { "it" } else { "them" }
+        ));
+    }
+
     if notes.is_empty() {
         if pins.is_empty() {
             errln!("the project declares no package, so there is nothing to lock");
         } else {
-            errln!("folio.lock already locks every package as it is");
+            errln!("folio.lock already locks every package and name as it is");
         }
         return ExitCode::SUCCESS;
     }
