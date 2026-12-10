@@ -20,10 +20,11 @@ wrote out/main-answers.pdf
 | [`folio query`](#folio-query) | Lists elements as JSON |
 | [`folio promote`](#folio-promote) | Moves a local override into a stylesheet |
 | [`folio fonts lock`](#folio-fonts-lock) | Locks system fonts in `folio.lock` |
+| [`folio components update`](#folio-components-update) | Locks the project's packages in `folio.lock` |
 | [`folio toolchain install`](#folio-toolchain-install) | Installs another compiler version |
 | [`folio lsp`](#folio-lsp) | Runs the language server for an editor |
 
-`folio --help` lists the commands, `folio <command> --help` the options of one, and `folio --version` prints the version. `folio present` and `folio components` are listed too, but at present they answer "not yet supported".
+`folio --help` lists the commands, `folio <command> --help` the options of one, and `folio --version` prints the version. `folio present` is listed too, but at present it answers "not yet supported".
 
 ## Exit codes
 
@@ -257,6 +258,24 @@ folio fonts lock "Libertinus Serif"
 - It never changes an existing lock without `--update`. A locked face whose installed file has changed is an error.
 - Bundled fonts and fonts in the project's `fonts/` folder need no lock. See [fonts](#fonts).
 
+## `folio components update`
+
+Locks the packages the project declares in `[components]`, so that a package that changes stops the build until you lock it again:
+
+```sh
+folio components update
+```
+
+| Argument or option | Meaning |
+| --- | --- |
+| `--root <DIR>` | The project folder |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+
+- It records each package in `folio.lock` by its version and the hash of its files, and says what it locked.
+- Run it after you add a package, and after a package you use changes. A changed package is an error in every build until you do: a new version, or any edit of its files.
+- It removes the locks of components the project no longer declares, and keeps every other entry of `folio.lock`.
+- It writes nothing when a package has errors.
+
 ## `folio toolchain install`
 
 Downloads a compiler version from the Folio release channel, checks its signature and installs it, so that projects pinning that version can build.
@@ -346,7 +365,8 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 | Key | Meaning |
 | --- | --- |
 | `disable` | First-party components to switch off, such as `["exam"]`. First-party components are on by default and need no declaration. The names `exam`, `multicol`, `plot`, `timer` and `inputs` are accepted, but at present Folio has only the exam component, so disabling the others changes nothing |
-| `"<name>" = { path = ".." }` or `{ version = ".." }` | A third-party component. Accepted, but Folio cannot load one at present: the build fails with "component `<name>` cannot be loaded" |
+| `"<name>" = { path = ".." }` | A package: a folder with a `folio-package.toml`, its content files and its stylesheets, such as a school's house style. Its elements and properties are used like a component's, by name (`callout`) or by namespace (`house.callout` for `@school/house`). The path is relative to the project and may lead out of it. Lock it with [`folio components update`](#folio-components-update) |
+| `"<name>" = { version = ".." }` | A component from a registry. Accepted, but there is no registry yet: the build fails with "component `<name>` cannot be loaded" |
 
 ### `[formatting]`
 
@@ -370,7 +390,7 @@ A placeholder with nothing to fill it is left out with one separator next to it,
 
 ## `folio.lock`
 
-`folio.lock` sits beside `folio.toml`. It pins the fonts that a build would otherwise take from the computer, so that the project gives the same PDF everywhere. Folio writes it; do not edit it by hand.
+`folio.lock` sits beside `folio.toml`. It pins the fonts that a build would otherwise take from the computer, and the packages the project uses, so that the project gives the same PDF everywhere. Folio writes it; do not edit it by hand.
 
 ```toml
 version = 1
@@ -379,12 +399,18 @@ version = 1
 family = "Libertinus Serif"
 postscript-name = "LibertinusSerif-Regular"
 hash = "sha256:…"
+
+[[component]]
+name = "@school/house"
+version = "1.2.0"
+hash = "sha256:…"
 ```
 
 - `[[font]]` locks one font face by the SHA-256 hash of its file. `folio fonts lock` adds the entries.
+- `[[component]]` locks one package by its version and the SHA-256 hash of its files. `folio components update` adds and updates the entries. A package that is not locked is a warning (an error with `--ci`); one whose version or files changed since it was locked is an error.
 - A locked font that cannot be found, or whose file has another hash, is an error at its entry.
-- A project that uses only bundled fonts and project fonts needs no `folio.lock`. Projects made by `folio new` have none.
-- The lockfile format also has `[[component]]`, `[[package]]` and `[bindings]` entries for third-party components and packages, which Folio cannot load at present.
+- A project that uses only bundled fonts, project fonts and the components that come with Folio needs no `folio.lock`. Projects made by `folio new` have none.
+- The lockfile format also has `[[package]]` and `[bindings]` entries, which Folio does not write at present.
 
 ## Fonts
 

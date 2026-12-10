@@ -1,0 +1,6 @@
+version = 1
+
+[[component]]
+name = "@school/house"
+version = "1.0.0"
+hash = "sha256:f101019626f63d11f1636175fae41d015344f6ffab0cbc9fed40aaaa0f83c116"

@@ -249,7 +249,8 @@ fn scoped_rules_warn_only_when_they_apply() {
 /// Sequence stage (§10.1), so neither is reported. Drawing properties are
 /// read by drawings (SPEC §9.2), and inherit into them from any element, so
 /// they are reported nowhere. A column break in a body of one column falls
-/// where it would, with a warning (#346).
+/// where it would, without a warning: it breaks the columns of a layout
+/// container's child flow (#1180).
 #[test]
 fn properties_no_target_reads_warn_once_per_build() {
     let style = "paragraph { stroke: #ff0000; fill: #ff0000; bullet-levels: 3; \
@@ -265,10 +266,10 @@ fn properties_no_target_reads_warn_once_per_build() {
         let compiled = compile(&world, target);
         let mut got: Vec<_> = located(&world, &compiled);
         got.sort();
-        let mut expected = vec![
-            warning(&not_implemented("bullet-levels"), "bullet-levels: 3;"),
-            warning(&not_implemented("break-before"), "break-before: column;"),
-        ];
+        let mut expected = vec![warning(
+            &not_implemented("bullet-levels"),
+            "bullet-levels: 3;",
+        )];
         expected.sort();
         assert_eq!(got, expected, "{target:?}");
     }

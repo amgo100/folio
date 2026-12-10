@@ -1,6 +1,6 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 3 page(s)
-page 1 419.53 × 595.28, 5 line(s)
+page 1 419.53 × 595.28, 42 line(s)
   box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 17.83..420.94
     box (0.00, 0.00) 328.82 × 458.98 main.fol:1:2 baselines 17.83..420.94
       box (0.00, 0.00) 328.82 × 24.44 main.fol:1:2 baselines 17.83..17.83 keep penalty 10000
@@ -80,7 +80,7 @@ page 1 419.53 × 595.28, 5 line(s)
               text (4.89, 9.70) SourceSerif4-Regular 8.00 w 323.93 95 glyph(s) "Near the surface of the Earth the acceleration of free fall is about 9.81 metres per second per"
               text (0.00, 25.87) SourceSerif4-Regular 8.00 w 27.64 7 glyph(s) "second."
     shape (0.00, 473.01) M(0.00, 0.00) L(109.61, 0.00) stroke #000000ff 0.50 Butt Miter
-page 2 419.53 × 595.28, 4 line(s)
+page 2 419.53 × 595.28, 48 line(s)
   box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 12.43..489.01
     box (0.00, 0.00) 328.82 × 492.36 main.fol:1:2 baselines 12.43..489.01
       box (0.00, 0.00) 328.82 × 492.36 main.fol:13:1 baselines 12.43..489.01
@@ -188,7 +188,7 @@ page 2 419.53 × 595.28, 4 line(s)
                 text (33.91, 4.66) NewCMMath-Regular 7.00 w 3.50 1 glyph(s) "1"
               text (207.75, 11.61) SourceSerif4-Regular 10.00 w 106.07 24 glyph(s) ". How far from the table"
               text (0.00, 27.82) SourceSerif4-Regular 10.00 w 55.30 13 glyph(s) "does it land?"
-page 3 419.53 × 595.28, 5 line(s)
+page 3 419.53 × 595.28, 70 line(s)
   box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 10.36..413.50
     box (0.00, 0.00) 328.82 × 504.57 main.fol:1:2 baselines 10.36..413.50
       box (0.00, 0.00) 328.82 × 67.59 main.fol:13:1 baselines 10.36..62.99

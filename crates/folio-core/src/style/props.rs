@@ -275,8 +275,7 @@ impl Properties {
 /// marker. Each entry goes with the work that reads the property: hanging
 /// markers with layout, and the others with pages and running elements
 /// (§7.1, §7.8), the baseline grid (§7.3), margin notes and floats (§7.6)
-/// and text wrap (§7.7), and `break-before: column` with multi-column
-/// layout. The properties of animation and slides (§10, §11.3) are read
+/// and text wrap (§7.7). The properties of animation and slides (§10, §11.3) are read
 /// by no target yet: they are reported too, once per build and property
 /// ([`by_group`]); drawings read those of graphics (§9.2). Export properties are not: they change
 /// only Office files, whose writers read them, but for `export-as:
@@ -287,13 +286,10 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     if property.name.namespace.is_some() {
         return None;
     }
-    // A column break where there is one column falls where it would.
+    // A column break moves a layout container's child flow to its next
+    // region; in the page's own flow it falls where it would (SPEC §13.2).
     if property.name.name.as_str() == "break-before" {
-        return match value {
-            Some(Value::Keyword(k)) if k.as_str() == "column" => Some("column breaks"),
-            Some(_) => None,
-            None => Some("column breaks"),
-        };
+        return None;
     }
     if let Some(value) = value
         && (*value == property.initial
@@ -790,6 +786,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // floats is forced.
     prop("float-order", Any, Value::Auto, Layout);
     prop("max-defer", Int, Value::Int(2), Layout);
+    // SPEC §7.5, D-1121-1: where a float inside a layout container goes,
+    // the container's float areas (the top or foot of its column) or the
+    // page body's.
+    prop(
+        "float-area",
+        kw(&["container", "page"]),
+        word("container"),
+        Layout,
+    );
     // SPEC §7.6: margin notes. How far above its anchor's line a note may
     // move to make room for the next (`auto`: as far as the column's top,
     // D-81-3), and the narrowest margin column it is set in: in a narrower
