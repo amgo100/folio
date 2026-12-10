@@ -11,21 +11,27 @@
 //! - `column-rule` (a border, as `0.4pt solid $rule` writes it, initially
 //!   `none`): a line drawn in the middle of each gap between two columns
 //!   that hold content, as decoration (an artifact in PDF);
-//! - `column-fill` (`balance | auto`, initially `balance`): `auto` fills
-//!   the columns in order. Balancing the final segment of a set is #1125:
-//!   until then `balance` fills in order too;
+//! - `column-fill` (`balance | auto`, initially `balance`): `balance`
+//!   balances the columns of a set where it ends, `auto` fills them in
+//!   order;
 //! - `column-span` (`none | all`, initially `none`): declared, for spanning
 //!   blocks (#1126);
 //! - `footnote-columns` (`page | per-column`, initially `page`): with
 //!   `per-column`, the notes anchored in a column are set at the foot of
 //!   that column rather than at the foot of the page;
-//! - `balance-weight` (a number, initially `1`): declared, for the
-//!   balancer (#1125, SPEC §16.1).
+//! - `balance-weight` (a number, initially `1`): how much the balancer
+//!   prefers equal columns to fewer awkward breaks (SPEC §16.1), which
+//!   weighs nothing until the container interface reports break costs
+//!   (D-1125-1).
 //!
 //! The container ([`ColumnSet`]) fills the columns of a region in order,
-//! each through [`LayoutCx::flow_into`], and breaks the set where its last
-//! column is full; the state it resumes from records where the child flow
-//! continues and the column it continues in.
+//! each through [`LayoutCx::flow_into`], the first at the start of the
+//! set's lines (on the right in a language written right to left), and
+//! breaks the set where its last column is full; the state it resumes from
+//! records where the child flow continues and the column it continues in.
+//! Where the set ends in a region, it is balanced: a binary search finds
+//! the shortest columns that hold the rest, and of the layouts tried within
+//! a line of the shortest the cheapest wins.
 //!
 //! The component depends only on `folio-component` (SPEC §2.2), and is
 //! versioned with the compiler.
@@ -201,12 +207,13 @@ impl Geometry {
     }
 }
 
-/// Whether a language tag names a language written right to left.
+/// Whether a language tag names a language written right to left: the
+/// languages the core sets right to left (`folio_text::Lang::dir`).
 fn right_to_left(tag: &str) -> bool {
     let language = tag.split(['-', '_']).next().unwrap_or("");
     matches!(
         language.to_ascii_lowercase().as_str(),
-        "ar" | "he" | "iw" | "fa" | "ur" | "yi" | "ps" | "dv" | "sd" | "ug" | "ckb" | "syr"
+        "ar" | "arc" | "ckb" | "dv" | "fa" | "he" | "ks" | "ps" | "sd" | "ug" | "ur" | "yi"
     )
 }
 
@@ -363,7 +370,11 @@ fn balance(
     let to_units = |h: Abs| ((h - offset).to_pt() / unit.to_pt()).ceil().max(0.0) as i64;
     let height = |k: i64| offset + unit * k as f64;
     let mut high = to_units(full.fragment.size.height);
-    let mut low = to_units(full.height_sum / geometry.count as f64).min(high);
+    // No height below the material spread evenly holds it: the search
+    // starts one unit below that, so that the even split itself is tried.
+    let mut low = (to_units(full.height_sum / geometry.count as f64) - 1)
+        .max(0)
+        .min(high);
     let mut candidates = vec![full];
     // Each layout is checked to the resolution of half a point, or of one
     // grid line.

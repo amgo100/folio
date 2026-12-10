@@ -609,3 +609,29 @@ fn in_a_language_written_right_to_left_the_first_column_is_on_the_right() {
     assert_eq!(rules.len(), 1);
     assert!((rules[0].0 - (left + column + Abs::pt(6.0))).to_pt().abs() < 0.01);
 }
+
+#[test]
+fn a_balanced_set_keeps_its_notes_under_their_columns_without_a_word() {
+    let note = prose(5, 60);
+    let main = document(3, "bal")
+        .replace(
+            "Paragraph 0:",
+            &format!("Paragraph 0#footnote[Long note. {note} Its end.]:"),
+        )
+        .replace(
+            "\n\n]\n\nAfter",
+            &format!(
+                "#footnote[Late note. {} Its end too.]\n\n]\n\nAfter",
+                prose(6, 40)
+            ),
+        );
+    let sheet = format!("{SHEET}.bal {{ columns: 2; footnote-columns: per-column; }}\n");
+    let world = world_with(&main, &sheet);
+    let all: String = pages(&world).pages.iter().map(page_text).collect();
+    assert!(
+        all.contains("Its end.") && all.contains("Its end too."),
+        "{all}"
+    );
+    let reported = warnings(&diagnostics(&world));
+    assert!(reported.is_empty(), "{reported:?}");
+}
