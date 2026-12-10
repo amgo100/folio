@@ -310,6 +310,9 @@ fn property_reference_matches_the_registry() {
 #[test]
 fn component_properties_are_documented() {
     let documented = documented_properties();
+    // Every component property the examples' worlds have, with whether it
+    // is inherited.
+    let mut registered = BTreeMap::new();
     for project in projects() {
         let root = guide().join("examples").join(&project);
         let mut loader = folio::loader::Loader::new(&root).unwrap();
@@ -329,7 +332,20 @@ fn component_properties_are_documented() {
                 documented.contains_key(&name),
                 "{project}: `{name}` is missing from docs/guide/properties.md"
             );
+            if name.contains('.') {
+                registered.insert(name, property.inherited);
+            }
         }
+    }
+    // And the reference lists no component property they lack, each
+    // inherited as the reference says.
+    for (name, (_, inherited)) in documented.iter().filter(|(n, _)| n.contains('.')) {
+        assert_eq!(
+            registered.get(name),
+            Some(inherited),
+            "`{name}` in docs/guide/properties.md: no component has it, or it is inherited \
+             otherwise"
+        );
     }
 }
 

@@ -19,6 +19,7 @@ semver.workspace = true
 
 [dev-dependencies]
 folio.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

@@ -11,21 +11,27 @@
 //! - `column-rule` (a border, as `0.4pt solid $rule` writes it, initially
 //!   `none`): a line drawn in the middle of each gap between two columns
 //!   that hold content, as decoration (an artifact in PDF);
-//! - `column-fill` (`balance | auto`, initially `balance`): `auto` fills
-//!   the columns in order. Balancing the final segment of a set is #1125:
-//!   until then `balance` fills in order too;
+//! - `column-fill` (`balance | auto`, initially `balance`): `balance`
+//!   balances the columns of a set where it ends, `auto` fills them in
+//!   order;
 //! - `column-span` (`none | all`, initially `none`): declared, for spanning
 //!   blocks (#1126);
 //! - `footnote-columns` (`page | per-column`, initially `page`): with
 //!   `per-column`, the notes anchored in a column are set at the foot of
 //!   that column rather than at the foot of the page;
-//! - `balance-weight` (a number, initially `1`): declared, for the
-//!   balancer (#1125, SPEC §16.1).
+//! - `balance-weight` (a number, initially `1`): how much the balancer
+//!   prefers equal columns to fewer awkward breaks (SPEC §16.1): the cost
+//!   of a line of unevenness, against the core's break costs, where a widow
+//!   or an orphan costs 150.
 //!
 //! The container ([`ColumnSet`]) fills the columns of a region in order,
-//! each through [`LayoutCx::flow_into`], and breaks the set where its last
-//! column is full; the state it resumes from records where the child flow
-//! continues and the column it continues in.
+//! each through [`LayoutCx::flow_into`], the first at the start of the
+//! set's lines (on the right in a language written right to left), and
+//! breaks the set where its last column is full; the state it resumes from
+//! records where the child flow continues and the column it continues in.
+//! Where the set ends in a region, it is balanced: a binary search finds
+//! the shortest columns that hold the rest, and of the layouts tried within
+//! a line of the shortest the cheapest wins.
 //!
 //! The component depends only on `folio-component` (SPEC §2.2), and is
 //! versioned with the compiler.
@@ -171,13 +177,44 @@ struct Geometry {
     gap: Abs,
     /// How wide the region is.
     width: Abs,
+    /// Whether the columns run from right to left, as the set's language
+    /// writes.
+    rtl: bool,
 }
 
 impl Geometry {
-    /// Where column `i` starts, from the left of the region.
+    /// Where column `i` starts, from the left of the region: the first
+    /// column at the start of the set's lines, on the left in a language
+    /// written left to right and on the right in one written right to
+    /// left.
     fn x(&self, i: usize) -> Abs {
-        (self.column + self.gap) * i as f64
+        let from_start = (self.column + self.gap) * i as f64;
+        if self.rtl {
+            self.width - self.column - from_start
+        } else {
+            from_start
+        }
     }
+
+    /// The middle of the gap before column `i`, from the left of the
+    /// region.
+    fn gap_middle(&self, i: usize) -> Abs {
+        if self.rtl {
+            self.x(i) + self.column + self.gap / 2.0
+        } else {
+            self.x(i) - self.gap / 2.0
+        }
+    }
+}
+
+/// Whether a language tag names a language written right to left: the
+/// languages the core sets right to left (`folio_text::Lang::dir`).
+fn right_to_left(tag: &str) -> bool {
+    let language = tag.split(['-', '_']).next().unwrap_or("");
+    matches!(
+        language.to_ascii_lowercase().as_str(),
+        "ar" | "arc" | "ckb" | "dv" | "fa" | "he" | "ks" | "ps" | "sd" | "ug" | "ur" | "yi"
+    )
 }
 
 impl LayoutContainer for ColumnSet {
@@ -206,16 +243,49 @@ impl LayoutContainer for ColumnSet {
             count -= 1;
         }
         let column = ((width - gap * (count - 1) as f64) / count as f64).max(Abs::zero());
+        let rtl = matches!(cx.value(flow, "lang"), Some(Value::Str(tag)) if right_to_left(&tag));
         let geometry = Geometry {
             count,
             column,
             gap,
             width,
+            rtl,
         };
         let at = resume.and_then(|r| r.positions.first().cloned());
-        let Some(filled) = fill(cx, flow, at, geometry, regions) else {
+        let Some(mut filled) = fill(
+            cx,
+            flow,
+            at.clone(),
+            geometry,
+            regions.size.height,
+            regions.must_progress,
+        ) else {
             return ContainerResult::NoFit;
         };
+        // A set that ends in the region is balanced, unless it is filled in
+        // order.
+        let auto = matches!(cx.value(flow, "column-fill"), Some(Value::Auto));
+        if filled.next.is_none() && !auto && geometry.count > 1 {
+            let weight = match cx.value(flow, "balance-weight") {
+                Some(Value::Int(n)) => n as f64,
+                Some(Value::Number(n)) => n.get(),
+                _ => 1.0,
+            };
+            let line = Line {
+                estimate: line_height(cx, flow),
+                leading: leading(cx, flow),
+            };
+            filled = balance(
+                cx,
+                flow,
+                at,
+                geometry,
+                regions,
+                filled,
+                line,
+                weight.max(0.0),
+            );
+        }
         let font_size = font_size(cx, flow);
         let rule = cx
             .value(flow, "column-rule")
@@ -239,6 +309,15 @@ struct Filled {
     fragment: Fragment,
     /// How many columns hold content.
     columns: usize,
+    /// The heights of the columns, added up.
+    height_sum: Abs,
+    /// What the breaks that end its columns cost, added up, as the core
+    /// scores them (widows, orphans, broken keeps, a heading at a column's
+    /// foot).
+    cost: f64,
+    /// The shortest last line of text of its columns, zero where they
+    /// report none.
+    last_line: Abs,
     /// Where the child flow continues, or `None` where it ends.
     next: Option<FlowPosition>,
 }
@@ -253,7 +332,7 @@ impl Filled {
             && height > Abs::zero()
         {
             for i in 1..self.columns {
-                let x = geometry.x(i) - geometry.gap / 2.0;
+                let x = geometry.gap_middle(i);
                 let mut path = Path::new();
                 path.move_to(Point::new(x, Abs::zero()));
                 path.line_to(Point::new(x, height));
@@ -267,23 +346,181 @@ impl Filled {
     }
 }
 
-/// Fills the columns of `geometry` in order, each as tall as the region,
-/// from `at`: `None` when not even the first column takes anything.
+/// The most layouts of a set's columns that balancing's search tries in a
+/// region, past the one that fills them in order.
+const MAX_TRIES: usize = 16;
+
+/// The heights within a line above the shortest that balancing tries
+/// where the shortest breaks its columns at a cost.
+const EXTRA_CANDIDATES: usize = 4;
+
+/// The columns of a set that ends in its region, balanced (SPEC §13.2):
+/// as short as they can be while they still hold the rest of the flow,
+/// found by a binary search of at most [`MAX_TRIES`] layouts between the
+/// height the material would take spread evenly and the height of `full`,
+/// the columns filled in order. With a baseline grid the height is a whole
+/// number of grid lines. A line is the distance from one of the set's
+/// lines to the next: the shortest last line of a column the core reports
+/// with the set's leading, a whole number of grid lines on a grid, or
+/// `line.estimate` where the core reports none. Of the layouts tried that
+/// hold the rest, those within a line of the shortest are candidates;
+/// where the shortest breaks its columns at a cost, up to
+/// [`EXTRA_CANDIDATES`] taller heights within a line of it are tried too,
+/// and the cheapest by [`score`] wins.
+#[allow(clippy::too_many_arguments)]
+fn balance(
+    cx: &mut dyn LayoutCx,
+    flow: &ChildFlow,
+    at: Option<FlowPosition>,
+    geometry: Geometry,
+    regions: &Regions,
+    full: Filled,
+    line: Line,
+    weight: f64,
+) -> Filled {
+    let step = regions.baseline_grid.filter(|s| *s > Abs::zero());
+    // Heights as whole grid lines from the region's top, or as whole
+    // hundredths of a point.
+    let unit = step.unwrap_or(Abs::pt(0.01));
+    let offset = if step.is_some() {
+        regions.grid_offset
+    } else {
+        Abs::zero()
+    };
+    let to_units = |h: Abs| ((h - offset).to_pt() / unit.to_pt()).ceil().max(0.0) as i64;
+    let height = |k: i64| offset + unit * k as f64;
+    let full_height = full.fragment.size.height;
+    let mut high = to_units(full_height);
+    // No height below the material spread evenly holds it: the search
+    // starts one unit below that, so that the even split itself is tried.
+    let mut low = (to_units(full.height_sum / geometry.count as f64) - 1)
+        .max(0)
+        .min(high);
+    let mut candidates = vec![full];
+    // Each layout is checked to the resolution of half a point, or of one
+    // grid line.
+    let resolution = if step.is_some() { 1 } else { 50 };
+    let mut tries = 0;
+    while high - low > resolution && tries < MAX_TRIES {
+        tries += 1;
+        let mid = low + (high - low) / 2;
+        match fill(cx, flow, at.clone(), geometry, height(mid), false) {
+            Some(filled) if filled.next.is_none() => {
+                high = to_units(filled.fragment.size.height).min(mid);
+                candidates.push(filled);
+            }
+            _ => low = mid,
+        }
+    }
+    let shortest = candidates
+        .iter()
+        .map(|c| c.fragment.size.height)
+        .fold(Abs::inf(), Abs::min);
+    // A line, from the body text's lines: the shortest last line any
+    // column reports, so that a tall line (a heading, an inline image)
+    // does not stretch it, with the leading the core's heights leave out.
+    let reported = candidates
+        .iter()
+        .map(|c| c.last_line)
+        .filter(|l| *l > Abs::zero())
+        .fold(Abs::inf(), Abs::min);
+    let mut line = if reported.is_finite() {
+        reported + line.leading
+    } else {
+        line.estimate
+    };
+    if let Some(step) = step {
+        line = step * (line.to_pt() / step.to_pt()).ceil().max(1.0);
+    }
+    // Where the shortest breaks its columns at a cost, taller heights
+    // within a line of it may break them more cheaply: a few are tried,
+    // each a distinct height, grid lines on a grid.
+    let cheapest = candidates
+        .iter()
+        .filter(|c| c.fragment.size.height == shortest)
+        .map(|c| c.cost)
+        .fold(f64::INFINITY, f64::min);
+    if cheapest > 0.0 {
+        let base = to_units(shortest);
+        let top = to_units((shortest + line).min(full_height));
+        let mut tried: Vec<i64> = Vec::new();
+        for k in 1..=EXTRA_CANDIDATES as i64 {
+            let units = match step {
+                Some(_) => base + k,
+                None => base + (top - base) * k / EXTRA_CANDIDATES as i64,
+            };
+            if units <= base || units > top || tried.contains(&units) {
+                continue;
+            }
+            tried.push(units);
+            if let Some(filled) = fill(cx, flow, at.clone(), geometry, height(units), false)
+                && filled.next.is_none()
+            {
+                candidates.push(filled);
+            }
+        }
+    }
+    let mut best: Option<(f64, Filled)> = None;
+    for candidate in candidates {
+        let excess = candidate.fragment.size.height - shortest;
+        if excess > line {
+            continue;
+        }
+        let score = score(&candidate, excess, line, weight);
+        // The cheapest, and of equally cheap ones the shortest.
+        let better = best.as_ref().is_none_or(|(b, kept)| {
+            score < *b
+                || (score == *b && candidate.fragment.size.height < kept.fragment.size.height)
+        });
+        if better {
+            best = Some((score, candidate));
+        }
+    }
+    best.expect("the shortest candidate is within a line of itself")
+        .1
+}
+
+/// The cost of a balanced candidate: the cost of its column breaks
+/// ([`break_cost`]), in the core's units, where a widow or an orphan costs
+/// 150, plus how much taller it is than the shortest that holds the set,
+/// in lines, times `balance-weight`: the cost of a line of unevenness.
+fn score(candidate: &Filled, excess: Abs, line: Abs, weight: f64) -> f64 {
+    let lines = if line > Abs::zero() {
+        excess.to_pt() / line.to_pt()
+    } else {
+        0.0
+    };
+    weight * lines + break_cost(candidate)
+}
+
+/// The cost of a candidate's column breaks: widows, orphans, keeps and a
+/// heading at a column's foot, as the core scores the break that ends
+/// each column (SPEC §13.2, D-1125-1 = A).
+fn break_cost(candidate: &Filled) -> f64 {
+    candidate.cost
+}
+
+/// Fills the columns of `geometry` in order, each `height` tall, from
+/// `at`, the first taking at least a line or a block with `force`: `None`
+/// when not even the first column takes anything.
 fn fill(
     cx: &mut dyn LayoutCx,
     flow: &ChildFlow,
     mut at: Option<FlowPosition>,
     geometry: Geometry,
-    regions: &Regions,
+    height: Abs,
+    force: bool,
 ) -> Option<Filled> {
     let mut fragment =
         Fragment::new(Size::new(geometry.width, Abs::zero())).with_location(flow.location);
     let mut tallest = Abs::zero();
+    let mut height_sum = Abs::zero();
+    let mut cost = 0.0;
+    let mut last_line = Abs::zero();
     let mut columns = 0;
-    let size = Size::new(geometry.column, regions.size.height);
+    let size = Size::new(geometry.column, height);
     for i in 0..geometry.count {
-        let force = regions.must_progress && i == 0;
-        let piece = cx.flow_into(flow, at.as_ref(), size, force);
+        let piece = cx.flow_into(flow, at.as_ref(), size, force && i == 0);
         if piece.empty {
             // A flow with nothing left in it ends here; one whose next
             // line or block does not fit continues in the next region.
@@ -301,6 +538,13 @@ fn fill(
         }
         fragment.last_baseline = piece.fragment.last_baseline;
         tallest = tallest.max(piece.fragment.size.height);
+        height_sum += piece.fragment.size.height;
+        cost += piece.cost;
+        if piece.last_line > Abs::zero()
+            && (last_line == Abs::zero() || piece.last_line < last_line)
+        {
+            last_line = piece.last_line;
+        }
         fragment.push_fragment(Point::new(geometry.x(i), Abs::zero()), piece.fragment);
         columns += 1;
         at = piece.next;
@@ -316,6 +560,9 @@ fn fill(
     Some(Filled {
         fragment,
         columns,
+        height_sum,
+        cost,
+        last_line,
         next: at,
     })
 }
@@ -333,6 +580,30 @@ fn length(cx: &dyn LayoutCx, flow: &ChildFlow, property: &str) -> Option<Abs> {
 /// `ems` at the element's font size.
 fn em(cx: &dyn LayoutCx, flow: &ChildFlow, ems: Em) -> Abs {
     ems.at(font_size(cx, flow))
+}
+
+/// The height of a line of the set's text: its font size and its
+/// leading.
+fn line_height(cx: &dyn LayoutCx, flow: &ChildFlow) -> Abs {
+    (font_size(cx, flow) * 1.2 + leading(cx, flow)).max(Abs::zero())
+}
+
+/// The set's leading: the space between two of its lines.
+fn leading(cx: &dyn LayoutCx, flow: &ChildFlow) -> Abs {
+    match cx.value(flow, "leading") {
+        Some(Value::Length(l)) => l.max(Abs::zero()),
+        Some(Value::Em(e)) => e.at(font_size(cx, flow)).max(Abs::zero()),
+        _ => Abs::zero(),
+    }
+}
+
+/// What a line of a set's text measures, for balancing: an estimate from
+/// its font size, and its leading, which the core's line heights leave
+/// out.
+#[derive(Debug, Copy, Clone)]
+struct Line {
+    estimate: Abs,
+    leading: Abs,
 }
 
 /// The element's font size.

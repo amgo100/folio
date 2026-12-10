@@ -3,6 +3,7 @@
 //! by side (#1029). Run one module with
 //! `cargo test -p folio-component-multicol --test it <module>::`.
 
+mod balance;
 mod conformance;
 mod dependency_direction;
 mod suite;

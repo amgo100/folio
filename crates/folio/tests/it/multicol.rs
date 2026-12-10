@@ -359,10 +359,9 @@ fn the_rule_stands_in_the_middle_of_each_gap_between_columns_with_content() {
         left + column + Abs::pt(6.0),
         left + column * 2.0 + Abs::pt(18.0),
     ];
-    // The set ends on the page before the last, which holds the text
-    // after it alone.
-    let last = pages.pages.len() - 2;
-    assert!(page_rules(&pages.pages[last + 1]).is_empty());
+    // The set ends, balanced, on the last page, above the text after it.
+    let last = pages.pages.len() - 1;
+    assert!(page_text(&pages.pages[last]).contains("After the set."));
     assert!(page_rules(&pages.pages[last]).len() <= 2);
     for (i, page) in pages.pages.iter().enumerate() {
         let found = page_rules(page);
@@ -513,6 +512,128 @@ fn columns_whose_gaps_fill_the_width_keep_inside_it() {
     }
     let all: String = pages.pages.iter().map(page_text).collect();
     assert!(all.contains("After the set."));
+}
+
+#[test]
+fn a_set_that_ends_in_its_region_is_balanced() {
+    let sheet = format!("{SHEET}.bal {{ columns: 2; column-gap: 12pt; }}\n");
+    let world = world_with(&document(2, "bal"), &sheet);
+    let pages = pages(&world);
+    // Balanced, the set is short enough for the text after it to follow
+    // on its page, which filled in order it is not.
+    assert!(page_text(&pages.pages[0]).contains("After the set."));
+    let runs = page_runs(&pages.pages[0]);
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let after = runs
+        .iter()
+        .find(|(_, t)| t.contains("After the set."))
+        .unwrap()
+        .0
+        .y;
+    let foot = |right: bool| {
+        runs.iter()
+            .filter(|(p, _)| (p.x > half) == right && p.y < after)
+            .map(|(p, _)| p.y)
+            .reduce(Abs::max)
+            .unwrap()
+    };
+    // The columns end within a line (22pt here) and the space between two
+    // paragraphs of each other.
+    assert!((foot(false) - foot(true)).to_pt().abs() <= 30.0);
+    assert!(warnings(&diagnostics(&world)).is_empty());
+}
+
+#[test]
+fn a_balanced_set_on_a_grid_keeps_its_lines_and_what_follows_on_the_grid() {
+    let sheet = format!(
+        "{SHEET}page {{ baseline-grid: 14pt; }}\ndoc {{ font-size: 10pt; leading: 3pt; }}\n\
+         .bal {{ columns: 2; column-gap: 12pt; }}\n"
+    );
+    let world = world_with(&document(2, "bal"), &sheet);
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let first = page.baselines.first().copied().unwrap();
+    for baseline in page.baselines.iter() {
+        let lines = (*baseline - first).to_pt() / 14.0;
+        assert!(
+            (lines - lines.round()).abs() < 1e-3,
+            "{baseline:?} off the grid"
+        );
+    }
+    assert!(page_text(page).contains("After the set."));
+}
+
+#[test]
+fn incremental_layout_of_a_balanced_set_matches_a_fresh_build() {
+    let sheet = format!("{SHEET}.bal {{ columns: 3; column-gap: 12pt; }}\n");
+    let source = document(12, "bal");
+    let mut world = world_with(&source, &sheet);
+    let mut text = source.clone();
+    for (from, to) in [
+        (
+            "Paragraph 3:",
+            "Paragraph three, much longer than before it was:",
+        ),
+        ("Paragraph 11:", "P11:"),
+        ("Before the set.", "Before."),
+    ] {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let fresh = world_with(&text, &sheet);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+}
+
+#[test]
+fn in_a_language_written_right_to_left_the_first_column_is_on_the_right() {
+    let sheet = format!("{SHEET}.rtl {{ lang: \"he\"; column-rule: 0.4pt solid; }}\n");
+    let world = world_with(&document(2, "two rtl"), &sheet);
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    // The set starts in the right-hand column, and continues in the left.
+    assert!(x_of(page, "Paragraph 0").unwrap() > half);
+    assert!(
+        page_runs(page)
+            .iter()
+            .any(|(p, t)| p.x < half && !t.contains("Before") && !t.contains("After"))
+    );
+    // The rule stands in the middle of the gap all the same.
+    let left = Abs::mm(15.0);
+    let column = (Abs::mm(118.0) - Abs::pt(12.0)) / 2.0;
+    let rules = page_rules(page);
+    assert_eq!(rules.len(), 1);
+    assert!((rules[0].0 - (left + column + Abs::pt(6.0))).to_pt().abs() < 0.01);
+}
+
+#[test]
+fn a_balanced_set_keeps_its_notes_under_their_columns_without_a_word() {
+    let note = prose(5, 60);
+    let main = document(3, "bal")
+        .replace(
+            "Paragraph 0:",
+            &format!("Paragraph 0#footnote[Long note. {note} Its end.]:"),
+        )
+        .replace(
+            "\n\n]\n\nAfter",
+            &format!(
+                "#footnote[Late note. {} Its end too.]\n\n]\n\nAfter",
+                prose(6, 40)
+            ),
+        );
+    let sheet = format!("{SHEET}.bal {{ columns: 2; footnote-columns: per-column; }}\n");
+    let world = world_with(&main, &sheet);
+    let all: String = pages(&world).pages.iter().map(page_text).collect();
+    assert!(
+        all.contains("Its end.") && all.contains("Its end too."),
+        "{all}"
+    );
+    let reported = warnings(&diagnostics(&world));
+    assert!(reported.is_empty(), "{reported:?}");
 }
 
 /// `footnote-columns: page`, the initial value, sets a set's notes at the
