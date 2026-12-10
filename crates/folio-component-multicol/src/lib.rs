@@ -92,7 +92,7 @@ pub fn properties() -> EcoVec<PropertyDecl> {
             PropertyType::Length,
             Value::Em(Em::new(1.0)),
         ),
-        PropertyDecl::new(name("column-rule"), PropertyType::Any, Value::None),
+        PropertyDecl::new(name("column-rule"), rule_type(), Value::None),
         PropertyDecl::new(
             name("column-fill"),
             PropertyType::AnyOf(EcoVec::from([keywords(&["balance"]), PropertyType::Auto])),
@@ -110,6 +110,23 @@ pub fn properties() -> EcoVec<PropertyDecl> {
         ),
         PropertyDecl::new(name("balance-weight"), PropertyType::Number, Value::Int(1)),
     ])
+}
+
+/// The type of `column-rule`: a border as `border` writes it, `none` or
+/// a width, a style and a colour, each optional, in any order.
+fn rule_type() -> PropertyType {
+    let part = || {
+        PropertyType::AnyOf(EcoVec::from([
+            PropertyType::Length,
+            PropertyType::Color,
+            keywords(&["solid", "dashed", "dotted"]),
+        ]))
+    };
+    PropertyType::AnyOf(EcoVec::from([
+        PropertyType::None,
+        part(),
+        PropertyType::List(Box::new(part())),
+    ]))
 }
 
 impl Component for Multicol {
@@ -182,6 +199,12 @@ impl LayoutContainer for ColumnSet {
         let gap = length(cx, flow, "column-gap").unwrap_or_else(|| em(cx, flow, Em::new(1.0)));
         let gap = gap.max(Abs::zero());
         let width = regions.size.width;
+        // As many of the columns asked for as the region holds with a gap
+        // between each two, so that none starts past its right edge.
+        let mut count = count;
+        while count > 1 && gap * (count - 1) as f64 >= width {
+            count -= 1;
+        }
         let column = ((width - gap * (count - 1) as f64) / count as f64).max(Abs::zero());
         let geometry = Geometry {
             count,
@@ -193,7 +216,10 @@ impl LayoutContainer for ColumnSet {
         let Some(filled) = fill(cx, flow, at, geometry, regions) else {
             return ContainerResult::NoFit;
         };
-        let rule = cx.value(flow, "column-rule").as_ref().and_then(stroke);
+        let font_size = font_size(cx, flow);
+        let rule = cx
+            .value(flow, "column-rule")
+            .and_then(|value| stroke(&value, font_size));
         let fragment = filled.finish(flow, geometry, rule);
         match filled.next {
             // A set breaks where its last column is full, so it continues
@@ -272,8 +298,8 @@ fn fill(
         }
         if i == 0 {
             fragment.first_baseline = piece.fragment.first_baseline;
-            fragment.last_baseline = piece.fragment.last_baseline;
         }
+        fragment.last_baseline = piece.fragment.last_baseline;
         tallest = tallest.max(piece.fragment.size.height);
         fragment.push_fragment(Point::new(geometry.x(i), Abs::zero()), piece.fragment);
         columns += 1;
@@ -306,19 +332,23 @@ fn length(cx: &dyn LayoutCx, flow: &ChildFlow, property: &str) -> Option<Abs> {
 
 /// `ems` at the element's font size.
 fn em(cx: &dyn LayoutCx, flow: &ChildFlow, ems: Em) -> Abs {
-    let size = match cx.value(flow, "font-size") {
+    ems.at(font_size(cx, flow))
+}
+
+/// The element's font size.
+fn font_size(cx: &dyn LayoutCx, flow: &ChildFlow) -> Abs {
+    match cx.value(flow, "font-size") {
         Some(Value::Length(size)) => size,
         _ => Abs::pt(11.0),
-    };
-    ems.at(size)
+    }
 }
 
 /// A rule from its value, as a border is written: a thickness, a style
 /// keyword (`solid`, `dashed`, `dotted`, `none`) and a colour, in any
-/// order and each optional (`0.4pt solid $rule`). A thickness alone is
-/// solid black; a colour or style alone is a point thick. `None` for no
-/// rule.
-pub fn stroke(value: &Value) -> Option<Stroke> {
+/// order and each optional (`0.4pt solid $rule`), a thickness in ems taken
+/// at `font_size`. A thickness alone is solid black; a colour or style
+/// alone is a point thick. `None` for no rule.
+pub fn stroke(value: &Value, font_size: Abs) -> Option<Stroke> {
     let items: &[Value] = match value {
         Value::Array(items) => items,
         Value::None | Value::Auto => return None,
@@ -333,6 +363,10 @@ pub fn stroke(value: &Value) -> Option<Stroke> {
             Value::Str(s) => s.as_str(),
             Value::Length(l) => {
                 thickness = Some(*l);
+                continue;
+            }
+            Value::Em(ems) => {
+                thickness = Some(ems.at(font_size));
                 continue;
             }
             Value::Color(c) => {
@@ -379,20 +413,47 @@ mod tests {
 
     #[test]
     fn rules_read_as_borders() {
-        let rule = stroke(&Value::Array(EcoVec::from([
-            Value::Length(Abs::pt(0.4)),
-            keyword("dashed"),
-        ])))
+        let size = Abs::pt(10.0);
+        let rule = stroke(
+            &Value::Array(EcoVec::from([
+                Value::Length(Abs::pt(0.4)),
+                keyword("dashed"),
+            ])),
+            size,
+        )
         .unwrap();
         assert_eq!(rule.thickness, Abs::pt(0.4));
         assert!(rule.dash.is_some());
-        assert_eq!(stroke(&Value::None), None);
-        assert_eq!(stroke(&keyword("none")), None);
-        assert_eq!(stroke(&Value::Length(Abs::zero())), None);
+        assert_eq!(stroke(&Value::None, size), None);
+        assert_eq!(stroke(&keyword("none"), size), None);
+        assert_eq!(stroke(&Value::Length(Abs::zero()), size), None);
         assert_eq!(
-            stroke(&Value::Length(Abs::pt(2.0))).unwrap(),
+            stroke(&Value::Length(Abs::pt(2.0)), size).unwrap(),
             Stroke::solid(Color::BLACK, Abs::pt(2.0))
         );
+        assert_eq!(
+            stroke(&Value::Em(Em::new(0.1)), size).unwrap().thickness,
+            Abs::pt(1.0)
+        );
+    }
+
+    #[test]
+    fn a_rule_is_typed_as_a_border() {
+        let ty = rule_type();
+        let rgb = Value::Color(Color::BLACK);
+        assert!(ty.accepts(&Value::None));
+        assert!(ty.accepts(&Value::Length(Abs::pt(0.4))));
+        assert!(ty.accepts(&Value::Array(EcoVec::from([
+            Value::Length(Abs::pt(0.4)),
+            keyword("dotted"),
+            rgb,
+        ]))));
+        assert!(!ty.accepts(&keyword("double")));
+        assert!(!ty.accepts(&Value::Int(3)));
+        assert!(!ty.accepts(&Value::Array(EcoVec::from([
+            Value::Length(Abs::pt(0.4)),
+            keyword("solod"),
+        ]))));
     }
 
     #[test]

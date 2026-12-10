@@ -483,3 +483,34 @@ fn a_teachers_two_column_rule_lays_out_on_a_section() {
         warnings(&diagnostics(&world))
     );
 }
+
+#[test]
+fn a_rule_of_the_wrong_kind_is_reported_at_its_declaration() {
+    for wrong in ["0.4pt dashd #808080", "3", "double"] {
+        let sheet = format!("{SHEET}.rule {{ column-rule: {wrong}; }}\n");
+        let world = world_with(&document(12, "two rule"), &sheet);
+        let reported = warnings(&diagnostics(&world));
+        assert!(
+            reported.iter().any(|w| w.contains("column-rule")),
+            "{wrong}: {reported:?}"
+        );
+        // The declaration is ignored: no rule.
+        assert!(pages(&world).pages.iter().all(|p| page_rules(p).is_empty()));
+    }
+}
+
+#[test]
+fn columns_whose_gaps_fill_the_width_keep_inside_it() {
+    // 32 columns with gaps of 5mm in a body 118mm wide: 23 columns fit.
+    let sheet = format!("{SHEET}.many {{ columns: 32; column-gap: 5mm; }}\n");
+    let world = world_with(&document(2, "many"), &sheet);
+    let pages = pages(&world);
+    let right = Abs::mm(15.0 + 118.0);
+    for page in &pages.pages {
+        for (p, t) in page_runs(page) {
+            assert!(p.x < right, "{t} at {:?}", p.x);
+        }
+    }
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert!(all.contains("After the set."));
+}

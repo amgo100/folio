@@ -1,19 +1,19 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 4 page(s)
 page 1 419.53 × 595.28, 5 line(s)
-  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 17.83..455.63
-    box (0.00, 0.00) 328.82 × 458.98 main.fol:1:2 baselines 17.83..455.63
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 17.83..420.94
+    box (0.00, 0.00) 328.82 × 458.98 main.fol:1:2 baselines 17.83..420.94
       box (0.00, 0.00) 328.82 × 24.44 main.fol:1:2 baselines 17.83..17.83 keep penalty 10000
         text (0.00, 17.83) SourceSerif4-Bold 16.00 w 213.50 28 glyph(s) "Projectile motion: worksheet"
-      box (0.00, 40.44) 328.82 × 418.55 main.fol:13:1 baselines 15.75..415.20
+      box (0.00, 40.44) 328.82 × 418.55 main.fol:13:1 baselines 15.75..380.50
         box (0.00, 0.00) 328.82 × 21.69 main.fol:13:1 baselines 15.75..15.75 keep penalty 10000
           text (0.00, 15.75) SourceSerif4-Bold 14.00 w 112.17 17 glyph(s) "Projectile motion"
         box (0.00, 26.69) 328.82 × 48.63 main.fol:15:1 baselines 11.61..44.03
           text (0.00, 11.61) SourceSerif4-Regular 10.00 w 328.82 73 glyph(s) "Read the notes in the two columns below, then answer the questions at the"
           text (0.00, 27.82) SourceSerif4-Regular 10.00 w 328.82 73 glyph(s) "end. The notes start below this paragraph, part of the way down the page,"
           text (0.00, 44.03) SourceSerif4-Regular 10.00 w 195.69 43 glyph(s) "and run on to the next page in two columns."
-        box (0.00, 83.32) 328.82 × 335.22 main.fol:17:2 baselines 13.68..331.87
-          box (0.00, 1.25) 328.82 × 333.97 main.fol:17:2 baselines 12.43..330.62
+        box (0.00, 83.32) 328.82 × 335.22 main.fol:17:2 baselines 13.68..297.18
+          box (0.00, 1.25) 328.82 × 333.97 main.fol:17:2 baselines 12.43..295.93
             box (0.00, 0.00) 155.91 × 333.97 baselines 12.43..330.62
               box (0.00, 0.00) 155.91 × 333.97 baselines 12.43..330.62
                 box (0.00, 0.00) 155.91 × 333.97 baselines 12.43..330.62
@@ -81,11 +81,11 @@ page 1 419.53 × 595.28, 5 line(s)
               text (0.00, 25.87) SourceSerif4-Regular 8.00 w 27.64 7 glyph(s) "second."
     shape (0.00, 473.01) M(0.00, 0.00) L(109.61, 0.00) stroke #000000ff 0.50 Butt Miter
 page 2 419.53 × 595.28, 0 line(s)
-  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 12.43..500.47
-    box (0.00, 0.00) 328.82 × 503.82 main.fol:1:2 baselines 12.43..500.47
-      box (0.00, 0.00) 328.82 × 503.82 main.fol:13:1 baselines 12.43..500.47
-        box (0.00, 0.00) 328.82 × 503.82 main.fol:17:2 baselines 12.43..500.47
-          box (0.00, 0.00) 328.82 × 503.82 main.fol:17:2 baselines 12.43..500.47
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 12.43..253.04
+    box (0.00, 0.00) 328.82 × 503.82 main.fol:1:2 baselines 12.43..253.04
+      box (0.00, 0.00) 328.82 × 503.82 main.fol:13:1 baselines 12.43..253.04
+        box (0.00, 0.00) 328.82 × 503.82 main.fol:17:2 baselines 12.43..253.04
+          box (0.00, 0.00) 328.82 × 503.82 main.fol:17:2 baselines 12.43..253.04
             box (0.00, 0.00) 155.91 × 503.82 baselines 12.43..500.47
               box (0.00, 0.00) 155.91 × 503.82 baselines 12.43..500.47
                 box (0.00, 0.00) 155.91 × 503.82 baselines 12.43..500.47
@@ -174,8 +174,8 @@ page 2 419.53 × 595.28, 0 line(s)
                       text (0.00, 141.29) SourceSerif4-Regular 10.00 w 24.57 5 glyph(s) "away."
             shape (0.00, 0.00) M(164.41, 0.00) L(164.41, 503.82) stroke #7a7a7aff 0.40 Butt Miter main.fol:17:2
 page 3 419.53 × 595.28, 9 line(s)
-  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 10.36..467.46
-    box (0.00, 0.00) 328.82 × 504.57 main.fol:1:2 baselines 10.36..467.46
+  box (45.35, 45.35) 328.82 × 504.57 main.fol:1:2 baselines 10.36..474.70
+    box (0.00, 0.00) 328.82 × 504.57 main.fol:1:2 baselines 10.36..474.70
       box (0.00, 0.00) 328.82 × 141.43 main.fol:13:1 baselines 10.36..136.83
         box (0.00, 0.00) 328.82 × 31.17 main.fol:51:1 baselines 10.36..26.57
           text (0.00, 10.36) SourceSerif4-Regular 10.00 w 328.82 69 glyph(s) "The questions below are set in one column again: the column set ended"
@@ -203,11 +203,11 @@ page 3 419.53 × 595.28, 9 line(s)
               text (0.00, 11.61) SourceSerif4-Regular 10.00 w 11.83 3 glyph(s) "3.\u{a0}"
               text (11.83, 11.61) SourceSerif4-Regular 10.00 w 301.99 63 glyph(s) "Explain why the time of flight does not depend on the horizontal"
               text (0.00, 27.82) SourceSerif4-Regular 10.00 w 28.94 6 glyph(s) "speed."
-      box (0.00, 149.43) 328.82 × 355.14 main.fol:57:1 baselines 15.75..318.03
+      box (0.00, 149.43) 328.82 × 355.14 main.fol:57:1 baselines 15.75..325.27
         box (0.00, 0.00) 328.82 × 21.69 main.fol:57:1 baselines 15.75..15.75 keep penalty 10000
           text (0.00, 15.75) SourceSerif4-Bold 14.00 w 56.08 8 glyph(s) "Glossary"
-        box (0.00, 26.19) 328.82 × 328.94 main.fol:59:2 baselines 10.57..291.84
-          box (0.00, 1.25) 328.82 × 327.69 main.fol:59:2 baselines 9.32..290.59
+        box (0.00, 26.19) 328.82 × 328.94 main.fol:59:2 baselines 10.57..299.08
+          box (0.00, 1.25) 328.82 × 327.69 main.fol:59:2 baselines 9.32..297.83
             box (0.00, 0.00) 102.05 × 327.69 baselines 9.32..290.59
               box (0.00, 0.00) 102.05 × 327.69 baselines 9.32..290.59
                 box (0.00, 0.00) 102.05 × 293.60 baselines 9.32..290.59
