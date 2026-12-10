@@ -271,8 +271,11 @@ impl FlowPosition {
 #[non_exhaustive]
 pub struct FlowPiece {
     /// The part, as a box as wide as the region and as tall as its
-    /// content, with its baselines. The notes anchored in it, where the
-    /// region has a footnote area, are set at its foot.
+    /// content, with its baselines; the region's top drops the spaces
+    /// before its first block, at the start of the flow too. The notes
+    /// anchored in it, where the region has a footnote area, are set at its
+    /// foot, each drawn inside the box of the paragraph that anchors it, as
+    /// a page's are.
     pub fragment: Fragment,
     /// Where the flow continues, or `None` where it ends in the region.
     pub next: Option<FlowPosition>,

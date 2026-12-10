@@ -674,6 +674,38 @@ fn without_a_grid_a_columns_lines_keep_their_leading() {
     assert!(off > 10);
 }
 
+/// Without a grid to snap them, a set's columns start level: the first
+/// column drops its first paragraph's space before at the region's top, as
+/// the second does and as the body does at a page's top (#876).
+#[test]
+fn without_a_grid_a_sets_columns_start_level() {
+    let mut world = world(&document(3, "two"));
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}paragraph {{ space-before: 9pt; }}\n"),
+        )
+        .unwrap();
+    let runs = page_runs(&pages(&world).pages[0]);
+    let at = runs
+        .iter()
+        .position(|(_, t)| t.starts_with("Paragraph 0"))
+        .expect("the set's first line");
+    let (first, before) = (runs[at].0.y, runs[at - 1].0.y);
+    // The second column's first line: the topmost line right of the middle
+    // of the body (15mm and 59mm), below the paragraph before the set.
+    let second = runs
+        .iter()
+        .filter(|(p, t)| p.x > Abs::mm(74.0) && t.chars().count() > 3 && p.y > before)
+        .map(|(p, _)| p.y)
+        .min_by(|a, b| a.to_pt().total_cmp(&b.to_pt()))
+        .expect("a second column");
+    assert!(
+        (first - second).to_pt().abs() < 0.01,
+        "first column at {first:?}, second at {second:?}"
+    );
+}
+
 /// A world of `main` on a 15pt grid, with `style` added and a box 30mm by
 /// 40mm (`box.svg`) for a figure that text wraps around.
 fn grid_world(main: &str, style: &str) -> World {

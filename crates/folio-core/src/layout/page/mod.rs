@@ -2447,6 +2447,7 @@ fn build_pages(
             note: false,
             places_notes: true,
             outer_right: !page_master.inner_right,
+            container_region: false,
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         unextended.extend(out.unextended.iter().copied());

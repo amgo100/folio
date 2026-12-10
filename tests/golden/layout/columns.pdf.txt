@@ -16,20 +16,20 @@ page 1 419.53 × 595.28, 6 line(s)
         box (0.00, 99.99) 317.48 × 328.50 main.fol:7:2 baselines 17.15..311.15
           box (0.00, 0.00) 317.48 × 328.50 main.fol:7:2 baselines 17.15..311.15
             box (0.00, 0.00) 151.65 × 314.50 baselines 17.15..311.15
-              box (0.00, 0.00) 151.65 × 342.38 baselines 17.15..311.15
-                box (0.00, 5.00) 151.65 × 309.50 baselines 12.15..306.15
-                  box (0.00, 0.00) 151.65 × 115.00 main.fol:8:1 baselines 12.15..110.15
-                    text (0.00, 12.15) SourceSerif4-Regular 10.00 w 148.53 34 glyph(s) "The motion of a projectile is easi"
-                    text (148.53, 12.15) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-                    text (0.00, 26.15) SourceSerif4-Regular 10.00 w 151.65 36 glyph(s) "est to describe in two directions at"
-                    text (0.00, 40.15) SourceSerif4-Regular 10.00 w 151.65 33 glyph(s) "once. Horizontally nothing pushes"
-                    text (0.00, 54.15) SourceSerif4-Regular 10.00 w 151.65 34 glyph(s) "the ball once it has left the hand,"
-                    text (0.00, 68.15) SourceSerif4-Regular 10.00 w 151.65 36 glyph(s) "so its horizontal velocity stays the"
-                    text (0.00, 82.15) SourceSerif4-Regular 10.00 w 151.65 33 glyph(s) "same for the whole flight, as long"
-                    text (0.00, 96.15) SourceSerif4-Regular 10.00 w 148.53 34 glyph(s) "as the air does not slow it notice"
-                    text (148.53, 96.15) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
-                    text (0.00, 110.15) SourceSerif4-Regular 10.00 w 20.85 5 glyph(s) "ably."
-                  box (0.00, 120.00) 151.65 × 121.00 main.fol:10:1 baselines 18.15..116.15
+              box (0.00, 0.00) 151.65 × 314.50 baselines 17.15..311.15
+                box (0.00, 0.00) 151.65 × 314.50 baselines 17.15..311.15
+                  box (0.00, 0.00) 151.65 × 120.00 main.fol:8:1 baselines 17.15..115.15
+                    text (0.00, 17.15) SourceSerif4-Regular 10.00 w 148.53 34 glyph(s) "The motion of a projectile is easi"
+                    text (148.53, 17.15) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 31.15) SourceSerif4-Regular 10.00 w 151.65 36 glyph(s) "est to describe in two directions at"
+                    text (0.00, 45.15) SourceSerif4-Regular 10.00 w 151.65 33 glyph(s) "once. Horizontally nothing pushes"
+                    text (0.00, 59.15) SourceSerif4-Regular 10.00 w 151.65 34 glyph(s) "the ball once it has left the hand,"
+                    text (0.00, 73.15) SourceSerif4-Regular 10.00 w 151.65 36 glyph(s) "so its horizontal velocity stays the"
+                    text (0.00, 87.15) SourceSerif4-Regular 10.00 w 151.65 33 glyph(s) "same for the whole flight, as long"
+                    text (0.00, 101.15) SourceSerif4-Regular 10.00 w 148.53 34 glyph(s) "as the air does not slow it notice"
+                    text (148.53, 101.15) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+                    text (0.00, 115.15) SourceSerif4-Regular 10.00 w 20.85 5 glyph(s) "ably."
+                  box (0.00, 125.00) 151.65 × 121.00 main.fol:10:1 baselines 18.15..116.15
                     text (0.00, 18.15) SourceSerif4-Regular 10.00 w 148.53 37 glyph(s) "Vertically the ball falls with the ac"
                     text (148.53, 18.15) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
                     text (0.00, 32.15) SourceSerif4-Regular 10.00 w 151.65 37 glyph(s) "celeration of free fall. Its vertical"
@@ -40,13 +40,13 @@ page 1 419.53 × 595.28, 6 line(s)
                     text (0.00, 88.15) SourceSerif4-Regular 10.00 w 151.65 33 glyph(s) "time it takes to reach the ground"
                     text (0.00, 102.15) SourceSerif4-Regular 10.00 w 151.65 35 glyph(s) "depends only on the height it falls"
                     text (0.00, 116.15) SourceSerif4-Regular 10.00 w 25.17 5 glyph(s) "from."
-                  box (0.00, 246.00) 151.65 × 63.50 main.fol:12:1 baselines 18.15..60.15
+                  box (0.00, 251.00) 151.65 × 63.50 main.fol:12:1 baselines 18.15..60.15
                     text (0.00, 18.15) SourceSerif4-Regular 10.00 w 151.65 32 glyph(s) "The path is a parabola. Doubling"
                     text (0.00, 32.15) SourceSerif4-Regular 10.00 w 151.65 32 glyph(s) "the horizontal speed doubles the"
                     text (0.00, 46.15) SourceSerif4-Regular 10.00 w 151.65 34 glyph(s) "distance travelled before landing,"
                     text (0.00, 60.15) SourceSerif4-Regular 10.00 w 151.65 35 glyph(s) "because the time of flight stays the"
             box (165.83, 0.00) 151.65 × 328.50 baselines 17.15..325.15
-              box (0.00, 0.00) 151.65 × 342.38 baselines 17.15..325.15
+              box (0.00, 0.00) 151.65 × 328.50 baselines 17.15..325.15
                 box (0.00, 0.00) 151.65 × 328.50 baselines 17.15..325.15
                   box (0.00, 0.00) 151.65 × 36.00 main.fol:12:1 baselines 17.15..31.15
                     text (0.00, 17.15) SourceSerif4-Regular 10.00 w 151.65 32 glyph(s) "same and the horizontal distance"
@@ -80,13 +80,13 @@ page 2 419.53 × 595.28, 3 line(s)
         box (0.00, 0.00) 317.48 × 31.35 main.fol:7:2 baselines 14.00..28.00
           box (0.00, 0.00) 317.48 × 31.35 main.fol:7:2 baselines 14.00..28.00
             box (0.00, 0.00) 151.65 × 31.35 baselines 14.00..28.00
-              box (0.00, 0.00) 151.65 × 31.53 baselines 14.00..28.00
+              box (0.00, 0.00) 151.65 × 31.35 baselines 14.00..28.00
                 box (0.00, 0.00) 151.65 × 31.35 baselines 14.00..28.00
                   box (0.00, 0.00) 151.65 × 31.35 main.fol:18:1 baselines 14.00..28.00
                     text (0.00, 14.00) SourceSerif4-Regular 10.00 w 151.65 33 glyph(s) "vertical speed, so the path is no"
                     text (0.00, 28.00) SourceSerif4-Regular 10.00 w 151.65 34 glyph(s) "longer a parabola and the range is"
             box (165.83, 0.00) 151.65 × 31.35 baselines 14.00..28.00
-              box (0.00, 0.00) 151.65 × 31.53 baselines 14.00..28.00
+              box (0.00, 0.00) 151.65 × 31.35 baselines 14.00..28.00
                 box (0.00, 0.00) 151.65 × 31.35 baselines 14.00..28.00
                   box (0.00, 0.00) 151.65 × 31.35 main.fol:18:1 baselines 14.00..28.00
                     text (0.00, 14.00) SourceSerif4-Regular 10.00 w 148.53 33 glyph(s) "shorter than the simple model pre"
@@ -100,20 +100,20 @@ page 2 419.53 × 595.28, 3 line(s)
           box (0.00, 0.00) 317.48 × 119.20 main.fol:24:2 baselines 17.15..73.15
             box (0.00, 0.00) 151.65 × 119.20 baselines 17.15..73.15
               box (0.00, 0.00) 151.65 × 119.20 baselines 17.15..73.15
-                box (0.00, 5.00) 151.65 × 71.50 baselines 12.15..68.15
-                  box (0.00, 0.00) 151.65 × 71.50 main.fol:25:1 baselines 12.15..68.15
-                    text (0.00, 12.15) SourceSerif4-Regular 10.00 w 151.65 35 glyph(s) "A set can place its notes under its"
-                    text (0.00, 26.15) SourceSerif4-Regular 10.00 w 151.65 31 glyph(s) "columns rather than at the foot"
-                    text (0.00, 40.15) SourceSerif4-Regular 10.00 w 53.44 12 glyph(s) "of the page."
-                    text (53.44, 37.70) SourceSerif4-Regular 7.00 w 3.50 1 glyph(s) "1"
-                    text (56.94, 40.15) SourceSerif4-Regular 10.00 w 94.72 20 glyph(s) " Each column’s notes"
-                    box (0.00, 81.20) 151.65 × 24.68 main.fol:25:82 baselines 11.00..22.00
+                box (0.00, 0.00) 151.65 × 76.50 baselines 17.15..73.15
+                  box (0.00, 0.00) 151.65 × 76.50 main.fol:25:1 baselines 17.15..73.15
+                    text (0.00, 17.15) SourceSerif4-Regular 10.00 w 151.65 35 glyph(s) "A set can place its notes under its"
+                    text (0.00, 31.15) SourceSerif4-Regular 10.00 w 151.65 31 glyph(s) "columns rather than at the foot"
+                    text (0.00, 45.15) SourceSerif4-Regular 10.00 w 53.44 12 glyph(s) "of the page."
+                    text (53.44, 42.70) SourceSerif4-Regular 7.00 w 3.50 1 glyph(s) "1"
+                    text (56.94, 45.15) SourceSerif4-Regular 10.00 w 94.72 20 glyph(s) " Each column’s notes"
+                    box (0.00, 86.20) 151.65 × 24.68 main.fol:25:82 baselines 11.00..22.00
                       box (0.00, 0.00) 151.65 × 24.68 main.fol:25:91 baselines 11.00..22.00
                         text (0.00, 8.55) SourceSerif4-Regular 7.00 w 4.97 2 glyph(s) "1\u{a0}"
                         text (4.97, 11.00) SourceSerif4-Regular 8.00 w 146.68 41 glyph(s) "A note under the first column, on the grid"
                         text (0.00, 22.00) SourceSerif4-Regular 8.00 w 30.64 9 glyph(s) "of notes."
-                    text (0.00, 54.15) SourceSerif4-Regular 10.00 w 151.65 30 glyph(s) "stand below a separator at the"
-                    text (0.00, 68.15) SourceSerif4-Regular 10.00 w 151.65 32 glyph(s) "foot of that column, on the grid"
+                    text (0.00, 59.15) SourceSerif4-Regular 10.00 w 151.65 30 glyph(s) "stand below a separator at the"
+                    text (0.00, 73.15) SourceSerif4-Regular 10.00 w 151.65 32 glyph(s) "foot of that column, on the grid"
                 shape (0.00, 83.20) M(0.00, 0.00) L(50.55, 0.00) stroke #000000ff 0.50 Butt Miter
             box (165.83, 0.00) 151.65 × 119.20 baselines 17.15..73.15
               box (0.00, 0.00) 151.65 × 119.20 baselines 17.15..73.15

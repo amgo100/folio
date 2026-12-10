@@ -325,6 +325,7 @@ impl LayoutCx for Cx<'_> {
             note: false,
             places_notes: self.in_regions,
             outer_right: true,
+            container_region: true,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {
@@ -368,8 +369,10 @@ impl LayoutCx for Cx<'_> {
         };
         self.items.extend(state.item..end.min(flow.items.len()));
         let next = (next.item < flow.items.len()).then(|| encode(&next));
-        // The column's content, from the left of the content box.
-        let inner = out.fragment;
+        // The column's content, from the left of the content box, as tall
+        // as the part it holds rather than the region.
+        let mut inner = out.fragment;
+        inner.size.height = out.used;
         let mut fragment = Fragment::new(Size::new(size.width, out.used));
         fragment.first_baseline = inner.first_baseline;
         fragment.last_baseline = inner.last_baseline;

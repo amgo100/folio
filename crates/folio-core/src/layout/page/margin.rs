@@ -398,6 +398,7 @@ pub(super) fn lay(
         note: true,
         places_notes: true,
         outer_right: true,
+        container_region: false,
     };
     let (out, _, _) = layout_page(&request);
     // The space before its first block's box, which parts it from the note
