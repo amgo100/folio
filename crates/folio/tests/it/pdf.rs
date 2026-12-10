@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use folio_core::text::TableRole;
 
 use folio::{
-    Diagnostic, Fragment, FragmentItem, Name, Point, Severity, SourceRef, Target, Text, TextBlock,
-    TextFlow, World,
+    Abs, Diagnostic, Fragment, FragmentItem, Name, Page, Point, Severity, SourceRef, Target, Text,
+    TextBlock, TextFlow, World,
 };
 
 /// An element instance: its source and instance number.
@@ -278,6 +278,16 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         tops.push(top);
         bottoms.push(bottom);
     }
+    // The floats a layout container places in its regions, such as a
+    // column float at the top of its column (SPEC §3.3, #1127), are read
+    // where they are drawn: before the first line drawn after them on
+    // their page, or at the page's end.
+    let mut float_map = HashMap::new();
+    float_block_map(&text.root, &mut float_map);
+    let mut placed = ContainerFloats::default();
+    for (i, page) in pages.pages.iter().enumerate() {
+        container_floats(&text, page, i, &floats, &moved, &notes, &maths, &mut placed);
+    }
     // The notes of a float placed out of the flow are drawn in the body,
     // after its text and before its furniture (D-80-4).
     let mut floated = HashSet::new();
@@ -303,6 +313,8 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         moved: &moved,
         tops: &tops,
         bottoms: &bottoms,
+        placed: &placed,
+        float_blocks: &float_map,
         page: 0,
         out: String::new(),
     };
@@ -335,6 +347,182 @@ fn moved_notes(
                 }
             }
             TextFlow::Paragraph(_) => {}
+        }
+    }
+}
+
+/// The floats that layout containers place in their regions, read where
+/// they are drawn (#1127).
+#[derive(Default)]
+struct ContainerFloats {
+    /// The floats, by location.
+    floats: HashSet<Location>,
+    /// Those drawn before a line, by the paragraph and the byte its line
+    /// starts at in the paragraph's text.
+    before: HashMap<(usize, usize), Vec<Location>>,
+    /// How far into each paragraph's text the lines drawn so far reach.
+    cursors: HashMap<usize, usize>,
+    /// Those drawn after a page's last line, by the page.
+    tails: HashMap<usize, Vec<Location>>,
+}
+
+/// What a page draws, in order, for [`container_floats`]: a line of text
+/// or a float drawn inside a block of the body.
+enum Drawn {
+    /// A line, with the text of its first run.
+    Line(String),
+    /// A line of a float's own.
+    FloatLine,
+    Float(Location),
+}
+
+/// Adds to `out` the floats page `index` draws inside the blocks of its
+/// body, such as a container's columns, rather than at its top or foot,
+/// each keyed by the first line of the body drawn after it: a run of text
+/// at a new baseline starts a line, found in the text of the paragraphs of
+/// the page's lines (`Page::lines`, in drawing order). A container breaks
+/// its lines at its regions' widths, so a line is known by where its text
+/// starts, not by its number.
+fn container_floats(
+    text: &Text,
+    page: &Page,
+    index: usize,
+    floats: &HashSet<Location>,
+    moved: &HashSet<Location>,
+    notes: &HashSet<Location>,
+    maths: &HashSet<Location>,
+    out: &mut ContainerFloats,
+) {
+    fn walk(
+        fragment: &Fragment,
+        at: Point,
+        depth: usize,
+        region: bool,
+        sets: (
+            &HashSet<Location>,
+            &HashSet<Location>,
+            &HashSet<Location>,
+            &HashSet<Location>,
+        ),
+        last: &mut Option<Abs>,
+        drawn: &mut Vec<Drawn>,
+    ) {
+        let (floats, moved, notes, maths) = sets;
+        for (pos, item) in fragment.items.iter() {
+            let p = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(group) => {
+                    let location = (group.location().source, group.location().instance);
+                    if group.artifact || notes.contains(&location) || maths.contains(&location) {
+                        continue;
+                    }
+                    // A float in a region a container filled: a part the
+                    // core laid out for it, a box of no source.
+                    if region && floats.contains(&location) && !moved.contains(&location) {
+                        drawn.push(Drawn::Float(location));
+                        // Its own lines, which the page's lines hold too.
+                        let mut inner = Vec::new();
+                        let mut own = None;
+                        walk(group, p, depth + 1, region, sets, &mut own, &mut inner);
+                        drawn.extend(inner.into_iter().map(|d| match d {
+                            Drawn::Line(_) | Drawn::FloatLine => Drawn::FloatLine,
+                            float => float,
+                        }));
+                        *last = None;
+                        continue;
+                    }
+                    let region = region || (depth >= 2 && group.source == SourceRef::DETACHED);
+                    walk(group, p, depth + 1, region, sets, last, drawn);
+                }
+                FragmentItem::Text(run) => {
+                    let new = last.is_none_or(|y| (y - p.y).to_pt().abs() > run.size.to_pt() * 0.5);
+                    if new {
+                        drawn.push(Drawn::Line(run.text.to_string()));
+                    }
+                    *last = Some(p.y);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut drawn = Vec::new();
+    let mut last = None;
+    for (pos, item) in page.fragment.items.iter() {
+        if let FragmentItem::Group(body) = item
+            && !body.artifact
+        {
+            walk(
+                body,
+                *pos,
+                1,
+                false,
+                (floats, moved, notes, maths),
+                &mut last,
+                &mut drawn,
+            );
+        }
+    }
+    if !drawn.iter().any(|d| matches!(d, Drawn::Float(_))) {
+        return;
+    }
+    // The lines drawn, found in order in the text of the page's lines'
+    // paragraphs, each from where the paragraph's last line found ends;
+    // text that is in none of them, such as a margin note's, is passed
+    // over. Each float is keyed by the first line of the body drawn after
+    // it, at the byte that line starts at in its paragraph.
+    let paragraphs: Vec<usize> = {
+        let mut out: Vec<usize> = page.lines.iter().map(|l| l.paragraph).collect();
+        out.dedup();
+        out
+    };
+    let mut current = 0;
+    let mut pending: Vec<Location> = Vec::new();
+    for item in drawn {
+        match item {
+            // A float's parts carry its location: it is read once.
+            Drawn::Float(location) => {
+                if !out.floats.contains(&location) && !pending.contains(&location) {
+                    pending.push(location);
+                }
+            }
+            Drawn::FloatLine => {}
+            Drawn::Line(run) => {
+                let run: String = run.trim().chars().take(12).collect();
+                if run.is_empty() {
+                    continue;
+                }
+                // In the current paragraph or a later one of the page's.
+                let found = (current..paragraphs.len()).find_map(|k| {
+                    let p = paragraphs[k];
+                    let from = out.cursors.get(&p).copied().unwrap_or(0);
+                    let full = text.paragraphs[p].shaped.text();
+                    let at = full.get(from..)?.find(&run)? + from;
+                    Some((k, p, at))
+                });
+                let Some((k, p, at)) = found else { continue };
+                current = k;
+                out.cursors.insert(p, at + run.len());
+                for location in pending.drain(..) {
+                    out.floats.insert(location);
+                    out.before.entry((p, at)).or_default().push(location);
+                }
+            }
+        }
+    }
+    for location in pending {
+        out.floats.insert(location);
+        out.tails.entry(index).or_default().push(location);
+    }
+}
+
+/// The blocks of floats in `block`, by their locations.
+fn float_block_map<'a>(block: &'a TextBlock, out: &mut HashMap<Location, &'a TextBlock>) {
+    if block.float {
+        out.insert((block.location.source, block.location.instance), block);
+    }
+    for child in block.children.iter() {
+        if let TextFlow::Block(child) = child {
+            float_block_map(child, out);
         }
     }
 }
@@ -538,6 +726,10 @@ struct Expected<'a> {
     moved: &'a HashSet<Location>,
     tops: &'a [String],
     bottoms: &'a [String],
+    /// The floats layout containers place in their regions, read where
+    /// they are drawn, and the blocks of floats by location.
+    placed: &'a ContainerFloats,
+    float_blocks: &'a HashMap<Location, &'a TextBlock>,
     page: usize,
     out: String,
 }
@@ -548,6 +740,12 @@ impl Expected<'_> {
     /// starts with.
     fn reach(&mut self, page: usize) {
         while self.page < page {
+            // The floats a container draws after a page's last line.
+            if let Some(tail) = self.placed.tails.get(&self.page) {
+                for location in tail.clone() {
+                    self.placed_float(&location);
+                }
+            }
             // The floats at the foot of the body come after its text. The
             // writer draws the furniture, artifacts, before the notes it
             // tags where their anchors are.
@@ -566,12 +764,27 @@ impl Expected<'_> {
     }
 
     fn block(&mut self, block: &TextBlock) {
-        let text = self.text;
         let location = (block.location.source, block.location.instance);
         // A float placed out of the flow is read where it is placed.
-        if block.float && self.moved.contains(&location) {
+        if block.float && (self.moved.contains(&location) || self.placed.floats.contains(&location))
+        {
             return;
         }
+        self.block_content(block);
+    }
+
+    /// Writes a float a layout container draws in its regions, where it is
+    /// drawn.
+    fn placed_float(&mut self, location: &Location) {
+        if let Some(block) = self.float_blocks.get(location).copied() {
+            self.block_content(block);
+        }
+    }
+
+    /// Writes a block's content.
+    fn block_content(&mut self, block: &TextBlock) {
+        let text = self.text;
+        let location = (block.location.source, block.location.instance);
         if let Some(boxes) = self.drawn.get(&location)
             && text
                 .maths
@@ -739,6 +952,20 @@ impl Expected<'_> {
                 self.out.push('\n');
                 line.clear();
                 self.reach(page);
+            }
+            // A float a container draws before this line.
+            if let Some(floats) = self.placed.before.get(&(index, at)) {
+                if !line.trim().is_empty() {
+                    if let Some(l) = starts.iter().position(|&s| s == at) {
+                        line.push_str(self.hyphen_before(index, l));
+                    }
+                    self.out.push_str(line.trim());
+                    self.out.push('\n');
+                    line.clear();
+                }
+                for location in floats.clone() {
+                    self.placed_float(&location);
+                }
             }
             match c {
                 '\u{FFFC}' => {
@@ -2586,4 +2813,88 @@ fn a_hidden_title_drops_pdf_ua_1_with_a_warning() {
         let (_, diagnostics) = build_with("", text);
         assert!(!warned(&diagnostics), "{text:?}: {diagnostics:#?}");
     }
+}
+
+/// A figure anchored after a paragraph that runs from a set's first
+/// column into its second floats to the top of the second, above the rest
+/// of that paragraph, and is read where it is drawn, as a reader copies
+/// the page: after the first column's last line and before the second
+/// column's first (#1127).
+#[test]
+fn a_float_in_a_containers_column_is_read_where_it_is_drawn() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "page { page-size: A5; }\n.two { columns: 2; column-fill: auto; }\n\
+             figure.top { placement: top; min-height: 20mm; }\n",
+        )
+        .unwrap();
+    // Words that each occur once, so that a line's text is found once.
+    let words = |seed: usize, n: usize| {
+        (0..n)
+            .map(|i| format!("w{}", seed * 1000 + i))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let main = format!(
+        "#element set() {{\n  kind: block\n  body: blocks\n}}\n\n#set(class: \"two\")[\n\
+         Start {}\n\n#figure(class: \"top\")[][Caption of the figure]\n\nLong {} End.\n]\n",
+        words(0, 330),
+        words(1, 60)
+    );
+    world.set_source("main.fol", &main).unwrap();
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    // The runs of the first page with where they stand.
+    fn walk(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
+        for (pos, item) in fragment.items.iter() {
+            let p = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(group) => walk(group, p, out),
+                FragmentItem::Text(run) => out.push((p, run.text.to_string())),
+                _ => {}
+            }
+        }
+    }
+    // The page the figure is on, and its runs with where they stand.
+    let (page, mut runs) = pages
+        .pages
+        .iter()
+        .enumerate()
+        .find_map(|(i, page)| {
+            let mut runs = Vec::new();
+            walk(&page.fragment, Point::zero(), &mut runs);
+            runs.iter()
+                .any(|(_, t)| t.contains("Caption"))
+                .then_some((i, runs))
+        })
+        .unwrap();
+    runs.retain(|(_, t)| !t.trim().is_empty());
+    let caption = runs.iter().find(|(_, t)| t.contains("Caption")).unwrap().0;
+    // The figure tops the second column.
+    let middle = pages.pages[page].fragment.size.width / 2.0;
+    assert!(caption.x > middle, "{caption:?}");
+    let first_column_last = runs
+        .iter()
+        .filter(|(p, t)| p.x < middle && t.len() > 3)
+        .max_by(|a, b| a.0.y.to_pt().total_cmp(&b.0.y.to_pt()))
+        .unwrap();
+    let second_column_first = runs
+        .iter()
+        .filter(|(p, t)| p.x > middle && t.len() > 3 && !t.contains("Caption"))
+        .min_by(|a, b| a.0.y.to_pt().total_cmp(&b.0.y.to_pt()))
+        .unwrap();
+    let text = expected_text(&world, None);
+    let at = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("{needle:?} in {text}"))
+    };
+    assert!(at(first_column_last.1.trim()) < at("Caption of the figure"));
+    assert!(
+        at("Caption of the figure") < at(second_column_first.1.trim()),
+        "{text}"
+    );
+    assert_eq!(text.matches("Caption of the figure").count(), 1);
 }
