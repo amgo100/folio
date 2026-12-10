@@ -246,8 +246,9 @@ fn earliest(state: &ContainerState, len: usize) -> Option<FlowPosition> {
     state
         .positions
         .iter()
-        .map(|p| (p, decode(p, len)))
-        .filter(|(_, s)| s.item < len)
+        .filter_map(|p| decode_from(&mut p.code.iter().copied()).map(|s| (p, s)))
+        // The end of the flow, where floats still wait for a region.
+        .filter(|(p, s)| s.item < len || s.item == len && p.code.len() > encode(s).code.len())
         .min_by_key(|(_, s)| (s.item, s.line))
         .map(|(p, _)| p.clone())
 }

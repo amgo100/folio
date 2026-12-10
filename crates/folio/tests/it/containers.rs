@@ -1090,10 +1090,17 @@ fn a_sidenote_in_a_column_is_set_in_the_margin_beside_its_line() {
 /// A column float too tall for any column's float area waits, region by
 /// region, and after `max-defer` regions gets a column of its own, as a
 /// float that waits `max-defer` pages gets a page of floats (SPEC §7.5):
-/// layout ends, and every paragraph and the figure are set once.
+/// layout ends, and every paragraph, the figure and the set's footnote
+/// are set once.
 #[test]
 fn a_column_float_that_fits_no_area_waits_and_gets_a_column_of_its_own() {
-    let mut world = world(&figure_document("tall"));
+    // A footnote in the set, which only the page that sets its anchor
+    // sets, even where the set's floats wait past its text.
+    let main = figure_document("tall").replace(
+        "Paragraph 5:",
+        "Paragraph 5#footnote[The only note of the set.]:",
+    );
+    let mut world = world(&main);
     world
         .set_source(
             "main.fsty",
@@ -1103,7 +1110,8 @@ fn a_column_float_that_fits_no_area_waits_and_gets_a_column_of_its_own() {
     let pages = pages(&world);
     let all: String = pages.pages.iter().map(page_text).collect();
     assert_eq!(all.matches("Caption of the figure").count(), 1, "{all}");
-    for p in 0..6 {
+    assert_eq!(all.matches("The only note of the set.").count(), 1, "{all}");
+    for p in 0..5 {
         assert_eq!(all.matches(&format!("Paragraph {p}:")).count(), 1, "{p}");
     }
 }

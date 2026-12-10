@@ -2396,11 +2396,6 @@ struct Fill {
 }
 
 impl Builder<'_> {
-    /// Whether the children of the block being built are top-level blocks
-    /// of the build's flow, which it takes from earlier flows where they
-    /// read the same (#831): the root's, or those of the root's only
-    /// block, in the build's own flow, without test hooks that size
-    /// objects.
     /// Whether this is a layout container's child flow, whose outermost box
     /// is the container's content box, of no element instance.
     fn in_container(&self) -> bool {
@@ -2409,6 +2404,11 @@ impl Builder<'_> {
             .is_some_and(|(_, l)| *l == Location::DETACHED)
     }
 
+    /// Whether the children of the block being built are top-level blocks
+    /// of the build's flow, which it takes from earlier flows where they
+    /// read the same (#831): the root's, or those of the root's only
+    /// block, in the build's own flow, without test hooks that size
+    /// objects.
     fn memoises(&self) -> bool {
         // A root that holds one block, such as a document of one section,
         // has that block's children as its top-level blocks.

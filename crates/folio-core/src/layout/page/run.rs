@@ -1656,8 +1656,17 @@ pub(super) fn break_page<'a>(
         let movable = exclusions.is_empty() && run.bleeds.is_empty();
         y += run.snap(k, y, movable);
         y += run.leaves[k].height();
+        // A layout container's floats join the page beside the content
+        // and the notes above them, and its leaf may be laid out again for
+        // them, so what it reserves is read after.
+        let handed = if run.leaves[k].container.is_some() {
+            let left = height - reserved - floats.top - floats.bottom;
+            let noted = notes.place(left - y, false).height;
+            hand_floats(run, floats, notes, k, &mut y, height - reserved - noted)
+        } else {
+            None
+        };
         reserved += run.reserve(k);
-        let handed = hand_floats(run, floats, notes, k, &mut y, height - reserved);
         if run.page.places_notes {
             notes.anchor(run, k);
             // The notes of a layout container go to the page's foot: where
@@ -1698,7 +1707,9 @@ pub(super) fn break_page<'a>(
                 notes.anchor(run, k);
                 // Its floats are those of the new layout.
                 if let Some(handed) = handed {
-                    rehand_floats(run, floats, notes, k, handed, height - reserved);
+                    let left = height - reserved - floats.top - floats.bottom;
+                    let noted = notes.place(left - y, false).height;
+                    rehand_floats(run, floats, notes, k, handed, height - reserved - noted);
                 }
             }
         }
@@ -1816,6 +1827,24 @@ fn container_floats<'a>(run: &Run<'a>, k: usize) -> Vec<(&'a Arc<Float>, Abs)> {
         .collect()
 }
 
+/// How the floats a layout container leaf handed back joined: what
+/// [`rehand_floats`] replaces when the leaf is laid out again.
+#[derive(Debug, Copy, Clone)]
+enum Handed {
+    /// They joined the page's floats after its first `mark` entries, the
+    /// leaf's top `top` below the top of the body, taking `taken` from the
+    /// body; placed where they fit if `place`, else all waiting.
+    Page {
+        mark: usize,
+        top: Abs,
+        taken: Abs,
+        place: bool,
+    },
+    /// In a region of a layout container, they went on to the page builder
+    /// after the region's first `mark` handed floats.
+    Region { mark: usize, top: Abs },
+}
+
 /// The floats layout container leaf `k` hands back join the page, as the
 /// floats anchored at it do, from where each left the child flow below its
 /// top, `y` less the leaf's height (SPEC §3.3, §7.5, D-1121-1). Where they
@@ -1823,10 +1852,9 @@ fn container_floats<'a>(run: &Run<'a>, k: usize) -> Vec<(&'a Arc<Float>, Abs)> {
 /// again once in the room they leave, and the floats of that layout join
 /// instead; where it does not fit there, it keeps its first layout and its
 /// floats wait. `y` moves by the change in its height. `space` is the
-/// height the body's content may fill with no float at its top or foot.
-/// In a region of a layout container, the floats go on to the page builder
-/// with the region's. Returns, where floats joined, how many entries the
-/// set had before them and the leaf's top, for [`rehand_floats`].
+/// height the body's content may fill with no float at its top or foot,
+/// less the notes placed so far. In a region of a layout container, the
+/// floats go on to the page builder with the region's.
 fn hand_floats<'a>(
     run: &mut Run<'a>,
     floats: &mut FloatSet<'a>,
@@ -1834,7 +1862,7 @@ fn hand_floats<'a>(
     k: usize,
     y: &mut Abs,
     space: Abs,
-) -> Option<(usize, Abs)> {
+) -> Option<Handed> {
     if !run.is_main() {
         return None;
     }
@@ -1844,47 +1872,82 @@ fn hand_floats<'a>(
     }
     let top = *y - run.leaves[k].height();
     if run.page.container_floats.is_some() {
-        // Leaf `k + 1` and later end the region after the container.
-        floats.handed.extend(
-            list.iter()
-                .map(|&(float, at)| (float.clone(), k + 1, top + at)),
-        );
-        return None;
+        let mark = floats.handed.len();
+        hand_up(floats, &list, k, top);
+        return Some(Handed::Region { mark, top });
     }
     let mark = floats.len();
     let areas = floats.top + floats.bottom;
     floats.hand(&list, k, top, space, true);
-    let taken = floats.top + floats.bottom - areas;
+    let mut taken = floats.top + floats.bottom - areas;
+    let mut place = true;
     let room = run.room - taken;
     if taken.to_pt() > EPSILON && room > Abs::zero() {
         floats.truncate(mark);
         let (old, before) = (run.room, run.leaves[k].height());
         run.relay(k, room);
-        let fits = run.leaves[k].container.is_some();
-        if !fits {
+        place = run.leaves[k].container.is_some();
+        if !place {
             run.relay(k, old);
         }
         *y += run.leaves[k].height() - before;
-        floats.hand(&container_floats(run, k), k, top, space, fits);
+        floats.hand(&container_floats(run, k), k, top, space, place);
+        taken = floats.top + floats.bottom - areas;
     }
     floats.notes_since(mark, notes, k);
-    Some((mark, top))
+    Some(Handed::Page {
+        mark,
+        top,
+        taken,
+        place,
+    })
+}
+
+/// The floats `list` of layout container leaf `k`, whose top stands `top`
+/// below the top of a container's region, go on to the page builder with
+/// the region's (D-1121-1); leaf `k + 1` and later end the region after
+/// the container.
+fn hand_up(floats: &mut FloatSet<'_>, list: &[(&Arc<Float>, Abs)], k: usize, top: Abs) {
+    floats.handed.extend(
+        list.iter()
+            .map(|&(float, at)| (float.clone(), k + 1, top + at)),
+    );
 }
 
 /// The floats of layout container leaf `k`, laid out again, replace those
-/// of its earlier layout, which joined the set after its first `mark`
-/// entries, the leaf's top `top` below the top of the body.
+/// of its earlier layout (`handed`). Placed as those were, and waiting
+/// where they would take more room from the body than those took, as the
+/// leaf was not laid out in that room.
 fn rehand_floats<'a>(
     run: &Run<'a>,
     floats: &mut FloatSet<'a>,
     notes: &mut NoteSet<'a>,
     k: usize,
-    (mark, top): (usize, Abs),
+    handed: Handed,
     space: Abs,
 ) {
-    floats.truncate(mark);
-    floats.hand(&container_floats(run, k), k, top, space, true);
-    floats.notes_since(mark, notes, k);
+    let list = container_floats(run, k);
+    match handed {
+        Handed::Region { mark, top } => {
+            floats.handed.truncate(mark);
+            hand_up(floats, &list, k, top);
+        }
+        Handed::Page {
+            mark,
+            top,
+            taken,
+            place,
+        } => {
+            floats.truncate(mark);
+            let areas = floats.top + floats.bottom;
+            floats.hand(&list, k, top, space, place);
+            if (floats.top + floats.bottom - areas - taken).to_pt() > EPSILON {
+                floats.truncate(mark);
+                floats.hand(&list, k, top, space, false);
+            }
+            floats.notes_since(mark, notes, k);
+        }
+    }
 }
 
 /// `float` among the floats of `flow` and of the layout containers in it,
