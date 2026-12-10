@@ -688,10 +688,17 @@ fn fit_curves(
         let Some(fitted) = fits::fit(model, &points) else {
             out.problem(
                 Some(fi),
-                format!(
-                    "this fit needs at least {} points of `{of}` at different x values",
-                    model.needs()
-                ),
+                if model == fits::Model::Exponential && points.iter().any(|p| p.1 <= 0.0) {
+                    format!(
+                        "an exponential fit takes the logarithms of the values, so every value of \
+                         `{of}` must be above zero"
+                    )
+                } else {
+                    format!(
+                        "this fit needs at least {} points of `{of}` at different x values",
+                        model.needs()
+                    )
+                },
             );
             continue;
         };
@@ -711,7 +718,7 @@ fn fit_curves(
         // smooth at print resolution.
         let steps = match model {
             fits::Model::Linear | fits::Model::Proportional => 1,
-            fits::Model::Quadratic => 256,
+            fits::Model::Quadratic | fits::Model::Exponential => 256,
         };
         let samples: Vec<Option<GraphicPoint>> = (0..=steps)
             .map(|k| {

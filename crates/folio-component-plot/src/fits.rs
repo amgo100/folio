@@ -13,6 +13,8 @@ pub(crate) enum Model {
     Proportional,
     /// `y = a x² + b x + c`.
     Quadratic,
+    /// `y = A e^(k x)`, fitted as a line to `ln y` (log-linear).
+    Exponential,
 }
 
 impl Model {
@@ -22,25 +24,27 @@ impl Model {
             "linear" => Self::Linear,
             "proportional" => Self::Proportional,
             "quadratic" => Self::Quadratic,
+            "exponential" => Self::Exponential,
             _ => return None,
         })
     }
 
     /// The names of the models, as a field takes them.
-    pub(crate) const NAMES: [&'static str; 3] = ["linear", "proportional", "quadratic"];
+    pub(crate) const NAMES: [&'static str; 4] =
+        ["linear", "proportional", "quadratic", "exponential"];
 
     /// How many distinct x values a fit of the model needs.
     pub(crate) fn needs(self) -> usize {
         match self {
             Self::Proportional => 1,
-            Self::Linear => 2,
+            Self::Linear | Self::Exponential => 2,
             Self::Quadratic => 3,
         }
     }
 }
 
 /// A fitted model: the coefficients of its polynomial, the constant first
-/// (`c`, `b`, `a` for `a x² + b x + c`).
+/// (`c`, `b`, `a` for `a x² + b x + c`); for an exponential, `A` and `k`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Fitted {
     pub model: Model,
@@ -50,17 +54,36 @@ pub(crate) struct Fitted {
 impl Fitted {
     /// The model's value at `x`.
     pub(crate) fn at(&self, x: f64) -> f64 {
-        // Horner's rule, from the highest power.
-        self.coefficients
-            .iter()
-            .rev()
-            .fold(0.0, |acc, c| acc * x + c)
+        match (self.model, self.coefficients.as_slice()) {
+            (Model::Exponential, [a, k]) => a * libm::exp(k * x),
+            // Horner's rule, from the highest power.
+            _ => self
+                .coefficients
+                .iter()
+                .rev()
+                .fold(0.0, |acc, c| acc * x + c),
+        }
     }
 }
 
 /// The least-squares fit of `model` to `points`; `None` where the points do
-/// not determine it (too few distinct x values, or values too large).
+/// not determine it (too few distinct x values, or values too large). An
+/// exponential is fitted as a line to the logarithms of the values, so its
+/// points must all lie above zero.
 pub(crate) fn fit(model: Model, points: &[(f64, f64)]) -> Option<Fitted> {
+    if model == Model::Exponential {
+        if points.iter().any(|p| p.1 <= 0.0) {
+            return None;
+        }
+        let logs: Vec<(f64, f64)> = points.iter().map(|&(x, y)| (x, libm::log(y))).collect();
+        let line = fit(Model::Linear, &logs)?;
+        let a = libm::exp(line.coefficients[0]);
+        let k = line.coefficients[1];
+        return (a.is_finite() && k.is_finite()).then(|| Fitted {
+            model,
+            coefficients: vec![a, k],
+        });
+    }
     let mut xs: Vec<f64> = points.iter().map(|p| p.0).collect();
     xs.sort_by(f64::total_cmp);
     xs.dedup();
@@ -108,6 +131,7 @@ pub(crate) fn fit(model: Model, points: &[(f64, f64)]) -> Option<Fitted> {
             let [p, q, r] = solve3(m)?;
             vec![p * xm * xm - q * xm + r, q - 2.0 * p * xm, p]
         }
+        Model::Exponential => unreachable!("fitted above"),
     };
     coefficients
         .iter()
@@ -216,6 +240,13 @@ pub(crate) fn symbol(quantity: &str) -> String {
 /// zero is left out.
 pub(crate) fn equation(fitted: &Fitted, y: &str, x: &str, digits: usize) -> String {
     let (x, y) = (symbol(x), symbol(y));
+    if let (Model::Exponential, [a, k]) = (fitted.model, fitted.coefficients.as_slice()) {
+        return format!(
+            "{y} = {} e^({} {x})",
+            significant(*a, digits),
+            significant(*k, digits)
+        );
+    }
     let power = |k: usize| match k {
         0 => String::new(),
         1 => format!(" {x}"),
@@ -291,6 +322,24 @@ mod tests {
             assert!(close(*c, e), "{q:?}");
         }
         assert!(close(q.at(4.0), 32.0 - 12.0 + 0.5));
+    }
+
+    #[test]
+    fn an_exponential_fit() {
+        // y = 3 e^(-0.5 x) exactly.
+        let decay: Vec<_> = [0.0, 1.0, 2.0, 3.0, 4.0]
+            .iter()
+            .map(|&x| (x, 3.0 * libm::exp(-0.5 * x)))
+            .collect();
+        let f = fit(Model::Exponential, &decay).unwrap();
+        assert!(
+            close(f.coefficients[0], 3.0) && close(f.coefficients[1], -0.5),
+            "{f:?}"
+        );
+        assert!(close(f.at(2.0), decay[2].1));
+        assert_eq!(equation(&f, "N", "t", 3), "N = 3.00 e^(-0.500 t)");
+        // A value at or below zero has no logarithm.
+        assert!(fit(Model::Exponential, &[(0.0, 1.0), (1.0, 0.0)]).is_none());
     }
 
     #[test]
