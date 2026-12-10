@@ -11,12 +11,29 @@ use crate::{GRIDLINE, SERIES};
 /// The number of intervals a function is first sampled at, before the
 /// intervals where it bends are halved.
 const FIRST_SAMPLES: usize = 64;
-/// How many times an interval may be halved.
-const MAX_DEPTH: u32 = 8;
-/// How far, as a part of the plot's height, a function may stray from the
-/// straight line between two samples before the interval is halved: about
-/// a tenth of a millimetre on a plot 8cm tall, below what print shows.
-const TOLERANCE: f64 = 1.0 / 800.0;
+/// How many times an interval may be halved: an interval of the first
+/// samples halved this often is a 65,536th of the domain.
+const MAX_DEPTH: u32 = 10;
+/// The most samples a function series takes beyond its first ones, so that
+/// a function that never settles (`sin(1/x)` near 0) stays within a bound,
+/// well below the core's limit on samples per child.
+const MAX_REFINED: usize = 4096;
+/// The width of the widest plot the sampling is fine enough for, in
+/// points: wider than a 16:9 slide (960pt). The generator draws before
+/// layout, so the plot's own size is not known yet; a narrower plot is
+/// sampled more finely than it needs.
+const REFERENCE_WIDTH: f64 = 1000.0;
+/// How far, in points on a plot [`REFERENCE_WIDTH`] wide, a function may
+/// stray from the straight line between two samples before the interval
+/// is halved: a tenth of a point, below what print or a screen shows.
+const TOLERANCE_PT: f64 = 0.1;
+/// The smallest step, in points on a plot [`REFERENCE_WIDTH`] wide, that
+/// halving tests for a jump: a smaller one drawn as a line looks the same.
+const JUMP_PT: f64 = 0.5;
+/// How many halvings in a row must leave a step whole, the interval that
+/// holds it no smaller in height, before the step is taken for a jump
+/// (a smooth function's height halves with its interval).
+const JUMP_LEVELS: u8 = 3;
 /// About how many intervals an axis is divided into by its ticks.
 const TICK_INTERVALS: f64 = 6.0;
 /// How far an axis runs past its range, as a part of it.
@@ -121,6 +138,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let (x0, x1) = range(&x, data_x.collect());
     // Functions are sampled over the x range to find the y range.
     let mut sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = Vec::new();
+    let mut domains: Vec<(f64, f64)> = Vec::new();
     for (i, points) in &found {
         if let Points::Function(domain) = points {
             let (a, b) = domain.unwrap_or((x0, x1));
@@ -133,6 +151,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 );
             }
             sampled.push((*i, first));
+            domains.push((a, b));
         }
     }
     // The y values of what stands within the x range, of the series that
@@ -154,14 +173,27 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             )
             .collect()
     };
-    // The functions refined where they bend, at an 800th of the plot's
-    // height as their first samples give it, so that the y range then
-    // takes in the peaks between those samples too.
+    // The functions refined where they bend, in the frame the plot is
+    // drawn in, as the x range and the y range of their first samples give
+    // it, so that the y range then takes in the peaks between those
+    // samples too. A larger final y range only makes the refinement finer
+    // than it needs to be.
     let provisional = range(&y, y_values(&sampled));
-    let tolerance = (provisional.1 - provisional.0).abs() * TOLERANCE;
+    let view = View {
+        x: (x0, x1 + (x1 - x0) * OVERHANG),
+        y: (
+            provisional.0,
+            provisional.1 + (provisional.1 - provisional.0) * OVERHANG,
+        ),
+        // Only a range the plot gives is a bound: an automatic one grows
+        // to what the samples find.
+        y_min: y.min,
+        y_max: y.max,
+    };
     let sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = sampled
         .into_iter()
-        .map(|(i, first)| (i, refine(cx, i, first, tolerance)))
+        .zip(domains)
+        .map(|((i, first), domain)| (i, refine(cx, i, first, domain, &view)))
         .collect();
     let (y0, y1) = range(&y, y_values(&sampled));
 
@@ -565,51 +597,229 @@ fn uniform(cx: &mut dyn GraphicCx, at: usize, a: f64, b: f64) -> Vec<Option<Grap
         .collect()
 }
 
-/// A function's samples, with more between two where the function strays
-/// from the straight line between them by more than `tolerance`: adaptive
-/// sampling at the plot's resolution.
+/// The part of a plot a function is refined for.
+struct View {
+    /// The x range, with its overhang.
+    x: (f64, f64),
+    /// The y range as the first samples give it, with its overhang.
+    y: (f64, f64),
+    /// The least y the plot gives, below which nothing shows.
+    y_min: Option<f64>,
+    /// The greatest y the plot gives, above which nothing shows.
+    y_max: Option<f64>,
+}
+
+impl View {
+    /// A point in the frame the plot is drawn in, scaled to points on a
+    /// plot [`REFERENCE_WIDTH`] wide.
+    fn page(&self, (px, py): GraphicPoint) -> GraphicPoint {
+        let unit = REFERENCE_WIDTH / FRAME.0;
+        (
+            (px - self.x.0) / (self.x.1 - self.x.0) * FRAME.0 * unit,
+            (py - self.y.0) / (self.y.1 - self.y.0) * FRAME.1 * unit,
+        )
+    }
+
+    /// Whether three points all lie beyond one edge the plot gives, where
+    /// no part of the line between them shows.
+    fn hidden(&self, points: [GraphicPoint; 3]) -> bool {
+        let x = (self.x.0, self.x.1);
+        points.iter().all(|p| p.0 < x.0)
+            || points.iter().all(|p| p.0 > x.1)
+            || self.y_min.is_some_and(|lo| points.iter().all(|p| p.1 < lo))
+            || self.y_max.is_some_and(|hi| points.iter().all(|p| p.1 > hi))
+    }
+}
+
+/// An interval between two samples that refinement may halve.
+#[derive(Clone, Copy)]
+struct Open {
+    /// How many halvings in a row have left its height whole.
+    whole: u8,
+    /// How far its parent strayed, in points, which orders the intervals
+    /// halved first when the samples run short.
+    weight: f64,
+}
+
+/// A function's samples, refined (SPEC §13.3): an interval between two
+/// samples is halved where the function strays from the straight line
+/// between them by more than [`TOLERANCE_PT`], or where it holds a step
+/// that halving may show to be a jump; an interval between a sample and a
+/// point where the function is undefined is halved to find where the line
+/// ends. Intervals are halved a level at a time, those that strayed most
+/// first when the samples run short, so the bound on samples spends them
+/// where the line needs them and the result is the same on every run. A
+/// step that halving leaves whole down to the last level is a jump, and
+/// the line breaks there rather than join across it.
+///
+/// `first` holds the samples [`uniform`] took across `[a, b]`.
 fn refine(
     cx: &mut dyn GraphicCx,
     at: usize,
     first: Vec<Option<GraphicPoint>>,
-    tolerance: f64,
+    (a, b): (f64, f64),
+    view: &View,
 ) -> Vec<Option<GraphicPoint>> {
-    fn halve(
-        cx: &mut dyn GraphicCx,
-        at: usize,
-        p: GraphicPoint,
-        q: GraphicPoint,
-        tolerance: f64,
-        depth: u32,
-        out: &mut Vec<Option<GraphicPoint>>,
-    ) {
-        if depth >= MAX_DEPTH {
-            return;
+    let fresh = Open {
+        whole: 0,
+        weight: f64::INFINITY,
+    };
+    // Each sample's x, its y where the function is defined there, and the
+    // interval after it while it may be halved.
+    let last = first.len().saturating_sub(1);
+    let mut nodes: Vec<Node> = first
+        .iter()
+        .enumerate()
+        .map(|(k, p)| {
+            let x = p.map_or_else(|| a + (b - a) * (k as f64) / (last.max(1) as f64), |p| p.0);
+            let next = first.get(k + 1).copied().flatten();
+            let open = (k < last && (p.is_some() || next.is_some())).then_some(fresh);
+            Node {
+                x,
+                y: p.map(|p| p.1),
+                open,
+            }
+        })
+        .collect();
+    let mut budget = MAX_REFINED;
+    for _ in 0..MAX_DEPTH {
+        // The intervals this level halves: all of them, or those that
+        // strayed most while the samples last.
+        let mut open: Vec<(usize, f64)> = nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(k, n)| n.open.map(|o| (k, o.weight)))
+            .collect();
+        if open.is_empty() || budget == 0 {
+            break;
         }
-        let x = (p.0 + q.0) / 2.0;
-        let Some(y) = cx.sample(at, "fn", x).filter(|y| y.is_finite()) else {
-            // Undefined between two samples: the line breaks here.
-            out.push(None);
-            return;
-        };
-        let m = (x, y);
-        if (y - (p.1 + q.1) / 2.0).abs() <= tolerance {
-            return;
+        if open.len() > budget {
+            open.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            open.truncate(budget);
+            open.sort_by_key(|a| a.0);
         }
-        halve(cx, at, p, m, tolerance, depth + 1, out);
-        out.push(Some(m));
-        halve(cx, at, m, q, tolerance, depth + 1, out);
+        budget -= open.len();
+        let mut chosen = open.into_iter().map(|(k, _)| k).peekable();
+        let mut next: Vec<Node> = Vec::with_capacity(nodes.len() * 2);
+        for k in 0..nodes.len() {
+            let node = nodes[k];
+            if chosen.peek() != Some(&k) {
+                next.push(node);
+                continue;
+            }
+            chosen.next();
+            let state = node.open.expect("a chosen interval is open");
+            let after = nodes[k + 1];
+            let x = (node.x + after.x) / 2.0;
+            let y = cx.sample(at, "fn", x).filter(|y| y.is_finite());
+            let (left, right) = match (node.y, y, after.y) {
+                // Between two samples: halved again where it strays.
+                (Some(py), Some(my), Some(qy)) => {
+                    match split(view, (node.x, py), (x, my), (after.x, qy), state) {
+                        Some((left, right)) => (Some(left), Some(right)),
+                        None => {
+                            // Straight enough: the middle sample is not needed.
+                            next.push(Node { open: None, ..node });
+                            continue;
+                        }
+                    }
+                }
+                // Undefined between two samples, or at the end of the line:
+                // each half that holds an end of the line is halved again
+                // to find it, and a half between two samples is tested as
+                // any interval.
+                (p, m, q) => (
+                    (p.is_some() || m.is_some()).then_some(fresh),
+                    (m.is_some() || q.is_some()).then_some(fresh),
+                ),
+            };
+            next.push(Node { open: left, ..node });
+            next.push(Node { x, y, open: right });
+        }
+        nodes = next;
     }
-    let mut out = Vec::with_capacity(first.len());
-    for (k, sample) in first.iter().enumerate() {
-        if k > 0
-            && let (Some(p), Some(q)) = (first[k - 1], *sample)
+    // A step still whole at the last level is a jump: no line across it.
+    let mut out = Vec::with_capacity(nodes.len());
+    for (k, node) in nodes.iter().enumerate() {
+        out.push(node.y.map(|y| (node.x, y)));
+        if let (Some(py), Some(state), Some(after)) = (node.y, node.open, nodes.get(k + 1))
+            && let Some(qy) = after.y
+            && state.whole >= JUMP_LEVELS
+            && rise(view, (node.x, py), (after.x, qy)) > JUMP_PT
         {
-            halve(cx, at, p, q, tolerance, 0, &mut out);
+            out.push(None);
         }
-        out.push(*sample);
     }
     out
+}
+
+/// A sample of a function being refined.
+#[derive(Clone, Copy)]
+struct Node {
+    /// Where it was taken.
+    x: f64,
+    /// The function's value there; `None` where it is undefined.
+    y: Option<f64>,
+    /// The interval from it to the next sample, while it may be halved.
+    open: Option<Open>,
+}
+
+/// The two halves of the interval from `p` to `q`, whose middle sample is
+/// `m`, where it needs halving again: where `m` strays from the line from
+/// `p` to `q` by more than [`TOLERANCE_PT`], or where the interval rises
+/// by more than [`JUMP_PT`] and `m` leaves most of the rise to one half,
+/// as at a jump. `None` where the line from `p` to `q` draws it, or none of
+/// it shows.
+fn split(
+    view: &View,
+    p: GraphicPoint,
+    m: GraphicPoint,
+    q: GraphicPoint,
+    state: Open,
+) -> Option<(Open, Open)> {
+    if view.hidden([p, m, q]) {
+        return None;
+    }
+    let (pp, mp, qp) = (view.page(p), view.page(m), view.page(q));
+    let stray = distance(pp, qp, mp);
+    let rise = (qp.1 - pp.1).abs();
+    let stepped = rise > JUMP_PT && {
+        let near = (mp.1 - pp.1).abs().min((mp.1 - qp.1).abs());
+        near < rise / 4.0
+    };
+    if !(stray > TOLERANCE_PT || stepped || stray.is_nan()) {
+        return None;
+    }
+    // A half whose rise is most of the whole's leaves the step whole.
+    let half = |a: GraphicPoint, b: GraphicPoint| {
+        let whole = if (b.1 - a.1).abs() > rise * 0.75 {
+            state.whole.saturating_add(1)
+        } else {
+            0
+        };
+        Open {
+            whole,
+            weight: if stray.is_nan() { f64::INFINITY } else { stray.max(rise) },
+        }
+    };
+    Some((half(pp, mp), half(mp, qp)))
+}
+
+/// How far `m` lies from the line through `p` and `q`.
+fn distance(p: GraphicPoint, q: GraphicPoint, m: GraphicPoint) -> f64 {
+    let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+    let length = (dx * dx + dy * dy).sqrt();
+    if length == 0.0 {
+        let (ex, ey) = (m.0 - p.0, m.1 - p.1);
+        return (ex * ex + ey * ey).sqrt();
+    }
+    ((m.0 - p.0) * dy - (m.1 - p.1) * dx).abs() / length
+}
+
+/// How far the line from `p` to `q` rises or falls, in points on a plot
+/// [`REFERENCE_WIDTH`] wide.
+fn rise(view: &View, p: GraphicPoint, q: GraphicPoint) -> f64 {
+    (view.page(q).1 - view.page(p).1).abs()
 }
 
 /// The pieces of a sampled function inside the plot: each segment between
@@ -852,6 +1062,148 @@ mod tests {
         let _ = draw(&flat, &mut cx);
         // The first samples, and the middle of each interval to test it.
         assert_eq!(cx.1, 2 * FIRST_SAMPLES + 1);
+    }
+
+    /// The pieces of the lines a plot draws for its first series, in the
+    /// data's coordinates.
+    fn lines(g: &Graphic) -> Vec<Vec<GraphicPoint>> {
+        g.items
+            .iter()
+            .filter(|i| i.within == Some(0))
+            .map(|i| match &i.primitive {
+                Primitive::Path { points, .. } => data(g, points),
+                _ => panic!(),
+            })
+            .collect()
+    }
+
+    /// A straight line takes its first samples and one test of each
+    /// interval; a sharp peak takes many more, near the peak.
+    #[test]
+    fn samples_follow_the_curve() {
+        let p = |y: (f64, f64)| {
+            plot(
+                vec![("x", arr([n(0.0), n(1.0)])), ("y", arr([n(y.0), n(y.1)]))],
+                vec![instance("series", vec![])],
+            )
+        };
+        let mut line = Funcs(vec![|x| 0.2 + 0.5 * x], 0);
+        let _ = draw(&p((0.0, 1.0)), &mut line);
+        assert_eq!(line.1, 2 * FIRST_SAMPLES + 1);
+
+        let mut peak = Funcs(vec![|x| 1.0 / (1.0 + 2500.0 * (x - 0.5) * (x - 0.5))], 0);
+        let g = draw(&p((0.0, 1.0)), &mut peak);
+        assert!(peak.1 > 4 * FIRST_SAMPLES, "{}", peak.1);
+        assert!(peak.1 <= FIRST_SAMPLES + 1 + MAX_REFINED);
+        let points: Vec<_> = lines(&g).concat();
+        let near = points.iter().filter(|p| (p.0 - 0.5).abs() < 0.05).count();
+        let far = points.iter().filter(|p| p.0 < 0.1).count();
+        assert!(near > 4 * far, "{near} {far}");
+        // The top of the peak is found, between the first samples.
+        let top = points.iter().map(|p| p.1).fold(f64::MIN, f64::max);
+        assert!(top > 0.999, "{top}");
+    }
+
+    /// `1/x` across 0: two pieces, neither crossing the pole.
+    #[test]
+    fn a_pole_breaks_the_line() {
+        let p = plot(
+            vec![("x", arr([n(-1.0), n(1.1)])), ("y", arr([n(-10.0), n(10.0)]))],
+            vec![instance("series", vec![])],
+        );
+        let mut cx = Funcs(vec![|x| 1.0 / x], 0);
+        let g = draw(&p, &mut cx);
+        let pieces = lines(&g);
+        assert_eq!(pieces.len(), 2, "{pieces:?}");
+        assert!(pieces[0].iter().all(|p| p.0 < 0.0 && p.1 < 0.0));
+        assert!(pieces[1].iter().all(|p| p.0 > 0.0 && p.1 > 0.0));
+        assert!(cx.1 <= FIRST_SAMPLES + 1 + MAX_REFINED);
+    }
+
+    /// A jump between two values inside the plot breaks the line rather
+    /// than join them with a line no function draws.
+    #[test]
+    fn a_jump_breaks_the_line() {
+        let p = plot(
+            vec![("x", arr([n(0.0), n(1.0)])), ("y", arr([n(0.0), n(2.0)]))],
+            vec![instance("series", vec![])],
+        );
+        let mut cx = Funcs(vec![|x| if x < 0.501 { 0.5 } else { 1.5 }], 0);
+        let g = draw(&p, &mut cx);
+        let pieces = lines(&g);
+        assert_eq!(pieces.len(), 2, "{pieces:?}");
+        for piece in &pieces {
+            let first = piece[0].1;
+            assert!(piece.iter().all(|p| p.1 == first), "{piece:?}");
+        }
+        // The pieces end close to the jump.
+        let gap = pieces[1][0].0 - pieces[0].last().unwrap().0;
+        assert!(gap > 0.0 && gap < 1e-3, "{gap}");
+
+        // A steep line is no jump, however steep.
+        let mut cx = Funcs(vec![|x| ((x - 0.5) * 400.0).clamp(-1.0, 1.0) + 1.0], 0);
+        let g = draw(&p, &mut cx);
+        assert_eq!(lines(&g).len(), 1);
+    }
+
+    /// `sin(1/x)` near 0 never settles: its samples stay within the bound,
+    /// and every line stays inside the plot.
+    #[test]
+    fn an_endless_wiggle_is_bounded() {
+        let p = plot(
+            vec![("x", arr([n(0.0), n(1.0)])), ("y", arr([n(-1.0), n(1.0)]))],
+            vec![instance("series", vec![])],
+        );
+        let mut cx = Funcs(vec![|x| sine(1.0 / x)], 0);
+        let g = draw(&p, &mut cx);
+        assert!(cx.1 <= FIRST_SAMPLES + 1 + MAX_REFINED, "{}", cx.1);
+        let pieces = lines(&g);
+        assert!(!pieces.is_empty());
+        for p in pieces.concat() {
+            assert!(p.0 >= -1e-9 && p.0 <= 1.0 + 1e-9 && p.1.abs() <= 1.0 + 1e-9, "{p:?}");
+        }
+        // Away from 0 the curve is smooth and drawn in one piece.
+        let mut again = Funcs(vec![|x| sine(1.0 / x)], 0);
+        assert_eq!(lines(&draw(&p, &mut again)), pieces, "deterministic");
+    }
+
+    /// Where a function becomes undefined, its line runs to the edge of
+    /// where it is defined, found by halving.
+    #[test]
+    fn a_line_runs_to_where_it_ends() {
+        let p = plot(
+            vec![("x", arr([n(-1.0), n(1.0)])), ("y", arr([n(0.0), n(1.0)]))],
+            vec![instance("series", vec![])],
+        );
+        // Defined on [-0.7, 0.7] only, which no first sample hits.
+        let mut cx = Funcs(
+            vec![|x| if x.abs() <= 0.7 { (0.49 - x * x).max(0.0).sqrt() } else { f64::NAN }],
+            0,
+        );
+        let g = draw(&p, &mut cx);
+        let pieces = lines(&g);
+        assert_eq!(pieces.len(), 1);
+        let (first, last) = (pieces[0][0].0, pieces[0].last().unwrap().0);
+        assert!((first + 0.7).abs() < 1e-3, "{first}");
+        assert!((last - 0.7).abs() < 1e-3, "{last}");
+    }
+
+    /// A sine for the tests, without the platform's maths library: the
+    /// angle reduced to within a quarter turn of 0, then a Taylor series.
+    fn sine(x: f64) -> f64 {
+        let tau = 2.0 * std::f64::consts::PI;
+        let mut r = x - (x / tau).round() * tau;
+        if r > std::f64::consts::FRAC_PI_2 {
+            r = std::f64::consts::PI - r;
+        } else if r < -std::f64::consts::FRAC_PI_2 {
+            r = -std::f64::consts::PI - r;
+        }
+        let (mut term, mut sum) = (r, r);
+        for k in 1..12 {
+            term *= -r * r / f64::from((2 * k) * (2 * k + 1));
+            sum += term;
+        }
+        sum
     }
 
     fn libm_free_sqrt(x: f64) -> f64 {
