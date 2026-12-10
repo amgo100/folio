@@ -70,6 +70,11 @@ impl Containers {
         })
     }
 
+    /// How many containers the components in use declare.
+    pub(super) fn len(&self) -> usize {
+        self.list.len()
+    }
+
     /// Container `index`, as its component gives it.
     pub(super) fn get(&self, index: usize) -> Option<&dyn LayoutContainer> {
         let host = self.list.get(index)?;
@@ -87,8 +92,19 @@ impl Containers {
     /// property of the container's component unqualified, or a built-in
     /// one, or any qualified.
     pub(super) fn value(&self, leaf: &ContainerLeaf, name: &str) -> Option<Value> {
+        self.value_of(leaf.index, &leaf.style, name)
+    }
+
+    /// The computed value of property `name` for a block of `style` that
+    /// container `index` opens on, as [`Containers::value`] reads it.
+    pub(super) fn value_of(
+        &self,
+        index: usize,
+        style: &ComputedStyle,
+        name: &str,
+    ) -> Option<Value> {
         let props = self.props.as_deref()?;
-        let namespace = self.list.get(leaf.index)?.component.manifest.namespace();
+        let namespace = self.list.get(index)?.component.manifest.namespace();
         let id = match QualifiedName::new(name)? {
             qualified @ QualifiedName {
                 namespace: Some(_), ..
@@ -100,7 +116,7 @@ impl Containers {
                 ))
                 .or_else(|| props.find(&unqualified))?,
         };
-        leaf.style.value(props, id).cloned()
+        style.value(props, id).cloned()
     }
 
     /// Whether a block of `style`, inside a block of `parent`, sets a
