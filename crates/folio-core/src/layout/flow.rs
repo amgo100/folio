@@ -3380,6 +3380,15 @@ impl Builder<'_> {
             (x, width, self.width),
             height,
         );
+        // The spaces and leading before the child flow's first leaf stand
+        // before the leaf, inside the element's padding and border, where
+        // they collapse with the spaces there as they would without the
+        // container: a region's top drops them, so that the first column
+        // starts level with the others (#876).
+        let lead = leading_parts(&leaf.flow);
+        if !lead.is_empty() {
+            self.pending.push(Event::Parts(lead));
+        }
         let at = self.items.len();
         self.marks.extend(marks.into_iter().map(|(_, m)| (at, m)));
         self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
@@ -4080,6 +4089,24 @@ fn strip_spaces<'p>(parts: impl Iterator<Item = &'p Part>, space: &mut Abs) -> E
 /// The most pages a float may wait (`max-defer`), so that a float page
 /// comes in reach of every float.
 const MAX_DEFER: usize = 1000;
+
+/// The spaces and leading before the first leaf of `flow` that a region's
+/// top drops: those before the first padding or border, or float set
+/// there, that stands between them and the leaf.
+fn leading_parts(flow: &Flow) -> Vec<Part> {
+    let Some(first) = flow.items.first() else {
+        return Vec::new();
+    };
+    let mut parts = Vec::new();
+    for part in &first.before.parts {
+        match part {
+            Part::Solid(h) | Part::Float(_, h) if *h != Abs::zero() => break,
+            Part::Space(s) | Part::Lead(s) if *s != Abs::zero() => parts.push(part.clone()),
+            _ => {}
+        }
+    }
+    parts
+}
 
 /// Whether a float's content holds a layout container: such a float stays
 /// in the flow (SPEC §7.5).
