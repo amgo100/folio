@@ -47,9 +47,10 @@
 //! join the suite as checks of their own when those extension points
 //! settle.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::{self, Debug, Display, Formatter, Write as _};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -71,6 +72,16 @@ use crate::value::Value;
 /// The environment variable that makes a run of the suite the child of
 /// another: it names the directory the child writes its builds to.
 pub const CHILD_ENV: &str = "FOLIO_CONFORMANCE_CHILD";
+
+/// The environment variable that tells the child process which run of a
+/// suite in its test it builds for, counted from 0, where a test runs
+/// several.
+const RUN_ENV: &str = "FOLIO_CONFORMANCE_RUN";
+
+thread_local! {
+    /// The runs of a suite so far on this thread, so in this test.
+    static RUNS: Cell<usize> = const { Cell::new(0) };
+}
 
 /// The suite: a component, the documents it is checked with, and which
 /// checks run.
@@ -123,8 +134,15 @@ impl Suite {
     /// reports nothing.
     pub fn run(&self, host: &mut dyn Host) -> Report {
         let mut report = Report::default();
+        // The how-manieth run of a suite in this test, which the child
+        // process of each run counts alike, so that only the run it was
+        // started for builds.
+        let run = RUNS.with(|runs| runs.replace(runs.get() + 1));
         if let Some(dir) = std::env::var_os(CHILD_ENV) {
-            self.write_builds(host, Path::new(&dir), &mut report);
+            let asked = std::env::var(RUN_ENV).ok().and_then(|n| n.parse().ok());
+            if asked == Some(run) {
+                self.write_builds(host, Path::new(&dir), &mut report);
+            }
             return report;
         }
         self.check_declarations(&mut report);
@@ -142,7 +160,7 @@ impl Suite {
         let targets: BTreeSet<Target> = fresh.iter().flatten().map(|((_, t), _)| *t).collect();
         self.check_coverage(&seen, &targets, &mut report);
         if self.threads {
-            self.check_threads(&fresh, &mut report);
+            self.check_threads(run, &fresh, &mut report);
         }
         report
     }
@@ -214,26 +232,7 @@ impl Suite {
         }
         let keys = host.builds();
         let fresh = compile_each(host, &keys);
-        for ((variant, target), built) in &fresh {
-            let build = describe(variant.as_ref(), *target);
-            match built {
-                Err(panic) => report.fail(
-                    Check::Totality,
-                    at,
-                    eco_format!("{build} panicked: {panic}"),
-                ),
-                Ok(built) => {
-                    if target.extension().is_some() && built.output.is_none() {
-                        report.fail(Check::Totality, at, eco_format!("{build} wrote no file"));
-                    }
-                    for d in built.diagnostics.iter().filter(|d| d.error) {
-                        if !d.code.as_ref().is_some_and(|c| sample.allowed.contains(c)) {
-                            report.fail(Check::Totality, at, eco_format!("{build}: {d}"));
-                        }
-                    }
-                }
-            }
-        }
+        check_builds(&fresh, sample, Check::Totality, "", report);
         let calls = observed.take();
         seen.extend(calls.iter().flat_map(|c| c.elements.iter().cloned()));
         check_calls(&calls, &[], "the first builds", at, report);
@@ -260,6 +259,15 @@ impl Suite {
                     panic_message(&*panic)
                 ),
             ),
+            Ok(parallel) if parallel.len() != keys.len() => report.fail(
+                Check::Determinism,
+                at,
+                eco_format!(
+                    "the builds in parallel gave {} results for {} builds",
+                    parallel.len(),
+                    keys.len()
+                ),
+            ),
             Ok(parallel) => {
                 let parallel = keys.iter().cloned().zip(parallel.into_iter().map(Ok));
                 compare(&fresh, &parallel.collect(), "built in parallel", at, report);
@@ -268,7 +276,8 @@ impl Suite {
         let mut before = observed.take();
         answers.check(&before, at, report);
         check_calls(&before, &[], "the builds in parallel", at, report);
-        for probe in self.probes(host, sample) {
+        let probes = self.probes(host, sample);
+        for (i, probe) in probes.iter().enumerate() {
             let Some(text) = host.source(&probe.path) else {
                 report.fail(
                     Check::Incremental,
@@ -290,14 +299,8 @@ impl Suite {
                 continue;
             }
             let built = compile_each(host, &keys);
-            if let Some(((variant, target), Err(panic))) = built.iter().find(|(_, b)| b.is_err()) {
-                let build = describe(variant.as_ref(), *target);
-                report.fail(
-                    Check::Incremental,
-                    at,
-                    eco_format!("{probe}: {build} panicked: {panic}"),
-                );
-            }
+            let after = eco_format!("after {probe}, ");
+            check_builds(&built, sample, Check::Incremental, &after, report);
             let calls = observed.take();
             answers.check(&calls, at, report);
             let keyed = calls.iter().filter(|c| c.method.keyed()).count();
@@ -326,6 +329,13 @@ impl Suite {
             // nothing runs again, and the builds are the first ones.
             if let Err(error) = host.set_source(&probe.path, &text) {
                 report.fail(Check::Incremental, at, eco_format!("{probe}: {error}"));
+                for skipped in &probes[i + 1..] {
+                    report.fail(
+                        Check::Incremental,
+                        at,
+                        eco_format!("{skipped} was not made, as the edit before it stayed"),
+                    );
+                }
                 return fresh;
             }
             let reverted = compile_each(host, &keys);
@@ -400,19 +410,19 @@ impl Suite {
     /// as a child with another number of threads, another time zone and
     /// another locale, and the child's builds must be byte for byte those
     /// of this process.
-    fn check_threads(&self, fresh: &[Builds], report: &mut Report) {
-        let child = match spawn_child() {
+    fn check_threads(&self, run: usize, fresh: &[Builds], report: &mut Report) {
+        let child = match spawn_child(run) {
             Ok(child) => child,
             Err(error) => {
                 report.fail(Check::Determinism, None, error);
                 return;
             }
         };
-        for (sample, builds) in self.samples.iter().zip(fresh) {
+        for (i, (sample, builds)) in self.samples.iter().zip(fresh).enumerate() {
             let at = Some(&sample.name);
-            for ((variant, target), built) in builds {
+            for (j, ((variant, target), built)) in builds.iter().enumerate() {
                 let Ok(built) = built else { continue };
-                let file = file_name(&sample.name, variant.as_ref(), *target);
+                let file = file_name(i, j);
                 let output = std::fs::read(child.dir.join(format!("{file}.out"))).ok();
                 let diagnostics = std::fs::read_to_string(child.dir.join(format!("{file}.diag")));
                 let diagnostics = diagnostics.ok();
@@ -452,14 +462,14 @@ impl Suite {
     /// The child's part: each sample built on a fresh world, written to
     /// `dir`.
     fn write_builds(&self, host: &mut dyn Host, dir: &Path, report: &mut Report) {
-        for sample in &self.samples {
+        for (i, sample) in self.samples.iter().enumerate() {
             if host.load(self.observed(), sample).is_err() {
                 continue;
             }
             let keys = host.builds();
-            for ((variant, target), built) in compile_each(host, &keys) {
+            for (j, (_, built)) in compile_each(host, &keys).into_iter().enumerate() {
                 let Ok(built) = built else { continue };
-                let file = file_name(&sample.name, variant.as_ref(), target);
+                let file = file_name(i, j);
                 let output = match &built.output {
                     Some(bytes) => std::fs::write(dir.join(format!("{file}.out")), bytes),
                     None => Ok(()),
@@ -1035,6 +1045,28 @@ impl Answers {
     }
 }
 
+/// Fails each build of `builds` that panicked, wrote no file where its
+/// target writes one, or reported an error the sample does not allow.
+fn check_builds(builds: &Builds, sample: &Sample, check: Check, prefix: &str, report: &mut Report) {
+    let at = Some(&sample.name);
+    for ((variant, target), built) in builds {
+        let build = describe(variant.as_ref(), *target);
+        match built {
+            Err(panic) => report.fail(check, at, eco_format!("{prefix}{build} panicked: {panic}")),
+            Ok(built) => {
+                if target.extension().is_some() && built.output.is_none() {
+                    report.fail(check, at, eco_format!("{prefix}{build} wrote no file"));
+                }
+                for d in built.diagnostics.iter().filter(|d| d.error) {
+                    if !d.code.as_ref().is_some_and(|c| sample.allowed.contains(c)) {
+                        report.fail(check, at, eco_format!("{prefix}{build}: {d}"));
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Fails each keyed call among `calls` that runs with an input it already
 /// ran with, among `calls` or `before`, on the same world.
 fn check_calls(
@@ -1175,16 +1207,11 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "a panic without a message".into())
 }
 
-/// The name of the files a child process writes a build to, less their
-/// extensions: `.out` for the output, `.diag` for the diagnostics.
-fn file_name(sample: &str, variant: Option<&Name>, target: Target) -> String {
-    let clean = |text: &str| -> String {
-        text.chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect()
-    };
-    let variant = variant.map_or("-", Name::as_str);
-    format!("{}.{}.{}", clean(sample), clean(variant), target.as_str())
+/// The name of the files a child process writes the `build`th build of
+/// the `sample`th sample to, less their extensions: `.out` for the output,
+/// `.diag` for the diagnostics.
+fn file_name(sample: usize, build: usize) -> String {
+    format!("sample-{sample}-build-{build}")
 }
 
 /// A child process that has built the samples, and the directory its
@@ -1199,10 +1226,11 @@ impl Drop for Child {
     }
 }
 
-/// Runs the current test again in a child process of the test binary,
-/// with another number of threads (one, or seven where this process has
-/// one), another time zone and another locale, and waits for it.
-fn spawn_child() -> Result<Child, EcoString> {
+/// Runs the current test again in a child process of the test binary, to
+/// build for the `run`th run of a suite in it, with another number of
+/// threads (one, or seven where this process has one), another time zone
+/// and another locale, and waits for it.
+fn spawn_child(run: usize) -> Result<Child, EcoString> {
     let test = std::thread::current()
         .name()
         .filter(|name| *name != "main")
@@ -1210,19 +1238,23 @@ fn spawn_child() -> Result<Child, EcoString> {
         .ok_or("the suite runs outside a test thread, so it cannot run its test as a child")?;
     let exe = std::env::current_exe()
         .map_err(|error| eco_format!("the test binary cannot be found: {error}"))?;
-    let threads = match std::env::var("RAYON_NUM_THREADS").as_deref() {
-        Ok("1") => "7",
-        _ => "1",
-    };
-    let unique = hash(&(std::process::id(), &test, line!()));
+    let ours = std::env::var("RAYON_NUM_THREADS")
+        .ok()
+        .and_then(|n| n.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .or_else(|| std::thread::available_parallelism().ok().map(Into::into));
+    let threads = if ours == Some(1) { "7" } else { "1" };
+    // A name no one can foresee, from the random keys of a `RandomState`,
+    // made new so that a directory someone else made is never used.
+    let unique = RandomState::new().hash_one((std::process::id(), &test, run));
     let dir = std::env::temp_dir().join(format!("folio-conformance-{unique:016x}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir)
+    std::fs::create_dir(&dir)
         .map_err(|error| eco_format!("the child's directory cannot be made: {error}"))?;
     let child = Child { dir };
     let output = std::process::Command::new(exe)
         .args([test.as_str(), "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD_ENV, &child.dir)
+        .env(RUN_ENV, run.to_string())
         .env("RAYON_NUM_THREADS", threads)
         .env("TZ", "Pacific/Chatham")
         .env("LC_ALL", "pl_PL.UTF-8")
@@ -1252,12 +1284,8 @@ mod tests {
     }
 
     #[test]
-    fn file_names_keep_to_safe_characters() {
-        let name = Name::new("mark-scheme").unwrap();
-        assert_eq!(
-            file_name("a paper", Some(&name), Target::Docx),
-            "a-paper.mark-scheme.docx"
-        );
-        assert_eq!(file_name("p", None, Target::Live), "p.-.live");
+    fn file_names_differ_for_every_build() {
+        assert_eq!(file_name(1, 12), "sample-1-build-12");
+        assert_ne!(file_name(11, 2), file_name(1, 12));
     }
 }

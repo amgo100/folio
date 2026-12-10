@@ -5,8 +5,13 @@
 //!
 //! The tests of a component include this file by its path, as a module of
 //! their own, so that a component crate needs only `folio` among its
-//! dev-dependencies: it imports only `std`, `folio` and `folio_component`,
-//! and nothing through `crate::`.
+//! dev-dependencies: it imports only `std`, `ecow`, `folio` and
+//! `folio_component`, which a component depends on already, and nothing
+//! through `crate::`.
+//!
+//! Samples with shuffled versions (`project.versions`) are not supported
+//! yet: the host builds each variant once, without a version, so it
+//! refuses them rather than leave their versions unchecked.
 
 use ecow::EcoString;
 use folio::{Name, Registry, Severity, Target, World, WorldBuilder};
@@ -15,6 +20,7 @@ use folio_component::conformance::{Built, Host, Observed, Reported, Sample};
 /// Builds samples with `folio`: each in a fresh world with the bundled
 /// fonts, whose only component is the one under test.
 #[derive(Default)]
+#[allow(missing_debug_implementations)]
 pub struct FolioHost {
     world: Option<World>,
 }
@@ -42,6 +48,9 @@ impl Host for FolioHost {
             .components(registry)
             .build(&sample.manifest, None)
             .map_err(|errors| format!("the manifest has errors: {errors:?}"))?;
+        if !world.manifest().project.versions.is_empty() {
+            return Err("samples with shuffled versions are not supported yet".into());
+        }
         for (path, text) in &sample.files {
             world
                 .set_source(path, text)

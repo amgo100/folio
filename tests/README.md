@@ -170,7 +170,8 @@ edits, run on `FolioHost` (`crates/folio-testkit/src/conformance.rs`),
 which builds the samples with `folio` in worlds whose only component is
 the one under test. A component crate includes that file by its path, as
 `folio` includes the column container, so it needs only `folio` among its
-dev-dependencies:
+dev-dependencies (the file imports `std`, `ecow`, `folio` and
+`folio_component`; samples with shuffled versions are not supported yet):
 
 ```bash
 cargo test -p folio-component-exam --test it suite::   # the exam runs the suite
