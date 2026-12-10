@@ -15,6 +15,7 @@ mod baseline_grid;
 mod cascade_origins;
 mod check;
 mod citations;
+mod complete;
 mod component_defaults;
 mod consistency;
 mod containers;

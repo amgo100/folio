@@ -1455,3 +1455,106 @@ fn definitions_reach_outside_packages_and_overlays() {
     }
     client.shut_down();
 }
+
+/// Completion (SPEC §12.3) in each context: element names after `#`
+/// (a package's unqualified, as its binding stands, and qualified), fields
+/// inside an element's call, labels after `@`; in a stylesheet, element
+/// and part names where a selector stands, labels after `#{`, property
+/// names in a rule's block (a package's unqualified too), and after a
+/// property's `:` its keywords and the project's tokens.
+#[test]
+fn completion_offers_what_fits_each_place() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/packages");
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus, dir.path());
+    let sheet = format!(
+        "{}\n$shade: #eeeeee;\n",
+        fs::read_to_string(dir.path().join("styles/notes.fsty")).unwrap()
+    );
+    fs::write(dir.path().join("styles/notes.fsty"), &sheet).unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/notes.fsty"));
+    let main = fs::read_to_string(dir.path().join("main.fol")).unwrap();
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    let triggers = client.capabilities["completionProvider"]["triggerCharacters"].clone();
+    assert!(
+        triggers.as_array().unwrap().contains(&json!("#")),
+        "{triggers}"
+    );
+    client.open(&main_uri, &main);
+    client.open(&sheet_uri, &sheet);
+    client.settle();
+
+    // Types `text` at the end of a buffer and asks for completion there:
+    // the labels offered, after the edit is undone.
+    let mut version = 1;
+    let mut offered = |client: &mut Client, uri: &str, buffer: &str, text: &str| {
+        let lines: Vec<&str> = buffer.split('\n').collect();
+        let last = (lines.len() - 1) as u32;
+        let end = lines.last().unwrap().len() as u32;
+        version += 1;
+        client.change(uri, version, [last, end, last, end], text);
+        client.settle();
+        let typed: Vec<&str> = text.split('\n').collect();
+        let line = last + (typed.len() as u32 - 1);
+        let character = if typed.len() == 1 { end } else { 0 } + typed.last().unwrap().len() as u32;
+        let response = client.request(
+            "textDocument/completion",
+            json!({
+                "textDocument": { "uri": uri },
+                "position": { "line": line, "character": character },
+            }),
+        );
+        let list = response.response_result.expect("an answer");
+        version += 1;
+        client.change(uri, version, [last, end, line, character], "");
+        client.settle();
+        list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["label"].as_str().unwrap().to_owned())
+            .collect::<Vec<String>>()
+    };
+
+    let labels = offered(&mut client, &main_uri, &main, "\n#cal");
+    assert!(labels.contains(&"callout".into()), "{labels:?}");
+    let labels = offered(&mut client, &main_uri, &main, "\n#house.");
+    assert_eq!(labels, ["house.callout", "house.keyword"]);
+    let labels = offered(&mut client, &main_uri, &main, "\n#callout(tone: \"info\", ");
+    assert!(labels.contains(&"title".into()), "{labels:?}");
+    assert!(!labels.contains(&"tone".into()), "{labels:?}");
+    assert!(labels.contains(&"class".into()), "{labels:?}");
+    let labels = offered(&mut client, &main_uri, &main, "\nSee @c:");
+    assert_eq!(labels, ["c:units"]);
+
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\ncal");
+    assert!(labels.contains(&"callout".into()), "{labels:?}");
+    assert!(labels.contains(&"house.callout".into()), "{labels:?}");
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\nfigure > cap");
+    assert!(labels.contains(&"caption".into()), "{labels:?}");
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\n#{c:");
+    assert_eq!(labels, ["c:units"]);
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\ncallout {\n  acc");
+    assert!(labels.contains(&"accent-bar".into()), "{labels:?}");
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\ncallout {\n  house.acc");
+    assert_eq!(labels, ["house.accent-bar"]);
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\nparagraph {\n  align: ");
+    assert!(
+        labels.starts_with(&["start".into(), "center".into(), "end".into()]),
+        "{labels:?}"
+    );
+    assert!(labels.contains(&"$shade".into()), "{labels:?}");
+    let labels = offered(
+        &mut client,
+        &sheet_uri,
+        &sheet,
+        "\nparagraph {\n  background: $sh",
+    );
+    assert_eq!(labels, ["$shade"]);
+    // Plain text: nothing.
+    let labels = offered(&mut client, &main_uri, &main, "\nplain words");
+    assert!(labels.is_empty(), "{labels:?}");
+    client.shut_down();
+}
