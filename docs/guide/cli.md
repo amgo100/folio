@@ -268,10 +268,12 @@ folio components update
 
 | Argument or option | Meaning |
 | --- | --- |
+| `--bind <NAME=COMPONENT>` | Bind a name written without a namespace to a component, such as `question=exam`; repeat for several |
 | `--root <DIR>` | The project folder |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 
 - It records each package in `folio.lock` by its version and the hash of its files, and says what it locked.
+- It also binds the names you write without a namespace (`callout`, `question`) to the component that has each, so that a component that later adds the same name cannot change what your documents mean. A clash after an upgrade then keeps the old meaning, with a warning that names the qualified forms (`exam.question`, `house.question`). Write the qualified form where you mean the other one, or bind the name to it with `--bind`.
 - Run it after you add a package, and after a package you use changes. A changed package is an error in every build until you do: a new version, or any edit of its files.
 - It removes the locks of components the project no longer declares, and keeps every other entry of `folio.lock`.
 - It writes nothing when a package has errors.
@@ -370,7 +372,7 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 
 ### `[formatting]`
 
-`mode`, `strict-paths`, `overrides-sheet`, `allow-overrides-sheet` and `allow-local-packages`: see [strict mode](stylesheets.md#strict-mode). `allow-local-packages` is accepted but warns "`allow-local-packages` is not implemented yet, so it has no effect".
+`mode`, `strict-paths`, `overrides-sheet`, `allow-overrides-sheet` and `allow-local-packages`: see [strict mode](stylesheets.md#strict-mode). `allow-local-packages = true` lets a strict project use a package declared `local` without a warning.
 
 ### `[output]`
 

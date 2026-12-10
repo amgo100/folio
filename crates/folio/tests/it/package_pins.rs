@@ -183,3 +183,14 @@ fn removing_a_lock_removes_its_bindings() {
     assert!(lock.bindings.elements.is_empty());
     Lockfile::parse(&lock.to_text(), World::LOCKFILE).unwrap();
 }
+
+/// A checkout that ends lines with a carriage return too hashes as one
+/// with line feeds alone, so a lock made on one platform holds on another.
+#[test]
+fn line_endings_do_not_change_the_hash() {
+    let text = locked(&world(None, BuildMode::Build));
+    let mut crlf = world(Some(&text), BuildMode::Build);
+    crlf.set_source("house/lib.fol", &LIB.replace('\n', "\r\n"))
+        .unwrap();
+    assert!(pin_diagnostics(&crlf).is_empty());
+}

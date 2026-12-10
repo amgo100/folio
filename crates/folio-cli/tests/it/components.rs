@@ -72,7 +72,11 @@ fn update_locks_packages_and_an_edit_fails_until_locked_again() {
 
     let output = folio(&root, &["components", "update"]);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(stderr(&output), "locked `@school/house` at version 1.0.0\n");
+    assert!(
+        stderr(&output).starts_with("locked `@school/house` at version 1.0.0\nbound "),
+        "{}",
+        stderr(&output)
+    );
     let lock = fs::read_to_string(root.join("folio.lock")).unwrap();
     assert!(lock.starts_with(
         "version = 1\n\n[[component]]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
@@ -83,7 +87,7 @@ fn update_locks_packages_and_an_edit_fails_until_locked_again() {
     let output = folio(&root, &["components", "update"]);
     assert_eq!(
         stderr(&output),
-        "folio.lock already locks every package as it is\n"
+        "folio.lock already locks every package and name as it is\n"
     );
 
     // An edit of the package fails the build until it is locked again.
@@ -126,4 +130,67 @@ fn update_writes_nothing_when_a_package_has_errors() {
         stderr(&output)
     );
     assert!(!root.join("folio.lock").exists());
+}
+
+/// Once the project declares a package, update binds the unqualified names
+/// of the components in use; a clash after an upgrade keeps the binding
+/// with a warning, and `--bind` rebinds a name (SPEC §3.6).
+#[test]
+fn update_binds_names_and_bind_rebinds_them() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    let output = folio(&root, &["components", "update"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let lock = fs::read_to_string(root.join("folio.lock")).unwrap();
+    assert!(lock.contains("\n[bindings.elements]\n"), "{lock}");
+    assert!(lock.contains("\"callout\" = \"@school/house\"\n"), "{lock}");
+    assert!(lock.contains("\"question\" = \"exam\"\n"), "{lock}");
+
+    // The package adds `question`: the binding stays, with a warning.
+    write(
+        &dir.path().join("house"),
+        "lib.fol",
+        "#element callout() {\n  kind: block\n}\n#element question() {\n  kind: block\n}\n",
+    );
+    let output = folio(&root, &["components", "update"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let output = folio(&root, &["check"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("warning[binding-clash]"),
+        "{}",
+        stderr(&output)
+    );
+    let output = folio(
+        &root,
+        &["components", "update", "--bind", "question=@school/house"],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("bound `question` to `@school/house` (it was bound to `exam`)"),
+        "{}",
+        stderr(&output)
+    );
+    let lock = fs::read_to_string(root.join("folio.lock")).unwrap();
+    assert!(
+        lock.contains("\"question\" = \"@school/house\"\n"),
+        "{lock}"
+    );
+    let output = folio(
+        &root,
+        &["components", "update", "--bind", "question=project"],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("the project uses no first-party component or package `project`"),
+        "{}",
+        stderr(&output)
+    );
+    let output = folio(&root, &["components", "update", "--bind", "question=plot"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("component `plot` has no element or property `question`"),
+        "{}",
+        stderr(&output)
+    );
 }
