@@ -63,7 +63,7 @@ pub use self::selector::{
 };
 pub use self::template::{
     Arranged, Block as TemplateBlock, BlockKind, Drawing as TemplateDrawing, Drawn, Expansion,
-    HEADER_PART, OfficeClass, Piece, Template,
+    HEADER_PART, LabelSource, OfficeClass, Piece, Template, UNREAD_LABEL,
 };
 pub(crate) use self::tree::master_view;
 pub(crate) use self::tree::{

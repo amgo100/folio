@@ -695,9 +695,14 @@ fn template_primitives_are_checked() {
         ),
         ("arrow((0, 0))", "an arrow needs two points or more, not 1"),
         (
-            "shape(rect((0, 0), (1, 1)), label: \"x\")",
-            "a template's `shape` takes no `label` yet",
+            "shape(rect((0, 0), (1, 1)), label: 3)",
+            "a label's text is text in quotes or a field",
         ),
+        (
+            "shape(rect((0, 0), (1, 1)), label: field(nosuch))",
+            "`example` has no field `nosuch`",
+        ),
+        ("label((0, 0))", "`label` takes a point and its text"),
         (
             "shape(rect((0, 0), (1, 1)), unit: 0pt)",
             "a drawing's `unit` is a positive length",
@@ -730,17 +735,90 @@ fn template_primitives_are_checked() {
             "{call}: {errors:?}"
         );
     }
-    // A label is not drawn yet, with a warning.
-    let w = world(
-        "render example { header: row(label((0, 0)) field(title)); }\n",
-        EXAMPLE,
+}
+
+/// A template draws labels (#960): a primitive's `label`, styled as its
+/// part `label`, and a `label` primitive; their text is text in quotes or
+/// a field's value, and the drawing, labels included, stays decoration
+/// (D-960-1).
+#[test]
+fn template_labels() {
+    let template = |extra: &str| {
+        format!(
+            "render example {{ header: row(shape(circle((0, 0), 0.3), label: \"1\") \
+             field(title)); }}\n{extra}"
+        )
+    };
+    // The dot's label is a run of its own, beside the dot.
+    let (_, plain_runs, diagnostics) = template_shapes(&template(""));
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let (_, no_label_runs, _) = template_shapes(
+        "render example { header: row(shape(circle((0, 0), 0.3)) field(title)); }\n",
     );
-    let warnings: Vec<String> = diagnostics(&w)
-        .into_iter()
-        .map(|d| d.message.to_string())
+    assert_eq!(plain_runs.len(), no_label_runs.len() + 1);
+    // Styled through `example shape label`: on the other side of the dot.
+    let (_, right, _) = template_shapes(&template("example shape label { label-side: right; }"));
+    let (_, left, _) = template_shapes(&template("example shape label { label-side: left; }"));
+    // The label's run is the one that moves; it stands further left on
+    // the left of the dot.
+    let moved: Vec<(f64, f64)> = left
+        .iter()
+        .zip(&right)
+        .filter(|(l, r)| l != r)
+        .map(|(l, r)| (l.0, r.0))
         .collect();
+    assert_eq!(moved.len(), 1, "{left:?} {right:?}");
+    assert!(moved[0].0 < moved[0].1, "{moved:?}");
+    // A label `display: none` hides draws nothing.
+    let (_, hidden, _) = template_shapes(&template("example shape label { display: none; }"));
+    assert_eq!(hidden.len(), no_label_runs.len());
+    // A `label` primitive, whose text is a field's value. A drawing is
+    // decoration, which no target reads, so a field shown only in a label
+    // is warned of (D-960-1 = B) ..
+    let only_label =
+        "render example { header: row(label((0, 0), field(title)) text(\" falls\")); }\n";
+    let (_, runs, diagnostics) = template_shapes(only_label);
+    assert!(!runs.is_empty());
+    let messages: Vec<String> = diagnostics.iter().map(|d| d.message.to_string()).collect();
     assert_eq!(
-        warnings,
-        ["a template does not draw `label` yet, so it is left out"]
+        messages,
+        [
+            "this label shows `title`, which is drawn but not read: a template's drawing is decoration"
+        ]
     );
+    assert_eq!(diagnostics[0].severity, Severity::Warning);
+    // .. and is an error under `--strict-a11y`.
+    let mut w = world(only_label, EXAMPLE);
+    w.set_strict_a11y(true);
+    let strict = self::diagnostics(&w);
+    assert!(
+        strict
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("drawn but not read")),
+        "{strict:?}"
+    );
+    // A field the template shows as text too is read there: no warning.
+    let (_, _, diagnostics) = template_shapes(
+        "render example { header: row(label((0, 0), field(title)) field(title)); }\n",
+    );
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    // The label is drawn in the drawing, which is an artifact (D-960-1).
+    let w = world(&template(""), EXAMPLE);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    fn artifact_runs(fragment: &Fragment) -> usize {
+        fragment
+            .items
+            .iter()
+            .map(|(_, item)| match item {
+                FragmentItem::Group(group) if group.artifact => group
+                    .items
+                    .iter()
+                    .filter(|(_, i)| matches!(i, FragmentItem::Text(_)))
+                    .count(),
+                FragmentItem::Group(group) => artifact_runs(group),
+                _ => 0,
+            })
+            .sum()
+    }
+    assert_eq!(artifact_runs(&pages.pages[0].fragment), 1);
 }
