@@ -2473,7 +2473,11 @@ impl Builder<'_> {
     /// only block (#1120).
     fn at_body(&self) -> bool {
         let depth = match self.text.root.children.as_slice() {
-            [TextFlow::Block(_)] => 2,
+            [TextFlow::Block(b)]
+                if b.element.namespace.is_none() && b.element.name.as_str() == "section" =>
+            {
+                2
+            }
             _ => 1,
         };
         self.floats
@@ -2526,10 +2530,14 @@ impl Builder<'_> {
             while i < children.len() && !names(&children[i]) {
                 i += 1;
             }
+            let span = match &children[start] {
+                TextFlow::Block(b) => b.span,
+                TextFlow::Paragraph(_) => block.span,
+            };
             let opened = Opened {
                 children: &children[start..i],
                 location: Location::DETACHED,
-                span: block.span,
+                span,
                 style: style.clone(),
             };
             self.container_of(opened, boxed.content(), index, trigger.clone());
@@ -2560,6 +2568,7 @@ impl Builder<'_> {
             && !self.in_note
             && !self.in_cell
             && !self.in_container()
+            && self.masters.is_empty()
             && self.stack.len() == depth
             && self.sizes.inline.is_none()
             && self.sizes.block.is_none()
@@ -3607,8 +3616,9 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: std::mem::take(&mut builder.anchored),
         };
-        // The child flow's marks are set at the container's leaf.
-        let marks = std::mem::take(&mut builder.marks);
+        // The child flow's marks stay in it: a page sets those of the child
+        // leaves it sets (SPEC §7.8, #1120).
+        flow.marks = std::mem::take(&mut builder.marks);
         for fill in &builder.fills {
             flow.fill(fill);
         }
@@ -3636,7 +3646,6 @@ impl Builder<'_> {
         }
 
         let at = self.items.len();
-        self.marks.extend(marks.into_iter().map(|(_, m)| (at, m)));
         self.cells.push((at, vec![CellSource { origins, cells }]));
         self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
     }

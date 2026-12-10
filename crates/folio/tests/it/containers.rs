@@ -1491,3 +1491,47 @@ fn a_master_change_closes_and_reopens_the_body_columns() {
         assert!(right, "page {page}");
     }
 }
+
+/// In a body set in columns, a page's header prints the running marks of
+/// the headings that page sets, not all the document's at its first page
+/// (SPEC §7.8, #1120).
+#[test]
+fn a_body_in_columns_sets_each_pages_running_marks() {
+    let mut main = String::new();
+    for c in 0..6 {
+        main.push_str(&format!("= Chapter {c}\n\n"));
+        for p in 0..4 {
+            main.push_str(&format!("Paragraph {c}.{p}: {}\n\n", prose(c + p, 60)));
+        }
+    }
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{SHEET}page {{ cols.count: 2; }}\n\
+                 page header {{ content: \"Head \" last-mark(heading); }}\n"
+            ),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    assert!(pages.pages.len() > 2);
+    let heads: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| {
+            page_runs(page)
+                .into_iter()
+                .find(|(_, t)| t.starts_with("Head"))
+                .map(|(_, t)| t)
+                .unwrap_or_default()
+        })
+        .collect();
+    // The first page's last mark is not the document's last chapter, and
+    // the marks move on from page to page.
+    assert!(!heads[0].contains("Chapter 5"), "{heads:?}");
+    assert!(heads.last().unwrap().contains("Chapter 5"), "{heads:?}");
+    let mut distinct = heads.clone();
+    distinct.dedup();
+    assert!(distinct.len() > 2, "{heads:?}");
+}
