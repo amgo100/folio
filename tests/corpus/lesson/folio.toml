@@ -22,3 +22,10 @@ styles = ["styles/handout.fsty"]
 [numbering-groups.lesson]
 variants = ["slides", "handout"]
 shared-counters = ["figure", "equation"]
+
+# The lesson's drawings and plots as editable Office shapes (SPEC §9.4,
+# #1145): the force diagrams, the path and the plots in PowerPoint and
+# Word, outside the numbering group of the slides and the handout.
+[variants.native]
+targets = ["pptx", "docx"]
+styles = ["styles/native.fsty"]

@@ -123,6 +123,9 @@ pub struct TextDrawing {
     /// its element, as a template's rules are, so writers that tag output
     /// by meaning make it an artifact rather than a figure.
     pub decorative: bool,
+    /// Whether Office files get it as editable shapes (`export-as:
+    /// native`, SPEC §9.4) rather than a picture.
+    pub native: bool,
 }
 
 /// A template's backdrop for a block (SPEC §5.3): primitives whose points
@@ -390,6 +393,7 @@ impl Collector<'_> {
                 _ => None,
             },
             decorative: false,
+            native: self.native(style),
         };
         let mut builder = self.builder();
         builder.object_with(style, element, node.location, None, None);
@@ -397,6 +401,15 @@ impl Collector<'_> {
             object.drawing = Some(Arc::new(drawing));
         }
         self.finish(builder, style, element);
+    }
+
+    /// Whether a drawing's style asks for editable shapes in Office files
+    /// (`export-as: native`, SPEC §9.4).
+    fn native(&self, style: &ComputedStyle) -> bool {
+        matches!(
+            self.value(style, "export-as"),
+            Some(Value::Keyword(k)) if k.as_str() == "native"
+        )
     }
 
     /// Collects a drawing of a render template (SPEC §5.3) for `element`
@@ -471,6 +484,7 @@ impl Collector<'_> {
             items: items.into_iter().collect(),
             alt: None,
             decorative: true,
+            native: drawing.native,
         };
         // Layout keys drawings by location: each of an element's drawings
         // takes one of its own, made from its first primitive's span.

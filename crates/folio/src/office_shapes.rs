@@ -350,3 +350,41 @@ fn rgba(paint: &Paint) -> Rgba {
 fn emu(length: Abs) -> i64 {
     (length.to_pt() * EMU_PER_PT as f64).round() as i64
 }
+
+/// A drawing with `export-as: native` as shapes (SPEC §9.4), as layout
+/// resolved it in its own box: its primitives by the provenance `ids`
+/// gives each node and instance, else `id`, and its labels' text by
+/// paragraph from `labels`. An error, for the export report, where the
+/// shapes writer cannot express it.
+pub(crate) fn native(
+    resolved: &ResolvedDrawing,
+    name: &str,
+    id: ProvenanceId,
+    ids: &std::collections::HashMap<(Span, Location), ProvenanceId>,
+    labels: &std::collections::HashMap<usize, Option<Vec<shapes::Piece>>>,
+) -> Result<Drawing, shapes::Fallback> {
+    let size = resolved.size;
+    let mut provenance =
+        |span: Span, location: Location| ids.get(&(span, location)).copied().unwrap_or(id);
+    let mut label = |label: &folio_core::layout::resolved::ResolvedLabel| {
+        labels.get(&label.paragraph).cloned().flatten()
+    };
+    let drawing = drawing(
+        resolved,
+        size,
+        Point::new(Abs::zero(), size.height),
+        name,
+        id,
+        &mut Names {
+            id: &mut provenance,
+            label: &mut label,
+        },
+    );
+    match shapes::coverage(&drawing) {
+        Ok(()) => Ok(drawing),
+        Err(uncovered) => Err(shapes::Fallback {
+            element: name.to_owned(),
+            uncovered,
+        }),
+    }
+}
