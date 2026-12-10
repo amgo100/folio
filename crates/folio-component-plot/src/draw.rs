@@ -799,7 +799,11 @@ fn split(
         };
         Open {
             whole,
-            weight: if stray.is_nan() { f64::INFINITY } else { stray.max(rise) },
+            weight: if stray.is_nan() {
+                f64::INFINITY
+            } else {
+                stray.max(rise)
+            },
         }
     };
     Some((half(pp, mp), half(mp, qp)))
@@ -1108,7 +1112,10 @@ mod tests {
     #[test]
     fn a_pole_breaks_the_line() {
         let p = plot(
-            vec![("x", arr([n(-1.0), n(1.1)])), ("y", arr([n(-10.0), n(10.0)]))],
+            vec![
+                ("x", arr([n(-1.0), n(1.1)])),
+                ("y", arr([n(-10.0), n(10.0)])),
+            ],
             vec![instance("series", vec![])],
         );
         let mut cx = Funcs(vec![|x| 1.0 / x], 0);
@@ -1160,7 +1167,10 @@ mod tests {
         let pieces = lines(&g);
         assert!(!pieces.is_empty());
         for p in pieces.concat() {
-            assert!(p.0 >= -1e-9 && p.0 <= 1.0 + 1e-9 && p.1.abs() <= 1.0 + 1e-9, "{p:?}");
+            assert!(
+                p.0 >= -1e-9 && p.0 <= 1.0 + 1e-9 && p.1.abs() <= 1.0 + 1e-9,
+                "{p:?}"
+            );
         }
         // Away from 0 the curve is smooth and drawn in one piece.
         let mut again = Funcs(vec![|x| sine(1.0 / x)], 0);
@@ -1177,7 +1187,13 @@ mod tests {
         );
         // Defined on [-0.7, 0.7] only, which no first sample hits.
         let mut cx = Funcs(
-            vec![|x| if x.abs() <= 0.7 { (0.49 - x * x).max(0.0).sqrt() } else { f64::NAN }],
+            vec![|x| {
+                if x.abs() <= 0.7 {
+                    (0.49 - x * x).max(0.0).sqrt()
+                } else {
+                    f64::NAN
+                }
+            }],
             0,
         );
         let g = draw(&p, &mut cx);
