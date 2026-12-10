@@ -25,7 +25,7 @@ use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 mod draw;
 
 pub use self::draw::resolved;
-pub(super) use self::draw::{backdrop, label_paragraphs};
+pub(super) use self::draw::{backdrop, backdrop_slice, label_paragraphs};
 
 use super::Cache;
 use super::cache::CachedMath;
