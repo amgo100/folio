@@ -541,8 +541,10 @@ impl Collector<'_> {
                 .with_hint("backdrops in Office files are #1144"),
             );
         }
-        self.backdrops
-            .push((element.location, Arc::new(TextBackdrop { items })));
+        // The element's own block, which the caller has just opened.
+        if let Some(block) = self.blocks.last_mut() {
+            block.backdrop = Some(Arc::new(TextBackdrop { items }));
+        }
     }
 
     /// Whether an element is one a component draws (SPEC §3.2): a drawing

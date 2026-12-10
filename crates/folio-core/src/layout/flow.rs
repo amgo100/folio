@@ -3130,19 +3130,16 @@ impl Builder<'_> {
 
     fn block(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
         (self.check)();
-        // The block's backdrop, which its template drew (SPEC §5.3).
-        let found = block.part.is_none().then(|| {
-            self.text
-                .backdrops
-                .iter()
-                .find(|(location, _)| *location == block.location)
-        });
-        let boxed = match found.flatten() {
-            Some((_, backdrop)) if boxed.backdrop.as_ref() != Some(backdrop) => {
-                Arc::new(BlockBox {
+        // The block's backdrop, which its template drew (SPEC §5.3): a
+        // field of the text block, so every key that holds the block sees
+        // it.
+        let boxed = match &block.backdrop {
+            Some(backdrop) if boxed.backdrop.as_ref() != Some(backdrop) => {
+                let drawn = Arc::new(BlockBox {
                     backdrop: Some(backdrop.clone()),
                     ..(*boxed).clone()
-                })
+                });
+                self.shared.block(drawn, self.now)
             }
             _ => boxed,
         };
