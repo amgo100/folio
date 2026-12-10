@@ -226,8 +226,23 @@ impl LayoutContainer for ColumnSet {
         // A set that ends in the region is balanced, unless it is filled in
         // order.
         let auto = matches!(cx.value(flow, "column-fill"), Some(Value::Auto));
-        if filled.next.is_none() && !auto && filled.columns > 1 {
-            filled = balance(cx, flow, at, geometry, regions, filled);
+        if filled.next.is_none() && !auto && geometry.count > 1 {
+            let weight = match cx.value(flow, "balance-weight") {
+                Some(Value::Int(n)) => n as f64,
+                Some(Value::Number(n)) => n.get(),
+                _ => 1.0,
+            };
+            let line = line_height(cx, flow);
+            filled = balance(
+                cx,
+                flow,
+                at,
+                geometry,
+                regions,
+                filled,
+                line,
+                weight.max(0.0),
+            );
         }
         let font_size = font_size(cx, flow);
         let rule = cx
@@ -290,7 +305,10 @@ const MAX_TRIES: usize = 16;
 /// as short as they can be while they still hold the rest of the flow,
 /// found by a binary search between the height the material would take
 /// spread evenly and the height of `full`, the columns filled in order.
-/// With a baseline grid the height is a whole number of grid lines.
+/// With a baseline grid the height is a whole number of grid lines. Of
+/// the layouts tried that hold the rest, those within `line` of the
+/// shortest are candidates, and the cheapest by [`score`] wins.
+#[allow(clippy::too_many_arguments)]
 fn balance(
     cx: &mut dyn LayoutCx,
     flow: &ChildFlow,
@@ -298,17 +316,23 @@ fn balance(
     geometry: Geometry,
     regions: &Regions,
     full: Filled,
+    line: Abs,
+    weight: f64,
 ) -> Filled {
     let step = regions.baseline_grid.filter(|s| *s > Abs::zero());
     // Heights as whole grid lines from the region's top, or as whole
     // hundredths of a point.
     let unit = step.unwrap_or(Abs::pt(0.01));
-    let offset = if step.is_some() { regions.grid_offset } else { Abs::zero() };
+    let offset = if step.is_some() {
+        regions.grid_offset
+    } else {
+        Abs::zero()
+    };
     let to_units = |h: Abs| ((h - offset).to_pt() / unit.to_pt()).ceil().max(0.0) as i64;
     let height = |k: i64| offset + unit * k as f64;
     let mut high = to_units(full.fragment.size.height);
     let mut low = to_units(full.height_sum / geometry.count as f64).min(high);
-    let mut best = full;
+    let mut candidates = vec![full];
     // Each layout is checked to the resolution of half a point, or of one
     // grid line.
     let resolution = if step.is_some() { 1 } else { 50 };
@@ -319,12 +343,51 @@ fn balance(
         match fill(cx, flow, at.clone(), geometry, height(mid), false) {
             Some(filled) if filled.next.is_none() => {
                 high = to_units(filled.fragment.size.height).min(mid);
-                best = filled;
+                candidates.push(filled);
             }
             _ => low = mid,
         }
     }
-    best
+    let shortest = candidates
+        .iter()
+        .map(|c| c.fragment.size.height)
+        .fold(Abs::inf(), Abs::min);
+    let mut best: Option<(f64, Filled)> = None;
+    for candidate in candidates {
+        let excess = candidate.fragment.size.height - shortest;
+        if excess > line {
+            continue;
+        }
+        let score = score(&candidate, excess, line, weight);
+        // The cheapest, and of equally cheap ones the shortest.
+        let better = best.as_ref().is_none_or(|(b, kept)| {
+            score < *b || (score == *b && candidate.fragment.size.height < kept.fragment.size.height)
+        });
+        if better {
+            best = Some((score, candidate));
+        }
+    }
+    best.expect("the shortest candidate is within a line of itself").1
+}
+
+/// The cost of a balanced candidate: how much taller it is than the
+/// shortest that holds the set, in lines, weighted by `balance-weight`,
+/// plus the cost of its column breaks ([`break_cost`]).
+fn score(candidate: &Filled, excess: Abs, line: Abs, weight: f64) -> f64 {
+    let lines = if line > Abs::zero() {
+        excess.to_pt() / line.to_pt()
+    } else {
+        0.0
+    };
+    weight * lines + break_cost(candidate)
+}
+
+/// The cost of a candidate's column breaks: widows, orphans, keeps and a
+/// heading at a column's foot (SPEC §13.2). The container interface does
+/// not report what a break costs yet (D-1125-1), so every candidate costs
+/// the same and the shortest wins.
+fn break_cost(_candidate: &Filled) -> f64 {
+    0.0
 }
 
 /// Fills the columns of `geometry` in order, each `height` tall, from
@@ -397,6 +460,18 @@ fn length(cx: &dyn LayoutCx, flow: &ChildFlow, property: &str) -> Option<Abs> {
 /// `ems` at the element's font size.
 fn em(cx: &dyn LayoutCx, flow: &ChildFlow, ems: Em) -> Abs {
     ems.at(font_size(cx, flow))
+}
+
+/// The height of a line of the set's text: its font size and its
+/// leading.
+fn line_height(cx: &dyn LayoutCx, flow: &ChildFlow) -> Abs {
+    let size = font_size(cx, flow);
+    let leading = match cx.value(flow, "leading") {
+        Some(Value::Length(l)) => l,
+        Some(Value::Em(e)) => e.at(size),
+        _ => Abs::zero(),
+    };
+    (size * 1.2 + leading).max(Abs::zero())
 }
 
 /// The element's font size.

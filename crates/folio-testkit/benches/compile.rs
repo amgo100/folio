@@ -43,7 +43,10 @@
 //! `compile_variants` counts the ten-page document with three variants: the
 //! teacher's variant alone, and all three. `compile_paper` counts the
 //! generated exam paper (`refdoc::generate_paper`) as a paper and its mark
-//! scheme in a CI world, with the leak check on.
+//! scheme in a CI world, with the leak check on. `rebalance` counts the
+//! re-balance of one column set (SPEC §13.2, §14.1): the multicol corpus
+//! project laid out again after a word is added to the last segment of
+//! its two-column set.
 //!
 //! Callgrind counts only the benchmark function's thread. The benchmarks
 //! run with one `rayon` thread (`RAYON_NUM_THREADS=1`), and with one
@@ -242,6 +245,38 @@ fn restyle((mut world, edit): (World, Edit)) -> (usize, World) {
     (black_box(preview(&world)), world)
 }
 
+/// The multicol corpus project laid out to its pages, with an edit that
+/// adds a word to the last paragraph of its two-column set, which ends
+/// balanced on its second page.
+fn balanced_set_edit() -> (World, Edit) {
+    let project = corpus_project("multicol");
+    let world = project.world(BuildMode::Build);
+    preview(&world);
+    let text = &project.sources["main.fol"];
+    let at = text
+        .find("so it lands about")
+        .expect("the set's last paragraph");
+    let edit = Edit {
+        path: "main.fol".into(),
+        range: at..at + 2,
+        with: "so then",
+    };
+    (world, edit)
+}
+
+// Lays a page with a balanced column set out again after a one-word edit
+// in the set's last segment (SPEC §13.2, §14.1: the re-balance of one
+// column set): the set is balanced again on its page, with the memoised
+// queries and the shaping, line and page caches warm.
+#[library_benchmark]
+#[bench::multicol(setup = balanced_set_edit, teardown = drop_world)]
+fn rebalance((mut world, edit): (World, Edit)) -> (usize, World) {
+    world
+        .edit_source(&edit.path, edit.range, edit.with)
+        .expect("a valid edit");
+    (black_box(preview(&world)), world)
+}
+
 /// The variant that `compile_variants::one` compiles: the teacher's, which
 /// shows everything and shares its styles with the exam.
 const ONE_VARIANT: &[&str] = &["teacher"];
@@ -362,6 +397,7 @@ library_benchmark_group!(
         preview_after_edit,
         check_after_edit,
         restyle,
+        rebalance,
         compile_variants,
         compile_paper,
         parse

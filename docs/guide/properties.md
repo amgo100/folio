@@ -270,7 +270,7 @@ A component can add a group of its own, named after its namespace. A stylesheet 
 
 ## Multicol
 
-The multicol component sets an element's content in columns. Its properties apply to any block, and a set opens on an element whose `columns` is a number: below the text before it, part of the way down a page if need be, and up to the element's end. The columns are filled in order, each as tall as the page allows, and the set continues in the first column of the next page.
+The multicol component sets an element's content in columns. Its properties apply to any block, and a set opens on an element whose `columns` is a number: below the text before it, part of the way down a page if need be, and up to the element's end. The columns are filled in order, each as tall as the page allows, and the set continues in the first column of the next page; where a set ends on a page, its columns there are balanced, as short as they can be while they hold the rest of it.
 
 ```
 .two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt $rule; }
@@ -281,7 +281,7 @@ The multicol component sets an element's content in columns. Its properties appl
 | `multicol.columns` | `auto` (no columns) or the number of columns, from 1 to 32 | `auto` | no | yes |
 | `multicol.column-gap` | The space between two columns: a length | `1em` | no | yes |
 | `multicol.column-rule` | A line in the middle of each gap between two columns that hold text, written as a border: `none`, or a width, a style (`solid`, `dashed`, `dotted`) and a colour, each optional | `none` | no | yes |
-| `multicol.column-fill` | `balance` (columns of equal height at the end of a set) or `auto` (filled in order) | `balance` | no | `auto`; `balance` fills in order too, for now |
+| `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |
 | `multicol.column-span` | `none`, or `all` for a block that spans every column of its set | `none` | no | no effect yet |
 | `multicol.footnote-columns` | `page` (a set's footnotes at the foot of the page) or `per-column` (each at the foot of its column) | `page` | no | yes |
-| `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks | `1` | no | no effect yet |
+| `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks | `1` | no | no effect yet: balancing takes the shortest columns that hold the set |

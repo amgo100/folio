@@ -743,6 +743,7 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "proptest",
  "semver",
 ]
 
