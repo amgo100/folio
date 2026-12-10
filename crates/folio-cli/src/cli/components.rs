@@ -134,7 +134,7 @@ const VERSION: u32 = 1;
 /// Lists the components available to the project.
 fn list(args: &ListArgs) -> ExitCode {
     let color = args.color.enabled();
-    let (world, warnings) = match open(args.root.as_deref(), color, !args.json) {
+    let (world, warnings) = match open(args.root.as_deref(), color, false) {
         Ok(opened) => opened,
         Err(status) => return status,
     };
