@@ -416,6 +416,34 @@ impl Compile<'_> {
         for items in header.iter().chain(&body) {
             scan(items, &mut reads, &mut office);
         }
+        // A drawing is decoration, which no target reads: a field shown
+        // only in a label is not read (SPEC §5.3, D-960-1 = B).
+        if self.applies {
+            let mut text = Vec::new();
+            let mut labels = Vec::new();
+            for items in header.iter().chain(&body) {
+                text_fields(items, &mut text);
+                label_fields(items, &mut labels);
+            }
+            for (field, at) in labels {
+                if !text.contains(&field) {
+                    self.report(
+                        Diagnostic::warning(
+                            at,
+                            eco_format!(
+                                "this label shows `{field}`, which is drawn but not read: a \
+                                 template's drawing is decoration"
+                            ),
+                        )
+                        .with_code(UNREAD_LABEL)
+                        .with_hint(eco_format!(
+                            "show it as text too, with `field({field})`, so that a screen \
+                             reader reads it"
+                        )),
+                    );
+                }
+            }
+        }
         // `slot(s, element)` takes from what the template's `slot(s)`
         // places, in its body (D-478-1): without them, the rest of the slot
         // would be kept but shown nowhere.
@@ -1620,6 +1648,56 @@ fn collect_words(items: &[Item], out: &mut Vec<(Name, Span)>) {
             Item::If(_, then, otherwise) => {
                 collect_words(then, out);
                 collect_words(otherwise, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The code of the warning at a template label that shows a field the
+/// template shows nowhere as text (D-960-1), which `--strict-a11y` makes an
+/// error.
+pub const UNREAD_LABEL: &str = "template-label-unread";
+
+/// The fields items show as text: `field(f)` and `slot(f)`, under any
+/// condition.
+fn text_fields(items: &[Item], out: &mut Vec<Name>) {
+    for item in items {
+        match item {
+            Item::Field(name) | Item::Slot(name, _) => out.push(name.clone()),
+            Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                text_fields(inner, out)
+            }
+            Item::Layout(_, cells, _, _) => cells.iter().for_each(|c| text_fields(c, out)),
+            Item::If(_, then, otherwise) => {
+                text_fields(then, out);
+                text_fields(otherwise, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The fields the labels of items' drawings show, each with its primitive.
+fn label_fields(items: &[Item], out: &mut Vec<(Name, Span)>) {
+    fn graphic(g: &Graphic, out: &mut Vec<(Name, Span)>) {
+        if let Some(LabelSource::Field(name)) = &g.label {
+            out.push((name.clone(), g.span));
+        }
+        for child in &g.children {
+            graphic(child, out);
+        }
+    }
+    for item in items {
+        match item {
+            Item::Graphic(g) => graphic(g, out),
+            Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                label_fields(inner, out)
+            }
+            Item::Layout(_, cells, _, _) => cells.iter().for_each(|c| label_fields(c, out)),
+            Item::If(_, then, otherwise) => {
+                label_fields(then, out);
+                label_fields(otherwise, out);
             }
             _ => {}
         }

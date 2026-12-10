@@ -344,6 +344,14 @@ fn strict_a11y(
     if !world.strict_a11y() {
         return;
     }
+    // A template label that shows a field read nowhere is an error
+    // (SPEC §5.3, D-960-1).
+    for d in diagnostics.make_mut() {
+        if d.severity == Severity::Warning && d.code.as_deref() == Some(style::UNREAD_LABEL) {
+            d.severity = Severity::Error;
+            d.code = Some(pipeline::STRICT_A11Y.into());
+        }
+    }
     let found = pipeline::missing_alt(world.db(), build);
     if found.errors.is_empty() {
         return;

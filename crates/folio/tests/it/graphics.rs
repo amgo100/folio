@@ -766,12 +766,36 @@ fn template_labels() {
         .collect();
     assert_eq!(moved.len(), 1, "{left:?} {right:?}");
     assert!(moved[0].0 < moved[0].1, "{moved:?}");
-    // A `label` primitive, whose text is a field's value.
-    let (_, runs, diagnostics) = template_shapes(
-        "render example { header: row(label((0, 0), field(title)) text(\" falls\")); }\n",
+    // A `label` primitive, whose text is a field's value. A drawing is
+    // decoration, which no target reads, so a field shown only in a label
+    // is warned of (D-960-1 = B) ..
+    let only_label =
+        "render example { header: row(label((0, 0), field(title)) text(\" falls\")); }\n";
+    let (_, runs, diagnostics) = template_shapes(only_label);
+    assert!(!runs.is_empty());
+    let messages: Vec<String> = diagnostics.iter().map(|d| d.message.to_string()).collect();
+    assert_eq!(
+        messages,
+        [
+            "this label shows `title`, which is drawn but not read: a template's drawing is decoration"
+        ]
+    );
+    assert_eq!(diagnostics[0].severity, Severity::Warning);
+    // .. and is an error under `--strict-a11y`.
+    let mut w = world(only_label, EXAMPLE);
+    w.set_strict_a11y(true);
+    let strict = self::diagnostics(&w);
+    assert!(
+        strict
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("drawn but not read")),
+        "{strict:?}"
+    );
+    // A field the template shows as text too is read there: no warning.
+    let (_, _, diagnostics) = template_shapes(
+        "render example { header: row(label((0, 0), field(title)) field(title)); }\n",
     );
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
-    assert!(!runs.is_empty());
     // The label is drawn in the drawing, which is an artifact (D-960-1).
     let w = world(&template(""), EXAMPLE);
     let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
