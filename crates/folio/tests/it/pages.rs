@@ -151,6 +151,7 @@ fn strip(pages: &Pages) -> Pages {
         .map(|p| Page {
             fragment: fragment(&p.fragment),
             lines: p.lines.clone(),
+            contained: p.contained.clone(),
             master: p.master,
             baselines: p.baselines.clone(),
         })
