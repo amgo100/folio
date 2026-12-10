@@ -166,6 +166,42 @@ pub fn file_elements(db: &dyn Db, file: SourceFile) -> EcoVec<Declared> {
 #[salsa::tracked(returns(ref))]
 pub fn project_elements(db: &dyn Db, project: Project) -> ProjectElements {
     let entry = project.manifest(db).project.entry.v.clone();
+    let packages = crate::package::packages(db, project);
+    // A package's files are its own; `build_files` reports an import of
+    // one.
+    let declared = declared_from(db, project, entry, |_, dep| {
+        crate::package::package_of(packages, &dep.path).is_none()
+    });
+    let registry = project.components(db);
+    let components = &project.manifest(db).components;
+    // An unqualified name would resolve to two elements.
+    let clash = |name: &Name| {
+        registry
+            .components()
+            .filter(|c| components.is_enabled(c.name().as_str()))
+            .chain(packages.iter().map(|p| &p.registered))
+            .find(|c| c.element(name.as_str()).is_some())
+            .map(|c| c.name().clone())
+    };
+    check_declared(
+        db,
+        &declared,
+        clash,
+        "a counter names built-in elements or elements this project declares",
+    )
+}
+
+/// The element declarations of the content files that `entry` imports and
+/// includes, directly or through others, with their files, in the order the
+/// files are found. A file is followed only when `follow` accepts the path
+/// a file at the path that names it gives it (the importing file and the
+/// dependency); the caller reports the others.
+pub(crate) fn declared_from(
+    db: &dyn Db,
+    project: Project,
+    entry: ProjectPath,
+    mut follow: impl FnMut(&ProjectPath, &crate::db::Dependency) -> bool,
+) -> Vec<(ProjectPath, Declared)> {
     let mut queue: VecDeque<ProjectPath> = VecDeque::from([entry]);
     let mut seen = BTreeSet::new();
     let mut declared = Vec::new();
@@ -173,20 +209,34 @@ pub fn project_elements(db: &dyn Db, project: Project) -> ProjectElements {
         if !seen.insert(path.clone()) || path.extension() != Some("fol") {
             continue;
         }
-        // A missing file is reported by `build_files`.
+        // A missing file is reported by `build_files`, or for a package by
+        // the package's checks.
         let Some(file) = source_file(db, project, path.clone()) else {
             continue;
         };
         for decl in file_elements(db, file) {
-            declared.push((path.clone(), decl));
+            declared.push((path.clone(), decl.clone()));
         }
         for dep in dependencies(db, file) {
-            queue.push_back(dep.path.clone());
+            if follow(&path, dep) {
+                queue.push_back(dep.path.clone());
+            }
         }
     }
+    declared
+}
 
-    let registry = project.components(db);
-    let components = &project.manifest(db).components;
+/// Checks element declarations across their files, as a project's or a
+/// package's: reports a name declared twice, the second time, one that
+/// `clash` says another component has, words that disagree, and a name in
+/// `within` or `scoped` that is neither a built-in element nor a declared
+/// one, with `counter_hint`.
+pub(crate) fn check_declared(
+    db: &dyn Db,
+    declared: &[(ProjectPath, Declared)],
+    clash: impl Fn(&Name) -> Option<ComponentName>,
+    counter_hint: &str,
+) -> ProjectElements {
     let mut out = ProjectElements::default();
     let mut elements = Vec::new();
     let mut words: Vec<LocaleString> = Vec::new();
@@ -194,7 +244,7 @@ pub fn project_elements(db: &dyn Db, project: Project) -> ProjectElements {
     // Every declared name, with its file, whether its declaration has
     // errors or not.
     let mut names: Vec<(&Name, &ProjectPath)> = Vec::new();
-    for (path, decl) in &declared {
+    for (path, decl) in declared {
         let (name, name_span) = &decl.name;
         if let Some((_, first)) = names.iter().find(|(n, _)| *n == name) {
             diag::report(
@@ -211,22 +261,14 @@ pub fn project_elements(db: &dyn Db, project: Project) -> ProjectElements {
             continue;
         }
         names.push((name, path));
-        // An unqualified name would resolve to two elements.
-        if let Some(component) = registry
-            .components()
-            .filter(|c| components.is_enabled(c.name().as_str()))
-            .find(|c| c.element(name.as_str()).is_some())
-        {
+        if let Some(component) = clash(name) {
             diag::report(
                 db,
                 Diagnostic::error(
                     *name_span,
-                    eco_format!(
-                        "component `{}` already has an element `{name}`",
-                        component.name()
-                    ),
+                    eco_format!("component `{component}` already has an element `{name}`"),
                 )
-                .with_hint(clash_hint(component.name())),
+                .with_hint(clash_hint(&component)),
             );
             continue;
         }
@@ -270,9 +312,7 @@ pub fn project_elements(db: &dyn Db, project: Project) -> ProjectElements {
                 diag::report(
                     db,
                     Diagnostic::error(named.span, eco_format!("unknown element `{}`", named.name))
-                        .with_hint(
-                            "a counter names built-in elements or elements this project declares",
-                        ),
+                        .with_hint(counter_hint),
                 );
             }
             continue;
@@ -1018,5 +1058,80 @@ fn clash_hint(component: &ComponentName) -> EcoString {
             "give the element another name, or, if the project does not use the `{component}` \
              component, remove it from `[components]` in folio.toml"
         )
+    }
+}
+
+/// Calls the function `function` of a package's entry file at `entry` with
+/// one argument, as a package's lint does (SPEC §3.4, D-1148-1): the file
+/// is evaluated for every variant at once, and the function is a closure it
+/// binds at its top level, called in the evaluator's sandbox with its
+/// limits. The errors that the file's markup recovered from are reported;
+/// any other problem is the error returned, at its place in the package
+/// where it has one.
+pub(crate) fn call_package_function(
+    db: &dyn Db,
+    project: Project,
+    entry: &ProjectPath,
+    function: &str,
+    arg: Value,
+) -> Result<Value, Diagnostic> {
+    use super::error::Stop;
+    use super::{Arg, Args, Func, Mode};
+
+    let detached = |message: EcoString| Diagnostic::error(Span::detached(), message);
+    let stopped = |stop: &Stop, what: &str| match stop {
+        Stop::Error(error) => (**error).clone().into(),
+        Stop::NeedsVariant => detached(eco_format!(
+            "{what} reads `variant` or `version`, which a package's lint cannot"
+        )),
+        Stop::Reported => detached(eco_format!("{what} cannot be evaluated")),
+    };
+    let Some(file) = source_file(db, project, entry.clone()) else {
+        return Err(detached(eco_format!("`{}` is missing", entry.as_str())));
+    };
+    let memo = super::eval_file_for(db, project, file, &Mode::Shared, 0);
+    for error in &memo.recovered {
+        diag::report(db, error.clone().into());
+    }
+    let module = match &memo.outcome {
+        Ok(module) => module,
+        Err(stop) => return Err(stopped(stop, "the package's entry file")),
+    };
+    let closure = match module.scope().get(function) {
+        Some(Value::Func(Func::Closure(closure))) => closure.clone(),
+        Some(other) => {
+            return Err(detached(eco_format!(
+                "`{function}` in `{}` is {}, not a function",
+                entry.as_str(),
+                other.type_name()
+            ))
+            .with_hint("bind the lint's function with `#let`, such as `#let check(it) = ..`"));
+        }
+        None => {
+            return Err(detached(eco_format!(
+                "`{}` defines no function `{function}`",
+                entry.as_str()
+            ))
+            .with_hint("define it at the top level of the package's entry file with `#let`"));
+        }
+    };
+    let span = Span::detached();
+    let args = Args::new(
+        span,
+        EcoVec::from([Arg {
+            span,
+            name: None,
+            scope: None,
+            value: arg,
+            spelling: None,
+        }]),
+    );
+    let memo = super::call_closure(db, project, closure, args, 1, Mode::Shared);
+    for error in &memo.recovered {
+        diag::report(db, error.clone().into());
+    }
+    match &memo.outcome {
+        Ok(value) => Ok(value.clone()),
+        Err(stop) => Err(stopped(stop, eco_format!("`{function}`").as_str())),
     }
 }

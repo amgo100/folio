@@ -116,9 +116,12 @@ pub trait Component: Send + Sync {
     /// elements (SPEC §3.2), named as [`Declarations::generators`] declares
     /// it: graphic primitives computed from the instance's fields and its
     /// children's, which `instance` holds with every field that has a plain
-    /// value. `cx` samples the functions its children hold and measures
-    /// text. The core calls it when it evaluates the instance, and an
-    /// instance whose view and functions are unchanged is not drawn again.
+    /// value. `cx` gives the computed values of the properties the
+    /// generator declares, samples the functions its children hold and
+    /// measures text. The core calls it in the Style stage, once the
+    /// instance's style is computed, and an instance whose view, functions,
+    /// declared property values, fonts and shown children are unchanged is
+    /// not drawn again (SPEC §3.2).
     /// `None` for an element it does not draw; a component without
     /// generators keeps the default.
     fn generate(
@@ -161,6 +164,23 @@ pub struct ComponentManifest {
     /// laid out by the core whatever the list holds
     /// ([`crate::MAPPED_TARGETS`]).
     pub targets: EcoVec<Target>,
+    /// Whether the component relies on local overrides (SPEC §5.5): a
+    /// strict project that uses one declared [`Formatting::Local`] is
+    /// warned, unless it allows local packages. [`Formatting::Strict`]
+    /// unless [`Self::with_formatting`] says otherwise.
+    pub formatting: Formatting,
+}
+
+/// Whether a component's elements and default stylesheet rely on local
+/// overrides in content (SPEC §5.5).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum Formatting {
+    /// Its look comes from stylesheets alone, as a strict project's does.
+    #[default]
+    Strict,
+    /// It relies on local overrides.
+    Local,
 }
 
 impl ComponentManifest {
@@ -176,7 +196,14 @@ impl ComponentManifest {
             version,
             interface: INTERFACE_VERSION,
             targets: targets.into_iter().collect(),
+            formatting: Formatting::Strict,
         }
+    }
+
+    /// The manifest, with whether the component relies on local overrides.
+    pub fn with_formatting(mut self, formatting: Formatting) -> Self {
+        self.formatting = formatting;
+        self
     }
 
     /// The namespace of the component's elements and properties.

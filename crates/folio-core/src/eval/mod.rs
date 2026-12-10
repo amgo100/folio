@@ -108,7 +108,9 @@ mod decl;
 mod element;
 mod error;
 mod generate;
-pub(crate) use self::generate::is_wrapper;
+pub(crate) use self::generate::{
+    DrawInputs, DrawKey, Drawn, Shown, drawing, instance_children, is_wrapper,
+};
 mod graphic;
 mod grid;
 mod library;
@@ -154,6 +156,7 @@ pub use self::decl::{
     Declared, PROJECT, ProjectElements, Schema, file_elements, is_project, project_component,
     project_elements,
 };
+pub(crate) use self::decl::{call_package_function, check_declared, declared_from};
 pub(crate) use self::element::canonical_fields;
 pub use self::error::{EvalError, Tracepoint};
 pub(crate) use self::graphic::{

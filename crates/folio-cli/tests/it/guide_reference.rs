@@ -282,9 +282,11 @@ fn property_reference_matches_the_registry() {
         .keys()
         .filter(|n| !documented.contains_key(*n))
         .collect();
+    // Components' properties, qualified, are checked against the worlds of
+    // the examples (`component_properties_are_documented`).
     let unknown: Vec<_> = documented
         .keys()
-        .filter(|n| !registered.contains_key(*n))
+        .filter(|n| !registered.contains_key(*n) && !n.contains('.'))
         .collect();
     assert!(
         missing.is_empty(),
@@ -308,6 +310,9 @@ fn property_reference_matches_the_registry() {
 #[test]
 fn component_properties_are_documented() {
     let documented = documented_properties();
+    // Every component property the examples' worlds have, with whether it
+    // is inherited.
+    let mut registered = BTreeMap::new();
     for project in projects() {
         let root = guide().join("examples").join(&project);
         let mut loader = folio::loader::Loader::new(&root).unwrap();
@@ -327,7 +332,20 @@ fn component_properties_are_documented() {
                 documented.contains_key(&name),
                 "{project}: `{name}` is missing from docs/guide/properties.md"
             );
+            if name.contains('.') {
+                registered.insert(name, property.inherited);
+            }
         }
+    }
+    // And the reference lists no component property they lack, each
+    // inherited as the reference says.
+    for (name, (_, inherited)) in documented.iter().filter(|(n, _)| n.contains('.')) {
+        assert_eq!(
+            registered.get(name),
+            Some(inherited),
+            "`{name}` in docs/guide/properties.md: no component has it, or it is inherited \
+             otherwise"
+        );
     }
 }
 
@@ -437,12 +455,18 @@ fn cli_commands_match_help() {
     // subcommands one for each of them.
     let mut supported = BTreeSet::new();
     for command in help_commands(&folio_plain(&["--help"])) {
-        let subcommands = help_commands(&folio_plain(&[&command, "--help"]));
-        if subcommands.is_empty() {
-            supported.insert(command);
-        } else {
-            supported.extend(subcommands.iter().map(|sub| format!("{command} {sub}")));
+        let help = folio_plain(&[&command, "--help"]);
+        let subcommands = help_commands(&help);
+        // A command that also runs without a subcommand, as `folio
+        // components` lists the components, has a section of its own.
+        let alone = help.lines().any(|l| {
+            l.trim_start().trim_start_matches("Usage:").trim()
+                == format!("folio {command} [OPTIONS]")
+        });
+        if subcommands.is_empty() || alone {
+            supported.insert(command.clone());
         }
+        supported.extend(subcommands.iter().map(|sub| format!("{command} {sub}")));
     }
     let sections: BTreeSet<String> = documented.keys().cloned().collect();
     assert_eq!(sections, supported, "the commands of cli.md");

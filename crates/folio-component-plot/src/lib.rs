@@ -13,7 +13,8 @@
 //! - **A generator** ([`draw`]): a plot's axes with ticks at round
 //!   values and titles, its gridlines, and a line through each series:
 //!   a data series through its points, a function sampled adaptively,
-//!   more densely where it bends.
+//!   more densely where it bends at the resolution of print, its line
+//!   broken where the function jumps or is undefined.
 //! - **A default stylesheet** (`src/plot.fsty`): series in a palette of
 //!   colours, axes in ink, gridlines hidden until a rule shows them.
 //!

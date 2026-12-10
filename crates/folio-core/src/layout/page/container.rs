@@ -5,14 +5,18 @@
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, ChildFlow, ContainerResult, ContainerState, FlowPiece, FlowPosition, Fragment,
-    FragmentItem, IntrinsicSizes, LayoutCx, Point, Regions, Size, Value,
+    Abs, BlockPeek, ChildFlow, ContainerResult, ContainerState, FloatEdge, FlowPiece, FlowPosition,
+    Fragment, FragmentItem, IntrinsicSizes, LayoutCx, Point, Regions, Size, Value,
 };
 use folio_syntax::Span;
 
+use std::sync::Arc;
+
 use super::super::container::{ContainerLeaf, Containers};
-use super::super::flow::Caches;
+use super::super::flow::{Caches, Float, Flow, Leaf, Note};
 use super::super::master::BaselineGrid;
+use super::PageLine;
+use super::floats::{Edges, Limits, Waiting};
 use super::run::{PageRequest, layout_page};
 use super::{CellAt, State};
 
@@ -45,6 +49,18 @@ pub(in crate::layout) struct Laid {
     /// §7.3): those of the parts the core laid out that the container's
     /// fragment holds.
     pub(in crate::layout) baselines: EcoVec<Abs>,
+    /// The floats of the child flow it places that it hands back to the
+    /// page builder (SPEC §3.3, D-1121-1), each with how far below the top
+    /// of its fragment it left the child flow.
+    pub(in crate::layout) floats: EcoVec<(Arc<Float>, Abs)>,
+    /// The margin notes anchored in the child flow it places, each with
+    /// its anchor line's baseline from the top of its fragment, which the
+    /// page's margin column sets (SPEC §3.3, §7.6).
+    pub(in crate::layout) margin: EcoVec<(Arc<Note>, Abs)>,
+    /// The lines of the child flow it places, each its leaf of the child
+    /// flow, its line and the path into a band's cell, in the order the
+    /// container's fragment holds them (`Page::lines`).
+    pub(in crate::layout) lines: EcoVec<PageLine>,
 }
 
 /// Lays out `leaf` from `resume` (its start when `None`) in a region
@@ -59,7 +75,9 @@ pub(in crate::layout) struct Laid {
 /// regions to `note_grid`, the page's grid of notes (SPEC §7.3). `top`
 /// where the leaf starts a page whose top drops the spaces before it (any
 /// page but the document's first as it starts the flow): the child flow's
-/// start drops the spaces before its first leaf there too.
+/// start drops the spaces before its first leaf there too. `limits` is
+/// what the page's master gives floats, which the floats placed in the
+/// container's regions keep to.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::layout) fn lay_container(
     leaf: &ContainerLeaf,
@@ -71,24 +89,26 @@ pub(in crate::layout) fn lay_container(
     resume: Option<&ContainerState>,
     page_notes: bool,
     top: bool,
+    limits: Limits,
     grid: Option<BaselineGrid>,
     note_grid: Option<Abs>,
 ) -> Option<Laid> {
     let len = leaf.flow.items.len();
     let from = resume
-        .and_then(|s| earliest(s, len))
+        .and_then(|s| earliest(s, &leaf.flow))
         .map_or(State::START, |p| decode(&p, len));
     let laid = lay_from(
-        leaf, caches, width, room, full, must, resume, page_notes, top, grid, note_grid,
+        leaf, caches, width, room, full, must, resume, page_notes, top, limits, grid, note_grid,
     )?;
     let to = laid
         .resume
         .as_ref()
-        .and_then(|s| earliest(s, len))
+        .and_then(|s| earliest(s, &leaf.flow))
         .map_or(State::end(len), |p| decode(&p, len));
     // A state that holds no position the core can read: the part is the
     // leaves the child flow placed.
-    let unread = |state: Option<&ContainerState>| state.is_some_and(|s| earliest(s, len).is_none());
+    let unread =
+        |state: Option<&ContainerState>| state.is_some_and(|s| earliest(s, &leaf.flow).is_none());
     let from = match laid.items.first() {
         Some(&first) if unread(resume) => State {
             item: first,
@@ -115,6 +135,7 @@ fn lay_from(
     resume: Option<&ContainerState>,
     page_notes: bool,
     top: bool,
+    limits: Limits,
     grid: Option<BaselineGrid>,
     note_grid: Option<Abs>,
 ) -> Option<Laid> {
@@ -128,6 +149,9 @@ fn lay_from(
         lost: false,
         in_regions: !page_notes,
         top,
+        limits,
+        columns: false,
+        edges: Some(Edges::default()),
         grid,
         note_grid,
         pieces: Vec::new(),
@@ -141,13 +165,26 @@ fn lay_from(
     }
     let Some(container) = containers.get(leaf.index) else {
         // A container its component does not give: laid out as one column.
-        let from = resume.and_then(|s| earliest(s, leaf.flow.items.len()));
+        let from = resume.and_then(|s| earliest(s, &leaf.flow));
         return Some(fallback(cx, &flow, from.as_ref(), size));
     };
     let regions = match grid {
         Some(grid) => Regions::new(size, full, must).with_grid(grid.step, grid.offset),
         None => Regions::new(size, full, must),
     };
+    // The floats of the child flow stand in the areas the container
+    // offers, at the top or foot of its regions; the rest go back to the
+    // page builder (D-1121-1).
+    let mut edges = Edges::default();
+    for area in container.float_areas(&flow, &regions) {
+        match area.edge {
+            FloatEdge::Top => edges.top = true,
+            FloatEdge::Bottom => edges.bottom = true,
+            _ => {}
+        }
+    }
+    cx.edges = Some(edges);
+    cx.columns = true;
     let result = container.layout(&flow, &regions, resume, &mut cx);
     let laid = match result {
         ContainerResult::Done(fragment) => Some((fragment, None)),
@@ -164,7 +201,7 @@ fn lay_from(
             // Nothing placed, or no progress, in a fresh region: the core
             // continues from the earliest place the container stood at,
             // or from the start.
-            let from = resume.and_then(|s| earliest(s, leaf.flow.items.len()));
+            let from = resume.and_then(|s| earliest(s, &leaf.flow));
             let name = containers.name(leaf.index);
             let cx = Cx {
                 items: EcoVec::new(),
@@ -176,6 +213,7 @@ fn lay_from(
                     ),
                 )]),
                 lost: false,
+                columns: false,
                 ..cx
             };
             Some(fallback(cx, &flow, from.as_ref(), size))
@@ -197,6 +235,9 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         lost: false,
         in_regions: true,
         top: false,
+        limits: Limits::DEFAULT,
+        columns: false,
+        edges: None,
         grid: None,
         note_grid: None,
         pieces: Vec::new(),
@@ -209,16 +250,29 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
 }
 
 /// The earliest place in the child flow that a container's state holds,
-/// of the positions the core gave it; `None` for the start where it holds
-/// none the core can read.
-fn earliest(state: &ContainerState, len: usize) -> Option<FlowPosition> {
-    state
+/// of the positions the core gave it, with the floats that wait in any of
+/// them; `None` for the start where it holds none the core can read.
+fn earliest(state: &ContainerState, flow: &Flow) -> Option<FlowPosition> {
+    let len = flow.items.len();
+    let read: Vec<_> = state
         .positions
         .iter()
-        .map(|p| decode(p, len))
-        .filter(|s| s.item < len)
-        .min_by_key(|s| (s.item, s.line))
-        .map(|s| encode(&s))
+        .filter_map(|p| decode_from(&mut p.code.iter().copied()).map(|s| (p, s)))
+        .collect();
+    let mut waiting: Vec<Waiting> = Vec::new();
+    for (p, _) in &read {
+        for w in decode_with(p, flow).1 {
+            if !waiting.iter().any(|v| Arc::ptr_eq(&v.float, &w.float)) {
+                waiting.push(w);
+            }
+        }
+    }
+    let (_, first) = read
+        .into_iter()
+        // The end of the flow, where floats still wait for a region.
+        .filter(|(_, s)| s.item < len || s.item == len && !waiting.is_empty())
+        .min_by_key(|(_, s)| (s.item, s.line))?;
+    Some(encode_with(&first, &waiting, flow))
 }
 
 /// The core's layout of a container's flow from `from` as one column in a
@@ -248,14 +302,35 @@ struct Cx<'a> {
     /// Whether the child flow's start drops the spaces before its first
     /// leaf, as the top of the page the container's leaf starts does.
     top: bool,
+    /// What the page's master gives floats, which its regions' floats keep
+    /// to (SPEC §7.5).
+    limits: Limits,
+    /// Whether the container arranges the child flow's regions, so that a
+    /// column break ends one: not where the core sets the flow as one
+    /// column itself (SPEC §3.3, §13.2).
+    columns: bool,
+    /// The float areas the container offers in its regions, `None` where
+    /// the child flow's floats stay in it (SPEC §3.3, D-1121-1).
+    edges: Option<Edges>,
     /// The page's baseline grid, from the top of the regions (SPEC §7.3).
     grid: Option<BaselineGrid>,
     /// The page's grid of notes, which the notes set in its regions stand
     /// on (SPEC §7.3).
     note_grid: Option<Abs>,
-    /// The parts of the child flow laid out so far, each with the
-    /// baselines of its lines of text from its top.
-    pieces: Vec<(Fragment, EcoVec<Abs>)>,
+    /// The parts of the child flow laid out so far, each with what it
+    /// holds from its top.
+    pieces: Vec<(Fragment, PieceMarks)>,
+}
+
+/// What a part of a child flow holds, from its top: the baselines of its
+/// lines of text, the floats it hands back to the page builder, and its
+/// margin notes with their anchor lines' baselines.
+#[derive(Debug, Clone, Default)]
+struct PieceMarks {
+    baselines: EcoVec<Abs>,
+    floats: EcoVec<(Arc<Float>, Abs)>,
+    margin: EcoVec<(Arc<Note>, Abs)>,
+    lines: EcoVec<PageLine>,
 }
 
 impl Cx<'_> {
@@ -276,12 +351,16 @@ impl Cx<'_> {
         items.sort_unstable();
         items.dedup();
         let len = self.leaf.flow.items.len();
-        let mut baselines = Vec::new();
-        piece_baselines(&fragment, Abs::zero(), &self.pieces, &mut baselines);
+        let mut marks = PieceMarks::default();
+        piece_marks(&fragment, Abs::zero(), &self.pieces, &mut marks);
+        let mut baselines: Vec<Abs> = marks.baselines.into_iter().collect();
         baselines.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
         baselines.dedup_by(|a, b| (a.to_pt() - b.to_pt()).abs() <= 1e-6);
         Laid {
             baselines: baselines.into_iter().collect(),
+            floats: marks.floats,
+            margin: marks.margin,
+            lines: marks.lines,
             fragment,
             resume,
             items: items.into_iter().collect(),
@@ -293,24 +372,59 @@ impl Cx<'_> {
     }
 }
 
-impl LayoutCx for Cx<'_> {
-    fn flow_into(
+impl Cx<'_> {
+    /// The block of the child flow a container sees that leaf `item` is
+    /// in: its index in [`ContainerLeaf::blocks`], if any.
+    fn block_of(&self, item: usize) -> Option<usize> {
+        let blocks = &self.leaf.blocks;
+        blocks
+            .partition_point(|(start, ..)| *start <= item)
+            .checked_sub(1)
+    }
+
+    /// The leaf after the last of block `i`.
+    fn block_end(&self, i: usize) -> usize {
+        self.leaf
+            .blocks
+            .get(i + 1)
+            .map_or(self.leaf.flow.items.len(), |(start, ..)| *start)
+    }
+
+    /// [`LayoutCx::flow_into`], ending the region before leaf `until` at
+    /// the latest (D-1126-1).
+    fn region(
         &mut self,
-        _flow: &ChildFlow,
         from: Option<&FlowPosition>,
         size: Size,
         force: bool,
+        until: Option<usize>,
     ) -> FlowPiece {
         let leaf = self.leaf;
         let flow = &leaf.flow;
-        let state = from.map_or(State::START, |p| decode(p, flow.items.len()));
-        if state.item >= flow.items.len() {
+        let (state, waiting) = from.map_or((State::START, Vec::new()), |p| decode_with(p, flow));
+        if state.item >= flow.items.len() && waiting.is_empty() {
             return FlowPiece::new(
                 Fragment::new(Size::new(size.width, Abs::zero())),
                 None,
                 true,
             );
         }
+        // A region that starts where it must end places nothing, or only
+        // the floats that wait, in a region of their own, before what
+        // follows (SPEC §7.5).
+        let floats_only = until.is_some_and(|until| until <= state.item);
+        if floats_only && waiting.is_empty() {
+            return FlowPiece::new(
+                Fragment::new(Size::new(size.width, Abs::zero())),
+                Some(encode_with(&state, &waiting, flow)),
+                true,
+            );
+        }
+        let laid_state = if floats_only {
+            State::end(flow.items.len())
+        } else {
+            state.clone()
+        };
         // The child flow was built in a body `body` wide, the content box
         // `width` wide in it: a region as much wider as the column is than
         // the content box makes its blocks and lines the column's width.
@@ -319,13 +433,13 @@ impl LayoutCx for Cx<'_> {
             flow,
             caches: self.caches,
             region: Size::new(width, size.height),
-            state: state.clone(),
+            state: laid_state,
             queue: &[],
             width,
             body: leaf.body,
             reserve: None,
-            floats: &[],
-            limits: super::floats::Limits::DEFAULT,
+            floats: &waiting,
+            limits: self.limits,
             margin: None,
             margin_right: false,
             margin_gap: Abs::zero(),
@@ -336,13 +450,16 @@ impl LayoutCx for Cx<'_> {
             places_notes: self.in_regions,
             outer_right: true,
             drops_start: self.top,
+            container_floats: self.edges,
+            column_breaks: self.columns,
+            until,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {
             // Nothing fits: the flow continues where it stood.
             return FlowPiece::new(
                 Fragment::new(Size::new(size.width, Abs::zero())),
-                Some(encode(&state)),
+                Some(encode_with(&state, &waiting, flow)),
                 true,
             );
         }
@@ -372,13 +489,20 @@ impl LayoutCx for Cx<'_> {
         self.reports.extend(out.reports.iter().cloned());
         let mut next = out.next;
         next.item += state.item;
+        // A region of floats alone continues where it started.
+        if floats_only {
+            next = state.clone();
+        }
         let end = if next.line > 0 || !next.band.is_empty() || next.container.is_some() {
             next.item + 1
         } else {
             next.item
         };
         self.items.extend(state.item..end.min(flow.items.len()));
-        let next = (next.item < flow.items.len()).then(|| encode(&next));
+        // The flow continues while leaves are left, or floats wait for a
+        // region of their own (SPEC §7.5).
+        let more = next.item < flow.items.len() || !out.floats.is_empty();
+        let next = more.then(|| encode_with(&next, &out.floats, flow));
         // The column's content, from the left of the content box, as tall
         // as the part it holds rather than the region; the region where the
         // part overflows it, so the group still holds what it draws.
@@ -392,8 +516,93 @@ impl LayoutCx for Cx<'_> {
         fragment.first_baseline = inner.first_baseline;
         fragment.last_baseline = inner.last_baseline;
         fragment.push_fragment(Point::new(-leaf.x, Abs::zero()), inner);
-        self.pieces.push((fragment.clone(), out.baselines.clone()));
-        FlowPiece::new(fragment, next, false)
+        self.pieces.push((
+            fragment.clone(),
+            PieceMarks {
+                baselines: out.baselines.clone(),
+                floats: out.handed.clone(),
+                margin: out.margin.clone(),
+                lines: out
+                    .lines
+                    .iter()
+                    .map(|(k, line, path)| (state.item + k, *line, path.clone()))
+                    .collect(),
+            },
+        ));
+        FlowPiece::new(fragment, next, false).with_break(f64::from_bits(out.cost), out.last_line)
+    }
+}
+
+impl LayoutCx for Cx<'_> {
+    fn flow_into(
+        &mut self,
+        _flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        self.region(from, size, force, None)
+    }
+
+    fn flow_into_before(
+        &mut self,
+        _flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        before: &FlowPosition,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        let until = decode(before, self.leaf.flow.items.len()).item;
+        self.region(from, size, force, Some(until))
+    }
+
+    fn flow_block(
+        &mut self,
+        _flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        let len = self.leaf.flow.items.len();
+        let item = from.map_or(0, |p| decode(p, len).item);
+        let until = self.block_of(item).map_or(len, |i| self.block_end(i));
+        self.region(from, size, force, Some(until))
+    }
+
+    fn peek(&mut self, _flow: &ChildFlow, from: Option<&FlowPosition>) -> Option<BlockPeek> {
+        let leaf = self.leaf;
+        let state = from.map_or(State::START, |p| decode(p, leaf.flow.items.len()));
+        // The block `from` stands at the start of or inside.
+        if state.item >= leaf.flow.items.len() {
+            return None;
+        }
+        let starts = state.line == 0 && state.band.is_empty() && state.container.is_none();
+        let i = self.block_of(state.item).unwrap_or(0);
+        let here = leaf.blocks.get(i).is_some_and(|b| b.0 == state.item) && starts;
+        let (start, location, style) = leaf.blocks.get(i)?;
+        let values = style
+            .as_ref()
+            .map(|style| self.containers.values(leaf.index, style))
+            .unwrap_or_default();
+        // Breakable where its box lets a region break it and it holds more
+        // than one leaf, or a paragraph, whose lines a narrower region may
+        // make more.
+        let item = &leaf.flow.items[*start];
+        let boxed = match location {
+            Some(location) => item.stack.iter().find(|(_, l)| l == location),
+            None => item.stack.last(),
+        }
+        .map(|(b, _)| b);
+        let paragraph = matches!(item.leaf, Leaf::Paragraph(_));
+        let breakable = boxed.is_none_or(|b| b.breakable && !b.keep_together)
+            && (self.block_end(i) > start + 1 || paragraph);
+        let at = |item| {
+            encode(&State {
+                item,
+                ..State::START
+            })
+        };
+        Some(BlockPeek::new(at(*start), at(self.block_end(i)), values, breakable).with_here(here))
     }
 
     fn notes_in_regions(&mut self) {
@@ -411,28 +620,33 @@ impl LayoutCx for Cx<'_> {
     }
 }
 
-/// Adds to `out` the baselines of the parts in `pieces` that `fragment`
-/// holds, `y` below its top, from the fragment's top: a container places
-/// the parts the core laid out where it chooses, as groups, and a part is
+/// Adds to `out` what the parts in `pieces` that `fragment` holds, `y`
+/// below its top, hold, from the fragment's top: a container places the
+/// parts the core laid out where it chooses, as groups, and a part is
 /// known by its items, which a group placed unchanged shares.
-fn piece_baselines(
+fn piece_marks(
     fragment: &Fragment,
     y: Abs,
-    pieces: &[(Fragment, EcoVec<Abs>)],
-    out: &mut Vec<Abs>,
+    pieces: &[(Fragment, PieceMarks)],
+    out: &mut PieceMarks,
 ) {
     let same = |piece: &Fragment| {
         !piece.items.is_empty()
             && piece.items.as_ptr() == fragment.items.as_ptr()
             && piece.size == fragment.size
     };
-    if let Some((_, lines)) = pieces.iter().find(|(piece, _)| same(piece)) {
-        out.extend(lines.iter().map(|&b| y + b));
+    if let Some((_, marks)) = pieces.iter().find(|(piece, _)| same(piece)) {
+        out.baselines.extend(marks.baselines.iter().map(|&b| y + b));
+        out.floats
+            .extend(marks.floats.iter().map(|(f, at)| (f.clone(), y + *at)));
+        out.margin
+            .extend(marks.margin.iter().map(|(n, at)| (n.clone(), y + *at)));
+        out.lines.extend(marks.lines.iter().cloned());
         return;
     }
     for (pos, item) in &fragment.items {
         if let FragmentItem::Group(group) = item {
-            piece_baselines(group, y + pos.y, pieces, out);
+            piece_marks(group, y + pos.y, pieces, out);
         }
     }
 }
@@ -468,6 +682,67 @@ fn encode_into(state: &State, code: &mut EcoVec<u64>) {
             code.extend(inner.data.iter().map(|&d| d as u64));
         }
     }
+}
+
+/// A state of `flow` with the floats that wait for its next region, as a
+/// position a container keeps: the state, then each float by the leaf it
+/// is anchored before and its index there, and how many regions it has
+/// waited (SPEC §7.5).
+fn encode_with(state: &State, waiting: &[Waiting], flow: &Flow) -> FlowPosition {
+    let mut code = encode(state).code;
+    let found: Vec<_> = waiting
+        .iter()
+        .filter_map(|w| float_index(flow, &w.float).map(|at| (at, w.waited)))
+        .collect();
+    if !found.is_empty() {
+        code.push(found.len() as u64);
+        for ((item, index), waited) in found {
+            code.push(item as u64);
+            code.push(index as u64);
+            code.push(waited as u64);
+        }
+    }
+    FlowPosition::new(code)
+}
+
+/// The state and the waiting floats of `flow` that a position encodes
+/// ([`encode_with`]).
+fn decode_with(position: &FlowPosition, flow: &Flow) -> (State, Vec<Waiting>) {
+    let len = flow.items.len();
+    let mut code = position.code.iter().copied();
+    let Some(state) = decode_from(&mut code) else {
+        return (State::end(len), Vec::new());
+    };
+    let mut waiting = Vec::new();
+    let count = code.next().unwrap_or(0).min(1 << 16);
+    for _ in 0..count {
+        let (Some(item), Some(index), Some(waited)) = (code.next(), code.next(), code.next())
+        else {
+            break;
+        };
+        let floats = match usize::try_from(item).ok().and_then(|i| flow.items.get(i)) {
+            Some(item) => &item.floats,
+            None => &flow.floats,
+        };
+        if let Some(float) = usize::try_from(index).ok().and_then(|i| floats.get(i)) {
+            waiting.push(Waiting {
+                float: float.clone(),
+                waited: usize::try_from(waited).unwrap_or(usize::MAX),
+            });
+        }
+    }
+    (state, waiting)
+}
+
+/// Where `float` left `flow`: the leaf it is anchored before (the flow's
+/// length after its last leaf) and its index among the floats there.
+fn float_index(flow: &Flow, float: &Arc<Float>) -> Option<(usize, usize)> {
+    let at = |floats: &EcoVec<Arc<Float>>| floats.iter().position(|f| Arc::ptr_eq(f, float));
+    flow.items
+        .iter()
+        .enumerate()
+        .find_map(|(i, item)| at(&item.floats).map(|j| (i, j)))
+        .or_else(|| at(&flow.floats).map(|j| (flow.items.len(), j)))
 }
 
 /// The state a position encodes, or the end of a flow of `len` leaves

@@ -495,7 +495,9 @@ impl State {
 
 /// A line on a page as its builder records it: its leaf counted from the
 /// page's first, the line of its paragraph, and for a line of a cell of a
-/// band, the path to it ([`CellLine::path`](run::CellLine::path)).
+/// band, the path to it ([`CellLine::path`](run::CellLine::path)); for a
+/// line of a layout container's child flow, the path `(0, leaf)` into the
+/// child flow, and on from there (SPEC §3.3).
 type PageLine = (usize, usize, Option<EcoVec<(usize, usize)>>);
 
 /// A page as its builder made it: it does not depend on where in the flow
@@ -544,6 +546,16 @@ struct PageOut {
     /// The floats the page leaves waiting for the next, in order (SPEC
     /// §7.5).
     floats: EcoVec<Waiting>,
+    /// For a region of a layout container, the floats handed back to the
+    /// page builder, each with how far below the region's top it left the
+    /// child flow (D-1121-1).
+    handed: EcoVec<(Arc<super::flow::Float>, Abs)>,
+    /// What the break after the page costs, as the bits of the penalty of
+    /// the boundary it falls at: zero where the flow ends or a break is
+    /// forced there (`FlowPiece::cost`, D-1125-1).
+    cost: u64,
+    /// The height of the page's last line of text, zero where it has none.
+    last_line: Abs,
     /// The sidenotes anchored on the page, set in its margin column, each
     /// with its anchor line's baseline from the top of the body (SPEC §7.6).
     margin: EcoVec<(Arc<super::flow::Note>, Abs)>,
@@ -551,8 +563,9 @@ struct PageOut {
     /// (`bleed`, SPEC §7.6): the margin column sets them where their
     /// anchors put them, as the text beside them wraps around them.
     bleeds: EcoVec<(Location, Abs)>,
-    /// The margin notes anchored in table cells and layout containers on
-    /// the page, which no margin column sets (SPEC §7.6, D-81-1).
+    /// The margin notes anchored in table cells on the page, and in the
+    /// layout containers inside them, which no margin column sets (SPEC
+    /// §7.6, D-81-1).
     margin_unplaced: EcoVec<Span>,
     /// Whether its layout depends on its side: it places a `wrap` float
     /// against its inner or outer side, or a margin figure that reaches
@@ -2130,6 +2143,19 @@ fn build_pages(
         block: regions.block,
         maths: &lines.maths,
     };
+    // The leaves of layout containers' child flows whose running marks a
+    // page has set, by the container's leaf (#1120).
+    let mut child_marked: HashSet<(usize, usize)> = HashSet::new();
+    // The page style of each master, which may open a layout container for
+    // the body (SPEC §3.3, #1120): a later page's, on the right.
+    let mut page_styles: Vec<(Option<EcoString>, ComputedStyle)> =
+        vec![(None, styled.master(None, false, false).page.clone())];
+    for m in styled.masters.iter().filter(|m| m.name.is_some()) {
+        if !page_styles.iter().any(|(n, _)| *n == m.name) {
+            let page = styled.master(m.name.as_deref(), false, false).page.clone();
+            page_styles.push((m.name.clone(), page));
+        }
+    }
     // The flow of the text in a body of each size its pages' masters have,
     // the default master's first: tables, measured spaces and `min-height`
     // laid out in that body (SPEC §7.1). Lines broken at another width are
@@ -2147,6 +2173,7 @@ fn build_pages(
             master.body.size.height,
             sizes,
             &lines.grids,
+            &page_styles,
             &mut *check,
         ),
     )];
@@ -2188,6 +2215,7 @@ fn build_pages(
             size.height,
             sizes,
             &at_width.grids,
+            &page_styles,
             &mut *check,
         );
         flows.push((size, flow));
@@ -2448,6 +2476,9 @@ fn build_pages(
             places_notes: true,
             outer_right: !page_master.inner_right,
             drops_start: false,
+            container_floats: None,
+            column_breaks: false,
+            until: None,
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         unextended.extend(out.unextended.iter().copied());
@@ -2471,10 +2502,27 @@ fn build_pages(
         let to = state.item + out.next.item + usize::from(ends_inside);
         let lo = flow.marks.partition_point(|(i, _)| *i < from);
         let hi = flow.marks.partition_point(|(i, _)| *i < to);
-        let set: Vec<Mark> = flow.marks[lo..hi.max(lo)]
+        let mut set: Vec<Mark> = flow.marks[lo..hi.max(lo)]
             .iter()
             .map(|(_, m)| m.clone())
             .collect();
+        // And those of the leaves of a layout container's child flow it
+        // sets, each once, at the first page that sets it (#1120).
+        for (k, children) in &out.inner {
+            let item = state.item + k;
+            let Some(super::flow::Leaf::Container(leaf)) = flow.items.get(item).map(|i| &i.leaf)
+            else {
+                continue;
+            };
+            for &c in children {
+                if !child_marked.insert((item, c)) {
+                    continue;
+                }
+                let lo = leaf.flow.marks.partition_point(|(i, _)| *i < c);
+                let hi = leaf.flow.marks.partition_point(|(i, _)| *i <= c);
+                set.extend(leaf.flow.marks[lo..hi].iter().map(|(_, m)| m.clone()));
+            }
+        }
         // Whether the page is the last with content, and the elements it
         // breaks: those the leaf it ends in, or the last it places and the
         // first of the next page, are in (SPEC §3.2, §7.8).
@@ -2978,7 +3026,25 @@ fn place(
         if let Some((i, sources)) = flow.cells.get(at)
             && *i == k
         {
-            cells(sources, &mut paragraphs);
+            match (&flow.items[k].leaf, sources.as_slice()) {
+                // A layout container's child flow, of which the page sets
+                // the leaves `inner` names.
+                (super::flow::Leaf::Container(_), [source]) => {
+                    let set = inner.iter().find(|(i, _)| *i == k - first);
+                    for &c in set.map(|(_, set)| set.as_slice()).unwrap_or(&[]) {
+                        if let Some(Origin::Paragraph(p)) = source.origins.get(c) {
+                            paragraphs.push(*p);
+                        }
+                        let at = source.cells.partition_point(|(i, _)| *i < c);
+                        if let Some((i, nested)) = source.cells.get(at)
+                            && *i == c
+                        {
+                            cells(nested, &mut paragraphs);
+                        }
+                    }
+                }
+                _ => cells(sources, &mut paragraphs),
+            }
         }
         let item = &flow.items[k];
         for (_, location) in &item.stack {
@@ -3187,14 +3253,26 @@ fn report_furniture_clashes(db: &dyn Db, host: Option<&ComponentHost>, span: Spa
                             decl.name,
                         ),
                     )
-                    .with_hint(
-                        "a qualified call, such as `exam.turn-over()`, is not supported yet",
-                    ),
+                    .with_hint(eco_format!(
+                        "call one by its component to choose: `{}.{}()` or `{}.{}()`",
+                        first_namespace(host, first),
+                        decl.name,
+                        component.manifest.namespace(),
+                        decl.name
+                    )),
                 ),
                 None => seen.push((&decl.name, component.name())),
             }
         }
     }
+}
+
+/// The namespace of the component in use named `name`.
+fn first_namespace(host: Option<&ComponentHost>, name: &folio_component::ComponentName) -> Name {
+    host.into_iter()
+        .flat_map(ComponentHost::components)
+        .find(|c| c.name() == name)
+        .map_or_else(|| name.namespace(), |c| c.manifest.namespace())
 }
 
 fn report(db: &dyn Db, out: &PageOut) {

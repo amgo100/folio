@@ -6,6 +6,7 @@
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use ecow::EcoVec;
 use folio_component::{Abs, LayoutContainer, Location, Name, QualifiedName, Registered, Value};
 use folio_syntax::Span;
 
@@ -103,6 +104,61 @@ impl Containers {
         };
         leaf.style.value(props, id).cloned()
     }
+
+    /// Whether a block of `style`, inside a block of `parent`, sets a
+    /// property of container `index`'s component: to other than its initial
+    /// value, and for an inherited property, other than its parent's, which
+    /// it would take anyway. Such a block is one the container sees
+    /// (#1197).
+    pub(super) fn sets_any(
+        &self,
+        index: usize,
+        style: &ComputedStyle,
+        parent: &ComputedStyle,
+    ) -> bool {
+        let (Some(props), Some(host)) = (self.props.as_deref(), self.list.get(index)) else {
+            return false;
+        };
+        let namespace = host.component.manifest.namespace();
+        host.component.declarations.properties.iter().any(|decl| {
+            props
+                .find(&QualifiedName::qualified(
+                    namespace.clone(),
+                    decl.name.clone(),
+                ))
+                .and_then(|id| {
+                    let value = style.value(props, id)?;
+                    let property = props.get(id);
+                    // An inherited property is set where it differs from the
+                    // value it inherits; another, where it is not initial.
+                    let inherited = property.inherited && Some(value) == parent.value(props, id);
+                    Some(*value != property.initial && !inherited)
+                })
+                .unwrap_or(false)
+        })
+    }
+
+    /// The computed values, for a block of `style`, of the properties of
+    /// container `index`'s component, by their unqualified names (SPEC
+    /// §3.3, D-1126-1).
+    pub(super) fn values(&self, index: usize, style: &ComputedStyle) -> EcoVec<(Name, Value)> {
+        let (Some(props), Some(host)) = (self.props.as_deref(), self.list.get(index)) else {
+            return EcoVec::new();
+        };
+        let namespace = host.component.manifest.namespace();
+        host.component
+            .declarations
+            .properties
+            .iter()
+            .filter_map(|decl| {
+                let id = props.find(&QualifiedName::qualified(
+                    namespace.clone(),
+                    decl.name.clone(),
+                ))?;
+                Some((decl.name.clone(), style.value(props, id)?.clone()))
+            })
+            .collect()
+    }
 }
 
 /// A leaf of the flow that a layout container lays out (SPEC §3.3): the
@@ -122,6 +178,13 @@ pub(super) struct ContainerLeaf {
     /// The element's style, which [`LayoutCx::value`](folio_component::LayoutCx::value)
     /// reads.
     pub style: ComputedStyle,
+    /// The blocks of the child flow a container sees, in order: its
+    /// top-level blocks, looking through those that draw no box of their
+    /// own, such as sections (#1197); each the leaf it starts at, its
+    /// instance and its style, `None` for a paragraph in no such block,
+    /// which [`LayoutCx::peek`](folio_component::LayoutCx::peek) reads
+    /// (D-1126-1).
+    pub blocks: Vec<(usize, Option<Location>, Option<ComputedStyle>)>,
     /// The child flow, built for a body `body` wide, its outermost box the
     /// element's content box.
     pub flow: Flow,
@@ -146,6 +209,7 @@ impl ContainerLeaf {
         location: Location,
         span: Span,
         style: ComputedStyle,
+        blocks: Vec<(usize, Option<Location>, Option<ComputedStyle>)>,
         flow: Flow,
         (x, width, body): (Abs, Abs, Abs),
         height: Abs,
@@ -156,6 +220,7 @@ impl ContainerLeaf {
             location,
             span,
             style,
+            blocks,
             flow,
             x,
             width,

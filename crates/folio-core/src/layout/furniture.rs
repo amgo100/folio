@@ -116,6 +116,7 @@ impl Furnisher<'_, '_> {
                 maths: &lines.maths,
             },
             &lines.grids,
+            &[],
             &mut || {},
         );
         let mut items = Vec::new();
@@ -175,11 +176,13 @@ fn content(
                     }
                 }
                 function => {
-                    // The first component in use that declares it gives
-                    // it.
+                    // The component a qualified call names (SPEC §3.2),
+                    // or else the first component in use that declares it.
+                    let namespace = crate::component::furniture_namespace(args);
                     let text = host
                         .into_iter()
                         .flat_map(ComponentHost::components)
+                        .filter(|c| namespace.is_none_or(|n| &c.manifest.namespace() == n))
                         .find_map(|c| {
                             c.declarations
                                 .furniture
