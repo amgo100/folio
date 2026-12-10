@@ -20,6 +20,7 @@ const OVERRIDES: &str = "#{fig:a} {\n  space-before: 14pt;\n}\n";
 
 const MAIN: &str = "= Forces\n\n\
                     #rule figure { padding: 2pt; }\n\n\
+                    #rule strong, figure strong { font-weight: 600; }\n\n\
                     #figure(class: \"wide\", override: (space-after: 20pt))[A] <fig:a>\n\n\
                     #figure[B *strong*] <fig:b>\n\n\
                     #figure(override: (background: rgb(\"d62728\")))[C]\n";
@@ -220,4 +221,28 @@ fn a_figure_is_explained() {
         .unwrap();
     assert_eq!(element.name.to_string(), "strong");
     assert_eq!(element.label, None);
+    // Both selectors of the scoped rule match: each is named, the more
+    // specific winning.
+    let explanation = explain::explain(&world, Target::Pdf, Some(&exam()), element.location)
+        .unwrap()
+        .unwrap();
+    let props = &explanation.properties;
+    let weight = explanation
+        .entries
+        .iter()
+        .find(|e| props.get(e.property).name.to_string() == "font-weight")
+        .unwrap();
+    let winner = weight.declaration.as_ref().unwrap();
+    assert_eq!(winner.selector_text.as_deref(), Some("figure strong"));
+    let first = &weight.overridden[0];
+    assert_eq!(first.selector_text.as_deref(), Some("strong"));
+    assert_eq!(first.origin, Origin::Local);
+    // The base stylesheet's rules have their selectors too.
+    assert!(
+        weight
+            .overridden
+            .iter()
+            .filter(|d| d.origin == Origin::Base)
+            .all(|d| d.selector_text.is_some())
+    );
 }

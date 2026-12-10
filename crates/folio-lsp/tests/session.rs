@@ -1209,6 +1209,7 @@ fn the_styles_of_an_element_are_explained() {
     assert_eq!(overridden.len(), 2);
     assert_eq!(overridden[1]["origin"], "base");
     assert_eq!(overridden[1]["uri"], Value::Null);
+    assert_eq!(overridden[1]["selector"], "figure");
     assert_eq!(overridden[0]["uri"], sheet_uri);
     assert_eq!(overridden[0]["selector"], "figure");
     assert_eq!(overridden[0]["origin"], "project");

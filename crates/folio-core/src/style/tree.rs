@@ -1027,20 +1027,16 @@ impl<'a> Walker<'a> {
                 rules.extend(placeholder.iter().copied());
                 rules.make_mut().sort_unstable();
             }
-            // The scoped rule each declaration of content comes from.
-            let scoped = local
-                .iter()
-                .map(|decl| {
-                    self.scoped
-                        .iter()
-                        .find(|r| {
-                            r.declarations
-                                .iter()
-                                .any(|d| d.span == decl.span && d.prop == decl.prop)
-                        })
-                        .map(|r| (r.selector_span, r.priority))
-                })
-                .collect();
+            // The scoped rule each declaration of content comes from: those
+            // of the scoped rules that match come first, in their order.
+            let mut scoped: Vec<Option<Rule>> = Vec::new();
+            if !self.scoped.is_empty() {
+                let view = self.view(siblings, i, Role::Subject, &self.scoped_needs);
+                for rule in self.scoped_hits(&view) {
+                    scoped.extend(rule.declarations.iter().map(|_| Some(rule.clone())));
+                }
+            }
+            scoped.resize(local.len(), None);
             self.explained.insert(
                 location,
                 Recorded {
@@ -1784,6 +1780,14 @@ impl<'a> Walker<'a> {
     /// `node`, `vector_node` and the probe of `place_cells` all match
     /// scoped rules so, and must agree (#787).
     fn scoped_decls(&self, view: &NodeView) -> EcoVec<Decl> {
+        self.scoped_hits(view)
+            .into_iter()
+            .flat_map(|rule| rule.declarations.iter().cloned())
+            .collect()
+    }
+
+    /// The scoped rules that match a node, lowest priority first.
+    fn scoped_hits(&self, view: &NodeView) -> Vec<&Rule> {
         let mut chain: Vec<&NodeView> = vec![view];
         chain.extend(self.scoped_chain.iter().rev());
         let mut hits: Vec<&Rule> = self
@@ -1792,9 +1796,7 @@ impl<'a> Walker<'a> {
             .filter(|r| r.selector.matches(&chain))
             .collect();
         hits.sort_by_key(|r| r.priority);
-        hits.into_iter()
-            .flat_map(|rule| rule.declarations.iter().cloned())
-            .collect()
+        hits
     }
 
     /// Whether a style computes `display: none`.

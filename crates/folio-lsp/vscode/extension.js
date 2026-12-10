@@ -58,7 +58,7 @@ exports.activate = (context) => {
       stylesPanel = vscode.window.createWebviewPanel('folioStyles', 'Folio Styles',
         { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
         { enableScripts: true });
-      stylesPanel.onDidDispose(() => { stylesPanel = undefined; });
+      stylesPanel.onDidDispose(() => { stylesPanel = undefined; stylesBuild = {}; });
       stylesPanel.webview.onDidReceiveMessage(onStylesMessage);
       stylesPanel.webview.html = stylesHtml();
     }
@@ -112,6 +112,11 @@ async function inspect(editor) {
     });
     if (stylesPanel) stylesPanel.webview.postMessage({ answer });
   } catch (e) {
+    // A build chosen before the manifest changed: back to the default.
+    if (Object.keys(stylesBuild).length > 0) {
+      stylesBuild = {};
+      return inspect(editor);
+    }
     if (stylesPanel) stylesPanel.webview.postMessage({ error: e.message || String(e) });
   }
 }

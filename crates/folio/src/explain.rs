@@ -34,8 +34,8 @@ pub struct ElementAt {
     pub range: std::ops::Range<usize>,
 }
 
-/// The innermost element of a build whose source holds a byte of a source:
-/// of the instances one place makes (a loop, a function called twice), the
+/// The element of a build written innermost around a byte of a source: of
+/// the instances one place makes (a loop, a function called twice), the
 /// first in document order. `None` where the build styles no element
 /// written there, or the document could not be styled.
 pub fn element_at(
@@ -51,14 +51,14 @@ pub fn element_at(
     let Some(source) = world.source(path) else {
         return Ok(None);
     };
-    // The deepest node that holds the byte; of nodes as deep, the first.
-    let mut best: Option<(usize, &StyledNode, std::ops::Range<usize>)> = None;
+    // The node written innermost around the byte; of nodes written in the
+    // same place, the first in document order.
+    let mut best: Option<(&StyledNode, std::ops::Range<usize>)> = None;
     fn walk<'a>(
         node: &'a StyledNode,
-        depth: usize,
         source: &folio_syntax::Source,
         byte: usize,
-        best: &mut Option<(usize, &'a StyledNode, std::ops::Range<usize>)>,
+        best: &mut Option<(&'a StyledNode, std::ops::Range<usize>)>,
     ) {
         if let NodeName::Element(_) = node.name
             && node.span.id() == Some(source.id())
@@ -67,17 +67,17 @@ pub fn element_at(
             let range = found.range();
             if range.start <= byte
                 && byte <= range.end
-                && best.as_ref().is_none_or(|(d, _, _)| depth > *d)
+                && best.as_ref().is_none_or(|(_, b)| range.len() < b.len())
             {
-                *best = Some((depth, node, range));
+                *best = Some((node, range));
             }
         }
         for child in &node.children {
-            walk(child, depth + 1, source, byte, best);
+            walk(child, source, byte, best);
         }
     }
-    walk(&styled.root, 0, &source, byte, &mut best);
-    let Some((_, node, range)) = best else {
+    walk(&styled.root, &source, byte, &mut best);
+    let Some((node, range)) = best else {
         return Ok(None);
     };
     let NodeName::Element(name) = &node.name else {

@@ -786,7 +786,19 @@ impl Server<'_> {
         };
         // An absent variant is any; `null` is a build of no variant.
         let wanted_variant = params.get("variant").map(|v| v.as_str());
-        let wanted_target = params.get("target").and_then(|v| v.as_str());
+        let wanted_target = params.get("target").map(|v| v.as_str());
+        let invalid = |key: &str, ok: bool| (!ok).then(|| format!("`{key}` must be a string"));
+        if let Some(message) = invalid(
+            "variant",
+            params
+                .get("variant")
+                .is_none_or(|v| v.is_null() || v.is_string()),
+        )
+        .or_else(|| invalid("target", wanted_target.is_none_or(|t| t.is_some())))
+        {
+            return Response::new_err(id, ErrorCode::InvalidParams as i32, message);
+        }
+        let wanted_target = wanted_target.flatten();
         let answer = self
             .place(&place.text_document.uri, place.position)
             .and_then(|(path, byte)| {
@@ -843,19 +855,48 @@ impl Server<'_> {
         };
         let snapshot = world.snapshot();
         let encoding = self.encoding;
+        // The sources declarations are in, with their lines, once each.
+        let mut sources: HashMap<String, folio::Source> = HashMap::new();
+        let mut locations = Vec::new();
+        for entry in &explanation.entries {
+            for decl in entry.declaration.iter().chain(&entry.overridden) {
+                for span in std::iter::once(decl.span).chain(decl.selector) {
+                    if let Some(location) = folio::diag::locate(&snapshot, span.into()) {
+                        if !sources.contains_key(location.path.as_str())
+                            && let Some(source) = world.source(&location.path)
+                        {
+                            sources.insert(location.path.to_string(), source);
+                        }
+                        locations.push((span, location));
+                    }
+                }
+            }
+        }
+        let indexes: HashMap<&str, LineIndex<'_>> = sources
+            .iter()
+            .map(|(path, source)| (path.as_str(), LineIndex::new(source.text())))
+            .collect();
+        let located: HashMap<folio::Span, _> = locations.into_iter().collect();
         // A span's file, range and text, where it is in a file of the
         // project: the base and components' sheets are in none.
         let locate = |span: folio::Span| {
-            let location = folio::diag::locate(&snapshot, span.into())?;
+            let location = located.get(&span)?;
             let uri = uris.get(&location.path)?;
-            let source = world.source(&location.path)?;
+            let source = sources.get(location.path.as_str())?;
             let text = source.text().get(location.bytes.clone())?.to_owned();
-            let range = LineIndex::new(source.text()).range(location.bytes, encoding);
+            let range = indexes
+                .get(location.path.as_str())?
+                .range(location.bytes.clone(), encoding);
             Some((uri, range, text))
         };
         let declaration = |decl: &folio::explain::Declaration| {
             let at = locate(decl.span);
-            let selector = decl.selector.and_then(&locate).map(|(_, _, text)| text);
+            // As written, or as the compiled rule has it.
+            let selector = decl
+                .selector
+                .and_then(&locate)
+                .map(|(_, _, text)| text)
+                .or_else(|| decl.selector_text.as_ref().map(|t| t.to_string()));
             serde_json::json!({
                 "uri": at.as_ref().map(|(uri, _, _)| uri),
                 "range": at.as_ref().map(|(_, range, _)| range),

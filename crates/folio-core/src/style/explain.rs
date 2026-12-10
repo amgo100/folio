@@ -14,15 +14,16 @@
 
 use std::sync::Arc;
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::Abs;
 use folio_syntax::Span;
 
 use super::builtin_id;
 use super::computed::{Computed, ComputedStyle};
 use super::props::{PropId, Properties};
-use super::rules::{Decl, DeclValue, Origin, Priority, cascade};
+use super::rules::{Decl, DeclValue, Origin, Rule, cascade};
 use super::selector::Specificity;
+use super::selector::{AttrOp, Combinator, Compound, NodeName, Pseudo, Selector};
 use super::value::{coerce, compute};
 use crate::db::{Build, Db};
 use crate::locate::Location;
@@ -39,9 +40,9 @@ pub(super) struct Recorded {
     /// The declarations of content that apply to it, lowest priority
     /// first: those of scoped rules, then its own.
     pub local: EcoVec<Decl>,
-    /// For each of [`Self::local`], the selector and priority of the scoped
-    /// rule it comes from; `None` for the element's own declarations.
-    pub scoped: Vec<Option<(Span, Priority)>>,
+    /// For each of [`Self::local`], the scoped rule it comes from; `None`
+    /// for the element's own declarations.
+    pub scoped: Vec<Option<Rule>>,
     /// The style computed.
     pub style: ComputedStyle,
 }
@@ -52,9 +53,14 @@ pub struct Declaration {
     /// The declaration: in a stylesheet or a scoped rule, or an element's
     /// `override` entry or layout hint.
     pub span: Span,
-    /// The selector of its rule; `None` for an element's own declaration,
-    /// which no selector chooses.
+    /// The selector of its rule in its source; `None` for an element's own
+    /// declaration, which no selector chooses. A rule compiled ahead of
+    /// time (the base stylesheet's, a component's default sheet's) has a
+    /// detached span.
     pub selector: Option<Span>,
+    /// The selector of its rule, as a stylesheet writes it; `None` for an
+    /// element's own declaration.
+    pub selector_text: Option<EcoString>,
     /// Where it comes from.
     pub origin: Origin,
     /// Its rule's specificity; `None` for an element's own declaration.
@@ -144,12 +150,11 @@ pub fn explain(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Expl
     for &index in &recorded.rules {
         let rule = &cascade.rules[index as usize];
         for decl in &rule.declarations {
-            let from = (rule.selector_span, rule.priority);
-            all.push((decl, described(props, decl, Some(from), size)));
+            all.push((decl, described(props, decl, Some(rule), size)));
         }
     }
     for (decl, from) in recorded.local.iter().zip(&recorded.scoped) {
-        all.push((decl, described(props, decl, *from, size)));
+        all.push((decl, described(props, decl, from.as_ref(), size)));
     }
 
     let padding = builtin_id!("padding");
@@ -206,12 +211,7 @@ pub fn explain(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Expl
 /// A declaration as the inspector describes it, with the selector and
 /// priority of the rule it is in, if any: an element's own declarations
 /// are in none.
-fn described(
-    props: &Properties,
-    decl: &Decl,
-    rule: Option<(Span, Priority)>,
-    size: Abs,
-) -> Declaration {
+fn described(props: &Properties, decl: &Decl, rule: Option<&Rule>, size: Abs) -> Declaration {
     let prop = props.get(decl.prop);
     let fits = match &decl.value {
         DeclValue::Template(_) => true,
@@ -221,9 +221,82 @@ fn described(
     };
     Declaration {
         span: decl.span,
-        selector: rule.map(|(selector, _)| selector),
-        origin: rule.map_or(Origin::Local, |(_, priority)| priority.origin),
-        specificity: rule.map(|(_, priority)| priority.specificity),
+        selector: rule.map(|r| r.selector_span),
+        selector_text: rule.map(|r| selector_text(&r.selector)),
+        origin: rule.map_or(Origin::Local, |r| r.priority.origin),
+        specificity: rule.map(|r| r.priority.specificity),
         fits,
+    }
+}
+
+/// A selector as a stylesheet writes it: `.wide figure > caption:first`.
+fn selector_text(selector: &Selector) -> EcoString {
+    let mut out = EcoString::new();
+    for (combinator, compound) in &selector.steps {
+        match combinator {
+            Some(Combinator::Child) => out.push_str(" > "),
+            Some(Combinator::NextSibling) => out.push_str(" + "),
+            Some(Combinator::Descendant) => out.push(' '),
+            None if !out.is_empty() => out.push(' '),
+            None => {}
+        }
+        compound_text(compound, &mut out);
+    }
+    out
+}
+
+/// A compound selector as a stylesheet writes it.
+fn compound_text(compound: &Compound, out: &mut EcoString) {
+    match &compound.name {
+        Some(NodeName::Element(name)) => out.push_str(&name.to_string()),
+        Some(NodeName::Part(name)) => out.push_str(name.as_str()),
+        Some(NodeName::Page) => out.push_str("page"),
+        None => {}
+    }
+    for class in &compound.classes {
+        out.push('.');
+        out.push_str(class);
+    }
+    if let Some(label) = &compound.label {
+        out.push_str(&eco_format!("#{{{label}}}"));
+    }
+    for attr in &compound.attrs {
+        out.push('[');
+        out.push_str(&attr.field);
+        if let Some((op, value)) = &attr.test {
+            out.push_str(match op {
+                AttrOp::Eq => "=",
+                AttrOp::Neq => "!=",
+                AttrOp::Lt => "<",
+                AttrOp::Leq => "<=",
+                AttrOp::Gt => ">",
+                AttrOp::Geq => ">=",
+            });
+            out.push_str(&value.repr());
+        }
+        out.push(']');
+    }
+    if compound.name.is_none()
+        && compound.classes.is_empty()
+        && compound.label.is_none()
+        && compound.attrs.is_empty()
+        && compound.pseudos.is_empty()
+    {
+        out.push('*');
+    }
+    for pseudo in &compound.pseudos {
+        match pseudo {
+            Pseudo::First => out.push_str(":first"),
+            Pseudo::Last => out.push_str(":last"),
+            Pseudo::Nth(n) => out.push_str(&eco_format!(":nth({n})")),
+            Pseudo::NthCol(n) => out.push_str(&eco_format!(":nth-col({n})")),
+            Pseudo::Has(inner) => {
+                out.push_str(":has(");
+                compound_text(inner, out);
+                out.push(')');
+            }
+            Pseudo::Left => out.push_str(":left"),
+            Pseudo::Right => out.push_str(":right"),
+        }
     }
 }
