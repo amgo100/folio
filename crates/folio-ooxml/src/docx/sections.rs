@@ -315,7 +315,7 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut Provenanc
                         mark.provenance,
                     );
                 }
-                Inline::Picture(_) | Inline::Anchored(_) => {}
+                Inline::Picture(_) | Inline::Drawing(_) | Inline::Anchored(_) => {}
             }
         }
         w.end("w:p");

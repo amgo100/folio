@@ -743,6 +743,7 @@ dependencies = [
  "folio",
  "folio-component",
  "folio-fonts",
+ "folio-math",
  "folio-ooxml",
  "folio-preview",
  "folio-render",

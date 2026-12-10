@@ -183,6 +183,16 @@ fn write_paragraph(
             }
             Inline::PositionTab(tab) => tab.write(w),
             Inline::ClearBreak => write_clear_break(w),
+            Inline::Drawing(drawing) => super::drawing::Parts {
+                pkg: out.pkg,
+                part: out.document,
+                part_name: out.part,
+                media: out.media,
+                log: out.log,
+                paragraph: index,
+                drawing_id: out.drawing_id,
+            }
+            .inline_drawing(w, drawing)?,
             Inline::Anchored(anchored) => super::drawing::write_anchored(
                 w,
                 anchored,
@@ -246,6 +256,8 @@ pub enum Inline {
     Run(Run),
     /// A picture in the line.
     Picture(Picture),
+    /// A drawing in the line as editable shapes (SPEC §9.4).
+    Drawing(Box<super::drawing::InlineDrawing>),
     /// A drawing anchored at the paragraph: a float (SPEC §11.2).
     Anchored(Box<Anchored>),
     /// A field, with its result as Folio computed it.
