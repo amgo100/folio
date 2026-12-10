@@ -7,7 +7,8 @@
 //!   element whose `columns` is a number opens a column set at its position,
 //!   which may start mid-page below single-column material, and the set
 //!   ends at the element's end;
-//! - `column-gap` (a length, initially `1em`): the space between columns;
+//! - `column-gap` (`normal | length`, initially `normal`, which is `1em`):
+//!   the space between columns;
 //! - `column-rule` (a border, as `0.4pt solid $rule` writes it, initially
 //!   `none`): a line drawn in the middle of each gap between two columns
 //!   that hold content, as decoration (an artifact in PDF);
@@ -98,10 +99,13 @@ pub fn properties() -> EcoVec<PropertyDecl> {
             PropertyType::AnyOf(EcoVec::from([PropertyType::Auto, PropertyType::Int])),
             Value::Auto,
         ),
+        // CSS's `normal`, 1em, as a keyword: a computed `1em` is a length
+        // in points, which would differ from the initial value on every
+        // block, so that every block would seem to set it (#1197).
         PropertyDecl::new(
             name("column-gap"),
-            PropertyType::Length,
-            Value::Em(Em::new(1.0)),
+            PropertyType::AnyOf(EcoVec::from([keywords(&["normal"]), PropertyType::Length])),
+            keyword("normal"),
         ),
         PropertyDecl::new(name("column-rule"), rule_type(), Value::None),
         PropertyDecl::new(

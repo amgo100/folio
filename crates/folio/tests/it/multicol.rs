@@ -841,3 +841,80 @@ fn incremental_layout_of_a_spanned_set_matches_a_fresh_build() {
         assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
     }
 }
+
+/// The done-criterion of #1126: a two-column set whose content is in
+/// sections, where a spanning heading, which opens a section of its own,
+/// and a spanning block in the middle of a section are set across the
+/// columns, with the columns above each balanced and the set going on in
+/// columns below (#1197). A figure is a float, which the look-ahead does
+/// not see: spanning floats are #1127's.
+#[test]
+fn a_spanning_heading_and_block_inside_sections_span_the_columns() {
+    let mut main = format!("{ELEMENT}Before the set.\n\n#set(class: \"two\")[\n= Notes\n\n");
+    for p in 0..3 {
+        main.push_str(&format!("Para {p}: {}\n\n", prose(p, 40)));
+    }
+    main.push_str("#heading(level: 2, class: \"wide\")[A heading across the columns]\n\n");
+    for p in 3..6 {
+        main.push_str(&format!("Para {p}: {}\n\n", prose(p, 40)));
+    }
+    main.push_str(
+        "#set(class: \"wide\")[A block across the columns, a sentence long enough to \
+         need more than one column's width.]\n\n",
+    );
+    for p in 6..9 {
+        main.push_str(&format!("Para {p}: {}\n\n", prose(p, 40)));
+    }
+    main.push_str("]\n\nAfter the set.\n");
+    let world = world_with(&main, SPAN_SHEET);
+    let pages = pages(&world);
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let left = Abs::mm(15.0);
+    for needle in ["A heading across the columns", "A block across the columns"] {
+        let (page, at) = find(&pages, needle);
+        // It starts at the body's left and runs past its middle.
+        let ends = line_ends(&pages.pages[page]);
+        let line = ends.iter().find(|(_, _, t)| t.contains(needle)).unwrap();
+        assert!(
+            (line.0.x - left).to_pt().abs() < 0.5,
+            "{needle} at {:?}",
+            line.0.x
+        );
+        assert!(line.1 > half, "{needle} ends at {:?}", line.1);
+        // Columns above it and below it on its page.
+        // Columns above it, unless it moved whole to the top of its page.
+        let runs = page_runs(&pages.pages[page]);
+        let tops_page = runs.iter().all(|(p, _)| p.y >= at.y);
+        assert!(
+            tops_page || runs.iter().any(|(p, _)| p.y < at.y && p.x > half),
+            "{needle}: no second column above"
+        );
+        assert!(
+            runs.iter()
+                .any(|(p, _)| p.y > at.y + Abs::pt(30.0) && p.x > half),
+            "{needle}: no second column below"
+        );
+    }
+    let all: String = pages.pages.iter().map(page_text).collect();
+    for p in 0..9 {
+        assert_eq!(all.matches(&format!("Para {p}:")).count(), 1, "{p}");
+    }
+    assert!(
+        warnings(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+}
+
+/// The page and position of the first run that holds `needle`.
+fn find(pages: &Pages, needle: &str) -> (usize, Point) {
+    for (i, page) in pages.pages.iter().enumerate() {
+        if let Some((p, _)) = page_runs(page)
+            .into_iter()
+            .find(|(_, t)| t.contains(needle))
+        {
+            return (i, p);
+        }
+    }
+    panic!("no {needle:?}");
+}
