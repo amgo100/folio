@@ -46,9 +46,10 @@
 //! - **Containers**: each layout container the component declares keeps
 //!   the contract of §3.3, driven through regions of several shapes by a
 //!   stand-in for the core (the `containers` module): it makes progress
-//!   on a fresh region, returns `Done` only where its flow has ended and
-//!   `NoFit` where nothing fits, keeps states that hash and compare stably
-//!   and hold only the core's positions, is pure, names its flow's instance
+//!   on a fresh region, returns `Done` only with the part that ends its
+//!   flow and `NoFit` where nothing fits, keeps states that hold only the
+//!   core's positions, is pure, asks for no negative region, names its
+//!   flow's instance
 //!   on its fragment and places the core's parts unchanged, and ends its
 //!   flow on regions of no height, regions one line tall and regions whose
 //!   parts a float takes whole. [`check_containers`] runs it alone, without
@@ -168,8 +169,7 @@ impl Suite {
             return report;
         }
         self.check_declarations(&mut report);
-        let triggers = |name: &str| self.triggers.get(name).cloned();
-        containers::check(&*(self.make)(), &triggers, &mut report);
+        containers::check(&*(self.make)(), &self.triggers, &mut report);
         if self.samples.is_empty() {
             report.fail(Check::Totality, None, "the suite has no samples");
             return report;
@@ -913,8 +913,17 @@ impl Report {
 /// `component` declares, each checked with the trigger values its opening
 /// property's type gives, without a host or samples.
 pub fn check_containers(component: &dyn Component) -> Report {
+    check_containers_with(component, &HashMap::new())
+}
+
+/// [`check_containers`], with the trigger values `triggers` gives by
+/// container name, as [`Suite::trigger`] gives them.
+pub fn check_containers_with(
+    component: &dyn Component,
+    triggers: &HashMap<EcoString, Vec<Value>>,
+) -> Report {
     let mut report = Report::default();
-    containers::check(component, &|_| None, &mut report);
+    containers::check(component, triggers, &mut report);
     report
 }
 

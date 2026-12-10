@@ -7,22 +7,22 @@
 //! - **Progress**: on a region with [`Regions::must_progress`] it returns
 //!   [`ContainerResult::Done`] or [`ContainerResult::Break`] having placed
 //!   something, and a `Break` moves on from where it started.
-//! - **Done**: it returns `Done` only where its flow has ended, so nothing
-//!   is lost; where nothing fits in a region that need not take it, it
-//!   returns [`ContainerResult::NoFit`].
-//! - **State**: a [`ContainerState`] is equal to itself, hashes the same
-//!   each time, holds only positions the core gave, and two layouts with
-//!   the same input give the same result.
+//! - **Done**: it returns `Done` only with the part that ends its flow, so
+//!   nothing is lost; where nothing fits in a region that need not take
+//!   it, it returns [`ContainerResult::NoFit`].
+//! - **State**: two layouts with the same input give the same result, and
+//!   a [`ContainerState`] holds only positions the core gave.
 //! - **Locations**: the fragment it returns names the element instance of
 //!   its [`ChildFlow`], and the parts the core laid out are placed
 //!   unchanged ([`FlowPiece::fragment`]).
+//! - **Regions**: it asks the core for regions of no negative or infinite
+//!   width and no negative height.
 //! - **Termination**: it ends its flow in a bounded number of regions,
 //!   with a bounded number of calls in each, on adversarial regions: none
 //!   tall, one line tall, and regions whose first parts a float takes
 //!   whole.
 
-use std::collections::HashSet;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, EcoVec, eco_format};
 
@@ -66,6 +66,10 @@ pub(super) fn default_triggers(ty: &PropertyType) -> Vec<Value> {
         PropertyType::Int | PropertyType::Number => vec![Value::Int(2), Value::Int(3)],
         PropertyType::Bool => vec![Value::Bool(true)],
         PropertyType::Length => vec![Value::Length(Abs::pt(60.0))],
+        PropertyType::Keyword(words) => words
+            .first()
+            .map(|word| vec![Value::Keyword(word.clone())])
+            .unwrap_or_default(),
         // Of several types, those of the first that gives any (`auto |
         // int` checks with numbers).
         PropertyType::AnyOf(types) => types
@@ -119,8 +123,8 @@ impl Shape {
         }
     }
 
-    /// How many parts floats take whole at the start.
-    fn floats(self) -> usize {
+    /// How many floats stand at the flow's start, each taking a part whole.
+    fn floats(self) -> u64 {
         match self {
             Self::FloatColumn => 3,
             _ => 0,
@@ -130,29 +134,27 @@ impl Shape {
 
 /// The core's stand-in: a flow of [`LINES`] lines [`LINE`] tall, laid out
 /// into the regions a container asks for. A position is the next line and
-/// how many floats have been placed.
+/// how many of the floats at the flow's start have been placed, so that a
+/// part depends only on where it starts, as the core's do.
 #[derive(Debug, Clone)]
 struct Lines {
-    /// The parts that floats still take whole.
-    floats: usize,
+    /// How many floats stand at the flow's start.
+    floats: u64,
     /// The calls made in the current layout.
     calls: usize,
-    /// Whether a part reached the flow's end in the current layout.
-    ended: bool,
     /// Every position given.
     given: HashSet<EcoVec<u64>>,
-    /// The parts laid out, as their sizes and the address of their items.
-    parts: Vec<(Size, usize)>,
+    /// The parts laid out, each with whether it ends the flow.
+    parts: Vec<(Fragment, bool)>,
     /// What went wrong in calls, which the checks report.
     problems: Vec<EcoString>,
 }
 
 impl Lines {
-    fn new(floats: usize) -> Self {
+    fn new(floats: u64) -> Self {
         Self {
             floats,
             calls: 0,
-            ended: false,
             given: HashSet::new(),
             parts: Vec::new(),
             problems: Vec::new(),
@@ -188,66 +190,63 @@ impl Lines {
         let (start, floats) = Self::decode(from);
         let empty = |this: &mut Self| {
             let next = (start < LINES).then(|| this.position(start, floats));
-            FlowPiece::new(
-                Fragment::new(Size::new(size.width, Abs::zero())),
-                next,
-                true,
-            )
+            let size = Size::new(size.width.max(Abs::zero()), Abs::zero());
+            FlowPiece::new(Fragment::new(size), next, true)
         };
         if self.calls > MAX_CALLS {
             return empty(self);
         }
-        if size.width < Abs::zero() || size.height < Abs::zero() || !size.width.to_pt().is_finite()
-        {
+        let finite = |x: Abs| x.to_pt().is_finite();
+        if size.width < Abs::zero() || size.height < Abs::zero() || !finite(size.width) {
             self.problems.push(eco_format!(
-                "it asks for a region of {:.1}pt by {:.1}pt",
+                "it asks the core for a region of {:.1}pt by {:.1}pt, where a region is no \
+                 less than zero and finitely wide",
                 size.width.to_pt(),
                 size.height.to_pt()
             ));
+            return empty(self);
         }
         if start >= LINES {
-            self.ended = true;
             return FlowPiece::new(
                 Fragment::new(Size::new(size.width, Abs::zero())),
                 None,
                 true,
             );
         }
-        // A float that takes the whole part: the flow moves on by none of
-        // its lines, but the position does.
-        if self.floats > 0 && size.height > Abs::zero() {
-            self.floats -= 1;
-            let mut part = Fragment::new(size).with_location(PART);
-            part.push_fragment(Point::default(), Fragment::new(size));
-            self.parts.push((part.size, part.items.as_ptr() as usize));
+        let part = |this: &mut Self, height: Abs, lines: u64, next: Option<FlowPosition>| {
+            let mut part = Fragment::new(Size::new(size.width, height)).with_location(PART);
+            for i in 0..lines.max(1) {
+                part.push_fragment(
+                    Point::new(Abs::zero(), LINE * i as f64),
+                    Fragment::new(Size::new(size.width, height.min(LINE))),
+                );
+            }
+            part.last_baseline = height;
+            // Parts of other lines differ, so that the checks tell them
+            // apart: the lines a part holds, and the floats placed.
+            let (line, floats) = Self::decode(next.as_ref());
+            part.break_penalty_after = (start * 4096 + line * 8 + floats + 1) as i32;
+            this.parts.push((part.clone(), next.is_none()));
+            FlowPiece::new(part, next, false)
+        };
+        // A float at the flow's start takes the whole part: the flow moves
+        // on by none of its lines, but the position does.
+        if floats < self.floats && size.height > Abs::zero() && finite(size.height) {
             let next = self.position(start, floats + 1);
-            return FlowPiece::new(part, Some(next), false);
+            return part(self, size.height, 0, Some(next));
         }
-        let mut fits = (size.height.max(Abs::zero()).to_pt() / LINE.to_pt()).floor() as u64;
+        let mut fits = (size.height.to_pt() / LINE.to_pt())
+            .floor()
+            .min(LINES as f64) as u64;
         if fits == 0 && force {
             fits = 1;
         }
-        let end = (start + fits).min(LINES).min(until.max(start));
+        let end = start.saturating_add(fits).min(LINES).min(until.max(start));
         if end == start {
             return empty(self);
         }
-        let height = LINE * (end - start) as f64;
-        let mut part = Fragment::new(Size::new(size.width, height)).with_location(PART);
-        for i in 0..end - start {
-            part.push_fragment(
-                Point::new(Abs::zero(), LINE * i as f64),
-                Fragment::new(Size::new(size.width, LINE)),
-            );
-        }
-        part.last_baseline = height;
-        self.parts.push((part.size, part.items.as_ptr() as usize));
-        let next = if end < LINES {
-            Some(self.position(end, floats))
-        } else {
-            self.ended = true;
-            None
-        };
-        FlowPiece::new(part, next, false).with_break(0.0, LINE)
+        let next = (end < LINES).then(|| self.position(end, floats));
+        part(self, LINE * (end - start) as f64, end - start, next).with_break(0.0, LINE)
     }
 }
 
@@ -284,44 +283,61 @@ impl LayoutCx for Lines {
 }
 
 /// Checks each container `component` declares, with the trigger values
-/// `triggers` gives for it, or those [`default_triggers`] gives.
+/// `triggers` gives for it by name, or those [`default_triggers`] gives.
 pub(super) fn check(
     component: &dyn Component,
-    triggers: &dyn Fn(&str) -> Option<Vec<Value>>,
+    triggers: &HashMap<EcoString, Vec<Value>>,
     report: &mut Report,
 ) {
     let declarations = component.declarations();
+    let mut fail = |message: EcoString| report.fail(Check::Containers, None, message);
+    let mut named: Vec<&EcoString> = triggers.keys().collect();
+    named.sort();
+    for name in named {
+        if !declarations
+            .containers
+            .iter()
+            .any(|d| d.name.as_str() == name.as_str())
+        {
+            fail(eco_format!(
+                "trigger values are given for `{name}`, which is no container the component \
+                 declares"
+            ));
+        }
+    }
     for decl in &declarations.containers {
         let name = decl.name.as_str();
         let Some(container) = component.layout_container(name) else {
-            report.fail(
-                Check::Containers,
-                None,
-                eco_format!("it declares the container `{name}` but does not give it"),
-            );
+            fail(eco_format!(
+                "it declares the container `{name}` but does not give it"
+            ));
             continue;
         };
-        let values = triggers(name).unwrap_or_else(|| {
-            declarations
-                .properties
-                .iter()
-                .find(|p| p.name == decl.trigger)
-                .map(|p| default_triggers(&p.ty))
-                .unwrap_or_default()
-        });
+        let property = declarations
+            .properties
+            .iter()
+            .find(|p| p.name == decl.trigger);
+        let values = match (triggers.get(name), property) {
+            (Some(values), _) => values.clone(),
+            (None, Some(property)) => default_triggers(&property.ty),
+            (None, None) => {
+                fail(eco_format!(
+                    "the container `{name}` is opened by `{}`, which is no property the \
+                     component declares",
+                    decl.trigger
+                ));
+                continue;
+            }
+        };
         if values.is_empty() {
-            report.fail(
-                Check::Containers,
-                None,
-                eco_format!(
-                    "the container `{name}` has no trigger value to check it with: give the \
-                     suite some (`Suite::trigger`)"
-                ),
-            );
+            fail(eco_format!(
+                "the container `{name}` has no trigger value to check it with: give the \
+                 check some (`Suite::trigger`, `check_containers_with`)"
+            ));
         }
         for value in values {
             for shape in Shape::ALL {
-                drive(container, name, &value, shape, report);
+                drive(container, name, &value, shape, &mut fail);
             }
         }
     }
@@ -334,7 +350,7 @@ fn drive(
     name: &str,
     trigger: &Value,
     shape: Shape,
-    report: &mut Report,
+    fail: &mut dyn FnMut(EcoString),
 ) {
     let flow = ChildFlow::new(ELEMENT, trigger.clone(), 0);
     let at = |i: usize| {
@@ -344,22 +360,17 @@ fn drive(
             i + 1
         )
     };
-    let mut fail = |message: EcoString| report.fail(Check::Containers, None, message);
     let mut cx = Lines::new(shape.floats());
     let mut resume: Option<ContainerState> = None;
     // Enough regions for every line one at a time, and the floats.
-    let max = LINES as usize * 3 + shape.floats() + 10;
+    let max = LINES as usize * 3 + shape.floats() as usize + 10;
     for i in 0..max {
         let (height, fresh) = shape.region(i);
         let regions = Regions::new(Size::new(Abs::pt(240.0), height), LINE * 5.5, fresh);
         // The same layout twice, from the same state of the stand-in,
         // gives the same result.
-        let mut twin = cx.clone();
         cx.calls = 0;
-        cx.ended = false;
-        twin.calls = 0;
-        twin.ended = false;
-        let before = cx.given.clone();
+        let mut twin = cx.clone();
         let result = container.layout(&flow, &regions, resume.as_ref(), &mut cx);
         let again = container.layout(&flow, &regions, resume.as_ref(), &mut twin);
         if result != again {
@@ -379,75 +390,60 @@ fn drive(
             ));
             return;
         }
-        let placed = |fragment: &Fragment, cx: &Lines| {
-            let mut found = Vec::new();
-            parts_in(fragment, &mut found);
-            for (size, items) in &found {
-                if !cx.parts.contains(&(*size, *items)) {
-                    return Err(());
-                }
+        let fragment = match &result {
+            ContainerResult::NoFit if fresh => {
+                fail(eco_format!(
+                    "{}: it returns NoFit on a fresh region, which must take at least a line \
+                     or block (`Regions::must_progress`)",
+                    at(i)
+                ));
+                return;
             }
-            Ok(!found.is_empty())
+            ContainerResult::NoFit => continue,
+            ContainerResult::Done(fragment) | ContainerResult::Break { fragment, .. } => fragment,
         };
-        match &result {
-            ContainerResult::NoFit => {
-                if fresh {
-                    fail(eco_format!(
-                        "{}: it returns NoFit on a fresh region, which must take at least a \
-                         line or block (`Regions::must_progress`)",
-                        at(i)
-                    ));
-                    return;
-                }
-                continue;
+        if fragment.location() != ELEMENT {
+            fail(eco_format!(
+                "{}: its fragment names no instance, or another, where it must name its \
+                 flow's (`Fragment::with_location`)",
+                at(i)
+            ));
+        }
+        // The parts the core laid out, found in the fragment: each one the
+        // core gave, unchanged.
+        let mut found = Vec::new();
+        parts_in(fragment, &mut found);
+        let mut ends = false;
+        for part in &found {
+            match cx.parts.iter().find(|(given, _)| given == *part) {
+                Some((_, end)) => ends |= end,
+                None => fail(eco_format!(
+                    "{}: it changes a part the core laid out, which it must place unchanged \
+                     (`FlowPiece::fragment`)",
+                    at(i)
+                )),
             }
-            ContainerResult::Done(fragment) | ContainerResult::Break { fragment, .. } => {
-                if fragment.location() != ELEMENT {
-                    fail(eco_format!(
-                        "{}: its fragment names no instance, or another, where it must name \
-                         its flow's (`Fragment::with_location`)",
-                        at(i)
-                    ));
-                }
-                match placed(fragment, &cx) {
-                    Err(()) => fail(eco_format!(
-                        "{}: it changes a part the core laid out, which it must place \
-                         unchanged (`FlowPiece::fragment`)",
-                        at(i)
-                    )),
-                    Ok(false) if fresh && resume_unread(&resume, LINES) => fail(eco_format!(
-                        "{}: it places nothing in a fresh region (`Regions::must_progress`)",
-                        at(i)
-                    )),
-                    Ok(_) => {}
-                }
-            }
+        }
+        if fresh && found.is_empty() {
+            fail(eco_format!(
+                "{}: it places nothing in a fresh region (`Regions::must_progress`)",
+                at(i)
+            ));
         }
         match result {
             ContainerResult::Done(_) => {
-                if !cx.ended {
+                if !ends {
                     fail(eco_format!(
-                        "{}: it returns Done before its flow has ended, which loses the rest \
-                         of the flow; where nothing fits in a region that need not take it, \
-                         it returns NoFit",
+                        "{}: it returns Done without the part that ends its flow, which loses \
+                         the rest of the flow; where nothing fits in a region that need not \
+                         take it, it returns NoFit",
                         at(i)
                     ));
                 }
                 return;
             }
             ContainerResult::Break { resume: next, .. } => {
-                if hash(&next) != hash(&next.clone()) || next != next.clone() {
-                    fail(eco_format!(
-                        "{}: its state does not hash or compare stably",
-                        at(i)
-                    ));
-                }
-                let known = |p: &FlowPosition| {
-                    cx.given.contains(&p.code)
-                        || before.contains(&p.code)
-                        || resume.as_ref().is_some_and(|r| r.positions.contains(p))
-                };
-                if let Some(p) = next.positions.iter().find(|p| !known(p)) {
+                if let Some(p) = next.positions.iter().find(|p| !cx.given.contains(&p.code)) {
                     fail(eco_format!(
                         "{}: its state holds a position the core did not give ({:?}): \
                          positions are the core's, and opaque",
@@ -474,36 +470,18 @@ fn drive(
     ));
 }
 
-/// Whether the flow continues from `resume` with lines left of `lines`:
-/// a fresh region must then take something.
-fn resume_unread(resume: &Option<ContainerState>, lines: u64) -> bool {
-    match resume {
-        None => true,
-        Some(state) => state
-            .positions
-            .iter()
-            .any(|p| p.code.first().copied().unwrap_or(0) < lines),
-    }
-}
-
-/// The parts the stand-in laid out that `fragment` holds, as their sizes
-/// and the addresses of their items.
-fn parts_in(fragment: &Fragment, out: &mut Vec<(Size, usize)>) {
+/// The parts the stand-in laid out that `fragment` holds, looking inside
+/// the fragments a container wraps them in.
+fn parts_in<'f>(fragment: &'f Fragment, out: &mut Vec<&'f Fragment>) {
     for (_, item) in &fragment.items {
         if let FragmentItem::Group(group) = item {
             if group.location() == PART {
-                out.push((group.size, group.items.as_ptr() as usize));
+                out.push(group);
             } else {
                 parts_in(group, out);
             }
         }
     }
-}
-
-fn hash(value: &impl Hash) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    value.hash(&mut hasher);
-    hasher.finish()
 }
 
 #[cfg(test)]
@@ -537,6 +515,12 @@ mod tests {
         IgnoresResume,
         /// It calls the core without end in one region.
         Spins,
+        /// It places nothing in a fresh region, but keeps a new state.
+        PlacesNothing,
+        /// It places a part but keeps the state it started from.
+        Stalls,
+        /// It asks the core for a region of negative width.
+        NegativeRegion,
     }
 
     #[derive(Debug)]
@@ -582,6 +566,15 @@ mod tests {
             if fault == Fault::AlwaysNoFit {
                 return ContainerResult::NoFit;
             }
+            if fault == Fault::PlacesNothing {
+                let empty = Size::new(regions.size.width, Abs::zero());
+                let next = cx.flow_into(flow, None, empty, false).next;
+                let count = self.1.fetch_add(1, Ordering::SeqCst) as i64;
+                return ContainerResult::Break {
+                    fragment: Fragment::new(regions.size).with_location(flow.location),
+                    resume: ContainerState::new(next.into_iter().collect(), EcoVec::from([count])),
+                };
+            }
             if fault == Fault::Spins {
                 for _ in 0..MAX_CALLS + 10 {
                     cx.flow_into(
@@ -598,6 +591,9 @@ mod tests {
                 _ => resume.and_then(|r| r.positions.first().cloned()),
             };
             let mut size = regions.size;
+            if fault == Fault::NegativeRegion {
+                size.width = Abs::pt(-5.0);
+            }
             if fault == Fault::Impure {
                 size.width -= Abs::pt(self.1.fetch_add(1, Ordering::SeqCst) as f64);
             }
@@ -608,7 +604,7 @@ mod tests {
             if fault == Fault::ChangesParts {
                 piece.fragment.size.height += Abs::pt(1.0);
             }
-            let mut fragment = Fragment::new(size);
+            let mut fragment = Fragment::new(regions.size);
             if fault != Fault::NoLocation {
                 fragment = fragment.with_location(flow.location);
             }
@@ -622,6 +618,12 @@ mod tests {
                         EcoVec::from([FlowPosition::new(EcoVec::from([999]))]),
                         EcoVec::new(),
                     ),
+                },
+                (Fault::Stalls, Some(next)) => ContainerResult::Break {
+                    fragment,
+                    resume: resume.cloned().unwrap_or_else(|| {
+                        ContainerState::new(EcoVec::from([next]), EcoVec::new())
+                    }),
                 },
                 (Fault::IgnoresResume, Some(next)) => ContainerResult::Break {
                     fragment,
@@ -640,7 +642,11 @@ mod tests {
     /// `fault`.
     fn failures(fault: Fault) -> Vec<EcoString> {
         let mut report = Report::default();
-        check(&Test(fault, AtomicUsize::new(0)), &|_| None, &mut report);
+        check(
+            &Test(fault, AtomicUsize::new(0)),
+            &HashMap::new(),
+            &mut report,
+        );
         report
             .of(Check::Containers)
             .map(|f| f.message.clone())
@@ -664,12 +670,42 @@ mod tests {
     #[test]
     fn a_container_that_breaks_a_rule_fails_with_a_message_that_names_it() {
         fails(Fault::AlwaysNoFit, "NoFit on a fresh region");
-        fails(Fault::DoneEarly, "Done before its flow has ended");
+        fails(Fault::DoneEarly, "Done without the part that ends its flow");
         fails(Fault::NoLocation, "names no instance");
         fails(Fault::ChangesParts, "changes a part the core laid out");
         fails(Fault::ForgesPositions, "position the core did not give");
         fails(Fault::Impure, "a container must be pure");
         fails(Fault::IgnoresResume, "does not end in");
         fails(Fault::Spins, "calls the core more than");
+        fails(Fault::PlacesNothing, "places nothing in a fresh region");
+        fails(Fault::Stalls, "breaks a fresh region where it started");
+        fails(
+            Fault::NegativeRegion,
+            "asks the core for a region of -5.0pt",
+        );
+    }
+
+    /// Trigger values for a container the component does not declare are
+    /// reported, and a keyword trigger checks with its first keyword.
+    #[test]
+    fn triggers_are_checked() {
+        let mut report = Report::default();
+        let triggers = HashMap::from([(EcoString::from("flwo"), vec![Value::Bool(true)])]);
+        check(
+            &Test(Fault::None, AtomicUsize::new(0)),
+            &triggers,
+            &mut report,
+        );
+        assert!(
+            report
+                .of(Check::Containers)
+                .any(|f| f.message.contains("`flwo`, which is no container")),
+            "{report:?}"
+        );
+        let words = PropertyType::Keyword(EcoVec::from([Name::new("grid").unwrap()]));
+        assert_eq!(
+            default_triggers(&words),
+            vec![Value::Keyword(Name::new("grid").unwrap())]
+        );
     }
 }
