@@ -13,6 +13,7 @@ pub(super) const SHEETS: &[Precompiled] = &[
     Precompiled { component: "plot", text: TEXT_1, items: 4, rules: sheet_1 },
     Precompiled { component: "timer", text: TEXT_2, items: 1, rules: sheet_2 },
     Precompiled { component: "inputs", text: TEXT_3, items: 0, rules: sheet_3 },
+    Precompiled { component: "multicol", text: TEXT_4, items: 0, rules: sheet_4 },
 ];
 
 // The default stylesheet of the component `exam`.
@@ -136,4 +137,12 @@ const TEXT_3: &str = "// The default look of the controls (SPEC §13.5): on a st
 
 #[rustfmt::skip]
 fn sheet_3(_b: &mut Builder<'_>) {
+}
+
+// The default stylesheet of the component `multicol`.
+#[rustfmt::skip]
+const TEXT_4: &str = "// The multicol component's default stylesheet (SPEC §3.2, §13.2). Its\n// properties start at CSS multicol's initial values, so a column set opens\n// only where a project's stylesheet gives an element `columns: n`, and this\n// sheet sets nothing more. Every stylesheet of a project ranks above it\n// (SPEC §5.1).\n";
+
+#[rustfmt::skip]
+fn sheet_4(_b: &mut Builder<'_>) {
 }

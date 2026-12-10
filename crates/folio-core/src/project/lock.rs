@@ -223,6 +223,37 @@ impl Lockfile {
         self.components.len() != before
     }
 
+    /// Binds an unqualified element name (`property` false) or property
+    /// name (`property` true) to a component (SPEC §3.6): replaces its
+    /// binding, or adds one.
+    pub fn set_binding(&mut self, property: bool, name: Name, component: ComponentName) {
+        let detached = folio_syntax::DiagSpan::detached();
+        let list = match property {
+            false => &mut self.bindings.elements,
+            true => &mut self.bindings.properties,
+        };
+        let binding = Binding {
+            name: Spanned::new(name, detached),
+            component: Spanned::new(component, detached),
+        };
+        match list.iter_mut().find(|b| b.name.v == binding.name.v) {
+            Some(old) => *old = binding,
+            None => list.push(binding),
+        }
+    }
+
+    /// Removes the binding of an unqualified element or property name.
+    /// Returns whether there was one.
+    pub fn remove_binding(&mut self, property: bool, name: &str) -> bool {
+        let list = match property {
+            false => &mut self.bindings.elements,
+            true => &mut self.bindings.properties,
+        };
+        let before = list.len();
+        list.retain(|b| b.name.v.as_str() != name);
+        list.len() != before
+    }
+
     /// The text of the lockfile, as Folio writes it (SPEC §4.1): the format,
     /// then the fonts sorted by family and PostScript name, the components
     /// and the packages sorted by name, and the bindings sorted by name.

@@ -3253,14 +3253,26 @@ fn report_furniture_clashes(db: &dyn Db, host: Option<&ComponentHost>, span: Spa
                             decl.name,
                         ),
                     )
-                    .with_hint(
-                        "a qualified call, such as `exam.turn-over()`, is not supported yet",
-                    ),
+                    .with_hint(eco_format!(
+                        "call one by its component to choose: `{}.{}()` or `{}.{}()`",
+                        first_namespace(host, first),
+                        decl.name,
+                        component.manifest.namespace(),
+                        decl.name
+                    )),
                 ),
                 None => seen.push((&decl.name, component.name())),
             }
         }
     }
+}
+
+/// The namespace of the component in use named `name`.
+fn first_namespace(host: Option<&ComponentHost>, name: &folio_component::ComponentName) -> Name {
+    host.into_iter()
+        .flat_map(ComponentHost::components)
+        .find(|c| c.name() == name)
+        .map_or_else(|| name.namespace(), |c| c.manifest.namespace())
 }
 
 fn report(db: &dyn Db, out: &PageOut) {

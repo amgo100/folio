@@ -1,0 +1,5 @@
+// The multicol component's default stylesheet (SPEC §3.2, §13.2). Its
+// properties start at CSS multicol's initial values, so a column set opens
+// only where a project's stylesheet gives an element `columns: n`, and this
+// sheet sets nothing more. Every stylesheet of a project ranks above it
+// (SPEC §5.1).

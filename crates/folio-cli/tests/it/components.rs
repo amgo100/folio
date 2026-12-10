@@ -72,7 +72,11 @@ fn update_locks_packages_and_an_edit_fails_until_locked_again() {
 
     let output = folio(&root, &["components", "update"]);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(stderr(&output), "locked `@school/house` at version 1.0.0\n");
+    assert!(
+        stderr(&output).starts_with("locked `@school/house` at version 1.0.0\nbound "),
+        "{}",
+        stderr(&output)
+    );
     let lock = fs::read_to_string(root.join("folio.lock")).unwrap();
     assert!(lock.starts_with(
         "version = 1\n\n[[component]]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
@@ -83,7 +87,7 @@ fn update_locks_packages_and_an_edit_fails_until_locked_again() {
     let output = folio(&root, &["components", "update"]);
     assert_eq!(
         stderr(&output),
-        "folio.lock already locks every package as it is\n"
+        "folio.lock already locks every package and name as it is\n"
     );
 
     // An edit of the package fails the build until it is locked again.
@@ -126,4 +130,198 @@ fn update_writes_nothing_when_a_package_has_errors() {
         stderr(&output)
     );
     assert!(!root.join("folio.lock").exists());
+}
+
+/// Once the project declares a package, update binds the unqualified names
+/// of the components in use; a clash after an upgrade keeps the binding
+/// with a warning, and `--bind` rebinds a name (SPEC §3.6).
+#[test]
+fn update_binds_names_and_bind_rebinds_them() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    let output = folio(&root, &["components", "update"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let lock = fs::read_to_string(root.join("folio.lock")).unwrap();
+    assert!(lock.contains("\n[bindings.elements]\n"), "{lock}");
+    assert!(lock.contains("\"callout\" = \"@school/house\"\n"), "{lock}");
+    assert!(lock.contains("\"question\" = \"exam\"\n"), "{lock}");
+
+    // The package adds `question`: the binding stays, with a warning.
+    write(
+        &dir.path().join("house"),
+        "lib.fol",
+        "#element callout() {\n  kind: block\n}\n#element question() {\n  kind: block\n}\n",
+    );
+    let output = folio(&root, &["components", "update"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let output = folio(&root, &["check"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("warning[binding-clash]"),
+        "{}",
+        stderr(&output)
+    );
+    let output = folio(
+        &root,
+        &["components", "update", "--bind", "question=@school/house"],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("bound `question` to `@school/house` (it was bound to `exam`)"),
+        "{}",
+        stderr(&output)
+    );
+    let lock = fs::read_to_string(root.join("folio.lock")).unwrap();
+    assert!(
+        lock.contains("\"question\" = \"@school/house\"\n"),
+        "{lock}"
+    );
+    let output = folio(
+        &root,
+        &["components", "update", "--bind", "question=project"],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("the project uses no first-party component or package `project`"),
+        "{}",
+        stderr(&output)
+    );
+    let output = folio(&root, &["components", "update", "--bind", "question=plot"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("component `plot` has no element or property `question`"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+/// `folio components` lists the first-party components and the packages,
+/// as text or as the JSON document of `docs/components-json.md`.
+#[test]
+fn components_are_listed() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    let output = folio(&root, &["components"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        text.contains(
+            "exam 0.0.0: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "@school/house 1.0.0: package; interface 1; namespace house; targets pdf, docx, pptx, \
+             live; local; path ../house; not locked"
+        ),
+        "{text}"
+    );
+
+    let output = folio(&root, &["components", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(document["version"], 1);
+    let components = document["components"].as_array().unwrap();
+    let house = components
+        .iter()
+        .find(|c| c["name"] == "@school/house")
+        .unwrap();
+    assert_eq!(house["kind"], "package");
+    assert_eq!(house["namespace"], "house");
+    assert_eq!(house["path"], "../house");
+    assert_eq!(house["locked"], serde_json::Value::Null);
+    assert_eq!(house["elements"], 1);
+    let exam = components.iter().find(|c| c["name"] == "exam").unwrap();
+    assert_eq!(exam["kind"], "first-party");
+    assert_eq!(exam["disabled"], false);
+    assert_eq!(exam["targets"], serde_json::json!(["pdf", "docx", "pptx"]));
+
+    // Locked, and with the exam switched off.
+    folio(&root, &["components", "update"]);
+    let manifest = fs::read_to_string(root.join("folio.toml")).unwrap();
+    fs::write(
+        root.join("folio.toml"),
+        manifest.replace("[components]\n", "[components]\ndisable = [\"exam\"]\n"),
+    )
+    .unwrap();
+    let output = folio(&root, &["components", "--json"]);
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let components = document["components"].as_array().unwrap();
+    let exam = components.iter().find(|c| c["name"] == "exam").unwrap();
+    assert_eq!(exam["disabled"], true);
+    let house = components
+        .iter()
+        .find(|c| c["name"] == "@school/house")
+        .unwrap();
+    assert_eq!(house["locked"]["version"], "1.0.0");
+    assert_eq!(house["locked"]["current"], true);
+
+    // Changed since: the lock is not current.
+    write(
+        &dir.path().join("house"),
+        "lib.fol",
+        "#element callout() {\n  kind: block\n}\n// More.\n",
+    );
+    let output = folio(&root, &["components"]);
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        text.contains("locked at 1.0.0, but changed since"),
+        "{text}"
+    );
+}
+
+/// A declared component the compiler cannot host is reported, and the
+/// command fails.
+#[test]
+fn an_unhosted_component_is_reported() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    let manifest = fs::read_to_string(root.join("folio.toml")).unwrap();
+    fs::write(
+        root.join("folio.toml"),
+        manifest.replace(
+            "[components]\n",
+            "[components]\ncircuits = { version = \"1.0\" }\n",
+        ),
+    )
+    .unwrap();
+    let output = folio(&root, &["components", "--json"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let messages: Vec<&str> = document["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["message"].as_str())
+        .collect();
+    assert!(
+        messages.contains(&"component `circuits` cannot be loaded"),
+        "{messages:?}"
+    );
+}
+
+/// A package with errors is left out, its errors are in the document, and
+/// the command fails.
+#[test]
+fn a_package_with_errors_is_not_listed() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    write(
+        &dir.path().join("house"),
+        "folio-package.toml",
+        "[package]\nname = 1\n",
+    );
+    let output = folio(&root, &["components", "--json"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        !document["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["kind"] == "package")
+    );
+    assert!(!document["diagnostics"].as_array().unwrap().is_empty());
 }
