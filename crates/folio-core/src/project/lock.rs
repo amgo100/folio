@@ -192,6 +192,29 @@ impl Lockfile {
         }
     }
 
+    /// Locks a declared component, such as a package declared by path
+    /// (SPEC §3.6, §4.1), at its version and the SHA-256 hash of its
+    /// contents: replaces the lock of a component of that name, or adds
+    /// one.
+    pub fn set_component(&mut self, name: ComponentName, version: semver::Version, hash: [u8; 32]) {
+        let locked = LockedPackage::new(name, version, Sha256(hash));
+        match self
+            .components
+            .iter_mut()
+            .find(|c| c.name.v == locked.name.v)
+        {
+            Some(old) => *old = locked,
+            None => self.components.push(locked),
+        }
+    }
+
+    /// Removes the lock of a component. Returns whether there was one.
+    pub fn remove_component(&mut self, name: &str) -> bool {
+        let before = self.components.len();
+        self.components.retain(|c| c.name.v.as_str() != name);
+        self.components.len() != before
+    }
+
     /// The text of the lockfile, as Folio writes it (SPEC §4.1): the format,
     /// then the fonts sorted by family and PostScript name, the components
     /// and the packages sorted by name, and the bindings sorted by name.
@@ -260,6 +283,19 @@ impl LockedFont {
         Self {
             family: Spanned::new(family, detached),
             postscript_name: Spanned::new(postscript_name, detached),
+            hash: Spanned::new(hash, detached),
+        }
+    }
+}
+
+impl LockedPackage {
+    /// The lock of a component or package that no file says where it is
+    /// written: one about to be written.
+    pub fn new(name: ComponentName, version: semver::Version, hash: Sha256) -> Self {
+        let detached = folio_syntax::DiagSpan::detached();
+        Self {
+            name: Spanned::new(name, detached),
+            version: Spanned::new(version, detached),
             hash: Spanned::new(hash, detached),
         }
     }

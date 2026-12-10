@@ -127,6 +127,8 @@ fn compile(world: &World, target: Target) -> Vec<Diagnostic> {
         .diagnostics
         .iter()
         .filter(|d| !d.message.contains("not laid out") && !d.message.contains("not implemented"))
+        // These worlds have no lockfile; `package_pins` checks the pins.
+        .filter(|d| d.code.as_deref() != Some("package-pin"))
         .cloned()
         .collect()
 }
