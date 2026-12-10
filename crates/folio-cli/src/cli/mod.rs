@@ -66,7 +66,8 @@ enum Command {
     /// Print the elements a selector matches, with their fields and
     /// numbers, as JSON
     Query(query::QueryArgs),
-    /// Lock the packages a project declares (`folio components update`)
+    /// List the components available to a project, or lock its packages
+    /// (`folio components update`)
     Components(components::ComponentsArgs),
     /// Run the language server over standard input and output
     Lsp(lsp::LspArgs),

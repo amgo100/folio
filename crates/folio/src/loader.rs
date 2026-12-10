@@ -1383,6 +1383,113 @@ pub fn package_bindings(world: &World) -> Vec<NameBinding> {
 
 pub use folio_core::package::NameBinding;
 
+/// A component available to a project, as `folio components` lists it
+/// (SPEC §12.1): a first-party component, enabled or disabled, another
+/// registered component the project declares, or a package.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct ComponentInfo {
+    /// Its name: `exam`, `@school/house`.
+    pub name: String,
+    /// The namespace of its elements and properties.
+    pub namespace: String,
+    /// `"first-party"`, `"package"` or `"native"` (a registered component
+    /// the project declares by version).
+    pub kind: &'static str,
+    /// Its own version.
+    pub version: String,
+    /// The interface version it targets (SPEC §3.5).
+    pub interface: u32,
+    /// The targets it maps its elements to (SPEC §3.2): its manifest's and
+    /// those its elements' mappings name, in the order `pdf`, `docx`,
+    /// `pptx`, `live`.
+    pub targets: Vec<&'static str>,
+    /// Whether the project disables it (`disable`, first-party only).
+    pub disabled: bool,
+    /// `"strict"` or `"local"` (SPEC §5.5).
+    pub formatting: &'static str,
+    /// For a package, the path the project declares it by.
+    pub path: Option<String>,
+    /// The version and `sha256:` hash `folio.lock` locks it at, if it does.
+    pub locked: Option<(String, String)>,
+    /// How many elements it declares.
+    pub elements: usize,
+    /// How many stylesheet properties it declares.
+    pub properties: usize,
+}
+
+/// The components available to a world's project, in the order they are
+/// hosted: first-party and other registered components in registration
+/// order, then the packages in declaration order. A package with errors
+/// that keep it from being hosted is not listed; [`package_pins`] reports
+/// why.
+pub fn components(world: &World) -> Vec<ComponentInfo> {
+    use folio_component::{Formatting, Registered, Target};
+    use folio_core::project::{ComponentSource, is_first_party};
+    let db = world.db();
+    let project = world.project();
+    let manifest = world.manifest();
+    let lockfile = world.lockfile();
+    let info = |c: &Registered, kind: &'static str, path: Option<String>| {
+        let mapped = |t: &Target| {
+            c.manifest.targets.contains(t)
+                || c.declarations
+                    .mappings
+                    .iter()
+                    .any(|m| m.targets.contains(t))
+        };
+        let targets = [Target::Pdf, Target::Docx, Target::Pptx, Target::Live]
+            .into_iter()
+            .filter(mapped)
+            .map(Target::as_str)
+            .collect();
+        ComponentInfo {
+            name: c.name().as_str().to_owned(),
+            namespace: c.manifest.namespace().as_str().to_owned(),
+            kind,
+            version: c.manifest.version.to_string(),
+            interface: c.manifest.interface,
+            targets,
+            disabled: !manifest.components.is_enabled(c.name().as_str()),
+            formatting: match c.manifest.formatting {
+                Formatting::Local => "local",
+                _ => "strict",
+            },
+            path,
+            locked: lockfile
+                .component(c.name().as_str())
+                .map(|l| (l.version.v.to_string(), l.hash.v.to_string())),
+            elements: c.elements().count(),
+            properties: c.declarations.properties.len(),
+        }
+    };
+    let mut out = Vec::new();
+    for c in project.components(db).components() {
+        if is_first_party(c.name()) {
+            out.push(info(c, "first-party", None));
+        } else if manifest
+            .components
+            .declared
+            .iter()
+            .any(|d| &d.name.v == c.name())
+        {
+            out.push(info(c, "native", None));
+        }
+    }
+    for package in folio_core::package::packages(db, project) {
+        let path = manifest
+            .components
+            .declared
+            .iter()
+            .find(|d| d.name.v == package.manifest.name.v)
+            .and_then(|d| match &d.source {
+                ComponentSource::Path(path) => Some(path.v.as_str().to_owned()),
+                ComponentSource::Version(_) => None,
+            });
+        out.push(info(&package.registered, "package", path));
+    }
+    out
+}
+
 /// The bindings that `--bind NAME=COMPONENT` of `folio components update`
 /// asks for (SPEC §3.6): the element, the property or both named `name` of
 /// the component in use named `component`. Fails, saying why, when the

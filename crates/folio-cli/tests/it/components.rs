@@ -194,3 +194,87 @@ fn update_binds_names_and_bind_rebinds_them() {
         stderr(&output)
     );
 }
+
+/// `folio components` lists the first-party components and the packages,
+/// as text or as the JSON document of `docs/components-json.md`.
+#[test]
+fn components_are_listed() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    let output = folio(&root, &["components"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        text.contains("exam 0.0.0: first-party; interface 1; namespace exam; targets pdf"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "@school/house 1.0.0: package; interface 1; namespace house; targets pdf, docx, pptx, \
+             live; local; path ../house; not locked"
+        ),
+        "{text}"
+    );
+
+    let output = folio(&root, &["components", "--json"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stderr(&output), "");
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(document["version"], 1);
+    let components = document["components"].as_array().unwrap();
+    let house = components
+        .iter()
+        .find(|c| c["name"] == "@school/house")
+        .unwrap();
+    assert_eq!(house["kind"], "package");
+    assert_eq!(house["namespace"], "house");
+    assert_eq!(house["path"], "../house");
+    assert_eq!(house["locked"], serde_json::Value::Null);
+    assert_eq!(house["elements"], 1);
+    let exam = components.iter().find(|c| c["name"] == "exam").unwrap();
+    assert_eq!(exam["kind"], "first-party");
+    assert_eq!(exam["disabled"], false);
+
+    // Locked, and with the exam switched off.
+    folio(&root, &["components", "update"]);
+    let manifest = fs::read_to_string(root.join("folio.toml")).unwrap();
+    fs::write(
+        root.join("folio.toml"),
+        manifest.replace("[components]\n", "[components]\ndisable = [\"exam\"]\n"),
+    )
+    .unwrap();
+    let output = folio(&root, &["components", "--json"]);
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let components = document["components"].as_array().unwrap();
+    let exam = components.iter().find(|c| c["name"] == "exam").unwrap();
+    assert_eq!(exam["disabled"], true);
+    let house = components
+        .iter()
+        .find(|c| c["name"] == "@school/house")
+        .unwrap();
+    assert_eq!(house["locked"]["version"], "1.0.0");
+}
+
+/// A package with errors is left out, its errors are in the document, and
+/// the command fails.
+#[test]
+fn a_package_with_errors_is_not_listed() {
+    let dir = project();
+    let root = dir.path().join("notes");
+    write(
+        &dir.path().join("house"),
+        "folio-package.toml",
+        "[package]\nname = 1\n",
+    );
+    let output = folio(&root, &["components", "--json"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        !document["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["kind"] == "package")
+    );
+    assert!(!document["diagnostics"].as_array().unwrap().is_empty());
+}
