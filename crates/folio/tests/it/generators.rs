@@ -20,8 +20,8 @@ fn name(text: &str) -> Name {
 }
 
 /// A component whose element `diagram` draws one of each primitive: a bar
-/// inside each `part` child, a circle, an ellipse, a polygon, a polyline,
-/// a labelled arrow, a group of two paths wrapped in a `mark`, a label of
+/// inside each `slab` child, a circle, an ellipse, a polygon, a polyline,
+/// a labelled arrow, a group of two paths wrapped in a `bundle`, a label of
 /// text, maths and a quantity, and an axis with a title. With
 /// `diagram-style: boxed` it draws a frame too, and with `title-form:
 /// parentheses` its axis title takes parentheses. A child for some
@@ -40,17 +40,17 @@ impl Component for Shapes {
     fn declarations(&self) -> Declarations {
         let mut diagram = ElementSchema::new(name("diagram"), ElementKind::Block);
         diagram.body = Body::Content(ContentKind::Blocks);
-        let mut part = ElementSchema::new(name("part"), ElementKind::Block);
-        part.fields = EcoVec::from([FieldDecl::with_default(
+        let mut slab = ElementSchema::new(name("slab"), ElementKind::Block);
+        slab.fields = EcoVec::from([FieldDecl::with_default(
             name("height"),
             FieldType::Number,
             Value::Number(1.0.into()),
         )]);
-        part.body = Body::Content(ContentKind::Blocks);
-        let mut mark = ElementSchema::new(name("mark"), ElementKind::Block);
-        mark.body = Body::Content(ContentKind::Blocks);
+        slab.body = Body::Content(ContentKind::Blocks);
+        let mut bundle = ElementSchema::new(name("bundle"), ElementKind::Block);
+        bundle.body = Body::Content(ContentKind::Blocks);
         let mut out = Declarations::new();
-        out.elements = EcoVec::from([diagram, part, mark]);
+        out.elements = EcoVec::from([diagram, slab, bundle]);
         out.properties = EcoVec::from([
             PropertyDecl::new(
                 name("diagram-style"),
@@ -165,7 +165,7 @@ impl Component for Shapes {
                     }),
                 ]),
             })
-            .wrapped(name("mark")),
+            .wrapped(name("bundle")),
         );
         out.push(GraphicItem::new(Primitive::Text {
             at: (9.0, 4.0),
@@ -196,20 +196,22 @@ const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncom
 
 const GROUPED: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                        styles = [\"main.fsty\"]\n\n\
-                       [variants]\npaper = {}\nscheme = {}\n\n\
-                       [[numbering-groups]]\nvariants = [\"paper\", \"scheme\"]\n\n\
+                       [variants.paper]\ntargets = [\"pdf\"]\n\n\
+                       [variants.scheme]\ntargets = [\"pdf\"]\n\n\
+                       [numbering-groups.group]\nvariants = [\"paper\", \"scheme\"]\n\
+                       shared-counters = []\n\n\
                        [components]\nshapes = { version = \"0.0.0\" }\n";
 
-const MAIN: &str = "#diagram[\n  #part(height: 2)\n  #part(height: 3, class: \"answer\")\n]\n";
+const MAIN: &str = "#diagram[\n  #slab(height: 2)\n  #slab(height: 3, class: \"answer\")\n]\n";
 
 /// Rules that give each primitive a colour of its own.
-const SHEET: &str = "part shape.bar { fill: #ff0000; }\n\
+const SHEET: &str = "slab shape.bar { fill: #ff0000; }\n\
                      diagram shape.dot { fill: #00ff00; }\n\
                      diagram shape.oval { fill: #0000ff; }\n\
                      diagram shape.tri { fill: #ffff00; }\n\
                      diagram shape.zig { stroke-color: #ff00ff; }\n\
                      diagram arrow { stroke-color: #00ffff; }\n\
-                     diagram mark { stroke-color: #123456; }\n\
+                     diagram bundle { stroke-color: #123456; }\n\
                      diagram shape.frame { fill: #abcdef; }\n\
                      diagram shape.some { fill: #fedcba; }\n";
 
@@ -290,7 +292,7 @@ fn a_generator_draws_every_primitive_styled_by_rules() {
     ] {
         assert!(colours.contains(&colour), "{what}: {colours:?}");
     }
-    // Two bars, one inside each part.
+    // Two bars, one inside each slab.
     let bars = colours
         .iter()
         .filter(|c| **c == Color::rgb(0xff, 0, 0))
@@ -301,8 +303,9 @@ fn a_generator_draws_every_primitive_styled_by_rules() {
     // The label's text, maths and quantity, and the axis title, are set.
     let texts = texts(&world, None);
     let all = texts.join("|");
-    assert!(all.contains("Mass"), "{all}");
-    assert!(all.contains("kg"), "{all}");
+    assert!(all.contains("Mass \u{fffc} is \u{fffc}"), "{all}");
+    // The axis title in its default form: the quantity, a slash, the unit.
+    assert!(all.contains("\u{fffc} / \u{fffc}"), "{all}");
 }
 
 #[test]
@@ -310,17 +313,24 @@ fn a_generator_reads_the_properties_it_declares() {
     let boxed = format!("{SHEET}diagram {{ diagram-style: boxed; title-form: parentheses; }}\n");
     let world = world(MANIFEST, MAIN, &boxed);
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    // The frame crosses the labels, which is a warning only.
     assert!(
-        compiled.diagnostics.is_empty(),
+        compiled
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != folio::Severity::Error),
         "{:?}",
         compiled.diagnostics
     );
     assert!(colours(&world, None).contains(&Color::rgb(0xab, 0xcd, 0xef)));
+    // The axis title in parentheses, as the generator asked.
+    let all = texts(&world, None).join("|");
+    assert!(all.contains("\u{fffc} (\u{fffc})"), "{all}");
 }
 
 #[test]
 fn a_child_a_stylesheet_hides_in_some_variants_is_for_some_variants() {
-    let sheet = format!("{SHEET}@variant paper {{ part.answer {{ display: none; }} }}\n");
+    let sheet = format!("{SHEET}@variant paper {{ slab.answer {{ display: none; }} }}\n");
     let world = world(GROUPED, MAIN, &sheet);
     let some = Color::rgb(0xfe, 0xdc, 0xba);
     // The paper hides the answer, the scheme shows it: drawn for both,
@@ -350,7 +360,7 @@ fn a_child_a_stylesheet_hides_in_some_variants_is_for_some_variants() {
     assert_eq!(bars("scheme"), 2);
 
     // A child every variant hides is not drawn at all.
-    let sheet = format!("{SHEET}part.answer {{ display: none; }}\n");
+    let sheet = format!("{SHEET}slab.answer {{ display: none; }}\n");
     let world = self::world(GROUPED, MAIN, &sheet);
     for variant in ["paper", "scheme"] {
         let colours = colours(&world, Some(variant));
@@ -401,14 +411,14 @@ fn a_step_rule_cannot_set_a_property_a_generator_reads() {
 
 #[test]
 fn a_selector_on_the_instance_does_not_see_what_it_draws() {
-    // The diagram holds no `mark` as written: the rule does not match, so
+    // The diagram holds no `bundle` as written: the rule does not match, so
     // the style stays `plain` and no frame is drawn.
-    let sheet = format!("{SHEET}diagram:has(mark) {{ diagram-style: boxed; }}\n");
+    let sheet = format!("{SHEET}diagram:has(bundle) {{ diagram-style: boxed; }}\n");
     let world = world(MANIFEST, MAIN, &sheet);
     folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(!colours(&world, None).contains(&Color::rgb(0xab, 0xcd, 0xef)));
     // A child written in it is seen.
-    let sheet = format!("{SHEET}diagram:has(part) {{ diagram-style: boxed; }}\n");
+    let sheet = format!("{SHEET}diagram:has(slab) {{ diagram-style: boxed; }}\n");
     let world = self::world(MANIFEST, MAIN, &sheet);
     folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(colours(&world, None).contains(&Color::rgb(0xab, 0xcd, 0xef)));
