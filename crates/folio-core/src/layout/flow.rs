@@ -758,8 +758,9 @@ pub(super) struct Band {
     pub rule: Option<(Stroke, Abs, Abs)>,
     /// The blocks inside its cells, through the grids nested in them, that
     /// ask for a page break where none is made because a row may not break
-    /// there (#593): reported on the page that starts the band.
-    pub dropped: EcoVec<Span>,
+    /// there (#593), or for a column break in a layout container's child
+    /// flow (`true`, #1185): reported on the page that starts the band.
+    pub dropped: EcoVec<(Span, bool)>,
     /// A hash of the rest, for the page cache's lookups.
     pub hash: u64,
 }
@@ -1635,10 +1636,12 @@ fn asks_after(own: Option<Option<bool>>, inner: Option<bool>) -> Option<bool> {
 /// Adds to `out` the blocks of `flow`, a cell's, that ask for a page break
 /// no row breaks for: where `breakable` is false, every forced break after
 /// the cell's start, and the breaks the grids nested in it drop.
-fn dropped(flow: &Flow, breakable: bool, out: &mut EcoVec<Span>) {
+fn dropped(flow: &Flow, breakable: bool, out: &mut EcoVec<(Span, bool)>) {
     for (i, item) in flow.items.iter().enumerate() {
         if i > 0 && item.before.forced && !breakable {
-            out.push(forcing_block(item));
+            out.push((forcing_block(item), false));
+        } else if i > 0 && item.before.column && !breakable {
+            out.push((column_block(item), true));
         }
         if let Leaf::Band(band) = &item.leaf {
             out.extend(band.dropped.iter().copied());
@@ -1651,6 +1654,24 @@ fn dropped(flow: &Flow, breakable: bool, out: &mut EcoVec<Span>) {
             }
         }
     }
+}
+
+/// The block whose `break-before: column` asks for the column break before
+/// `item`, or the grid whose row does.
+fn column_block(item: &Item) -> Span {
+    item.before
+        .parts
+        .iter()
+        .rev()
+        .find_map(|part| match part {
+            Part::Open(block, _) if block.break_before == BreakBefore::Column => Some(block.span),
+            _ => None,
+        })
+        .or(match &item.leaf {
+            Leaf::Band(band) => Some(band.span),
+            _ => None,
+        })
+        .unwrap_or_else(Span::detached)
 }
 
 /// The block whose `break-before` forces the break before `item`: the last

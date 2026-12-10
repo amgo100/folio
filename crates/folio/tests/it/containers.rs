@@ -1783,7 +1783,6 @@ fn a_column_break_inside_a_cell_ends_the_column() {
     // In the middle of a cell.
     let world = make("#cell[Before the break.\n\n#cols.set(class: \"brk\")[Broken off.]]");
     let pages = pages(&world);
-    eprintln!("DBG {:?}", page_runs(&pages.pages[0]));
     let (page, broken) = find(&pages, "Broken off.");
     let (_, first) = find(&pages, "First words.");
     assert_eq!(page, 0);
@@ -1804,6 +1803,24 @@ fn a_column_break_inside_a_cell_ends_the_column() {
     let (_, row) = find(&laid, "The first row.");
     assert!(row.x < Abs::mm(74.0), "{row:?}");
     assert!(broken.x > Abs::mm(74.0), "{broken:?}");
+    // A row that may not break makes no break inside it, and says so.
+    let mut world = make("#cell[Before the break.\n\n#cols.set(class: \"brk\")[Broken off.]]");
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.brk {{ break-before: column; }}\n"),
+        )
+        .unwrap();
+    let laid = self::pages(&world);
+    let (_, broken) = find(&laid, "Broken off.");
+    assert!(broken.x < Abs::mm(74.0), "{broken:?}");
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .any(|d| d.message.contains("asks for a column break inside a row")),
+        "{:?}",
+        diagnostics(&world)
+    );
 }
 
 /// The pages list the paragraphs a set's child flow sets, whose lines they

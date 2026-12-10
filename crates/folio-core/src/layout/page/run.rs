@@ -2267,13 +2267,15 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             && piece.read == k
             && !piece.repeat
         {
-            for &span in &piece.band.dropped {
+            for &(span, column) in &piece.band.dropped {
+                let kind = if column { "column" } else { "page" };
                 reports.push((
                     span,
-                    "this asks for a page break inside a row of a grid that does not break \
-                         there, so no break is made; let the grid's rows break with \
+                    eco_format!(
+                        "this asks for a {kind} break inside a row of a grid that does not \
+                         break there, so no break is made; let the grid's rows break with \
                          `row-breakable: true`"
-                        .into(),
+                    ),
                 ));
             }
         }
