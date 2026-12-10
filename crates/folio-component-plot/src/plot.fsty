@@ -15,3 +15,5 @@ errorbar { stroke: 0.6pt solid; dash: solid; symbol: none; head: bar; tail: bar;
 // error, so it has no bar.
 errorbar > path.cut-tail { tail: none; }
 errorbar > path.cut-head { head: none; }
+// The names of an axis of categories stand below their places.
+plot label.category { label-side: below; }

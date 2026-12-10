@@ -23,3 +23,24 @@ A ball falling through air reaches a terminal speed. Its speed rises quickly at 
 ]
 
 The ratio of the speeds tells how much the air slows the ball at each time.
+
+= Energy resources
+
+The share of electricity each source supplied in two years shows the change from fossil fuels.
+
+#figure(caption: [Electricity supplied by source.])[
+#plot(y: (0, 50, "E", "TW h"), alt: "Bars for coal, gas, nuclear, wind and solar in 2010 and 2025: coal falls from 40 to 2, wind rises from 4 to 30.")[
+  #series(data: (("source", "2010"), ("coal", 40), ("gas", 30), ("nuclear", 16), ("wind", 4), ("solar", 1)), x: "source", y: "2010", kind: "bar")
+  #series(data: (("source", "2025"), ("coal", 2), ("gas", 28), ("nuclear", 14), ("wind", 30), ("solar", 8)), x: "source", y: "2025", kind: "bar")
+]
+]
+
+= Reaction times
+
+The class measured how long each student took to catch a falling ruler.
+
+#figure(caption: [Reaction times of the class.])[
+#plot(x: (2, 4, "t", "s"), y: (auto, auto, "f", "s^-1"), alt: "A histogram of reaction times from 2 to 4 seconds, most between 2.4 and 2.8 seconds.")[
+  #series(data: csv("assets/reaction.csv"), x: "time", kind: "histogram", bins: (2, 2.4, 2.6, 2.8, 3.0, 4.0), density: true, class: "times")
+]
+]

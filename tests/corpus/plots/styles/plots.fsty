@@ -9,3 +9,4 @@ plot gridline   { display: block; }
 series.measured { stroke: none; symbol: cross 3pt; }
 series.model    { stroke-width: 0.8pt; dash: dashed; }
 series.measured point:nth(4) { symbol: circle 3pt; }   // a reading to look at again
+series.times { hatch: 45deg 3pt; }
