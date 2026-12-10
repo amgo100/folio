@@ -514,3 +514,4 @@ fn columns_whose_gaps_fill_the_width_keep_inside_it() {
     let all: String = pages.pages.iter().map(page_text).collect();
     assert!(all.contains("After the set."));
 }
+

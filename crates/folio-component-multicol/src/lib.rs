@@ -213,9 +213,22 @@ impl LayoutContainer for ColumnSet {
             width,
         };
         let at = resume.and_then(|r| r.positions.first().cloned());
-        let Some(filled) = fill(cx, flow, at, geometry, regions) else {
+        let Some(mut filled) = fill(
+            cx,
+            flow,
+            at.clone(),
+            geometry,
+            regions.size.height,
+            regions.must_progress,
+        ) else {
             return ContainerResult::NoFit;
         };
+        // A set that ends in the region is balanced, unless it is filled in
+        // order.
+        let auto = matches!(cx.value(flow, "column-fill"), Some(Value::Auto));
+        if filled.next.is_none() && !auto && filled.columns > 1 {
+            filled = balance(cx, flow, at, geometry, regions, filled);
+        }
         let font_size = font_size(cx, flow);
         let rule = cx
             .value(flow, "column-rule")
@@ -239,6 +252,8 @@ struct Filled {
     fragment: Fragment,
     /// How many columns hold content.
     columns: usize,
+    /// The heights of the columns, added up.
+    height_sum: Abs,
     /// Where the child flow continues, or `None` where it ends.
     next: Option<FlowPosition>,
 }
@@ -267,23 +282,70 @@ impl Filled {
     }
 }
 
-/// Fills the columns of `geometry` in order, each as tall as the region,
-/// from `at`: `None` when not even the first column takes anything.
+/// The most layouts of a set's columns that balancing tries in a region,
+/// past the one that fills them in order.
+const MAX_TRIES: usize = 16;
+
+/// The columns of a set that ends in its region, balanced (SPEC §13.2):
+/// as short as they can be while they still hold the rest of the flow,
+/// found by a binary search between the height the material would take
+/// spread evenly and the height of `full`, the columns filled in order.
+/// With a baseline grid the height is a whole number of grid lines.
+fn balance(
+    cx: &mut dyn LayoutCx,
+    flow: &ChildFlow,
+    at: Option<FlowPosition>,
+    geometry: Geometry,
+    regions: &Regions,
+    full: Filled,
+) -> Filled {
+    let step = regions.baseline_grid.filter(|s| *s > Abs::zero());
+    // Heights as whole grid lines from the region's top, or as whole
+    // hundredths of a point.
+    let unit = step.unwrap_or(Abs::pt(0.01));
+    let offset = if step.is_some() { regions.grid_offset } else { Abs::zero() };
+    let to_units = |h: Abs| ((h - offset).to_pt() / unit.to_pt()).ceil().max(0.0) as i64;
+    let height = |k: i64| offset + unit * k as f64;
+    let mut high = to_units(full.fragment.size.height);
+    let mut low = to_units(full.height_sum / geometry.count as f64).min(high);
+    let mut best = full;
+    // Each layout is checked to the resolution of half a point, or of one
+    // grid line.
+    let resolution = if step.is_some() { 1 } else { 50 };
+    let mut tries = 0;
+    while high - low > resolution && tries < MAX_TRIES {
+        tries += 1;
+        let mid = low + (high - low) / 2;
+        match fill(cx, flow, at.clone(), geometry, height(mid), false) {
+            Some(filled) if filled.next.is_none() => {
+                high = to_units(filled.fragment.size.height).min(mid);
+                best = filled;
+            }
+            _ => low = mid,
+        }
+    }
+    best
+}
+
+/// Fills the columns of `geometry` in order, each `height` tall, from
+/// `at`, the first taking at least a line or a block with `force`: `None`
+/// when not even the first column takes anything.
 fn fill(
     cx: &mut dyn LayoutCx,
     flow: &ChildFlow,
     mut at: Option<FlowPosition>,
     geometry: Geometry,
-    regions: &Regions,
+    height: Abs,
+    force: bool,
 ) -> Option<Filled> {
     let mut fragment =
         Fragment::new(Size::new(geometry.width, Abs::zero())).with_location(flow.location);
     let mut tallest = Abs::zero();
+    let mut height_sum = Abs::zero();
     let mut columns = 0;
-    let size = Size::new(geometry.column, regions.size.height);
+    let size = Size::new(geometry.column, height);
     for i in 0..geometry.count {
-        let force = regions.must_progress && i == 0;
-        let piece = cx.flow_into(flow, at.as_ref(), size, force);
+        let piece = cx.flow_into(flow, at.as_ref(), size, force && i == 0);
         if piece.empty {
             // A flow with nothing left in it ends here; one whose next
             // line or block does not fit continues in the next region.
@@ -301,6 +363,7 @@ fn fill(
         }
         fragment.last_baseline = piece.fragment.last_baseline;
         tallest = tallest.max(piece.fragment.size.height);
+        height_sum += piece.fragment.size.height;
         fragment.push_fragment(Point::new(geometry.x(i), Abs::zero()), piece.fragment);
         columns += 1;
         at = piece.next;
@@ -316,6 +379,7 @@ fn fill(
     Some(Filled {
         fragment,
         columns,
+        height_sum,
         next: at,
     })
 }
