@@ -118,7 +118,11 @@ $wordJob = {
     $info.app = "Word $($word.Version) build $($word.Build)"
     Step "open"
     $doc = Open-Doc $word $path
-    if ($edit) { Step "edit"; & ([scriptblock]::Create($edit)) $doc }
+    if ($edit) {
+      Step "edit"; & ([scriptblock]::Create($edit)) $doc
+      # Paginated again, so that the pages read below are the PDF's.
+      Step "repaginate"; $doc.Repaginate()
+    }
     Step "export PDF"
     $doc.ExportAsFixedFormat((Join-Path $out "$key.pdf"), 17)  # wdExportFormatPDF
     Step "read shapes"
@@ -220,16 +224,18 @@ function Invoke-File($key, $block, $process, $path, $edit = "") {
   "$key ..."
   $progress = Join-Path $Out "$key.progress.txt"
   $json = Join-Path $Out "$key.json"
-  Remove-Item -ErrorAction SilentlyContinue $progress, $json
+  $pdf = Join-Path $Out "$key.pdf"
+  # Nothing of an earlier run into the same directory may pass for this one.
+  Remove-Item -ErrorAction SilentlyContinue $progress, $json, $pdf, (Join-Path $Out "$key.roundtrip.*")
   $before = @(Get-Process $process -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
   $job = Start-Job -ScriptBlock $block -ArgumentList $common, $path, $Out, $key, $edit, $progress
   $finished = Wait-Job $job -Timeout $Timeout
-  $step = if (Test-Path $progress) { (Get-Content $progress -Raw).Trim() } else { "not started" }
+  $step = try { (Get-Content $progress -Raw -ErrorAction Stop).Trim() } catch { "not started" }
   if ($null -eq $finished) {
     Stop-Job $job
     # End only the Word or PowerPoint this job started.
     Get-Process $process -ErrorAction SilentlyContinue |
-      Where-Object { $before -notcontains $_.Id } | Stop-Process -Force
+      Where-Object { $before -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
     $entry = [ordered]@{ timeout = $Timeout; step = $step }
     "  timeout after $Timeout s, at: $step"
   } elseif (Test-Path $json) {
@@ -241,6 +247,8 @@ function Invoke-File($key, $block, $process, $path, $edit = "") {
     "  $($entry.error)"
   }
   Remove-Job $job -Force
+  # A PDF that a killed or failed export may have left half written.
+  if ($entry.timeout -or $entry.error) { Remove-Item -ErrorAction SilentlyContinue $pdf }
   $results.files[$key] = $entry
   Save-Results
 }

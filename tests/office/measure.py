@@ -133,17 +133,19 @@ def fmt(v: float) -> str:
 
 def panel_pages(pdf: Pdf) -> list[tuple[int, "g.Panel"]]:
     """The panels a PDF shows, each with its page, told by the first four
-    words of its title: the deck holds them all, a Word file one."""
+    words of its title anywhere on the page: the deck holds them all, a
+    Word file one. A page with no title found is reported, not skipped."""
     pages: dict[int, list[str]] = {}
     for wd in pdf.words:
         pages.setdefault(wd[0], []).append(wd[5])
     out = []
     for page, words in sorted(pages.items()):
-        text = " ".join(words[:30])
-        for panel in g.drawing_panels():
-            if " ".join(panel.title.split()[:4]) in text:
-                out.append((page, panel))
-                break
+        text = " ".join(words)
+        found = [p for p in g.drawing_panels() if " ".join(p.title.split()[:4]) in text]
+        if found:
+            out.append((page, found[0]))
+        else:
+            print(f"  page {page}: no panel's title found; not measured")
     return out
 
 
