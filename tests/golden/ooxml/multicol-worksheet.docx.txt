@@ -45,7 +45,7 @@
         <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:pgSz w:h="11906" w:w="8391"/>
-          <w:pgMar w:bottom="907" w:footer="333" w:gutter="0" w:header="333" w:left="907" w:right="907" w:top="907"/>
+          <w:pgMar w:bottom="907" w:footer="333" w:gutter="0" w:header="333" w:left="907" w:right="2381" w:top="907"/>
         </w:sectPr>
       </w:pPr>
       <w:r>
@@ -65,7 +65,67 @@
         <w:pStyle w:val="Normal2"/>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">The motion of a projectile is easiest to describe in two directions at once. Horizontally nothing pushes the ball once it has left the hand, so its horizontal velocity stays the same for the whole flight, as long as the air does not slow it noticeably.</w:t>
+        <w:t xml:space="preserve">The motion of a projectile is easiest to describe in two directions at once.</w:t>
+      </w:r>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice Requires="wps">
+            <w:drawing>
+              <wp:anchor allowOverlap="1" behindDoc="0" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                <wp:simplePos x="0" y="0"/>
+                <wp:positionH relativeFrom="margin">
+                  <wp:posOffset>3420000</wp:posOffset>
+                </wp:positionH>
+                <wp:positionV relativeFrom="paragraph">
+                  <wp:posOffset>420903</wp:posOffset>
+                </wp:positionV>
+                <wp:extent cx="936000" cy="788314"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:wrapSquare wrapText="bothSides"/>
+                <wp:docPr descr="" id="1" name="sidenote"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                    <wps:wsp>
+                      <wps:cNvSpPr txBox="1"/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="936000" cy="788314"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:noFill/>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:pStyle w:val="Normal3"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:t xml:space="preserve">Galileo was the first to treat the two directions separately.</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="t" anchorCtr="0" bIns="0" lIns="0" rIns="0" rot="0" tIns="0" vert="horz" wrap="square">
+                        <a:spAutoFit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:anchor>
+            </w:drawing>
+          </mc:Choice>
+        </mc:AlternateContent>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> Horizontally nothing pushes the ball once it has left the hand, so its horizontal velocity stays the same for the whole flight, as long as the air does not slow it noticeably.</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -88,6 +148,14 @@
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The path</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal4"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A ball thrown horizontally follows half a parabola.</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -266,11 +334,11 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Normal5"/>
         <w:sectPr>
           <w:type w:val="continuous"/>
           <w:pgSz w:h="11906" w:w="8391"/>
-          <w:pgMar w:bottom="907" w:footer="333" w:gutter="0" w:header="333" w:left="907" w:right="907" w:top="907"/>
+          <w:pgMar w:bottom="907" w:footer="333" w:gutter="0" w:header="333" w:left="907" w:right="2381" w:top="907"/>
           <w:cols w:num="2" w:sep="1" w:space="340"/>
         </w:sectPr>
       </w:pPr>
@@ -313,7 +381,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
+        <w:pStyle w:val="Normal6"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -326,7 +394,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
+        <w:pStyle w:val="Normal7"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -335,7 +403,7 @@
         <w:sectPr>
           <w:type w:val="continuous"/>
           <w:pgSz w:h="11906" w:w="8391"/>
-          <w:pgMar w:bottom="907" w:footer="333" w:gutter="0" w:header="333" w:left="907" w:right="907" w:top="907"/>
+          <w:pgMar w:bottom="907" w:footer="333" w:gutter="0" w:header="333" w:left="907" w:right="2381" w:top="907"/>
         </w:sectPr>
       </w:pPr>
       <w:r>
@@ -352,7 +420,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal8"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -369,7 +437,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -386,7 +454,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -403,7 +471,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -426,7 +494,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -443,7 +511,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -460,7 +528,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -477,7 +545,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -500,7 +568,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -517,7 +585,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -534,7 +602,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -551,7 +619,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -568,7 +636,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -585,7 +653,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -602,7 +670,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -611,7 +679,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
@@ -750,20 +818,24 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="120" w:before="100"/>
+      <w:suppressAutoHyphens/>
+      <w:spacing w:before="64"/>
+      <w:jc w:val="left"/>
     </w:pPr>
     <w:rPr>
-      <w:sz w:val="20"/>
-      <w:szCs w:val="20"/>
+      <w:sz w:val="16"/>
+      <w:szCs w:val="16"/>
     </w:rPr>
   </w:style>
   <w:style w:styleId="Normal4" w:type="paragraph">
     <w:name w:val="Normal 4"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal4"/>
+    <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="40"/>
+      <w:keepLines/>
+      <w:spacing w:after="200" w:before="200"/>
+      <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>
       <w:sz w:val="20"/>
@@ -773,7 +845,33 @@
   <w:style w:styleId="Normal5" w:type="paragraph">
     <w:name w:val="Normal 5"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal5"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="120" w:before="100"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="20"/>
+      <w:szCs w:val="20"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal6"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="40"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="20"/>
+      <w:szCs w:val="20"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal7" w:type="paragraph">
+    <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal7"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:after="100" w:before="40"/>
@@ -783,8 +881,8 @@
       <w:szCs w:val="20"/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Normal6" w:type="paragraph">
-    <w:name w:val="Normal 6"/>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -796,8 +894,8 @@
       <w:bCs/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Normal7" w:type="paragraph">
-    <w:name w:val="Normal 7"/>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -809,8 +907,8 @@
       <w:bCs/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Normal8" w:type="paragraph">
-    <w:name w:val="Normal 8"/>
+  <w:style w:styleId="Normal10" w:type="paragraph">
+    <w:name w:val="Normal 10"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
