@@ -1558,9 +1558,6 @@ fn first_paragraph(block: &TextBlock) -> Option<usize> {
     })
 }
 
-/// Whether a block that opens at the start of `flow` asks for a page break
-/// before it, with the parity of the page after: what a cell's flow, which
-/// keeps no break before its first leaf, asks of its row.
 /// Whether a block that starts `flow` asks for a column break (`break-before:
 /// column`), which a hidden block makes before its space, as the content
 /// would (SPEC §6.3, §13.2).
@@ -1572,6 +1569,9 @@ fn column_at_start(flow: &Flow) -> bool {
     })
 }
 
+/// Whether a block that opens at the start of `flow` asks for a page break
+/// before it, with the parity of the page after: what a cell's flow, which
+/// keeps no break before its first leaf, asks of its row.
 fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
     let first = flow.items.first()?;
     // Every block that starts there asks, as a boundary forces a break
