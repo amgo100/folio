@@ -96,6 +96,7 @@ impl Furnisher<'_, '_> {
             self.fonts,
             Maths::default(),
             self.caches.cache,
+            self.caches.containers,
             width,
             &mut || {},
         )

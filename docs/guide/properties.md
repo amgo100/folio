@@ -127,6 +127,7 @@ Applies to elements with render templates.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `template` | `auto` (the element's default render template), `none`, or a template's name | `auto` | no | yes |
+| `backdrop-break` | `slice`, `clone`: how a block broken across pages draws its template's backdrop | `slice` | no | yes, but a block broken in a note, a table cell or a column set draws it whole on each page |
 
 ## Extent
 
@@ -280,9 +281,21 @@ The multicol component sets an element's content in columns. Its properties appl
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `multicol.columns` | `auto` (no columns) or the number of columns, from 1 to 32 | `auto` | no | yes |
-| `multicol.column-gap` | The space between two columns: a length | `1em` | no | yes |
+| `multicol.column-gap` | The space between two columns: `normal` (1em) or a length | `normal` | no | yes |
 | `multicol.column-rule` | A line in the middle of each gap between two columns that hold text, written as a border: `none`, or a width, a style (`solid`, `dashed`, `dotted`) and a colour, each optional | `none` | no | yes |
 | `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |
-| `multicol.column-span` | `none`, or `all` for a block that spans every column of its set | `none` | no | no effect yet |
+| `multicol.column-span` | `none`, or `all` for a block that spans every column of its set, such as a heading: the columns above it are balanced, and the set goes on in columns below it | `none` | no | yes, but not for figures yet |
 | `multicol.footnote-columns` | `page` (a set's footnotes at the foot of the page) or `per-column` (each at the foot of its column) | `page` | no | yes |
 | `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks, as the cost of one line of difference between the columns, where a widow or an orphan costs 150; at `1` a column a line taller is preferred to an awkward break | `1` | no | yes |
+
+## Plot
+
+The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. It adds one property of its own, read by its fits.
+
+```
+fit { stroke: 0.8pt dashed; show-equation: true; }
+```
+
+| Property | Values | Initial | Inherited | At present |
+| --- | --- | --- | --- | --- |
+| `plot.show-equation` | `true` to set a fit's equation beside its curve, in the axes' quantities, each coefficient to the fit's `digits` significant figures | `false` | no | yes |

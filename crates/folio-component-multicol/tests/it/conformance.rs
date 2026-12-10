@@ -62,12 +62,18 @@ fn its_stylesheet_and_properties_load_and_every_target_builds() {
         let all = Name::new("all").unwrap();
         let compiled = folio::compile(&world, target, Some(&all)).unwrap();
         // The properties resolve unqualified, and nothing is reported of
-        // them: a deck of one slide is all PowerPoint warns of.
+        // them: a deck of one slide is all PowerPoint warns of, and that
+        // its slide's body, which the set holds only part of, is in one
+        // column (#120).
         let reported: Vec<_> = compiled
             .diagnostics
             .iter()
             .map(|d| d.message.to_string())
-            .filter(|m| !m.contains("the presentation has one slide"))
+            .filter(|m| {
+                !m.contains("the presentation has one slide")
+                    && !(target == Target::Pptx
+                        && m.contains("PowerPoint sets this slide's body in one column"))
+            })
             .collect();
         assert!(reported.is_empty(), "{target:?}: {reported:?}");
         assert!(compiled.output.is_some(), "{target:?} has an output");

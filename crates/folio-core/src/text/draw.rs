@@ -20,7 +20,8 @@ use crate::eval::{self, Content, Element};
 use crate::locate::Origin;
 use crate::locate::StyledChildren;
 use crate::style::{
-    Child, ComputedStyle, NodeName, StyledNode, TemplateDrawing, content_elements, styled_children,
+    Backdrop, BoxGeometry, BoxLen, BoxPoint, Child, ComputedStyle, NodeName, StyledNode,
+    TemplateDrawing, content_elements, styled_children,
 };
 
 /// The width of a generated drawing, such as a plot, that `width` does not
@@ -124,6 +125,39 @@ pub struct TextDrawing {
     pub decorative: bool,
 }
 
+/// A template's backdrop for a block (SPEC §5.3): primitives whose points
+/// are in the block's border box, with their looks resolved, which layout
+/// fits to each slice of the block and draws behind its content.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct TextBackdrop {
+    /// Its primitives, in drawing order.
+    pub items: EcoVec<BackdropItem>,
+    /// Whether a block broken across pages fits it to the box its slices
+    /// make when set one above another, each slice drawing its part cut
+    /// at the break lines (`backdrop-break: slice`); else each slice draws
+    /// it whole, fitted to its own border box (`clone`).
+    pub slice: bool,
+}
+
+/// A primitive of a backdrop.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct BackdropItem {
+    /// Its geometry in the border box: ratios of the box and lengths, `y`
+    /// up from its foot.
+    pub geometry: BoxGeometry<Abs>,
+    /// How it looks.
+    pub look: Look,
+    /// Its primitive in the template.
+    pub span: Span,
+    /// The element whose block it decorates: its shapes are that
+    /// element's, which the variant shows or hides with it (SPEC §6.4).
+    pub location: Location,
+    /// Its element's name: `shape`, `path` or `arrow`.
+    pub element: QualifiedName,
+    /// Its classes.
+    pub classes: EcoVec<EcoString>,
+}
+
 /// A primitive of a drawing, with its look.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct DrawItem {
@@ -137,6 +171,14 @@ pub struct DrawItem {
     pub span: Span,
     /// Its element instance.
     pub location: Location,
+    /// Its element's name: `arrow`, `shape` ..
+    pub element: QualifiedName,
+    /// Its classes, as `class:` gives them.
+    pub classes: EcoVec<EcoString>,
+    /// The groups that hold it, outermost first: `group` elements and the
+    /// elements of a generated drawing's component that hold primitives
+    /// (a series, a gridline), by location.
+    pub groups: EcoVec<Location>,
     /// Whether a variant hides it (`hidden`, `answer-space`): it draws
     /// nothing and has no label, but keeps its place in the drawing's size
     /// (SPEC §6.3).
@@ -280,6 +322,8 @@ impl Collector<'_> {
                 false,
                 within,
                 &mut Counts::default(),
+                &EcoVec::new(),
+                None,
             );
         }
         let style = &node.style;
@@ -368,10 +412,35 @@ impl Collector<'_> {
         let mut items = Vec::new();
         for drawn in &drawing.items {
             let name = QualifiedName::unqualified(drawn.name.clone());
+            let mut fields = drawn.fields.clone();
+            let mut children = EcoVec::new();
+            // Its label's text as content: a `label` primitive's body, or
+            // any other's `label` with the style of its part (SPEC §5.3,
+            // §9.3, D-960-1).
+            if let Some((text, style)) = &drawn.label {
+                let content = Content::node(eval::Node::Text {
+                    text: text.clone(),
+                    span: drawn.span,
+                });
+                if drawn.name.as_str() == "label" {
+                    fields.insert(BODY.into(), eval::Value::Content(content));
+                } else {
+                    fields.insert("label".into(), eval::Value::Content(content));
+                    children.push(StyledNode {
+                        name: NodeName::Part(Name::new("label").expect("an identifier")),
+                        span: drawn.span,
+                        location: element.location,
+                        style: style.clone(),
+                        children: EcoVec::new(),
+                        template: None,
+                        trailer: None,
+                    });
+                }
+            }
             let primitive = Element {
                 name: name.clone(),
                 kind: ElementKind::Block,
-                fields: drawn.fields.clone(),
+                fields,
                 label: None,
                 span: drawn.span,
                 // What it draws is its element's, which the variant shows
@@ -384,11 +453,13 @@ impl Collector<'_> {
                 span: drawn.span,
                 location: element.location,
                 style: drawn.style.clone(),
-                children: EcoVec::new(),
+                children,
                 template: None,
                 trailer: None,
             };
-            if let Some(item) = self.draw_item(&primitive, &node, Some(drawn.nth), false) {
+            if let Some(item) =
+                self.draw_item(&primitive, &node, Some(drawn.nth), false, &EcoVec::new())
+            {
                 items.push(item);
             }
         }
@@ -407,6 +478,81 @@ impl Collector<'_> {
         out.object_with(&drawing.style, element, location, None, None);
         if let Some(object) = out.objects.last_mut() {
             object.drawing = Some(Arc::new(drawing_object));
+        }
+    }
+
+    /// Records the backdrop of `element`'s block (SPEC §5.3): each
+    /// primitive with its look resolved from the style its template's
+    /// expansion gave it, and how a block broken across pages draws it
+    /// (`backdrop-break`). Warns, once per build, that Word and PowerPoint
+    /// draw no backdrop yet (#1144).
+    pub(super) fn backdrop(
+        &mut self,
+        element: &Element,
+        style: &ComputedStyle,
+        backdrop: &Backdrop,
+    ) {
+        let mut items = EcoVec::new();
+        for drawn in &backdrop.items {
+            let name = QualifiedName::unqualified(drawn.name.clone());
+            let primitive = Element {
+                name: name.clone(),
+                kind: ElementKind::Block,
+                fields: eval::Dict::new(),
+                label: None,
+                span: drawn.span,
+                location: element.location,
+                origin: Origin::ROOT,
+            };
+            let look = self.look(&primitive, &drawn.style, Some(drawn.nth));
+            items.push(BackdropItem {
+                geometry: drawn.geometry.clone(),
+                look,
+                span: drawn.span,
+                location: element.location,
+                element: name,
+                classes: drawn.classes.clone(),
+            });
+        }
+        if items.is_empty() {
+            return;
+        }
+        // Layout leaves out a primitive that reaches further around its box
+        // than a page's largest side allows; say so where it is far out.
+        if let Some(far) = items.iter().find(|item| reaches_far(&item.geometry)) {
+            self.report_once(
+                "backdrop-far".into(),
+                Diagnostic::warning(
+                    far.span,
+                    "this backdrop primitive reaches far outside its box, and is left out \
+                     where it would make the drawing more than 14400pt across",
+                )
+                .with_hint("keep a backdrop's ratios between -100% and 200% of its box"),
+            );
+        }
+        let slice = !matches!(
+            self.value(style, "backdrop-break"),
+            Some(Value::Keyword(k)) if k.as_str() == "clone"
+        );
+        if matches!(
+            self.build.target(self.db),
+            folio_component::Target::Docx | folio_component::Target::Pptx
+        ) && self.reported.insert("backdrop-office".into())
+        {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    element.span,
+                    "Word and PowerPoint draw no backdrop yet, so this element's backdrop is \
+                     left out there, unless the element is written as a picture; its text is \
+                     written as it is",
+                )
+                .with_hint("backdrops in Office files are #1144"),
+            );
+        }
+        // The element's own block, which the caller has just opened.
+        if let Some(block) = self.blocks.last_mut() {
+            block.backdrop = Some(Arc::new(TextBackdrop { items, slice }));
         }
     }
 
@@ -448,7 +594,10 @@ impl Collector<'_> {
     /// children of its name that the variant shows (whether or not
     /// `hidden` or `answer-space` leaves them out where they stand, but
     /// not where `display: none` or content for other variants does), and
-    /// the wrappers its generator made, such as gridlines, none.
+    /// the wrappers its generator made, such as gridlines, none. A wrapper
+    /// the generator made inside one of those children, such as a point of
+    /// a series, takes the child's place, so what it holds takes the
+    /// child's colour; `enclosing` is that child's span and place.
     #[allow(clippy::too_many_arguments)]
     fn draw_children<'a>(
         &mut self,
@@ -459,6 +608,8 @@ impl Collector<'_> {
         hidden: bool,
         within: Option<&Element>,
         counts: &mut Counts,
+        groups: &EcoVec<Location>,
+        enclosing: Option<(Span, Place)>,
     ) {
         for child in content_elements(body) {
             // Content for some variants, a step control or a styled span
@@ -473,7 +624,17 @@ impl Collector<'_> {
                 if let Some(node) = kids.element(child) {
                     let hidden = hidden || self.left_out(node.location);
                     let mut inner_kids = StyledChildren::new(node);
-                    self.draw_children(inner, &mut inner_kids, out, place, hidden, within, counts);
+                    self.draw_children(
+                        inner,
+                        &mut inner_kids,
+                        out,
+                        place,
+                        hidden,
+                        within,
+                        counts,
+                        groups,
+                        enclosing,
+                    );
                 } else if !is_variant_block(child) {
                     // A step control a step leaves out (`#only`) keeps the
                     // places of what it holds, so the colours of the rest
@@ -494,22 +655,27 @@ impl Collector<'_> {
             let hidden = hidden || self.left_out(node.location);
             if let (Some(seen), Some(owner)) = (seen, within) {
                 // A wrapper the core made carries the span of the drawing's
-                // element (`eval::generate`).
-                let inner_place = if child.span == owner.span {
-                    Place::Off
-                } else {
-                    Place::At(seen)
+                // element, or of the child it was drawn inside, whose place
+                // it takes (`eval::generate`).
+                let inner_place = match enclosing {
+                    Some((span, place)) if child.span == span => place,
+                    _ if child.span == owner.span => Place::Off,
+                    _ => Place::At(seen),
                 };
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
+                    let mut inner_groups = groups.clone();
+                    inner_groups.push(node.location);
                     self.draw_children(
                         inner,
                         &mut inner_kids,
                         out,
                         inner_place,
                         hidden,
-                        None,
+                        Some(owner),
                         &mut Counts::default(),
+                        &inner_groups,
+                        Some((child.span, inner_place)),
                     );
                 }
                 continue;
@@ -538,6 +704,8 @@ impl Collector<'_> {
             if is_builtin(&child.name, "group") {
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
+                    let mut inner_groups = groups.clone();
+                    inner_groups.push(node.location);
                     self.draw_children(
                         inner,
                         &mut inner_kids,
@@ -546,11 +714,13 @@ impl Collector<'_> {
                         hidden,
                         None,
                         &mut Counts::default(),
+                        &inner_groups,
+                        None,
                     );
                 }
                 continue;
             }
-            if let Some(item) = self.draw_item(child, node, index, hidden) {
+            if let Some(item) = self.draw_item(child, node, index, hidden, groups) {
                 out.push(item);
             }
         }
@@ -563,6 +733,7 @@ impl Collector<'_> {
         node: &StyledNode,
         nth: Option<usize>,
         hidden: bool,
+        groups: &EcoVec<Location>,
     ) -> Option<DrawItem> {
         let points = |name: &str| -> EcoVec<DrawPoint> {
             match element.field(name) {
@@ -675,12 +846,27 @@ impl Collector<'_> {
             Some((field, content)) if !hidden => self.draw_label(element, node, field, content),
             _ => None,
         };
+        let classes = match element.field("class") {
+            Some(eval::Value::Array(names)) => names
+                .as_slice()
+                .iter()
+                .filter_map(|n| match n {
+                    eval::Value::Str(n) => Some(n.clone()),
+                    _ => None,
+                })
+                .collect(),
+            Some(eval::Value::Str(names)) => names.split_whitespace().map(Into::into).collect(),
+            _ => EcoVec::new(),
+        };
         Some(DrawItem {
             kind,
             look,
             label,
             span: element.span,
             location: node.location,
+            element: element.name.clone(),
+            classes,
+            groups: groups.clone(),
             hidden,
         })
     }
@@ -1114,6 +1300,25 @@ fn blank(element: &Element) -> bool {
                 || matches!(node, eval::Node::Text { text, .. } if text.trim().is_empty())
         }),
         _ => true,
+    }
+}
+
+/// Whether a backdrop primitive reaches more than its box's size outside
+/// it, or more than half a page's largest side: a coordinate's ratio
+/// outside -100% to 200%, or its length past 7200pt either way.
+fn reaches_far(geometry: &BoxGeometry<Abs>) -> bool {
+    let far =
+        |l: &BoxLen<Abs>| !(-1.0..=2.0).contains(&l.ratio.get()) || l.length.to_pt().abs() > 7200.0;
+    let point = |(x, y): &BoxPoint<Abs>| far(x) || far(y);
+    match geometry {
+        BoxGeometry::Rect(a, b) => point(a) || point(b),
+        BoxGeometry::Circle(c, r) => point(c) || far(r),
+        BoxGeometry::Ellipse(c, rx, ry) => point(c) || far(rx) || far(ry),
+        BoxGeometry::Polygon(ps)
+        | BoxGeometry::Polyline(ps)
+        | BoxGeometry::Arrow(ps)
+        | BoxGeometry::Path { points: ps, .. } => ps.iter().any(point),
+        BoxGeometry::Group => false,
     }
 }
 

@@ -1,8 +1,8 @@
 //! Fragments: what layout produces (SPEC §1.5, §3.3, §7.1).
 //!
-//! The regions a layout container fills are not part of the interface yet:
-//! the page builder defines them first, and the interface publishes them
-//! from what it uses (D-587-1).
+//! A layout container builds fragments of the parts the core lays out for
+//! it ([`crate::container`]); the regions it fills are published there, from
+//! what the page builder uses (D-587-1).
 
 use ecow::EcoVec;
 

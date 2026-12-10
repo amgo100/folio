@@ -877,3 +877,44 @@ fn a_restyle_draws_again_only_the_generators_that_read_what_it_changed() {
     folio::compile(&world, Target::Pdf, None).unwrap();
     assert_eq!(drawn(&counts), 1, "{:?}", counts.lock().unwrap());
 }
+
+/// An edit to a backdrop's look alone (SPEC §5.3) draws the block again,
+/// in the flow and in a grid's cell, as a fresh world does: the backdrop
+/// is a field of the text block, which the flow's and the grid's caches
+/// key on.
+#[test]
+fn a_backdrop_edit_draws_its_block_again() {
+    let main = format!(
+        "#element example(title: content = none) {{\n  kind: block\n  body: blocks\n}}\n\n\
+         {}#example(class: \"flow\", title: [Ball])[A ball falls.]\n\n\
+         #grid(column-tracks: (1fr, 1fr))[\n  \
+         #cell[#example(class: \"cell\", title: [Cup])[A cup stands.]]\n  \
+         #cell[Beside it.]\n]\n\n{}",
+        document(1),
+        document(1)
+    );
+    let base = format!(
+        "{SHEET}render example {{ header: field(title); body: slot(); \
+         backdrop: shape(rect((0%, 0%), (100%, 100%)), class: \"frame\"); }}\n\
+         example {{ padding: 6pt; backdrop-break: clone; }}\n"
+    );
+    let (mut world, _) = counted(&main);
+    let mut before = None;
+    for (class, fill) in [
+        ("flow", "#ff0000"),
+        ("flow", "#00ff00"),
+        ("cell", "#0000ff"),
+        ("cell", "#ffff00"),
+    ] {
+        let sheet = format!("{base}example.{class} > backdrop shape.frame {{ fill: {fill}; }}\n");
+        world.set_source("main.fsty", &sheet).unwrap();
+        let hashes = pages(&world).hashes;
+        assert_eq!(
+            hashes,
+            pages(&fresh(&main, &sheet)).hashes,
+            "{class} {fill}"
+        );
+        assert_ne!(Some(&hashes), before.as_ref(), "{class} {fill}");
+        before = Some(hashes);
+    }
+}

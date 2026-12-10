@@ -8,8 +8,14 @@
 //! - **Elements** ([`schemas`]): `plot(x:, y:, alt:)`, whose axes take a
 //!   range and optionally a quantity and its unit (`x: (0, 4, "t", "s")`),
 //!   `series(fn:, domain:)` for a function and `series(data:, x:, y:)` for
-//!   rows of data such as `csv(..)` reads, and `gridline`, which wraps
-//!   the lines of graph paper.
+//!   rows of data such as `csv(..)` reads, with `errors:` and `xerrors:`
+//!   naming the columns of each point's errors, `kind: "bar"` for bars at
+//!   numbers or categories, side by side or stacked, and
+//!   `kind: "histogram"` for a histogram of a column, by counts or
+//!   frequency densities; and the wrappers the
+//!   generator makes: `gridline` round the lines of graph paper, `point`
+//!   round each data point, which carries its symbol, and `errorbar` round
+//!   each error bar.
 //! - **A generator** ([`draw`]): a plot's axes with ticks at round
 //!   values and titles, its gridlines, and a line through each series:
 //!   a data series through its points, a function sampled adaptively,
@@ -28,15 +34,17 @@
 
 #![forbid(unsafe_code)]
 
+mod bars;
 mod draw;
+mod fits;
 
 pub use self::draw::draw;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
-    ElementSchema, FieldDecl, FieldType, GeneratorDecl, Graphic, GraphicCx, Instance, Name, Target,
-    Value,
+    ElementSchema, FieldDecl, FieldType, GeneratorDecl, Graphic, GraphicCx, Instance, Name,
+    PropertyDecl, PropertyType, QualifiedName, Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -47,6 +55,16 @@ pub const PLOT: &str = "plot";
 pub const SERIES: &str = "series";
 /// The element that wraps each gridline.
 pub const GRIDLINE: &str = "gridline";
+/// The element that wraps each point of a data series, which carries its
+/// symbol.
+pub const POINT: &str = "point";
+/// The element that wraps each error bar of a data series.
+pub const ERRORBAR: &str = "errorbar";
+/// A fit of a model to a data series, and the element that wraps its
+/// curve inside the series.
+pub const FIT: &str = "fit";
+/// The property that sets a fit's equation beside its curve.
+pub const SHOW_EQUATION: &str = "show-equation";
 
 /// The default stylesheet.
 const SHEET: &str = include_str!("plot.fsty");
@@ -77,7 +95,12 @@ impl Component for Plot {
         let mut declarations = Declarations::new();
         declarations.elements = schemas();
         declarations.stylesheet = Some(EcoString::from(SHEET));
-        declarations.generators = EcoVec::from([GeneratorDecl::new(name(PLOT))]);
+        declarations.properties = EcoVec::from([
+            // Whether a fit sets its equation beside its curve.
+            PropertyDecl::new(name(SHOW_EQUATION), PropertyType::Bool, Value::Bool(false)),
+        ]);
+        declarations.generators = EcoVec::from([GeneratorDecl::new(name(PLOT))
+            .reading([QualifiedName::new(SHOW_EQUATION).expect("a property name")])]);
         declarations
     }
 
@@ -112,14 +135,69 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         optional("data", FieldType::Any),
         optional("x", FieldType::Str),
         optional("y", FieldType::Str),
+        // The columns (or keys) of the data that hold each point's error
+        // along y and along x: a bar from the value less it to the value
+        // plus it.
+        optional("errors", FieldType::Str),
+        optional("xerrors", FieldType::Str),
+        // What the series draws: a line through its points (`line`, by
+        // default), a bar at each x (`bar`), or a histogram of the values
+        // of its column `x` (`histogram`).
+        optional(
+            "kind",
+            FieldType::Choice(EcoVec::from([
+                "line".into(),
+                "bar".into(),
+                "histogram".into(),
+            ])),
+        ),
+        // A bar series that stacks its bars on those of the bar series
+        // before it that stack.
+        FieldDecl::with_default(name("stack"), FieldType::Bool, Value::Bool(false)),
+        // A histogram's bins: how many (`8`), or their edges (`(0, 10,
+        // 20, 40)`); or their width.
+        optional("bins", FieldType::Any),
+        optional("bin-width", FieldType::Number),
+        // A histogram whose bars are frequency densities, the count over
+        // the bin's width, rather than counts.
+        FieldDecl::with_default(name("density"), FieldType::Bool, Value::Bool(false)),
     ]);
     // The line the generator draws joins the body.
     series.body = Body::Content(ContentKind::Blocks);
 
-    let mut gridline = ElementSchema::new(name(GRIDLINE), ElementKind::Block);
-    gridline.body = Body::Content(ContentKind::Blocks);
+    // The wrappers the generator makes: rules address what they hold by
+    // their names (`plot gridline`, `series.measured point`).
+    let wrapper = |element: &str| {
+        let mut schema = ElementSchema::new(name(element), ElementKind::Block);
+        schema.body = Body::Content(ContentKind::Blocks);
+        schema
+    };
 
-    EcoVec::from([plot, series, gridline])
+    // A fit: the series it fits, by its class (`of: "measured"`), its
+    // model, the x values its curve spans, and the significant figures of
+    // its equation. Its curve is drawn inside the series, wrapped in a
+    // `fit`, so that a variant that hides the series hides its fit.
+    let mut fit = ElementSchema::new(name(FIT), ElementKind::Block);
+    fit.fields = EcoVec::from([
+        optional("of", FieldType::Str),
+        FieldDecl::with_default(
+            name("model"),
+            FieldType::Choice(fits::Model::NAMES.iter().map(|&n| n.into()).collect()),
+            Value::Str("linear".into()),
+        ),
+        optional("domain", FieldType::Array(Box::new(FieldType::Number))),
+        FieldDecl::with_default(name("digits"), FieldType::Int, Value::Int(3)),
+    ]);
+    fit.body = Body::Content(ContentKind::Blocks);
+
+    EcoVec::from([
+        plot,
+        series,
+        fit,
+        wrapper(GRIDLINE),
+        wrapper(POINT),
+        wrapper(ERRORBAR),
+    ])
 }
 
 fn name(text: &str) -> Name {

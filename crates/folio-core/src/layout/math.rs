@@ -24,7 +24,8 @@ use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 
 mod draw;
 
-pub(super) use self::draw::label_paragraphs;
+pub use self::draw::resolved;
+pub(super) use self::draw::{backdrop, backdrop_slice, label_paragraphs};
 
 use super::Cache;
 use super::cache::CachedMath;
@@ -81,6 +82,9 @@ pub(super) struct LaidImage {
     pub metrics: ObjectMetrics,
     /// The image, drawn above the baseline.
     pub items: EcoVec<(Point, FragmentItem)>,
+    /// For a drawing, the drawing resolved, which `items` lower (SPEC
+    /// §9.4); `None` for an image.
+    pub drawing: Option<Arc<resolved::ResolvedDrawing>>,
 }
 
 /// A formula laid out.
@@ -176,6 +180,12 @@ impl Maths {
             .iter()
             .map(|o| self.object(o).map(|(m, _)| m).unwrap_or_default())
             .collect()
+    }
+
+    /// The drawing of the object at `location` resolved (SPEC §9.4): what
+    /// its fragments lower, which the DrawingML writer reads.
+    pub fn drawing(&self, location: Location) -> Option<&Arc<resolved::ResolvedDrawing>> {
+        self.drawings.0.get(&location)?.drawing.as_ref()
     }
 
     /// The display at an index.
@@ -353,7 +363,11 @@ pub(super) fn laid_image(
     };
     let item = FragmentItem::Image(ImageBox::new(size, image.loaded.image.clone(), location));
     let items = EcoVec::from([(Point::new(Abs::zero(), -size.height), item)]);
-    LaidImage { metrics, items }
+    LaidImage {
+        metrics,
+        items,
+        drawing: None,
+    }
 }
 
 /// The size of an image in lines `line` wide, as [`images`] gives it.

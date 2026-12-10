@@ -129,6 +129,7 @@ impl Registry {
         check_furniture(&mut cx, decls);
         check_mappings(&mut cx, decls);
         check_runtime(&mut cx, decls);
+        check_importers(&mut cx, decls);
         cx.errors
     }
 }
@@ -243,6 +244,21 @@ impl Registered {
     /// it with (SPEC §3.3).
     pub fn layout_container(&self, name: &str) -> Option<&dyn LayoutContainer> {
         self.component.layout_container(name)
+    }
+
+    /// The data in a file of one of the component's formats, from its
+    /// bytes ([`Component::import`]); `None` for a format it does not
+    /// read.
+    pub fn import(&self, format: &str, bytes: &[u8]) -> Option<Result<Value, crate::ImportError>> {
+        self.component.import(format, bytes)
+    }
+
+    /// The importer the component declares for format `name`, if any.
+    pub fn importer_decl(&self, name: &str) -> Option<&crate::ImporterDecl> {
+        self.declarations
+            .importers
+            .iter()
+            .find(|i| i.name.as_str() == name)
     }
 
     /// The text of one of the component's page-furniture functions for a
@@ -411,6 +427,55 @@ fn check_furniture(cx: &mut Checker, decls: &Declarations) {
                 "page-furniture function `{}` has the name of a core `content` function",
                 decl.name
             ));
+        }
+    }
+}
+
+/// Checks the asset importers: each format is declared once, has no name
+/// of the core's own readers, and lists each extension once, without a
+/// dot and in lower case.
+fn check_importers(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.importers.iter().map(|i| &i.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("importer `{name}` is declared twice")
+    });
+    for (n, decl) in decls.importers.iter().enumerate() {
+        for ext in &decl.extensions {
+            if let Some(other) = decls.importers[..n]
+                .iter()
+                .find(|o| o.extensions.contains(ext))
+            {
+                cx.error(eco_format!(
+                    "importers `{}` and `{}` both read the extension `{ext}`",
+                    other.name,
+                    decl.name
+                ));
+            }
+        }
+        if crate::RESERVED_FORMATS.contains(&decl.name.as_str()) {
+            cx.error(eco_format!(
+                "importer `{}` has the name of a format the core reads itself",
+                decl.name
+            ));
+        }
+        for (i, ext) in decl.extensions.iter().enumerate() {
+            let plain = !ext.is_empty()
+                && ext
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+            if !plain {
+                cx.error(eco_format!(
+                    "importer `{}` declares the extension `{ext}`: an extension is lower-case \
+                     letters and digits, without the dot",
+                    decl.name
+                ));
+            }
+            if decl.extensions[..i].contains(ext) {
+                cx.error(eco_format!(
+                    "importer `{}` declares the extension `{ext}` twice",
+                    decl.name
+                ));
+            }
         }
     }
 }

@@ -379,6 +379,9 @@ pub struct BlockBox {
     /// Where the excess goes where it snaps as a block
     /// (`grid-snap-align`).
     pub grid_align: GridAlign,
+    /// Its template's backdrop (SPEC §5.3), drawn in each slice's border
+    /// box after its background and borders, behind its content.
+    pub backdrop: Option<Arc<crate::text::TextBackdrop>>,
 }
 
 /// How a block's lines meet the page's baseline grid (`grid-snap`, SPEC
@@ -602,6 +605,9 @@ impl BlockBox {
                 Some(Value::Keyword(k)) if k.as_str() == "centre" => GridAlign::Centre,
                 _ => GridAlign::Below,
             },
+            // A template's, which no style alone gives
+            // ([`crate::layout::flow`]).
+            backdrop: None,
             extend: match value("extend") {
                 Some(Value::Keyword(k)) => match k.as_str() {
                     "outer" => Extend::Outer,

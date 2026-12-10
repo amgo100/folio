@@ -1,0 +1,1310 @@
+//! Drawings as editable Office shapes (SPEC §9.4, §11.2, §11.3): a
+//! drawing's primitives as a DrawingML group, `p:grpSp` of `p:sp` in a
+//! slide and `wpg:wgp` of `wps:wsp` in a Word document.
+//!
+//! The writer takes a [`Drawing`], a drawing as its primitives, which the
+//! caller makes from the drawing layout resolved (#1130): every length in
+//! EMU from the drawing's top-left corner, `y` growing downwards. A shape
+//! is a preset where its primitive is one (a rectangle, an ellipse) and a
+//! custom geometry otherwise. A line's dashes, caps, joins and alpha are
+//! the line's own; hatching comes as the strokes it draws, and symbols as
+//! the outlines they draw. A head or tail is written as a DrawingML line
+//! end only where [`native_end`] says Office draws that kind as Folio
+//! does, else as the outline Folio draws, a shape of its own beside the
+//! line. A label is a text box of runs and Office Math. Groups nest.
+//!
+//! [`coverage`] says whether the writer can express a drawing: one it
+//! cannot is written as its picture instead, with an export-report entry
+//! saying why ([`crate::report::ReportItem::Picture`]).
+//!
+//! Every shape and label is named in the selection pane by its element
+//! and classes, and logged with its provenance for the leak check
+//! (SPEC §6.4), as runs and pictures are.
+
+use crate::omml::{self, Math};
+use crate::provenance::ProvenanceId;
+use crate::theme::Rgb;
+use crate::xml::XmlWriter;
+
+/// The namespace of Word 2010's groups of shapes (`wpg:`).
+pub const WORD_GROUP: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup";
+
+/// The largest coordinate, in EMU, that a shape of the writer takes: a
+/// little over 200 feet, well inside DrawingML's `ST_Coordinate`, and far
+/// more than any page or slide.
+pub const MAX_COORDINATE: i64 = 2_000_000_000;
+
+/// The widest line, in EMU, that DrawingML takes (`ST_LineWidth`).
+pub const MAX_LINE_WIDTH: i64 = 20_116_800;
+
+/// A drawing as editable shapes (see the module docs).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Drawing {
+    /// Its width, in EMU.
+    pub width: i64,
+    /// Its height, in EMU.
+    pub height: i64,
+    /// Its name in the selection pane: its element's, such as `draw`.
+    pub name: String,
+    /// Its description (`alt`), on the group.
+    pub alt: String,
+    /// Its primitives and groups, back to front.
+    pub items: Vec<Item>,
+    /// Where it comes from (SPEC §6.4).
+    pub provenance: ProvenanceId,
+}
+
+impl Drawing {
+    /// Calls `f` on every provenance the drawing holds: its own, its
+    /// groups', shapes', labels', their runs' and formulas', and what it
+    /// cannot express: for a caller that renumbers them.
+    pub fn provenances_mut(&mut self, f: &mut dyn FnMut(&mut ProvenanceId)) {
+        fn items(list: &mut [Item], f: &mut dyn FnMut(&mut ProvenanceId)) {
+            for item in list {
+                match item {
+                    Item::Shape(shape) => f(&mut shape.provenance),
+                    Item::Label(label) => {
+                        f(&mut label.provenance);
+                        for piece in &mut label.pieces {
+                            match piece {
+                                Piece::Run { provenance, .. } => f(provenance),
+                                Piece::Math { math, .. } => f(&mut math.provenance),
+                            }
+                        }
+                    }
+                    Item::Group(group) => {
+                        f(&mut group.provenance);
+                        items(&mut group.items, f);
+                    }
+                    Item::Unsupported { provenance, .. } => f(provenance),
+                }
+            }
+        }
+        f(&mut self.provenance);
+        items(&mut self.items, f);
+    }
+
+    /// Its labels, in document order.
+    pub fn labels(&self) -> Vec<&Label> {
+        fn items<'a>(list: &'a [Item], out: &mut Vec<&'a Label>) {
+            for item in list {
+                match item {
+                    Item::Label(label) => out.push(label),
+                    Item::Group(group) => items(&group.items, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        items(&self.items, &mut out);
+        out
+    }
+}
+
+/// A primitive, a label or a group of them.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Item {
+    /// A shape.
+    Shape(Shape),
+    /// A label: a text box.
+    Label(Label),
+    /// A group of items.
+    Group(Group),
+    /// Something the writer cannot express, which makes the drawing a
+    /// picture ([`coverage`]): why, as the export report says it.
+    Unsupported {
+        /// Why, as a phrase: `a label holding an image`.
+        reason: String,
+        /// Where it comes from.
+        provenance: ProvenanceId,
+    },
+}
+
+/// A group of items: a `group` element, or a generated drawing's element
+/// that holds primitives, such as a series.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Group {
+    /// Its name in the selection pane.
+    pub name: String,
+    /// What it holds, back to front.
+    pub items: Vec<Item>,
+    /// Where it comes from.
+    pub provenance: ProvenanceId,
+}
+
+/// A shape: a geometry, its fill and its line.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Shape {
+    /// Its name in the selection pane: its element and classes
+    /// (`arrow.force`).
+    pub name: String,
+    /// Its outline.
+    pub geometry: Geometry,
+    /// Its fill; `None` for none. A geometry of open paths fills nothing.
+    pub fill: Option<Rgba>,
+    /// Its line; `None` for none.
+    pub line: Option<Line>,
+    /// Where it comes from.
+    pub provenance: ProvenanceId,
+}
+
+/// A colour with its alpha, as DrawingML's `srgbClr` with `alpha` writes
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Rgba {
+    /// The colour.
+    pub rgb: Rgb,
+    /// Its opacity, from 0 (transparent) to 255 (opaque).
+    pub alpha: u8,
+}
+
+impl Rgba {
+    /// An opaque colour.
+    pub fn opaque(rgb: Rgb) -> Self {
+        Self { rgb, alpha: 255 }
+    }
+}
+
+/// A point, in EMU from the drawing's top-left corner.
+pub type Pt = (i64, i64);
+
+/// The outline of a shape.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Geometry {
+    /// A preset: the shape `kind` fills the box from `at`, `width` by
+    /// `height`.
+    Preset {
+        /// Which.
+        kind: Preset,
+        /// The box's top-left corner.
+        at: Pt,
+        /// Its width.
+        width: i64,
+        /// Its height.
+        height: i64,
+    },
+    /// A straight line from one point to another (preset `line`), which
+    /// can take line ends.
+    Line {
+        /// Where it starts.
+        from: Pt,
+        /// Where it ends.
+        to: Pt,
+    },
+    /// Paths, in the drawing's coordinates.
+    Custom(Vec<Path>),
+}
+
+/// A preset geometry that a primitive is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Preset {
+    /// A rectangle (`rect`).
+    Rect,
+    /// An ellipse, a circle in a square box (`ellipse`).
+    Ellipse,
+}
+
+impl Preset {
+    fn name(self) -> &'static str {
+        match self {
+            Preset::Rect => "rect",
+            Preset::Ellipse => "ellipse",
+        }
+    }
+}
+
+/// A path of a custom geometry.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Path {
+    /// Its segments, the first a move.
+    pub segments: Vec<Segment>,
+    /// Whether the shape's fill fills it.
+    pub filled: bool,
+    /// Whether the shape's line draws it.
+    pub stroked: bool,
+}
+
+/// A segment of a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Segment {
+    /// Starts a subpath at a point.
+    Move(Pt),
+    /// A straight line to a point.
+    Line(Pt),
+    /// A cubic Bézier curve through two control points to a point.
+    Cubic(Pt, Pt, Pt),
+    /// Closes the subpath.
+    Close,
+}
+
+/// A line's look.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Line {
+    /// Its colour.
+    pub color: Rgba,
+    /// Its width, in EMU.
+    pub width: i64,
+    /// Its dashes and gaps, in EMU, in turn; empty for a solid line.
+    pub dash: Vec<i64>,
+    /// The shape of its open ends.
+    pub cap: Cap,
+    /// The shape of its corners.
+    pub join: Join,
+    /// The head at its end, where one is drawn.
+    pub head: Option<End>,
+    /// The tail at its start, where one is drawn.
+    pub tail: Option<End>,
+}
+
+/// The shape of a line's open ends (`cap`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Cap {
+    /// Cut at the end (`flat`).
+    Butt,
+    /// A half circle past the end (`rnd`).
+    Round,
+    /// A half square past the end (`sq`).
+    Square,
+}
+
+/// The shape of a line's corners.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Join {
+    /// Pointed (`a:miter`).
+    Miter,
+    /// Rounded (`a:round`).
+    Round,
+    /// Cut off (`a:bevel`).
+    Bevel,
+}
+
+/// A head or tail of a line.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct End {
+    /// Its kind.
+    pub kind: EndKind,
+    /// Its length along the line, in EMU.
+    pub size: i64,
+    /// The outline Folio draws for it, filled with the line's colour where
+    /// filled and stroked with the line where not: what is written where
+    /// Office draws the kind otherwise ([`native_end`]).
+    pub drawn: Vec<Path>,
+}
+
+/// The kinds of head and tail (SPEC §9.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EndKind {
+    /// A filled, swept-back point (`stealth`).
+    Stealth,
+    /// A filled triangle (`triangle`).
+    Triangle,
+    /// Two strokes meeting at the end (`open`).
+    Open,
+    /// A stroke across the end (`bar`).
+    Bar,
+    /// A filled dot on the end (`dot`).
+    Dot,
+}
+
+/// The DrawingML line end Office draws a kind as Folio does, if any: the
+/// one table that says which heads are native. None is until #1142's
+/// probes in Word and PowerPoint say which line ends are faithful, so
+/// every head is drawn as its outline; turning one on is one line here.
+pub fn native_end(kind: EndKind) -> Option<&'static str> {
+    match kind {
+        EndKind::Stealth => None,  // `stealth`, once #1142 finds it faithful.
+        EndKind::Triangle => None, // `triangle`
+        EndKind::Open => None,     // `arrow`
+        EndKind::Bar => None,      // no DrawingML line end draws a bar.
+        EndKind::Dot => None,      // `oval`
+    }
+}
+
+/// A label: a box of text at a place in the drawing.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Label {
+    /// Its name in the selection pane: its primitive's.
+    pub name: String,
+    /// The top-left corner of its box.
+    pub at: Pt,
+    /// Its width.
+    pub width: i64,
+    /// Its height.
+    pub height: i64,
+    /// Its text, in order.
+    pub pieces: Vec<Piece>,
+    /// Where it comes from.
+    pub provenance: ProvenanceId,
+}
+
+impl Label {
+    /// Whether it holds a formula, which a slide writes in a shape of its
+    /// own twice (SPEC §8.3).
+    pub fn has_math(&self) -> bool {
+        self.pieces.iter().any(|p| matches!(p, Piece::Math { .. }))
+    }
+}
+
+/// A piece of a label's text.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Piece {
+    /// A run of text in one look.
+    Run {
+        /// The text.
+        text: String,
+        /// How it looks.
+        look: Look,
+        /// Where it comes from.
+        provenance: ProvenanceId,
+    },
+    /// A formula, as Office Math.
+    Math {
+        /// The formula.
+        math: Math,
+        /// How its runs look: their size and colour; their font is the
+        /// application's math font.
+        look: Look,
+        /// What stands for it where Office Math is not read: its reading.
+        fallback: String,
+    },
+}
+
+/// How a label's run looks.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Look {
+    /// The font family.
+    pub font: String,
+    /// The size, in hundredths of a point.
+    pub size: u32,
+    /// The colour.
+    pub color: Rgb,
+    /// Bold.
+    pub bold: bool,
+    /// Italic.
+    pub italic: bool,
+}
+
+/// Why a drawing is written as a picture rather than as shapes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Uncovered {
+    /// Why, as a phrase.
+    pub reason: String,
+    /// Where it comes from.
+    pub provenance: ProvenanceId,
+}
+
+/// Whether the writer can express a drawing as shapes: `Err` with the
+/// first thing it cannot, in document order. A drawing is written whole
+/// or as its picture, never in part.
+pub fn coverage(drawing: &Drawing) -> Result<(), Uncovered> {
+    fn far(p: Pt) -> bool {
+        p.0.abs() > MAX_COORDINATE || p.1.abs() > MAX_COORDINATE
+    }
+    /// Whether a box from `at`, `width` by `height`, has a size and lies
+    /// within the coordinates the writer takes.
+    fn boxed(at: Pt, width: i64, height: i64) -> bool {
+        let within = |a: i64, d: i64| a.checked_add(d).is_some_and(|b| b.abs() <= MAX_COORDINATE);
+        width >= 0 && height >= 0 && !far(at) && within(at.0, width) && within(at.1, height)
+    }
+    let out = |what: &str, provenance| Uncovered {
+        reason: format!("{what} too far outside the drawing"),
+        provenance,
+    };
+    fn paths(paths: &[Path], provenance: ProvenanceId) -> Result<(), Uncovered> {
+        for path in paths {
+            if !matches!(path.segments.first(), Some(Segment::Move(_))) {
+                return Err(Uncovered {
+                    reason: "a path that does not start at a point".into(),
+                    provenance,
+                });
+            }
+            let out = path.segments.iter().any(|s| match *s {
+                Segment::Move(p) | Segment::Line(p) => far(p),
+                Segment::Cubic(a, b, c) => far(a) || far(b) || far(c),
+                Segment::Close => false,
+            });
+            if out {
+                return Err(Uncovered {
+                    reason: "a primitive too far outside the drawing".into(),
+                    provenance,
+                });
+            }
+        }
+        Ok(())
+    }
+    fn items(
+        list: &[Item],
+        out: &dyn Fn(&str, ProvenanceId) -> Uncovered,
+    ) -> Result<(), Uncovered> {
+        for item in list {
+            match item {
+                Item::Shape(shape) => {
+                    let p = shape.provenance;
+                    match &shape.geometry {
+                        Geometry::Preset {
+                            at, width, height, ..
+                        } => {
+                            if !boxed(*at, *width, *height) {
+                                return Err(out("a primitive", p));
+                            }
+                        }
+                        Geometry::Line { from, to } => {
+                            if far(*from) || far(*to) {
+                                return Err(out("a primitive", p));
+                            }
+                        }
+                        Geometry::Custom(custom) => paths(custom, p)?,
+                    }
+                    if let Some(line) = &shape.line {
+                        if !(0..=MAX_LINE_WIDTH).contains(&line.width)
+                            || line.dash.iter().any(|d| !(0..=MAX_COORDINATE).contains(d))
+                        {
+                            return Err(Uncovered {
+                                reason: "a line wider than Office draws".into(),
+                                provenance: p,
+                            });
+                        }
+                        for end in line.head.iter().chain(&line.tail) {
+                            paths(&end.drawn, p)?;
+                        }
+                    }
+                }
+                Item::Label(label) => {
+                    if !boxed(label.at, label.width, label.height) {
+                        return Err(out("a label", label.provenance));
+                    }
+                    for piece in &label.pieces {
+                        if let Piece::Math { math, .. } = piece
+                            && !omml::fits(&math.formula)
+                        {
+                            return Err(Uncovered {
+                                reason: "a label's formula too large for Office Math".into(),
+                                provenance: math.provenance,
+                            });
+                        }
+                    }
+                }
+                Item::Group(group) => items(&group.items, out)?,
+                Item::Unsupported { reason, provenance } => {
+                    return Err(Uncovered {
+                        reason: reason.clone(),
+                        provenance: *provenance,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+    if drawing.width <= 0
+        || drawing.height <= 0
+        || drawing.width > MAX_COORDINATE
+        || drawing.height > MAX_COORDINATE
+    {
+        return Err(Uncovered {
+            reason: "a drawing of no size or too large".into(),
+            provenance: drawing.provenance,
+        });
+    }
+    items(&drawing.items, &out)
+}
+
+/// Whether a drawing holds a formula in a label: a slide writes it twice,
+/// with Office Math and with its readings (SPEC §8.3).
+pub fn has_math(drawing: &Drawing) -> bool {
+    fn any(items: &[Item]) -> bool {
+        items.iter().any(|item| match item {
+            Item::Label(label) => label.has_math(),
+            Item::Group(group) => any(&group.items),
+            _ => false,
+        })
+    }
+    any(&drawing.items)
+}
+
+/// How many ids writing a drawing on a slide takes beside the group's own:
+/// one for each shape, label and nested group, and one for each head drawn
+/// as its outline.
+pub fn id_count(drawing: &Drawing) -> usize {
+    fn count(items: &[Item]) -> usize {
+        items
+            .iter()
+            .map(|item| match item {
+                Item::Shape(shape) => {
+                    let (head, tail) = native_ends(shape);
+                    1 + drawn_ends(shape, head, tail).count()
+                }
+                Item::Label(_) => 1,
+                Item::Group(group) => 1 + count(&group.items),
+                Item::Unsupported { .. } => 0,
+            })
+            .sum()
+    }
+    count(&drawing.items)
+}
+
+/// What a writer of shapes asks of the part it writes into.
+pub(crate) trait Host {
+    /// The next id of a shape (`cNvPr`'s `id`), unique in the part.
+    fn next_id(&mut self) -> u32;
+    /// Logs a shape for the leak check.
+    fn shape(&mut self, name: &str, provenance: ProvenanceId);
+    /// Writes a label's text: a slide's `p:txBody`, or a Word text box's
+    /// paragraphs, logging its runs. `fallback` writes formulas as their
+    /// readings, for a slide's fallback shapes.
+    fn label(&mut self, w: &mut XmlWriter, label: &Label, fallback: bool);
+}
+
+/// Which file a group is written into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Flavour {
+    /// A slide: `p:grpSp`, `p:sp`.
+    Slide,
+    /// A Word document: `wpg:wgp`, `wps:wsp`.
+    Word,
+}
+
+impl Flavour {
+    fn sp(self) -> &'static str {
+        match self {
+            Flavour::Slide => "p:sp",
+            Flavour::Word => "wps:wsp",
+        }
+    }
+    fn sp_pr(self) -> &'static str {
+        match self {
+            Flavour::Slide => "p:spPr",
+            Flavour::Word => "wps:spPr",
+        }
+    }
+    fn grp_sp_pr(self) -> &'static str {
+        match self {
+            Flavour::Slide => "p:grpSpPr",
+            Flavour::Word => "wpg:grpSpPr",
+        }
+    }
+}
+
+/// The frame a drawing is placed in, in EMU: on a slide, where it stands;
+/// in a Word document, `(0, 0)` and its size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Placed {
+    /// Its left edge.
+    pub x: i64,
+    /// Its top edge.
+    pub y: i64,
+    /// Its width.
+    pub width: i64,
+    /// Its height.
+    pub height: i64,
+}
+
+/// Writes a drawing as a slide's group (`p:grpSp`) at `placed`, its id
+/// `id`. The caller has checked its [`coverage`].
+pub(crate) fn write_slide_group(
+    w: &mut XmlWriter,
+    drawing: &Drawing,
+    placed: Placed,
+    id: u32,
+    host: &mut dyn Host,
+    fallback: bool,
+) {
+    let mut writer = Writer {
+        flavour: Flavour::Slide,
+        host,
+        fallback,
+    };
+    w.start("p:grpSp", &[]);
+    w.start("p:nvGrpSpPr", &[]);
+    w.empty(
+        "p:cNvPr",
+        &[
+            ("id", &id.to_string()),
+            ("name", &drawing.name),
+            ("descr", &drawing.alt),
+        ],
+    );
+    w.empty("p:cNvGrpSpPr", &[]);
+    w.empty("p:nvPr", &[]);
+    w.end("p:nvGrpSpPr");
+    write_group_xfrm(w, Flavour::Slide, placed, (drawing.width, drawing.height));
+    writer.host.shape(&drawing.name, drawing.provenance);
+    writer.items(w, &drawing.items);
+    w.end("p:grpSp");
+}
+
+/// Writes a drawing as a Word group's `a:graphic` (`wpg:wgp`), sized as
+/// the drawing. The caller has checked its [`coverage`] and writes the
+/// `wp:inline` or `wp:anchor` around it, whose `docPr` names and
+/// describes the drawing.
+pub(crate) fn write_word_graphic(w: &mut XmlWriter, drawing: &Drawing, host: &mut dyn Host) {
+    let mut writer = Writer {
+        flavour: Flavour::Word,
+        host,
+        fallback: false,
+    };
+    w.start("a:graphic", &[]);
+    w.start("a:graphicData", &[("uri", WORD_GROUP)]);
+    w.start("wpg:wgp", &[]);
+    w.empty("wpg:cNvGrpSpPr", &[]);
+    let size = (drawing.width, drawing.height);
+    let placed = Placed {
+        x: 0,
+        y: 0,
+        width: drawing.width,
+        height: drawing.height,
+    };
+    write_group_xfrm(w, Flavour::Word, placed, size);
+    writer.host.shape(&drawing.name, drawing.provenance);
+    writer.items(w, &drawing.items);
+    w.end("wpg:wgp");
+    w.end("a:graphicData");
+    w.end("a:graphic");
+}
+
+/// A group's `grpSpPr`: placed at `placed`, its children in the drawing's
+/// coordinates, `size` across.
+fn write_group_xfrm(w: &mut XmlWriter, flavour: Flavour, placed: Placed, size: (i64, i64)) {
+    w.start(flavour.grp_sp_pr(), &[]);
+    w.start("a:xfrm", &[]);
+    w.empty(
+        "a:off",
+        &[("x", &placed.x.to_string()), ("y", &placed.y.to_string())],
+    );
+    w.empty(
+        "a:ext",
+        &[
+            ("cx", &placed.width.max(1).to_string()),
+            ("cy", &placed.height.max(1).to_string()),
+        ],
+    );
+    w.empty("a:chOff", &[("x", "0"), ("y", "0")]);
+    w.empty(
+        "a:chExt",
+        &[
+            ("cx", &size.0.max(1).to_string()),
+            ("cy", &size.1.max(1).to_string()),
+        ],
+    );
+    w.end("a:xfrm");
+    w.end(flavour.grp_sp_pr());
+}
+
+struct Writer<'a> {
+    flavour: Flavour,
+    host: &'a mut dyn Host,
+    fallback: bool,
+}
+
+impl Writer<'_> {
+    fn items(&mut self, w: &mut XmlWriter, items: &[Item]) {
+        for item in items {
+            match item {
+                Item::Shape(shape) => self.shape(w, shape),
+                Item::Label(label) => self.label(w, label),
+                Item::Group(group) => self.group(w, group),
+                // The caller checks coverage first.
+                Item::Unsupported { .. } => {}
+            }
+        }
+    }
+
+    /// A nested group, its children in the drawing's coordinates.
+    fn group(&mut self, w: &mut XmlWriter, group: &Group) {
+        let bounds = items_bounds(&group.items).unwrap_or((0, 0, 1, 1));
+        let placed = Placed {
+            x: bounds.0,
+            y: bounds.1,
+            width: bounds.2 - bounds.0,
+            height: bounds.3 - bounds.1,
+        };
+        let id = self.host.next_id().to_string();
+        match self.flavour {
+            Flavour::Slide => {
+                w.start("p:grpSp", &[]);
+                w.start("p:nvGrpSpPr", &[]);
+                w.empty("p:cNvPr", &[("id", &id), ("name", &group.name)]);
+                w.empty("p:cNvGrpSpPr", &[]);
+                w.empty("p:nvPr", &[]);
+                w.end("p:nvGrpSpPr");
+            }
+            Flavour::Word => {
+                w.start("wpg:grpSp", &[]);
+                w.empty("wpg:cNvPr", &[("id", &id), ("name", &group.name)]);
+                w.empty("wpg:cNvGrpSpPr", &[]);
+            }
+        }
+        // The children keep the drawing's coordinates: the group's own
+        // offset and extent are its children's.
+        w.start(self.flavour.grp_sp_pr(), &[]);
+        w.start("a:xfrm", &[]);
+        let (x, y) = (placed.x.to_string(), placed.y.to_string());
+        let (cx, cy) = (
+            placed.width.max(1).to_string(),
+            placed.height.max(1).to_string(),
+        );
+        w.empty("a:off", &[("x", &x), ("y", &y)]);
+        w.empty("a:ext", &[("cx", &cx), ("cy", &cy)]);
+        w.empty("a:chOff", &[("x", &x), ("y", &y)]);
+        w.empty("a:chExt", &[("cx", &cx), ("cy", &cy)]);
+        w.end("a:xfrm");
+        w.end(self.flavour.grp_sp_pr());
+        self.host.shape(&group.name, group.provenance);
+        self.items(w, &group.items);
+        match self.flavour {
+            Flavour::Slide => w.end("p:grpSp"),
+            Flavour::Word => w.end("wpg:grpSp"),
+        }
+    }
+
+    /// A shape, and the outlines of its heads that Office does not draw
+    /// as Folio does, each a shape of its own after it.
+    fn shape(&mut self, w: &mut XmlWriter, shape: &Shape) {
+        let line = shape.line.as_ref();
+        let (head, tail) = native_ends(shape);
+        self.sp(w, &shape.name, shape.provenance, |w| {
+            write_geometry(w, &shape.geometry);
+            write_fill(w, shape.fill);
+            match line {
+                Some(line) => write_line(w, line, head, tail),
+                None => write_no_line(w),
+            }
+        });
+        let Some(line) = line else { return };
+        for end in drawn_ends(shape, head, tail) {
+            // Filled kinds take the line's colour as their fill; stroked
+            // ones its look, solid.
+            let filled = !matches!(end.kind, EndKind::Open | EndKind::Bar);
+            let name = format!("{} {}", shape.name, end_name(end.kind));
+            self.sp(w, &name, shape.provenance, |w| {
+                write_geometry(w, &Geometry::Custom(end.drawn.clone()));
+                if filled {
+                    write_fill(w, Some(line.color));
+                    write_no_line(w);
+                } else {
+                    write_fill(w, None);
+                    let solid = Line {
+                        dash: Vec::new(),
+                        head: None,
+                        tail: None,
+                        ..line.clone()
+                    };
+                    write_line(w, &solid, None, None);
+                }
+            });
+        }
+    }
+
+    /// A shape without text: `p:sp` or `wps:wsp`, its properties written
+    /// by `props` inside `spPr`.
+    fn sp(
+        &mut self,
+        w: &mut XmlWriter,
+        name: &str,
+        provenance: ProvenanceId,
+        props: impl FnOnce(&mut XmlWriter),
+    ) {
+        let id = self.host.next_id().to_string();
+        let sp = self.flavour.sp();
+        w.start(sp, &[]);
+        match self.flavour {
+            Flavour::Slide => {
+                w.start("p:nvSpPr", &[]);
+                w.empty("p:cNvPr", &[("id", &id), ("name", name)]);
+                w.empty("p:cNvSpPr", &[]);
+                w.empty("p:nvPr", &[]);
+                w.end("p:nvSpPr");
+            }
+            Flavour::Word => {
+                w.empty("wps:cNvPr", &[("id", &id), ("name", name)]);
+                w.empty("wps:cNvSpPr", &[]);
+            }
+        }
+        w.start(self.flavour.sp_pr(), &[]);
+        props(w);
+        w.end(self.flavour.sp_pr());
+        if self.flavour == Flavour::Word {
+            w.empty("wps:bodyPr", &[]);
+        }
+        w.end(sp);
+        self.host.shape(name, provenance);
+    }
+
+    /// A label: a text box without fill, line or insets, at its box.
+    fn label(&mut self, w: &mut XmlWriter, label: &Label) {
+        let id = self.host.next_id().to_string();
+        let sp = self.flavour.sp();
+        let body = [
+            ("wrap", "none"),
+            ("lIns", "0"),
+            ("tIns", "0"),
+            ("rIns", "0"),
+            ("bIns", "0"),
+            ("anchor", "t"),
+        ];
+        w.start(sp, &[]);
+        match self.flavour {
+            Flavour::Slide => {
+                w.start("p:nvSpPr", &[]);
+                w.empty("p:cNvPr", &[("id", &id), ("name", &label.name)]);
+                w.empty("p:cNvSpPr", &[("txBox", "1")]);
+                w.empty("p:nvPr", &[]);
+                w.end("p:nvSpPr");
+            }
+            Flavour::Word => {
+                w.empty("wps:cNvPr", &[("id", &id), ("name", &label.name)]);
+                w.empty("wps:cNvSpPr", &[("txBox", "1")]);
+            }
+        }
+        w.start(self.flavour.sp_pr(), &[]);
+        write_geometry(
+            w,
+            &Geometry::Preset {
+                kind: Preset::Rect,
+                at: label.at,
+                width: label.width,
+                height: label.height,
+            },
+        );
+        write_fill(w, None);
+        write_no_line(w);
+        w.end(self.flavour.sp_pr());
+        match self.flavour {
+            Flavour::Slide => {
+                w.start("p:txBody", &[]);
+                w.start("a:bodyPr", &body);
+                w.empty("a:noAutofit", &[]);
+                w.end("a:bodyPr");
+                w.empty("a:lstStyle", &[]);
+                self.host.label(w, label, self.fallback);
+                w.end("p:txBody");
+            }
+            Flavour::Word => {
+                w.start("wps:txbx", &[]);
+                w.start("w:txbxContent", &[]);
+                self.host.label(w, label, false);
+                w.end("w:txbxContent");
+                w.end("wps:txbx");
+                w.start("wps:bodyPr", &body);
+                w.empty("a:noAutofit", &[]);
+                w.end("wps:bodyPr");
+            }
+        }
+        w.end(sp);
+        self.host.shape(&label.name, label.provenance);
+    }
+}
+
+/// A native line end: its DrawingML type and its length.
+type Native = Option<(&'static str, i64)>;
+
+/// The ends of a shape's line that are written as DrawingML line ends, by
+/// [`native_end`]: on lines and open paths only.
+fn native_ends(shape: &Shape) -> (Native, Native) {
+    let native = |end: &Option<End>| {
+        end.as_ref()
+            .and_then(|e| native_end(e.kind).map(|name| (name, e.size)))
+    };
+    match (&shape.geometry, &shape.line) {
+        (Geometry::Line { .. } | Geometry::Custom(_), Some(line)) => {
+            (native(&line.head), native(&line.tail))
+        }
+        _ => (None, None),
+    }
+}
+
+/// The ends of a shape's line written as their outlines, each a shape of
+/// its own: those not native that have an outline.
+fn drawn_ends(shape: &Shape, head: Native, tail: Native) -> impl Iterator<Item = &End> {
+    shape.line.iter().flat_map(move |line| {
+        [(&line.head, head), (&line.tail, tail)]
+            .into_iter()
+            .filter_map(|(end, native)| {
+                end.as_ref()
+                    .filter(|end| native.is_none() && !end.drawn.is_empty())
+            })
+    })
+}
+
+fn end_name(kind: EndKind) -> &'static str {
+    match kind {
+        EndKind::Stealth | EndKind::Triangle | EndKind::Open => "head",
+        EndKind::Bar => "bar",
+        EndKind::Dot => "dot",
+    }
+}
+
+/// The bounds of points, as (left, top, right, bottom).
+type Bounds = (i64, i64, i64, i64);
+
+fn add(bounds: &mut Option<Bounds>, p: Pt) {
+    *bounds = Some(match *bounds {
+        None => (p.0, p.1, p.0, p.1),
+        Some((l, t, r, b)) => (l.min(p.0), t.min(p.1), r.max(p.0), b.max(p.1)),
+    });
+}
+
+fn paths_bounds(paths: &[Path]) -> Option<Bounds> {
+    let mut bounds = None;
+    for path in paths {
+        for segment in &path.segments {
+            match *segment {
+                Segment::Move(p) | Segment::Line(p) => add(&mut bounds, p),
+                Segment::Cubic(a, b, c) => {
+                    add(&mut bounds, a);
+                    add(&mut bounds, b);
+                    add(&mut bounds, c);
+                }
+                Segment::Close => {}
+            }
+        }
+    }
+    bounds
+}
+
+fn geometry_bounds(geometry: &Geometry) -> Option<Bounds> {
+    match geometry {
+        Geometry::Preset {
+            at, width, height, ..
+        } => Some((at.0, at.1, at.0 + width, at.1 + height)),
+        Geometry::Line { from, to } => {
+            let mut bounds = None;
+            add(&mut bounds, *from);
+            add(&mut bounds, *to);
+            bounds
+        }
+        Geometry::Custom(paths) => paths_bounds(paths),
+    }
+}
+
+fn items_bounds(items: &[Item]) -> Option<Bounds> {
+    let mut bounds = None;
+    for item in items {
+        let inner = match item {
+            Item::Shape(shape) => {
+                let mut b = geometry_bounds(&shape.geometry);
+                if let Some(line) = &shape.line {
+                    for end in line.head.iter().chain(&line.tail) {
+                        if let Some((l, t, r, bt)) = paths_bounds(&end.drawn) {
+                            add(&mut b, (l, t));
+                            add(&mut b, (r, bt));
+                        }
+                    }
+                }
+                b
+            }
+            Item::Label(label) => Some((
+                label.at.0,
+                label.at.1,
+                label.at.0 + label.width,
+                label.at.1 + label.height,
+            )),
+            Item::Group(group) => items_bounds(&group.items),
+            Item::Unsupported { .. } => None,
+        };
+        if let Some((l, t, r, b)) = inner {
+            add(&mut bounds, (l, t));
+            add(&mut bounds, (r, b));
+        }
+    }
+    bounds
+}
+
+/// Writes a geometry's `a:xfrm` and `a:prstGeom` or `a:custGeom`. A box
+/// is at least one EMU across, which a custom geometry's paths need.
+fn write_geometry(w: &mut XmlWriter, geometry: &Geometry) {
+    let (l, t, r, b) = geometry_bounds(geometry).unwrap_or((0, 0, 0, 0));
+    let (cx, cy) = ((r - l).max(1), (b - t).max(1));
+    match geometry {
+        Geometry::Line { from, to } => {
+            // A line runs from its frame's top-left to its bottom-right;
+            // flips turn it to the other corners.
+            let mut attrs = Vec::new();
+            if to.0 < from.0 {
+                attrs.push(("flipH", "1"));
+            }
+            if to.1 < from.1 {
+                attrs.push(("flipV", "1"));
+            }
+            write_xfrm(w, &attrs, (l, t), (cx, cy));
+            w.start("a:prstGeom", &[("prst", "line")]);
+            w.empty("a:avLst", &[]);
+            w.end("a:prstGeom");
+        }
+        Geometry::Preset { kind, .. } => {
+            write_xfrm(w, &[], (l, t), (cx, cy));
+            w.start("a:prstGeom", &[("prst", kind.name())]);
+            w.empty("a:avLst", &[]);
+            w.end("a:prstGeom");
+        }
+        Geometry::Custom(paths) => {
+            write_xfrm(w, &[], (l, t), (cx, cy));
+            w.start("a:custGeom", &[]);
+            w.empty("a:avLst", &[]);
+            w.empty("a:gdLst", &[]);
+            w.empty("a:ahLst", &[]);
+            w.empty("a:cxnLst", &[]);
+            w.empty("a:rect", &[("l", "0"), ("t", "0"), ("r", "r"), ("b", "b")]);
+            w.start("a:pathLst", &[]);
+            let (pw, ph) = (cx.to_string(), cy.to_string());
+            for path in paths {
+                let mut attrs = vec![("w", pw.as_str()), ("h", ph.as_str())];
+                if !path.filled {
+                    attrs.push(("fill", "none"));
+                }
+                if !path.stroked {
+                    attrs.push(("stroke", "0"));
+                }
+                w.start("a:path", &attrs);
+                let pt = |w: &mut XmlWriter, p: Pt| {
+                    w.empty(
+                        "a:pt",
+                        &[("x", &(p.0 - l).to_string()), ("y", &(p.1 - t).to_string())],
+                    );
+                };
+                for segment in &path.segments {
+                    match *segment {
+                        Segment::Move(p) => {
+                            w.start("a:moveTo", &[]);
+                            pt(w, p);
+                            w.end("a:moveTo");
+                        }
+                        Segment::Line(p) => {
+                            w.start("a:lnTo", &[]);
+                            pt(w, p);
+                            w.end("a:lnTo");
+                        }
+                        Segment::Cubic(a, b, c) => {
+                            w.start("a:cubicBezTo", &[]);
+                            pt(w, a);
+                            pt(w, b);
+                            pt(w, c);
+                            w.end("a:cubicBezTo");
+                        }
+                        Segment::Close => w.empty("a:close", &[]),
+                    }
+                }
+                w.end("a:path");
+            }
+            w.end("a:pathLst");
+            w.end("a:custGeom");
+        }
+    }
+}
+
+fn write_xfrm(w: &mut XmlWriter, attrs: &[(&str, &str)], at: Pt, size: Pt) {
+    w.start("a:xfrm", attrs);
+    w.empty(
+        "a:off",
+        &[("x", &at.0.to_string()), ("y", &at.1.to_string())],
+    );
+    w.empty(
+        "a:ext",
+        &[("cx", &size.0.to_string()), ("cy", &size.1.to_string())],
+    );
+    w.end("a:xfrm");
+}
+
+/// Writes a colour: `a:srgbClr`, with its alpha where it is not opaque.
+fn write_color(w: &mut XmlWriter, color: Rgba) {
+    let hex = color.rgb.hex();
+    if color.alpha == 255 {
+        w.empty("a:srgbClr", &[("val", &hex)]);
+    } else {
+        // In thousandths of a percent.
+        let alpha = (u32::from(color.alpha) * 100_000 + 127) / 255;
+        w.start("a:srgbClr", &[("val", &hex)]);
+        w.empty("a:alpha", &[("val", &alpha.to_string())]);
+        w.end("a:srgbClr");
+    }
+}
+
+fn write_fill(w: &mut XmlWriter, fill: Option<Rgba>) {
+    match fill {
+        Some(color) => {
+            w.start("a:solidFill", &[]);
+            write_color(w, color);
+            w.end("a:solidFill");
+        }
+        None => w.empty("a:noFill", &[]),
+    }
+}
+
+fn write_no_line(w: &mut XmlWriter) {
+    w.start("a:ln", &[]);
+    w.empty("a:noFill", &[]);
+    w.end("a:ln");
+}
+
+/// Writes a line (`a:ln`): its width, cap, colour, dashes and join, and
+/// the native ends given (`a:headEnd` at its start, `a:tailEnd` at its
+/// end, as DrawingML names them), each a DrawingML end type and size.
+fn write_line(
+    w: &mut XmlWriter,
+    line: &Line,
+    head: Option<(&str, i64)>,
+    tail: Option<(&str, i64)>,
+) {
+    let cap = match line.cap {
+        Cap::Butt => "flat",
+        Cap::Round => "rnd",
+        Cap::Square => "sq",
+    };
+    let width = line.width.max(0);
+    w.start("a:ln", &[("w", &width.to_string()), ("cap", cap)]);
+    write_fill(w, Some(line.color));
+    if line.dash.is_empty() || width == 0 {
+        w.empty("a:prstDash", &[("val", "solid")]);
+    } else {
+        // Dashes and gaps in thousandths of a percent of the line's width.
+        let part = |emu: i64| (emu.max(0).saturating_mul(100_000) / width).max(1);
+        w.start("a:custDash", &[]);
+        // An odd number of dashes and gaps repeats once more, as SVG and
+        // PDF repeat it, so that each dash is followed by its gap.
+        let repeated = if line.dash.len() % 2 == 1 {
+            line.dash.repeat(2)
+        } else {
+            line.dash.clone()
+        };
+        let mut parts = repeated.into_iter();
+        while let Some(dash) = parts.next() {
+            let space = parts.next().unwrap_or(dash);
+            w.empty(
+                "a:ds",
+                &[
+                    ("d", &part(dash).to_string()),
+                    ("sp", &part(space).to_string()),
+                ],
+            );
+        }
+        w.end("a:custDash");
+    }
+    match line.join {
+        Join::Round => w.empty("a:round", &[]),
+        Join::Bevel => w.empty("a:bevel", &[]),
+        Join::Miter => w.empty("a:miter", &[("lim", "800000")]),
+    }
+    // An end's size, by its length against the line's width.
+    let size = |length: i64| match length.checked_div(width).unwrap_or(3) {
+        ..=2 => "sm",
+        3..=4 => "med",
+        _ => "lg",
+    };
+    for (name, end) in [("a:headEnd", tail), ("a:tailEnd", head)] {
+        if let Some((kind, length)) = end {
+            let size = size(length);
+            w.empty(name, &[("type", kind), ("w", size), ("len", size)]);
+        }
+    }
+    w.end("a:ln");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line() -> Line {
+        Line {
+            color: Rgba {
+                rgb: Rgb(0x25, 0x63, 0xEB),
+                alpha: 128,
+            },
+            width: 12_700,
+            dash: vec![50_800, 25_400],
+            cap: Cap::Round,
+            join: Join::Round,
+            head: None,
+            tail: None,
+        }
+    }
+
+    #[test]
+    fn a_line_writes_its_alpha_dashes_cap_and_join() {
+        let mut w = XmlWriter::new();
+        write_line(&mut w, &line(), None, None);
+        let xml = String::from_utf8(w.finish()).unwrap();
+        assert!(xml.contains(r#"<a:ln w="12700" cap="rnd">"#), "{xml}");
+        assert!(xml.contains(r#"<a:alpha val="50196"/>"#), "{xml}");
+        assert!(xml.contains(r#"<a:ds d="400000" sp="200000"/>"#), "{xml}");
+        assert!(xml.contains("<a:round/>"), "{xml}");
+    }
+
+    #[test]
+    fn no_head_is_native_until_the_probes_say_so() {
+        for kind in [
+            EndKind::Stealth,
+            EndKind::Triangle,
+            EndKind::Open,
+            EndKind::Bar,
+            EndKind::Dot,
+        ] {
+            assert_eq!(native_end(kind), None);
+        }
+    }
+
+    #[test]
+    fn coverage_names_what_it_cannot_write() {
+        let drawing = Drawing {
+            width: 100,
+            height: 100,
+            name: "draw".into(),
+            alt: String::new(),
+            items: vec![Item::Group(Group {
+                name: "group".into(),
+                items: vec![Item::Unsupported {
+                    reason: "a label holding an image".into(),
+                    provenance: ProvenanceId(7),
+                }],
+                provenance: ProvenanceId(1),
+            })],
+            provenance: ProvenanceId(0),
+        };
+        let uncovered = coverage(&drawing).unwrap_err();
+        assert_eq!(uncovered.reason, "a label holding an image");
+        assert_eq!(uncovered.provenance, ProvenanceId(7));
+        let far = Drawing {
+            items: vec![Item::Shape(Shape {
+                name: "path".into(),
+                geometry: Geometry::Line {
+                    from: (0, 0),
+                    to: (MAX_COORDINATE + 1, 0),
+                },
+                fill: None,
+                line: Some(line()),
+                provenance: ProvenanceId(3),
+            })],
+            ..drawing
+        };
+        assert_eq!(coverage(&far).unwrap_err().provenance, ProvenanceId(3));
+        let huge = Drawing {
+            items: vec![Item::Label(Label {
+                name: "label".into(),
+                at: (10, 10),
+                width: i64::MAX,
+                height: 10,
+                pieces: Vec::new(),
+                provenance: ProvenanceId(4),
+            })],
+            ..far
+        };
+        assert_eq!(coverage(&huge).unwrap_err().provenance, ProvenanceId(4));
+    }
+
+    #[test]
+    fn an_odd_dash_pattern_repeats_as_svg_repeats_it() {
+        let mut w = XmlWriter::new();
+        let odd = Line {
+            dash: vec![76_200, 25_400, 12_700],
+            ..line()
+        };
+        write_line(&mut w, &odd, None, None);
+        let xml = String::from_utf8(w.finish()).unwrap();
+        // 6, 2, 1 then 6, 2, 1 again: dash 6 gap 2, dash 1 gap 6, dash 2
+        // gap 1, in hundreds of percent of the 1pt width.
+        for (d, sp) in [(600_000, 200_000), (100_000, 600_000), (200_000, 100_000)] {
+            assert!(
+                xml.contains(&format!(r#"<a:ds d="{d}" sp="{sp}"/>"#)),
+                "{xml}"
+            );
+        }
+    }
+}

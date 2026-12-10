@@ -7,3 +7,8 @@ styles = ["styles/multicol.fsty"]
 
 # SPEC §13.2: column sets of the multicol component, a first-party
 # component that every project has (#1124).
+
+# Word sets each column set as a continuous section in columns, and the
+# glossary's pages as a section of three (SPEC §13.2, #120).
+[variants.worksheet]
+targets = ["pdf", "docx"]

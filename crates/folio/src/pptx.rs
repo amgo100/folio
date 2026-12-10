@@ -147,6 +147,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         grouping: false,
         under: Rgb(0xFF, 0xFF, 0xFF),
         owners: None,
+        columns: None,
+        owner_columns: Vec::new(),
+        set_span: None,
         away: Vec::new(),
         pieces: Vec::new(),
         stepped: Vec::new(),
@@ -479,12 +482,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             cx.skip = slide.title.iter().chain(&with_images).copied().collect();
             cx.pictures = with_images.iter().copied().collect();
             cx.owners = Some(Vec::new());
+            cx.owner_columns.clear();
+            cx.set_span = None;
             cx.away.clear();
             for location in &slide.blocks {
                 if let Some(block) = cx.blocks.get(location).copied() {
                     cx.block(block, &body_master, &fonts, 0, &mut body, &mut free, true);
                 }
             }
+            body.columns = cx.body_columns();
             let owners = cx.owners.take().unwrap_or_default();
             if !body.is_empty() {
                 out.body = Some(body);
@@ -1352,6 +1358,7 @@ fn split(
         // back to an earlier part than the paragraph before.
         let mut bodies: Vec<Vec<Paragraph>> = (0..tops.len()).map(|_| Vec::new()).collect();
         let mut part = 0;
+        let columns = body.as_ref().and_then(|b| b.columns);
         let paragraphs = body.map(|b| b.paragraphs).unwrap_or_default();
         for (i, paragraph) in paragraphs.into_iter().enumerate() {
             if let Some(owner) = owners.get(i) {
@@ -1372,6 +1379,7 @@ fn split(
                 slide.body = Some(TextBody {
                     paragraphs,
                     shrink: None,
+                    columns,
                 });
             }
             if heights[k] > room(k) {
@@ -1808,6 +1816,14 @@ struct Cx<'a> {
     /// While the slide's body is written, the block each of its paragraphs
     /// is the content of, whose box measures it (SPEC §11.3).
     owners: Option<Vec<Location>>,
+    /// The columns of the column set or spanning block the blocks being
+    /// written stand in (SPEC §13.2), `None` for one column.
+    columns: Option<folio_ooxml::docx::Columns>,
+    /// While the slide's body is written, the columns each of its
+    /// paragraphs stands in, beside [`Cx::owners`].
+    owner_columns: Vec<Option<folio_ooxml::docx::Columns>>,
+    /// The span of the first column set of the slide's body.
+    set_span: Option<Span>,
     /// While the slide's body is written, the blocks a step leaves out or
     /// hides without a place in the body: their boxes are not its text's.
     away: Vec<Location>,
@@ -2398,9 +2414,29 @@ impl<'a> Cx<'a> {
         if hides {
             self.hiding += 1;
         }
+        // A column set of the slide's body, or a block that spans one
+        // (SPEC §13.2): PowerPoint sets a text body in columns, all of it
+        // or none.
+        let columns = self.columns;
+        if self.owners.is_some() && !self.grouping {
+            if let Some(own) = crate::docx::columns_of(self.props, &block.style) {
+                if columns.is_none() {
+                    self.columns = Some(own);
+                    self.set_span.get_or_insert(block.span);
+                }
+            } else if columns.is_some()
+                && matches!(
+                    crate::docx::multicol(self.props, &block.style, "column-span"),
+                    Some(Value::Keyword(k)) if k.as_str() == "all"
+                )
+            {
+                self.columns = None;
+            }
+        }
         self.enclosing.push(block.location);
         self.block_inner(block, base, fonts, depth, body, free, lists);
         self.enclosing.pop();
+        self.columns = columns;
         if hides {
             self.hiding -= 1;
         }
@@ -2739,7 +2775,7 @@ impl<'a> Cx<'a> {
         };
         TextBody {
             paragraphs,
-            shrink: None,
+            ..TextBody::default()
         }
     }
 
@@ -3006,7 +3042,34 @@ impl<'a> Cx<'a> {
         body.paragraphs.push(paragraph);
         if let Some(owners) = &mut self.owners {
             owners.push(owner);
+            self.owner_columns.push(self.columns);
         }
+    }
+
+    /// The columns of a slide's body (SPEC §13.2): those of the column set
+    /// all its paragraphs stand in, else one, with a warning where a set
+    /// holds only some of them.
+    fn body_columns(&mut self) -> Option<folio_ooxml::deck::TextColumns> {
+        let columns = std::mem::take(&mut self.owner_columns);
+        let span = self.set_span.take();
+        let first = *columns.first()?;
+        if columns.iter().all(|c| *c == first) {
+            return first.map(|c| folio_ooxml::deck::TextColumns {
+                count: c.count,
+                // Twentieths of a point to EMU.
+                space: i64::from(c.space) * 635,
+            });
+        }
+        if let Some(span) = span.filter(|_| columns.iter().any(Option::is_some)) {
+            self.warn_once(
+                "pptx-columns",
+                span,
+                "PowerPoint sets this slide's body in one column, as a column set holds only \
+                 part of it: it sets a text body in columns whole or not at all"
+                    .into(),
+            );
+        }
+        None
     }
 
     /// The number of an enum item: its marker's number, where it is one.
@@ -3963,7 +4026,7 @@ fn place(
                                     },
                                     provenance,
                                 }])],
-                                shrink: None,
+                                ..TextBody::default()
                             },
                         },
                     ),
@@ -4356,6 +4419,9 @@ mod samples {
                     for panel in panels {
                         body(&mut panel.body, offset);
                     }
+                }
+                Shape::Drawing { drawing, .. } => {
+                    drawing.provenances_mut(&mut |provenance| id(provenance, offset));
                 }
                 Shape::Math {
                     body: text,

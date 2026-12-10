@@ -15,15 +15,15 @@
 //! nothing through `crate::`; the layout golden tests draw a document with
 //! it.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ecow::EcoVec;
 use folio_component::{
     Abs, Body, ChildFlow, Component, ComponentManifest, ComponentName, ContainerDecl,
-    ContainerResult, ContainerState, ContentKind, Declarations, ElementKind, ElementSchema,
-    FloatArea, FloatEdge, FlowPiece, FlowPosition, Fragment, LayoutContainer, LayoutCx, Name,
-    Point, PropertyDecl, PropertyType, Regions, Size, Target, Value,
+    ContainerResult, ContainerState, ContentKind, Declarations, ElementKind, ElementSchema, Em,
+    FloatArea, FloatEdge, FlowPiece, FlowPosition, Fragment, IntrinsicSizes, LayoutContainer,
+    LayoutCx, Name, Point, PropertyDecl, PropertyType, Regions, Size, Target, Value,
 };
 
 /// The most columns a set has.
@@ -58,6 +58,12 @@ impl Columns {
             .map(|b| b.clone())
             .unwrap_or_default()
     }
+
+    /// How many times the container has measured a set, for tests of its
+    /// sizing in `auto` table tracks (#1122).
+    pub fn measured(&self) -> usize {
+        self.set.measured.load(Ordering::SeqCst)
+    }
 }
 
 /// The column set container.
@@ -66,6 +72,8 @@ struct ColumnSet {
     broken: Arc<AtomicBool>,
     /// The costs of the column breaks made, for tests.
     breaks: Arc<Mutex<Vec<(f64, Abs)>>>,
+    /// How many sets it has measured, for tests.
+    measured: Arc<AtomicUsize>,
 }
 
 fn name(text: &str) -> Name {
@@ -91,6 +99,13 @@ impl Component for Columns {
             PropertyDecl::new(name("gap"), PropertyType::Length, Value::Length(GAP)),
             PropertyDecl::new(name("per-column"), PropertyType::Bool, Value::Bool(false)),
             PropertyDecl::new(name("span"), PropertyType::Bool, Value::Bool(false)),
+            // Read by no layout: a property whose initial value is
+            // relative, which computes to a length on every block (#1204).
+            PropertyDecl::new(
+                name("indent"),
+                PropertyType::Length,
+                Value::Em(Em::new(1.0)),
+            ),
         ]);
         declarations.containers =
             EcoVec::from([ContainerDecl::new(name("columns"), name("count"))]);
@@ -103,6 +118,23 @@ impl Component for Columns {
 }
 
 impl LayoutContainer for ColumnSet {
+    /// As wide as its columns at the content's widths, with the gaps
+    /// between them: the core measures the content as one column.
+    fn measure(&self, flow: &ChildFlow, cx: &mut dyn LayoutCx) -> IntrinsicSizes {
+        self.measured.fetch_add(1, Ordering::SeqCst);
+        let count = match flow.trigger {
+            Value::Int(n) => n.clamp(1, MAX_COLUMNS),
+            _ => 1,
+        };
+        let gap = match cx.value(flow, "gap") {
+            Some(Value::Length(gap)) => gap.max(Abs::zero()),
+            _ => GAP,
+        };
+        let one = cx.measure(flow);
+        let gaps = gap * (count - 1) as f64;
+        IntrinsicSizes::new(one.min * count as f64 + gaps, one.max * count as f64 + gaps)
+    }
+
     fn layout(
         &self,
         flow: &ChildFlow,
@@ -168,18 +200,28 @@ impl LayoutContainer for ColumnSet {
     }
 
     /// The top and foot of each column, where the floats of the set stand
-    /// at the column's width (SPEC §3.3, §7.5). The core places them in the
-    /// regions `flow_into` fills; the strips say which edges they take.
-    fn float_areas(&self, flow: &ChildFlow, regions: &Regions) -> EcoVec<FloatArea> {
+    /// at the column's width (SPEC §3.3, §7.5), its columns `cols.gap`
+    /// apart, as `layout` sets them. The core places them in the regions
+    /// `flow_into` fills; the strips say which edges they take.
+    fn float_areas(
+        &self,
+        flow: &ChildFlow,
+        regions: &Regions,
+        cx: &dyn LayoutCx,
+    ) -> EcoVec<FloatArea> {
         let count = match flow.trigger {
             Value::Int(n) => n.clamp(1, MAX_COLUMNS),
             _ => 1,
         };
+        let gap = match cx.value(flow, "gap") {
+            Some(Value::Length(gap)) => gap.max(Abs::zero()),
+            _ => GAP,
+        };
         let width = regions.size.width;
-        let column = ((width - GAP * (count - 1) as f64) / count as f64).max(Abs::zero());
+        let column = ((width - gap * (count - 1) as f64) / count as f64).max(Abs::zero());
         let mut areas = EcoVec::new();
         for i in 0..count {
-            let x = (column + GAP) * i as f64;
+            let x = (column + gap) * i as f64;
             areas.push(FloatArea::new(x, column, FloatEdge::Top));
             areas.push(FloatArea::new(x, column, FloatEdge::Bottom));
         }
