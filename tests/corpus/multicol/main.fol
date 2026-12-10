@@ -1,0 +1,77 @@
+#doc(title: [Projectile motion: worksheet])
+
+#element worksheet() {
+  kind: block
+  body: blocks
+}
+
+#element glossary() {
+  kind: block
+  body: blocks
+}
+
+= Projectile motion
+
+Read the notes in the two columns below, then answer the questions at the end. The notes start below this paragraph, part of the way down the page, and run on to the next page in two columns.
+
+#worksheet(class: "two-col")[
+== Two directions at once
+
+The motion of a projectile is easiest to describe in two directions at once. Horizontally nothing pushes the ball once it has left the hand, so its horizontal velocity stays the same for the whole flight, as long as the air does not slow it noticeably.
+
+Vertically the ball falls with the acceleration of free fall. Its vertical velocity grows by about ten metres per second every second, whatever its horizontal speed, so the time it takes to reach the ground depends only on the height it falls from.#footnote[Near the surface of the Earth the acceleration of free fall is about 9.81 metres per second per second.]
+
+== The path
+
+The path is a parabola. Doubling the horizontal speed doubles the distance travelled before landing, because the time of flight stays the same and the horizontal distance is the speed multiplied by the time.
+
+A ball thrown upwards at an angle first slows as it rises, stops rising at the top of its path and then falls, while its horizontal speed never changes. The highest point comes halfway through the flight when it lands at the height it was thrown from.
+
+The same ideas describe a stone thrown from a bridge, a jet of water from a hose and a long jumper in the air. In each case the two directions are treated separately and then put together again to find where and when the object lands.
+
+== Air resistance
+
+Air resistance changes all of this for light or fast objects. It slows the horizontal motion and limits the vertical speed, so the path is no longer a parabola and the range is shorter than the simple model predicts.
+
+A table tennis ball shows the effect clearly: thrown hard, it slows within a metre or two and drops almost straight down at the end of its flight, far short of where the simple model would land it.
+
+A heavy shot put, on the other hand, follows the parabola closely, because the force of the air on it is small compared with its weight. For most of the problems on this sheet the air can be ignored.
+
+== Resolving the launch velocity
+
+A ball launched at a speed $u$ at an angle $theta$ above the horizontal has a horizontal component $u cos theta$ and a vertical component $u sin theta$. Each component is then treated with the equations of motion for its own direction.
+
+The horizontal component gives the range once the time of flight is known; the vertical component gives the time of flight and the greatest height.
+
+== Worked example
+
+A ball is kicked at 20 metres per second at 30 degrees above level ground. Its vertical component is 10 metres per second, so it rises for about one second and is in the air for about two. Its horizontal component is about 17 metres per second, so it lands about 35 metres away.
+]
+
+The questions below are set in one column again: the column set ended with its element.
+
++ A ball rolls off a table 0.80 m high at 2.0 m s⁻¹. How far from the table does it land?
++ A stone is thrown horizontally from a cliff and lands 3.0 s later. How high is the cliff?
++ Explain why the time of flight does not depend on the horizontal speed.
+
+= Glossary
+
+#glossary[
+/ Projectile: an object moving under gravity alone once it has been launched.
+
+/ Trajectory: the path a projectile follows.
+
+/ Range: the horizontal distance from launch to landing.
+
+/ Time of flight: the time from launch to landing.#footnote[On level ground.]
+
+/ Component: the part of a vector along one direction.
+
+/ Free fall: motion under gravity alone, with no other force.
+
+/ Air resistance: the force of the air on a moving object, against its motion.
+
+/ Parabola: the curve a projectile follows when the air is ignored.#footnote[A curve of the form $y = a x^2 + b x + c$.]
+
+/ Greatest height: the height at which the vertical velocity is zero.
+]

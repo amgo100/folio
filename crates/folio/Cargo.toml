@@ -14,6 +14,7 @@ folio-component-exam.workspace = true
 folio-component-plot.workspace = true
 folio-component-timer.workspace = true
 folio-component-inputs.workspace = true
+folio-component-multicol.workspace = true
 folio-core.workspace = true
 folio-fonts.workspace = true
 folio-math.workspace = true
