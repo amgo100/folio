@@ -30,10 +30,17 @@ const TOLERANCE_PT: f64 = 0.1;
 /// The smallest step, in points on a plot [`REFERENCE_WIDTH`] wide, that
 /// halving tests for a jump: a smaller one drawn as a line looks the same.
 const JUMP_PT: f64 = 0.5;
-/// How many halvings in a row must leave a step whole, the interval that
-/// holds it no smaller in height, before the step is taken for a jump
-/// (a smooth function's height halves with its interval).
-const JUMP_LEVELS: u8 = 3;
+/// How many halvings in a row must leave a step whole before it is taken
+/// for a jump: the half that holds it keeps most of the interval's rise
+/// each time, and at the last level still [`JUMP_KEPT`] of the rise it had
+/// when the run began. A smooth function's rise halves with its interval;
+/// one with an upright tangent, such as a cube root at 0, keeps a fixed
+/// share of it each time (`2^(-1/3)`), so over these levels it loses more
+/// than a jump does.
+const JUMP_LEVELS: u8 = 4;
+/// The share of a step's rise that halving must keep over
+/// [`JUMP_LEVELS`] halvings for the step to be a jump.
+const JUMP_KEPT: f64 = 0.9;
 /// About how many intervals an axis is divided into by its ticks.
 const TICK_INTERVALS: f64 = 6.0;
 /// How far an axis runs past its range, as a part of it.
@@ -181,6 +188,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let provisional = range(&y, y_values(&sampled));
     let view = View {
         x: (x0, x1 + (x1 - x0) * OVERHANG),
+        shown: (x0, x1),
         y: (
             provisional.0,
             provisional.1 + (provisional.1 - provisional.0) * OVERHANG,
@@ -193,7 +201,20 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = sampled
         .into_iter()
         .zip(domains)
-        .map(|((i, first), domain)| (i, refine(cx, i, first, domain, &view)))
+        .map(|((i, first), domain)| {
+            // A series that does not shape the automatic ranges is cut off
+            // at those the others set, so no more of it shows.
+            let view = if shaping(&i) {
+                view
+            } else {
+                View {
+                    y_min: Some(provisional.0),
+                    y_max: Some(provisional.1),
+                    ..view
+                }
+            };
+            (i, refine(cx, i, first, domain, &view))
+        })
         .collect();
     let (y0, y1) = range(&y, y_values(&sampled));
 
@@ -598,9 +619,12 @@ fn uniform(cx: &mut dyn GraphicCx, at: usize, a: f64, b: f64) -> Vec<Option<Grap
 }
 
 /// The part of a plot a function is refined for.
+#[derive(Clone, Copy)]
 struct View {
     /// The x range, with its overhang.
     x: (f64, f64),
+    /// The x range, past which a line is cut off.
+    shown: (f64, f64),
     /// The y range as the first samples give it, with its overhang.
     y: (f64, f64),
     /// The least y the plot gives, below which nothing shows.
@@ -623,7 +647,7 @@ impl View {
     /// Whether three points all lie beyond one edge the plot gives, where
     /// no part of the line between them shows.
     fn hidden(&self, points: [GraphicPoint; 3]) -> bool {
-        let x = (self.x.0, self.x.1);
+        let x = self.shown;
         points.iter().all(|p| p.0 < x.0)
             || points.iter().all(|p| p.0 > x.1)
             || self.y_min.is_some_and(|lo| points.iter().all(|p| p.1 < lo))
@@ -636,6 +660,8 @@ impl View {
 struct Open {
     /// How many halvings in a row have left its height whole.
     whole: u8,
+    /// Its rise, in points, when that run of halvings began.
+    anchor: f64,
     /// How far its parent strayed, in points, which orders the intervals
     /// halved first when the samples run short.
     weight: f64,
@@ -662,6 +688,7 @@ fn refine(
 ) -> Vec<Option<GraphicPoint>> {
     let fresh = Open {
         whole: 0,
+        anchor: 0.0,
         weight: f64::INFINITY,
     };
     // Each sample's x, its y where the function is defined there, and the
@@ -745,7 +772,9 @@ fn refine(
         if let (Some(py), Some(state), Some(after)) = (node.y, node.open, nodes.get(k + 1))
             && let Some(qy) = after.y
             && state.whole >= JUMP_LEVELS
-            && rise(view, (node.x, py), (after.x, qy)) > JUMP_PT
+            && let r = rise(view, (node.x, py), (after.x, qy))
+            && r > JUMP_PT
+            && r >= state.anchor * JUMP_KEPT
         {
             out.push(None);
         }
@@ -790,15 +819,18 @@ fn split(
     if !(stray > TOLERANCE_PT || stepped || stray.is_nan()) {
         return None;
     }
-    // A half whose rise is most of the whole's leaves the step whole.
+    // A half whose rise is most of the whole's leaves the step whole, and
+    // carries the rise its run began with.
     let half = |a: GraphicPoint, b: GraphicPoint| {
-        let whole = if (b.1 - a.1).abs() > rise * 0.75 {
-            state.whole.saturating_add(1)
+        let (whole, anchor) = if (b.1 - a.1).abs() > rise * 0.75 {
+            let anchor = if state.whole == 0 { rise } else { state.anchor };
+            (state.whole.saturating_add(1), anchor)
         } else {
-            0
+            (0, 0.0)
         };
         Open {
             whole,
+            anchor,
             weight: if stray.is_nan() {
                 f64::INFINITY
             } else {
@@ -1151,6 +1183,27 @@ mod tests {
         let mut cx = Funcs(vec![|x| ((x - 0.5) * 400.0).clamp(-1.0, 1.0) + 1.0], 0);
         let g = draw(&p, &mut cx);
         assert_eq!(lines(&g).len(), 1);
+    }
+
+    /// An upright tangent is no jump: a cube root through 0 and a fourth
+    /// root from 0 are each one unbroken line, from where they start.
+    #[test]
+    fn an_upright_tangent_is_no_jump() {
+        let p = |x0: f64| {
+            plot(
+                vec![("x", arr([n(x0), n(1.0)])), ("y", arr([n(x0), n(1.0)]))],
+                vec![instance("series", vec![])],
+            )
+        };
+        fn cbrt(x: f64) -> f64 {
+            x.signum() * x.abs().cbrt()
+        }
+        let g = draw(&p(-1.0), &mut Funcs(vec![cbrt], 0));
+        assert_eq!(lines(&g).len(), 1, "{:?}", lines(&g));
+        let g = draw(&p(0.0), &mut Funcs(vec![|x| x.max(0.0).sqrt().sqrt()], 0));
+        let pieces = lines(&g);
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(pieces[0][0], (0.0, 0.0));
     }
 
     /// `sin(1/x)` near 0 never settles: its samples stay within the bound,
