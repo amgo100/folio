@@ -92,6 +92,8 @@ mod page;
 mod paragraph;
 mod set;
 
+use crate::db::component_host;
+use container::Containers;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -179,12 +181,15 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     let maths = maths(db, build).unwrap_or_default();
 
     let width = PageMaster::of(&styled.page, props).body.size.width;
+    let host = component_host(db, build.project(db));
+    let containers = Containers::new(host.as_ref(), props);
     let broken = lines_at(
         text,
         props,
         fonts,
         maths,
         db.layout_cache(),
+        &containers,
         width,
         &mut || db.unwind_if_revision_cancelled(),
     );
@@ -391,6 +396,7 @@ pub(super) fn lines_at(
     fonts: &Fonts,
     maths: Maths,
     cache: &Cache,
+    containers: &Containers,
     width: Abs,
     check: &mut dyn FnMut(),
 ) -> Broken {
@@ -449,6 +455,8 @@ pub(super) fn lines_at(
         display: &display,
         grids: HashMap::new(),
         memo: Some((cache, &text.paragraphs[..], &maths)),
+        containers,
+        measured: HashMap::new(),
     };
     // Grids are sized from the content that their hidden cells measure,
     // as the variant that shows it sizes them (SPEC §6.3).
