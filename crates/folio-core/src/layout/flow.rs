@@ -1592,7 +1592,7 @@ fn asks(break_before: &BreakBefore, before: Option<Option<bool>>) -> Option<Opti
         BreakBefore::Page => Some(before.flatten()),
         BreakBefore::OddPage => Some(Some(true)),
         BreakBefore::EvenPage => Some(Some(false)),
-        BreakBefore::Auto | BreakBefore::Named(_) => before,
+        BreakBefore::Auto | BreakBefore::Column | BreakBefore::Named(_) => before,
     }
 }
 
@@ -3375,13 +3375,13 @@ impl Builder<'_> {
         builder.stack.pop();
         builder.pending.push(Event::Close(content));
         let end = builder.boundary(None);
-        // Its origins are left out, as a note's are: the pages' line lists
-        // do not reach into containers yet.
+        // Its origins name the paragraphs of its lines, which the pages'
+        // line lists hold (`Page::lines`).
         let mut flow = Flow {
             items: builder.items,
             end,
-            origins: Vec::new(),
-            cells: Vec::new(),
+            origins: builder.origins,
+            cells: builder.cells,
             spaces: EcoVec::new(),
             marks: Vec::new(),
             floats: std::mem::take(&mut builder.anchored),
@@ -4018,6 +4018,7 @@ impl Builder<'_> {
     /// The boundary between the last leaf and `next`: what closed and
     /// opened since, and its cost.
     fn boundary(&mut self, next: Option<&Leaf>) -> Boundary {
+        let in_container = self.in_container();
         let events = std::mem::take(&mut self.pending);
         let mut out = Boundary::default();
         let prev = self.prev.as_ref();
@@ -4047,6 +4048,11 @@ impl Builder<'_> {
                             // A master's pages break where the master
                             // changes ([`Flow::new`]).
                             BreakBefore::Auto | BreakBefore::Named(_) => {}
+                            // The region of a layout container ends before
+                            // it, so the container moves to its next region;
+                            // in the page's own flow it falls where it falls
+                            // (SPEC §13.2).
+                            BreakBefore::Column => out.forced |= in_container,
                             BreakBefore::Page => out.forced = true,
                             BreakBefore::OddPage => {
                                 out.forced = true;

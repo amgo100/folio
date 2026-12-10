@@ -493,10 +493,17 @@ impl State {
     }
 }
 
-/// A line on a page as its builder records it: its leaf counted from the
-/// page's first, the line of its paragraph, and for a line of a cell of a
-/// band, the path to it ([`CellLine::path`](run::CellLine::path)).
-type PageLine = (usize, usize, Option<EcoVec<(usize, usize)>>);
+/// A line on a page as its builder records it.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+enum PageLine {
+    /// A line of a leaf, counted from the page's first: the line of its
+    /// paragraph, and for a line of a cell of a band, the path to it
+    /// ([`CellLine::path`](run::CellLine::path)).
+    Leaf(usize, usize, Option<EcoVec<(usize, usize)>>),
+    /// A line of a layout container's child flow (SPEC §3.3): its
+    /// paragraph, as an index into the build's text, and the line.
+    Paragraph(usize, usize),
+}
 
 /// A page as its builder made it: it does not depend on where in the flow
 /// the page is.
@@ -2647,14 +2654,20 @@ fn build_pages(
         let lines = out
             .lines
             .iter()
-            .map(|(k, line, cell)| LineRef {
-                paragraph: match cell {
-                    None => paragraph(state.item + k),
-                    Some(path) => {
-                        cell_origin(&flow.cells, state.item + k, path).unwrap_or(usize::MAX)
-                    }
+            .map(|line| match line {
+                PageLine::Leaf(k, line, cell) => LineRef {
+                    paragraph: match cell {
+                        None => paragraph(state.item + k),
+                        Some(path) => {
+                            cell_origin(&flow.cells, state.item + k, path).unwrap_or(usize::MAX)
+                        }
+                    },
+                    line: *line,
                 },
-                line: *line,
+                PageLine::Paragraph(paragraph, line) => LineRef {
+                    paragraph: *paragraph,
+                    line: *line,
+                },
             })
             .collect();
         // The leaves the page read, but for the one the next page starts

@@ -1157,3 +1157,82 @@ fn a_figure_that_starts_a_set_at_a_page_top_is_set() {
         assert_eq!(all.matches("Caption of the figure").count(), 1, "{class}");
     }
 }
+
+/// The lines of a set's child flow are among its pages' lines, in reading
+/// order: each column top to bottom, the first column first (#1180).
+#[test]
+fn a_sets_lines_are_its_pages_lines_in_reading_order() {
+    let world = world(&document(40, "two"));
+    let pages = pages(&world);
+    let text = folio::text(&world, Target::Pdf, None).unwrap().unwrap();
+    let paragraph = |p: usize| {
+        text.paragraphs
+            .iter()
+            .position(|t| t.shaped.text().starts_with(&format!("Paragraph {p}:")))
+            .unwrap()
+    };
+    let order: Vec<usize> = (0..40).map(paragraph).collect();
+    let mut seen = Vec::new();
+    for (i, page) in pages.pages.iter().enumerate() {
+        assert!(!page.lines.is_empty(), "page {i} reports no lines");
+        for line in &page.lines {
+            if let Some(at) = order.iter().position(|&p| p == line.paragraph) {
+                seen.push((at, line.line));
+            }
+        }
+    }
+    // Every line of the set, once, in order.
+    let mut sorted = seen.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(seen, sorted);
+    assert_eq!(seen.first(), Some(&(0, 0)));
+    assert_eq!(seen.last().map(|l| l.0), Some(39));
+}
+
+/// `break-before: column` in a set moves its block to the top of the next
+/// column; in the page's own flow it falls where it falls, without a
+/// warning (#1180, SPEC §13.2).
+#[test]
+fn a_column_break_moves_a_block_to_the_next_column() {
+    let main = document(3, "two").replace(
+        "Paragraph 1:",
+        "#cols.set(class: \"brk\")[Broken off.]\n\nParagraph 1:",
+    );
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.brk {{ break-before: column; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let (page, broken) = find(&pages, "Broken off.");
+    let (_, first) = find(&pages, "Paragraph 0:");
+    assert_eq!(page, 0);
+    // At the top of the second column, level with the set's first line.
+    assert!(broken.x > Abs::mm(74.0), "{broken:?}");
+    assert!(
+        (broken.y - first.y).to_pt().abs() < 0.01,
+        "{broken:?} {first:?}"
+    );
+    let warned = |world: &World| {
+        diagnostics(world)
+            .iter()
+            .any(|d| d.message.contains("column breaks"))
+    };
+    assert!(!warned(&world));
+    // In the page's own flow, nothing moves.
+    let plain = main.replace("class: \"two\"", "class: \"plain\"");
+    let mut world = self::world(&plain);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.brk {{ break-before: column; }}\n"),
+        )
+        .unwrap();
+    let pages = self::pages(&world);
+    let (page, _) = find(&pages, "Broken off.");
+    assert_eq!(page, 0);
+    assert!(!warned(&world));
+}
