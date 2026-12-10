@@ -334,8 +334,8 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         }
     }
 
-    // The series, each a line inside its element; a data series' error
-    // bars and points over its line, each in its element.
+    // The series, each a line inside its element; a data series' points
+    // and error bars too, each in its element.
     let point = Name::new(POINT).expect("an identifier");
     let errorbar = Name::new(ERRORBAR).expect("an identifier");
     for (i, points) in found {
@@ -385,6 +385,12 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                         .within(i),
                     );
                 }
+                // The points first, so that they are the first elements
+                // of the series and `point:nth(n)` is its n-th point;
+                // then the error bars and the line, in the series' colour.
+                for item in marks.into_iter().chain(bars) {
+                    out.push(item);
+                }
                 for piece in pieces.into_iter().filter(|p| p.len() > 1) {
                     out.push(
                         GraphicItem::new(Primitive::Path {
@@ -394,9 +400,6 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                         })
                         .within(i),
                     );
-                }
-                for item in bars.into_iter().chain(marks) {
-                    out.push(item);
                 }
                 continue;
             }
@@ -1557,7 +1560,7 @@ mod tests {
                 "{points:?}"
             );
         }
-        // A point each, after the line.
+        // A point each, before the line.
         let marks = g
             .items
             .iter()

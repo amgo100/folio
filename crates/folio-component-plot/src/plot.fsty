@@ -5,3 +5,9 @@ plot     { palette: #1f5fa8, #c0392b, #2e8540, #7d3c98; font-size: 9pt; }
 series   { stroke-width: 1pt; line-join: round; }
 plot axis { stroke: 0.6pt #1a1a1a; }
 gridline { display: none; stroke: 0.3pt #b0b0b0; }
+// A data series' points carry its symbols (`series.measured point`), so its
+// line marks none of its own. Error bars are lines of their own, with a bar
+// at each end, in the series' colour: solid and drawn even where the series
+// has no line (`stroke: none`).
+series > path { symbol: none; }
+errorbar { stroke: 0.6pt solid; dash: solid; symbol: none; head: bar; tail: bar; }
