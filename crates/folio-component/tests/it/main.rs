@@ -6,3 +6,4 @@
 mod conformance;
 mod dependency_direction;
 mod runtime;
+mod suite;
