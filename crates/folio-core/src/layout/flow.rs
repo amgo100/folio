@@ -3130,6 +3130,19 @@ impl Builder<'_> {
 
     fn block(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
         (self.check)();
+        // The block's backdrop, which its template drew (SPEC §5.3): a
+        // field of the text block, so every key that holds the block sees
+        // it.
+        let boxed = match &block.backdrop {
+            Some(backdrop) if boxed.backdrop.as_ref() != Some(backdrop) => {
+                let drawn = Arc::new(BlockBox {
+                    backdrop: Some(backdrop.clone()),
+                    ..(*boxed).clone()
+                });
+                self.shared.block(drawn, self.now)
+            }
+            _ => boxed,
+        };
         if let Some(float) = self.float(block, &boxed) {
             self.pending.push(Event::Float(self.anchored.len()));
             self.anchored.push(float);
@@ -3589,6 +3602,8 @@ impl Builder<'_> {
                 && boxed.extend == Extend::None
                 && boxed.grid_snap == GridSnap::Auto
                 && b.table.is_none()
+                // A backdrop draws one box around all its children.
+                && b.backdrop.is_none()
                 && self.containers.find(&b.style, self.props).is_none()
                 && !self.containers.sets_any(index, &b.style, parent)
                 && b.children.iter().any(|c| matches!(c, TextFlow::Block(_)))
@@ -4784,5 +4799,6 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         extend: Default::default(),
         grid_snap: Default::default(),
         grid_align: Default::default(),
+        backdrop: None,
     }
 }

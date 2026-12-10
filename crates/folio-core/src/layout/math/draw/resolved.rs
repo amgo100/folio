@@ -32,6 +32,9 @@ use folio_syntax::Span;
 pub struct ResolvedDrawing {
     /// The size of its box: its marks and labels, nothing around them.
     pub size: Size,
+    /// Where the point `(0, 0)` of the drawing's own coordinates lies,
+    /// measured as its geometry is: from the start of its baseline.
+    pub offset: Point,
     /// Its primitives, in document order. A group's primitives stand in
     /// their places; each names the groups that hold it
     /// ([`ResolvedItem::groups`]).
@@ -59,6 +62,10 @@ pub struct ResolvedItem {
     /// hatching, its line, its heads, its symbols, an axis's ticks. Empty
     /// for a primitive a variant hides ([`Self::hidden`]).
     pub marks: EcoVec<Shape>,
+    /// What each of [`Self::marks`] draws, in the same order: what a
+    /// writer of Office shapes reads to write a fill, a line and its heads
+    /// as one shape with drawn ends.
+    pub roles: EcoVec<MarkRole>,
     /// Its label, as an index into [`ResolvedDrawing::labels`].
     pub label: Option<usize>,
     /// The groups that hold it, outermost first, by location: `group`
@@ -72,6 +79,25 @@ pub struct ResolvedItem {
     /// place in the drawing's size and draws nothing, label included
     /// (§6.3).
     pub hidden: bool,
+}
+
+/// What a mark of a primitive draws.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum MarkRole {
+    /// Its fill.
+    Fill,
+    /// Its hatching's lines.
+    Hatch,
+    /// Its line, shortened where a head or tail stands.
+    Line,
+    /// The head at its line's end.
+    Head,
+    /// The tail at its line's start.
+    Tail,
+    /// A symbol at one of its points.
+    Symbol,
+    /// An axis's tick marks.
+    Ticks,
 }
 
 /// Where a primitive comes from.

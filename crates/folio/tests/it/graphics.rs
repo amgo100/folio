@@ -822,3 +822,260 @@ fn template_labels() {
     }
     assert_eq!(artifact_runs(&pages.pages[0].fragment), 1);
 }
+
+/// A template's backdrop (SPEC §5.3, #1134): primitives drawn in the
+/// element's border box, behind its content, fitted to each slice.
+#[test]
+fn backdrops() {
+    const FRAME: &str = "render example { backdrop: shape(rect((0%, 0%), (100%, 100%)), class: \"frame\") \
+                         path((0%, 100% - 6pt), (30%, 100% - 6pt), class: \"tab\"); }\n\
+                         example > backdrop shape.frame { stroke: 1pt #ff0000; }\n\
+                         example { backdrop-break: clone; padding: 6pt; }\n";
+    let w = world(FRAME, EXAMPLE);
+    let found = diagnostics(&w);
+    assert!(found.is_empty(), "{found:?}");
+    let (shapes, runs) = drawn(&w);
+    let frames: Vec<&Drawn> = shapes
+        .iter()
+        .filter(|s| s.stroke.contains("r: 255, g: 0, b: 0"))
+        .collect();
+    assert_eq!(frames.len(), 1, "{shapes:?}");
+    // The frame spans the block's border box: as wide as the body, and as
+    // tall as the padded text it holds, which stays text.
+    let ((x0, x1), (y0, y1)) = span(&frames[0].points);
+    assert!(x1 - x0 > 300.0, "{:?}", frames[0].points);
+    let inside = runs
+        .iter()
+        .filter(|(x, y)| *x > x0 && *x < x1 && *y > y0 && *y < y1)
+        .count();
+    assert!(inside >= 1, "{runs:?} {:?}", frames[0].points);
+
+    // A block broken across pages draws its backdrop on each slice.
+    let long = format!(
+        "#element example(title: content = none) {{\n  kind: block\n  body: blocks\n}}\n\n\
+         #example[{}]\n",
+        "A line of the callout that runs on. ".repeat(400)
+    );
+    let w = world(FRAME, &long);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert!(pages.pages.len() >= 2);
+    for page in &pages.pages[..2] {
+        let mut shapes = Vec::new();
+        let mut runs = Vec::new();
+        walk(&page.fragment, Point::zero(), &mut shapes, &mut runs);
+        assert!(
+            shapes
+                .iter()
+                .any(|s| s.stroke.contains("r: 255, g: 0, b: 0")),
+            "{shapes:?}"
+        );
+    }
+
+    // With `slice`, the initial value, no warning: the backdrop is fitted
+    // to the slices stacked and cut at the breaks (#1212). The tab on the
+    // box's top edge stands on the first page only, and the frame is open
+    // where the page breaks: its cut outline paints nothing above the
+    // break on the second page, and its sides run to the break on the
+    // first.
+    let sliced = FRAME.replace("backdrop-break: clone; ", "")
+        + "example > backdrop path.tab { stroke: 2pt #00ff00; }\n";
+    let w = world(&sliced, EXAMPLE);
+    let messages: Vec<String> = diagnostics(&w)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        !messages.iter().any(|m| m.contains("not implemented")),
+        "{messages:?}"
+    );
+    let w = world(&sliced, &long);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert!(pages.pages.len() >= 3);
+    let red = |s: &Drawn| {
+        s.stroke.contains("r: 255, g: 0, b: 0") || s.fill.contains("r: 255, g: 0, b: 0")
+    };
+    let green = |s: &Drawn| {
+        s.stroke.contains("r: 0, g: 255, b: 0") || s.fill.contains("r: 0, g: 255, b: 0")
+    };
+    let mut tops = Vec::new();
+    for (i, page) in pages.pages.iter().enumerate().take(3) {
+        let mut shapes = Vec::new();
+        let mut runs = Vec::new();
+        walk(&page.fragment, Point::zero(), &mut shapes, &mut runs);
+        let frame: Vec<&Drawn> = shapes.iter().filter(|s| red(s)).collect();
+        assert!(!frame.is_empty(), "page {i}: {shapes:?}");
+        // The tab only where the block starts.
+        assert_eq!(shapes.iter().any(&green), i == 0, "page {i}: {shapes:?}");
+        let top = frame
+            .iter()
+            .flat_map(|s| s.points.iter().map(|p| p.1))
+            .fold(f64::INFINITY, f64::min);
+        tops.push(top);
+    }
+    // On a page the block continues on, nothing of the frame stands above
+    // the top of the body, where the slice starts: it is cut there.
+    let body_top = pages.pages[1].master.body.origin.y.to_pt();
+    assert!((tops[1] - body_top).abs() < 0.01, "{tops:?} {body_top}");
+    // The same backdrop drawn whole on each slice (`clone`) keeps its frame
+    // closed on every page, as before.
+    let w = world(FRAME, &long);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    let mut shapes = Vec::new();
+    walk(
+        &pages.pages[1].fragment,
+        Point::zero(),
+        &mut shapes,
+        &mut Vec::new(),
+    );
+    assert!(
+        shapes
+            .iter()
+            .any(|s| s.stroke.contains("r: 255, g: 0, b: 0")),
+        "{shapes:?}"
+    );
+
+    // Word draws it as a group of shapes behind the element's text, its
+    // picture the fallback (#1144).
+    let w = world(FRAME, EXAMPLE);
+    let docx = folio::compile(&w, Target::Docx, None).unwrap();
+    assert!(
+        docx.diagnostics
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{:?}",
+        docx.diagnostics
+    );
+    let bytes = docx.output.expect("a DOCX file");
+    let document = zip_part(&bytes, "word/document.xml");
+    assert!(document.contains("<wpg:wgp>"), "{document}");
+    assert!(document.contains(r#"behindDoc="1""#), "{document}");
+    assert!(
+        document.contains(r#"name="example backdrop""#),
+        "{document}"
+    );
+    assert!(document.contains(r#"name="shape.frame""#), "{document}");
+
+    // A leading minus negates a relative length, and a primitive reaching
+    // too far around its box is left out with a warning, the others kept.
+    let far = "render example { backdrop: shape(rect((0%, -(0% - 2pt)), (100%, 100%)), class: \"frame\") \
+               path((0%, 0%), (10000%, 0%)); }\n\
+               example { backdrop-break: clone; }\n";
+    let w = world(far, EXAMPLE);
+    let messages: Vec<String> = diagnostics(&w)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("this backdrop primitive reaches far outside its box")),
+        "{messages:?}"
+    );
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{messages:?}"
+    );
+    let (shapes, _) = drawn(&w);
+    let wide = shapes
+        .iter()
+        .filter(|s| span(&s.points).0.1 > 2000.0)
+        .count();
+    let frames = shapes.iter().filter(|s| s.points.len() >= 4).count();
+    assert!(wide == 0 && frames >= 1, "{shapes:?}");
+
+    // In a table's cell Word anchors no drawing: the backdrop is left out,
+    // with a warning once per build.
+    let in_cell = format!(
+        "{EXAMPLE}\n#grid(column-tracks: (1fr, 1fr))[\n  #cell[#example(title: [Cup])[A cup.]]\n  #cell[Beside it.]\n]\n"
+    );
+    let w = world(FRAME, &in_cell);
+    let docx = folio::compile(&w, Target::Docx, None).unwrap();
+    let warned = docx
+        .diagnostics
+        .iter()
+        .filter(|d| d.message.starts_with("Word anchors no drawing in a float"))
+        .count();
+    assert_eq!(warned, 1, "{:?}", docx.diagnostics);
+    let document = zip_part(&docx.output.expect("a DOCX file"), "word/document.xml");
+    // The backdrop of the element in the flow only.
+    assert_eq!(document.matches("<wpg:wgp>").count(), 1, "{document}");
+
+    // A backdrop draws primitives only, at points of its box.
+    for (part, expected) in [
+        ("\"x\"", "a backdrop holds graphic primitives only"),
+        ("field(title)", "a backdrop does not draw `field`"),
+        ("label((0%, 0%), \"x\")", "a backdrop does not draw `label`"),
+        (
+            "shape(rect((0, 0), (1, 1)))",
+            "a backdrop's coordinate is a ratio of its box",
+        ),
+        ("path((0%, 0%))", "`path` needs two points or more"),
+        (
+            "arrow((0%, 0%), (1%, 1%), label: \"x\")",
+            "a backdrop takes no `label`",
+        ),
+        (
+            "shape(circle((50%, 50%), 10%, fill: red))",
+            "a backdrop's `circle` takes only points and radii",
+        ),
+        (
+            "shape(polygon((0%, 0%), (1%, 1%), (..(2%, 2%))))",
+            "a backdrop's point is two coordinates",
+        ),
+    ] {
+        let w = world(
+            &format!("render example {{ backdrop: {part}; }}\n"),
+            EXAMPLE,
+        );
+        let errors: Vec<String> = diagnostics(&w)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| d.message.to_string())
+            .collect();
+        assert!(
+            errors.iter().any(|e| e.starts_with(expected)),
+            "{part}: {errors:?}"
+        );
+    }
+}
+
+/// The text of a part of a zip package.
+fn zip_part(bytes: &[u8], name: &str) -> String {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut file = archive.by_name(name).unwrap();
+    let mut text = String::new();
+    file.read_to_string(&mut text).unwrap();
+    text
+}
+
+/// `export-as: native` (SPEC §5.3, §9.4): a template's inline drawing is a
+/// group of shapes in Word, its element's text staying text, where without
+/// it the element is a picture.
+#[test]
+fn a_template_drawing_with_native_export_is_shapes() {
+    let template = "render example { header: row(shape(circle((0, 0), 0.3), class: \"dot\") \
+                    field(title)); body: slot(); }\n";
+    let document = |style: &str| {
+        let w = world(style, EXAMPLE);
+        let docx = folio::compile(&w, Target::Docx, None).unwrap();
+        assert!(
+            docx.diagnostics
+                .iter()
+                .all(|d| d.severity != Severity::Error),
+            "{:?}",
+            docx.diagnostics
+        );
+        zip_part(&docx.output.expect("a DOCX file"), "word/document.xml")
+    };
+    let picture = document(template);
+    assert!(!picture.contains("<wpg:wgp>"), "{picture}");
+    // Its text is in the picture, as its description.
+    assert!(!picture.contains(">A ball falls.<"), "{picture}");
+    let native = document(&format!("{template}example {{ export-as: native; }}\n"));
+    assert!(native.contains("<wpg:wgp>"), "{native}");
+    assert!(native.contains(r#"name="shape""#), "{native}");
+    assert!(native.contains(">A ball falls.<"), "{native}");
+}

@@ -517,6 +517,7 @@ dependencies = [
  "folio-component-plot",
  "folio-component-timer",
  "folio-core",
+ "folio-draw",
  "folio-fonts",
  "folio-math",
  "folio-ooxml",
@@ -575,6 +576,7 @@ version = "0.0.0"
 dependencies = [
  "ecow",
  "folio-component",
+ "libm",
  "semver",
 ]
 
@@ -743,6 +745,7 @@ dependencies = [
  "folio",
  "folio-component",
  "folio-fonts",
+ "folio-math",
  "folio-ooxml",
  "folio-preview",
  "folio-render",

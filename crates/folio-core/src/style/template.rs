@@ -48,7 +48,12 @@ const GRAPHICS: &[&str] = &["path", "shape", "arrow", "label", "axis", "group"];
 
 /// The names of the parts a template's primitives make, which selectors
 /// can name like the parts of an element (see the module docs).
-pub(super) const TEMPLATE_PARTS: &[&str] = &["header", "badge", "row", "stack", "box", "rule"];
+pub(super) const TEMPLATE_PARTS: &[&str] =
+    &["header", "badge", "row", "stack", "box", "rule", "backdrop"];
+
+/// The part of a template that decorates its element's block (SPEC §5.3):
+/// graphic primitives drawn in its border box, behind its content.
+pub const BACKDROP_PART: &str = "backdrop";
 
 /// The name of the part of an element that a template's header is.
 pub const HEADER_PART: &str = "header";
@@ -85,10 +90,75 @@ pub struct Template {
     pub span: Span,
     /// How it exports to Office.
     pub office: OfficeClass,
+    /// How it exports with its graphic primitives as editable shapes
+    /// (`export-as: native`, SPEC §5.3, §9.4): the class of the rest of it,
+    /// its text staying text.
+    pub office_native: OfficeClass,
     header: Option<EcoVec<Item>>,
     body: Option<EcoVec<Item>>,
+    /// Its backdrop: primitives drawn in the element's border box.
+    backdrop: Option<EcoVec<BoxItem>>,
     /// The fields it reads, which its expansion depends on.
     reads: EcoVec<Name>,
+}
+
+/// An item of a template's backdrop (SPEC §5.3): a primitive, or primitives
+/// shown under a condition.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+enum BoxItem {
+    Graphic(Box<BoxGraphic>),
+    If(Cond, EcoVec<BoxItem>, EcoVec<BoxItem>),
+}
+
+/// A primitive of a backdrop, its geometry in the element's border box.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct BoxGraphic {
+    name: Name,
+    geometry: BoxGeometry<eval::Length>,
+    classes: EcoVec<EcoString>,
+    children: EcoVec<BoxGraphic>,
+    span: Span,
+}
+
+/// A coordinate or radius of a backdrop (SPEC §5.3): a ratio of the box's
+/// width, height or shorter side, and a length added to it (`100% - 6pt`).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub struct BoxLen<L> {
+    /// The ratio of the box's side.
+    pub ratio: folio_component::Scalar,
+    /// The length added.
+    pub length: L,
+}
+
+/// A point of a backdrop: across from the box's left edge, up from its foot.
+pub type BoxPoint<L> = (BoxLen<L>, BoxLen<L>);
+
+/// The geometry of a backdrop's primitive (SPEC §5.3, §9.1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum BoxGeometry<L> {
+    /// A rectangle by two opposite corners.
+    Rect(BoxPoint<L>, BoxPoint<L>),
+    /// A circle: its centre and radius, a ratio of the box's shorter side.
+    Circle(BoxPoint<L>, BoxLen<L>),
+    /// An ellipse: its centre and radii, ratios of the width and height.
+    Ellipse(BoxPoint<L>, BoxLen<L>, BoxLen<L>),
+    /// A closed polygon.
+    Polygon(EcoVec<BoxPoint<L>>),
+    /// An open line of a shape.
+    Polyline(EcoVec<BoxPoint<L>>),
+    /// A line through points (`path`).
+    Path {
+        /// The points.
+        points: EcoVec<BoxPoint<L>>,
+        /// Whether it returns to its first point.
+        closed: bool,
+        /// Whether it is smooth.
+        smooth: bool,
+    },
+    /// An arrow through points.
+    Arrow(EcoVec<BoxPoint<L>>),
+    /// A group, which holds the primitives after it.
+    Group,
 }
 
 impl Template {
@@ -339,6 +409,7 @@ impl Compile<'_> {
         let span = render.to_untyped().span();
         let mut header = None;
         let mut body = None;
+        let mut backdrop: Option<EcoVec<BoxItem>> = None;
         let mut ok = true;
         for part in render.parts() {
             if part.to_untyped().diagnosis().errors {
@@ -346,6 +417,23 @@ impl Compile<'_> {
                 continue;
             }
             let name = part.property();
+            if name.get().as_str() == BACKDROP_PART && part.namespace().is_none() {
+                if backdrop.is_some() {
+                    self.error(
+                        name.span(),
+                        eco_format!("the part `{}` is given twice", name.get()),
+                        None,
+                    );
+                    ok = false;
+                    continue;
+                }
+                let mut items = EcoVec::new();
+                for expr in part.values() {
+                    ok &= self.box_item(expr, &mut items);
+                }
+                backdrop = Some(items);
+                continue;
+            }
             let slot = match name.get().as_str() {
                 "header" if part.namespace().is_none() => &mut header,
                 "body" if part.namespace().is_none() => &mut body,
@@ -353,7 +441,7 @@ impl Compile<'_> {
                     self.error(
                         name.span(),
                         eco_format!("a template has no part `{}`", name.get()),
-                        Some("a template's parts are `header` and `body`"),
+                        Some("a template's parts are `header`, `body` and `backdrop`"),
                     );
                     ok = false;
                     continue;
@@ -377,7 +465,7 @@ impl Compile<'_> {
         if !ok {
             return None;
         }
-        if header.is_none() && body.is_none() {
+        if header.is_none() && body.is_none() && backdrop.is_none() {
             self.error(
                 span,
                 "this template has no parts",
@@ -408,14 +496,20 @@ impl Compile<'_> {
             return None;
         }
         let mut reads = EcoVec::new();
-        let mut office = if header.is_some() {
+        let office = if header.is_some() {
             OfficeClass::HeaderBody
         } else {
             OfficeClass::Block
         };
+        let mut office_native = office;
         for items in header.iter().chain(&body) {
-            scan(items, &mut reads, &mut office);
+            scan(items, &mut reads, &mut office_native);
         }
+        let graphic = header.iter().chain(&body).any(|items| holds_graphic(items));
+        let office = match graphic {
+            true => OfficeClass::Graphic,
+            false => office_native,
+        };
         // A drawing is decoration, which no target reads: a field shown
         // only in a label is not read (SPEC §5.3, D-960-1 = B).
         if self.applies {
@@ -475,16 +569,411 @@ impl Compile<'_> {
                 return None;
             }
         }
+        // The fields the backdrop's conditions read; its primitives read
+        // none, and raise no Office class: a backdrop is drawn behind the
+        // element's text, never as a picture of the element (SPEC §5.3).
+        fn box_reads(items: &[BoxItem], reads: &mut EcoVec<Name>) {
+            for item in items {
+                if let BoxItem::If(cond, then, otherwise) = item {
+                    cond.reads(reads);
+                    box_reads(then, reads);
+                    box_reads(otherwise, reads);
+                }
+            }
+        }
+        if let Some(items) = &backdrop {
+            box_reads(items, &mut reads);
+        }
         Some(Template {
             element,
             name: render.name().and_then(|n| Name::new(n.get())),
             priority,
             span,
             office,
+            office_native,
             header,
             body,
+            backdrop,
             reads,
         })
+    }
+
+    /// Compiles an item of a backdrop (SPEC §5.3): a graphic primitive whose
+    /// points are in the element's border box, or primitives under a
+    /// condition. Text, slots, fields and block primitives are an error.
+    fn box_item(&self, expr: ast::Expr<'_>, out: &mut EcoVec<BoxItem>) -> bool {
+        match expr {
+            ast::Expr::Sequence(seq) => {
+                let mut ok = true;
+                for item in seq.items() {
+                    ok &= self.box_item(item, out);
+                }
+                ok
+            }
+            ast::Expr::Guarded(guarded) => {
+                let Some(cond) = self.cond(guarded.condition()) else {
+                    return false;
+                };
+                let mut then = EcoVec::new();
+                if !self.box_item(guarded.item(), &mut then) {
+                    return false;
+                }
+                out.push(BoxItem::If(cond, then, EcoVec::new()));
+                true
+            }
+            ast::Expr::Conditional(conditional) => {
+                let Some(cond) = self.cond(conditional.condition()) else {
+                    return false;
+                };
+                let mut then = EcoVec::new();
+                let mut otherwise = EcoVec::new();
+                let mut ok = self.box_item(conditional.if_body(), &mut then);
+                if let Some(body) = conditional.else_body() {
+                    ok &= self.box_item(body, &mut otherwise);
+                }
+                if ok {
+                    out.push(BoxItem::If(cond, then, otherwise));
+                }
+                ok
+            }
+            ast::Expr::FuncCall(call) => match self.box_graphic(call) {
+                Some(graphic) => {
+                    out.push(BoxItem::Graphic(Box::new(graphic)));
+                    true
+                }
+                None => false,
+            },
+            _ => {
+                self.error(
+                    expr.span(),
+                    "a backdrop holds graphic primitives only",
+                    Some(
+                        "an element's text belongs in its header and body; a backdrop draws \
+                         `shape`, `path`, `arrow` and `group` behind it",
+                    ),
+                );
+                false
+            }
+        }
+    }
+
+    /// Compiles a primitive of a backdrop.
+    fn box_graphic(&self, call: ast::FuncCall<'_>) -> Option<BoxGraphic> {
+        let ast::Expr::Ident(callee) = call.callee() else {
+            self.error(
+                call.callee().span(),
+                "a template calls its primitives by name",
+                None,
+            );
+            return None;
+        };
+        let span = call.span();
+        let name = callee.get().as_str();
+        if !matches!(name, "shape" | "path" | "arrow" | "group") {
+            self.error(
+                callee.span(),
+                eco_format!("a backdrop does not draw `{name}`"),
+                Some(
+                    "a backdrop draws `shape`, `path`, `arrow` and `group`; an element's text \
+                     belongs in its header and body",
+                ),
+            );
+            return None;
+        }
+        let mut positional = Vec::new();
+        let mut classes = EcoVec::new();
+        let mut closed = false;
+        let mut smooth = false;
+        for arg in call.args().items() {
+            match arg {
+                ast::Arg::Pos(expr) => positional.push(expr),
+                ast::Arg::Named(n) => {
+                    let key = n.name().get();
+                    let expr = n.expr();
+                    match key.as_str() {
+                        "class" => {
+                            let Some(Declared::Value(eval::Value::Str(text))) =
+                                self.values.single(expr)
+                            else {
+                                self.error(
+                                    expr.span(),
+                                    "`class` takes class names in quotes, such as `class: \"tab\"`",
+                                    None,
+                                );
+                                return None;
+                            };
+                            classes.extend(text.split_whitespace().map(EcoString::from));
+                        }
+                        "closed" | "smooth" if name == "path" => {
+                            let Some(Declared::Value(eval::Value::Bool(b))) =
+                                self.values.single(expr)
+                            else {
+                                self.error(
+                                    expr.span(),
+                                    eco_format!("`{key}` is `true` or `false`"),
+                                    None,
+                                );
+                                return None;
+                            };
+                            if key.as_str() == "closed" {
+                                closed = b;
+                            } else {
+                                smooth = b;
+                            }
+                        }
+                        "label" => {
+                            self.error(
+                                n.name().span(),
+                                "a backdrop takes no `label`",
+                                Some("an element's text belongs in its header and body"),
+                            );
+                            return None;
+                        }
+                        _ => {
+                            self.error(
+                                n.name().span(),
+                                eco_format!("a backdrop's `{name}` has no argument `{key}`"),
+                                None,
+                            );
+                            return None;
+                        }
+                    }
+                }
+                ast::Arg::Spread(spread) => {
+                    self.error(
+                        spread.span(),
+                        "a backdrop's primitive takes no spread",
+                        None,
+                    );
+                    return None;
+                }
+            }
+        }
+        let mut children = EcoVec::new();
+        let geometry = match name {
+            "group" => {
+                for expr in positional {
+                    let ast::Expr::FuncCall(inner) = expr else {
+                        self.error(expr.span(), "a `group` holds graphic primitives only", None);
+                        return None;
+                    };
+                    children.push(self.box_graphic(inner)?);
+                }
+                BoxGeometry::Group
+            }
+            "shape" => {
+                let [geometry] = positional[..] else {
+                    self.arity(
+                        span,
+                        "`shape` takes one geometry, such as `rect((0%, 0%), (100%, 100%))`",
+                    );
+                    return None;
+                };
+                self.box_geometry(geometry)?
+            }
+            _ => {
+                let points = positional
+                    .iter()
+                    .map(|p| self.box_point(*p))
+                    .collect::<Option<EcoVec<_>>>()?;
+                if points.len() < 2 {
+                    self.error(
+                        span,
+                        eco_format!("`{name}` needs two points or more, not {}", points.len()),
+                        None,
+                    );
+                    return None;
+                }
+                if name == "arrow" {
+                    BoxGeometry::Arrow(points)
+                } else {
+                    BoxGeometry::Path {
+                        points,
+                        closed,
+                        smooth,
+                    }
+                }
+            }
+        };
+        Some(BoxGraphic {
+            name: Name::new(name).expect("an identifier"),
+            geometry,
+            classes,
+            children,
+            span,
+        })
+    }
+
+    /// A shape's geometry in a backdrop: `rect(a, b)`, `circle(c, r)`,
+    /// `ellipse(c, rx, ry)`, `polygon(..)` or `polyline(..)`.
+    fn box_geometry(&self, expr: ast::Expr<'_>) -> Option<BoxGeometry<eval::Length>> {
+        let ast::Expr::FuncCall(call) = expr else {
+            self.error(
+                expr.span(),
+                "a shape's geometry is `rect`, `circle`, `ellipse`, `polygon` or `polyline`",
+                None,
+            );
+            return None;
+        };
+        let ast::Expr::Ident(callee) = call.callee() else {
+            self.error(call.callee().span(), "a geometry is called by name", None);
+            return None;
+        };
+        let mut args: Vec<ast::Expr<'_>> = Vec::new();
+        for arg in call.args().items() {
+            match arg {
+                ast::Arg::Pos(e) => args.push(e),
+                other => {
+                    self.error(
+                        other.span(),
+                        eco_format!(
+                            "a backdrop's `{}` takes only points and radii",
+                            callee.get()
+                        ),
+                        None,
+                    );
+                    return None;
+                }
+            }
+        }
+        let span = call.span();
+        let geometry = match (callee.get().as_str(), &args[..]) {
+            ("rect", [a, b]) => BoxGeometry::Rect(self.box_point(*a)?, self.box_point(*b)?),
+            ("circle", [c, r]) => BoxGeometry::Circle(self.box_point(*c)?, self.box_len(*r)?),
+            ("ellipse", [c, rx, ry]) => {
+                BoxGeometry::Ellipse(self.box_point(*c)?, self.box_len(*rx)?, self.box_len(*ry)?)
+            }
+            ("polygon" | "polyline", points) => {
+                let points = points
+                    .iter()
+                    .map(|p| self.box_point(*p))
+                    .collect::<Option<EcoVec<_>>>()?;
+                let least = if callee.get().as_str() == "polygon" {
+                    3
+                } else {
+                    2
+                };
+                if points.len() < least {
+                    self.error(
+                        span,
+                        eco_format!(
+                            "a `{}` needs {least} points or more, not {}",
+                            callee.get(),
+                            points.len()
+                        ),
+                        None,
+                    );
+                    return None;
+                }
+                if callee.get().as_str() == "polygon" {
+                    BoxGeometry::Polygon(points)
+                } else {
+                    BoxGeometry::Polyline(points)
+                }
+            }
+            ("rect", _) => {
+                return self
+                    .arity(span, "`rect` takes two corners")
+                    .then_some(BoxGeometry::Group);
+            }
+            ("circle", _) => {
+                return self
+                    .arity(span, "`circle` takes a centre and a radius")
+                    .then_some(BoxGeometry::Group);
+            }
+            ("ellipse", _) => {
+                return self
+                    .arity(span, "`ellipse` takes a centre and two radii")
+                    .then_some(BoxGeometry::Group);
+            }
+            (other, _) => {
+                self.error(
+                    callee.span(),
+                    eco_format!("`{other}` is not a geometry function"),
+                    Some("a shape's geometry is `rect`, `circle`, `ellipse`, `polygon` or `polyline`"),
+                );
+                return None;
+            }
+        };
+        Some(geometry)
+    }
+
+    /// A point of a backdrop: `(x, y)`, each a ratio, a length or both.
+    fn box_point(&self, expr: ast::Expr<'_>) -> Option<BoxPoint<eval::Length>> {
+        if let ast::Expr::Array(array) = expr {
+            let items: Option<Vec<ast::Expr<'_>>> = array
+                .items()
+                .map(|i| match i {
+                    ast::ArrayItem::Pos(e) => Some(e),
+                    ast::ArrayItem::Spread(_) => None,
+                })
+                .collect();
+            if let Some([x, y]) = items.as_deref() {
+                let (x, y) = (*x, *y);
+                return Some((self.box_len(x)?, self.box_len(y)?));
+            }
+        }
+        self.error(
+            expr.span(),
+            "a backdrop's point is two coordinates, such as `(100% - 6pt, 50%)`",
+            None,
+        );
+        None
+    }
+
+    /// A coordinate or radius of a backdrop: a ratio of the box, a length,
+    /// or the two added or subtracted (`100% - 6pt`).
+    fn box_len(&self, expr: ast::Expr<'_>) -> Option<BoxLen<eval::Length>> {
+        match expr {
+            ast::Expr::Parenthesized(p) => self.box_len(p.expr()),
+            ast::Expr::Unary(unary) if unary.op() == ast::UnOp::Neg => {
+                let a = self.box_len(unary.expr())?;
+                Some(BoxLen {
+                    ratio: folio_component::Scalar::new(-a.ratio.get()),
+                    length: eval::Length {
+                        abs: a.length.abs * -1.0,
+                        em: -a.length.em,
+                    },
+                })
+            }
+            ast::Expr::Binary(binary)
+                if matches!(binary.op(), ast::BinOp::Add | ast::BinOp::Sub) =>
+            {
+                let a = self.box_len(binary.lhs())?;
+                let b = self.box_len(binary.rhs())?;
+                let sign = if binary.op() == ast::BinOp::Sub {
+                    -1.0
+                } else {
+                    1.0
+                };
+                Some(BoxLen {
+                    ratio: folio_component::Scalar::new(a.ratio.get() + sign * b.ratio.get()),
+                    length: eval::Length {
+                        abs: a.length.abs + b.length.abs * sign,
+                        em: a.length.em + b.length.em * sign,
+                    },
+                })
+            }
+            _ => match self.values.single(expr)? {
+                Declared::Value(eval::Value::Ratio(r)) => Some(BoxLen {
+                    ratio: folio_component::Scalar::new(r.get()),
+                    length: eval::Length::default(),
+                }),
+                Declared::Value(eval::Value::Length(length)) => Some(BoxLen {
+                    ratio: folio_component::Scalar::ZERO,
+                    length,
+                }),
+                _ => {
+                    self.error(
+                        expr.span(),
+                        "a backdrop's coordinate is a ratio of its box, a length, or both: \
+                         `50%`, `6pt`, `100% - 6pt`",
+                        Some("a plain number has no unit in a backdrop, which has none"),
+                    );
+                    None
+                }
+            },
+        }
     }
 
     /// Compiles the value of a `trailer` declaration (SPEC §5.1, §5.2) for
@@ -519,7 +1008,7 @@ impl Compile<'_> {
         scan(&items, &mut reads, &mut office);
         // A trailer is text set at the end of a line (SPEC §5.2), which
         // draws no graphics, as it shows no images.
-        if office == OfficeClass::Graphic && self.applies {
+        if holds_graphic(&items) && self.applies {
             self.report(
                 Diagnostic::warning(
                     span,
@@ -534,8 +1023,10 @@ impl Compile<'_> {
             priority: (Origin::Default, 0),
             span,
             office,
+            office_native: office,
             header: None,
             body: Some(items),
+            backdrop: None,
             reads,
         })
     }
@@ -1704,8 +2195,22 @@ fn label_fields(items: &[Item], out: &mut Vec<(Name, Span)>) {
     }
 }
 
+/// Whether items draw graphic primitives, which make a template's Office
+/// class `Graphic` unless they are editable shapes (SPEC §5.3).
+fn holds_graphic(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Graphic(_) => true,
+        Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+            holds_graphic(inner)
+        }
+        Item::Layout(_, cells, _, _) => cells.iter().any(|c| holds_graphic(c)),
+        Item::If(_, then, otherwise) => holds_graphic(then) || holds_graphic(otherwise),
+        _ => false,
+    })
+}
+
 /// Collects the fields items read, and raises the Office class to what
-/// they use.
+/// they use but graphic primitives ([`holds_graphic`]).
 fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
     for item in items {
         match item {
@@ -1725,8 +2230,9 @@ fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
                     scan(cell, reads, office);
                 }
             }
+            // Graphic primitives raise the class to `Graphic`
+            // ([`holds_graphic`]) only where they are pictures.
             Item::Graphic(_) => {
-                *office = OfficeClass::Graphic;
                 // The fields its labels show.
                 let mut labels = Vec::new();
                 label_fields(std::slice::from_ref(item), &mut labels);
@@ -1773,6 +2279,33 @@ pub struct Expansion {
     /// The content fields it places ([`Expansion::placed`]), worked out
     /// once.
     placed: Option<EcoVec<Name>>,
+    /// Its backdrop, drawn in the element's border box behind its content
+    /// (SPEC §5.3); `None` where the template has none, or none shows.
+    pub backdrop: Option<Arc<Backdrop>>,
+}
+
+/// A template's backdrop expanded for an element (SPEC §5.3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Backdrop {
+    /// Its primitives, in drawing order, a group's in its place.
+    pub items: EcoVec<BackdropDrawn>,
+}
+
+/// A primitive of a backdrop, with its computed style.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct BackdropDrawn {
+    /// The primitive: `shape`, `path` or `arrow`.
+    pub name: Name,
+    /// Its geometry in the border box, its lengths absolute.
+    pub geometry: BoxGeometry<folio_component::Abs>,
+    /// Its classes.
+    pub classes: EcoVec<EcoString>,
+    /// Its computed style.
+    pub style: ComputedStyle,
+    /// Its place among its siblings, which picks its palette colour.
+    pub nth: usize,
+    /// The primitive.
+    pub span: Span,
 }
 
 impl Expansion {
@@ -1905,6 +2438,9 @@ pub struct Drawing {
     pub style: ComputedStyle,
     /// Its first primitive.
     pub span: Span,
+    /// Whether Office files get it as editable shapes: its element's
+    /// `export-as: native` (SPEC §9.4).
+    pub native: bool,
 }
 
 /// A graphic primitive of a template's drawing.
@@ -2079,12 +2615,19 @@ pub(super) fn expand<R: Restyle>(
     style: &ComputedStyle,
     cx: R::Cx,
 ) -> Expansion {
+    // Its graphic primitives as editable shapes, its text staying text,
+    // with `export-as: native` on the element (SPEC §5.3, §9.4).
+    let native = matches!(
+        style.value(restyle.props(), restyle.props().builtin("export-as")),
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "native"
+    );
     let mut ex = Expander {
         restyle,
         element,
         name: &element.element.name,
         hidden: 0,
         seam: true,
+        native,
     };
     let header = template.header.as_ref().map(|items| {
         let part = NodeName::Part(Name::new(HEADER_PART).expect("an identifier"));
@@ -2117,17 +2660,64 @@ pub(super) fn expand<R: Restyle>(
         };
         ex.items(items, &at)
     });
+    // The backdrop, styled below the part `backdrop` (SPEC §5.3).
+    let backdrop = template.backdrop.as_ref().and_then(|items| {
+        let part = NodeName::Part(Name::new(BACKDROP_PART).expect("an identifier"));
+        let (style, cx) = ex.restyle.restyle(part, cx, style, EcoVec::new());
+        if displays_none(&style, ex.restyle.props()) {
+            return None;
+        }
+        let mut out = EcoVec::new();
+        ex.box_items(items, cx, &style, &mut 0, &mut out);
+        (!out.is_empty()).then(|| Arc::new(Backdrop { items: out }))
+    });
     let mut expansion = trim(Expansion {
         name: template.name.clone(),
         span: template.span,
-        office: template.office,
+        office: match native {
+            true => template.office_native,
+            false => template.office,
+        },
         header,
         body,
         placed: None,
+        backdrop,
     });
     fill_except(&mut expansion);
     expansion.find_placed();
     expansion
+}
+
+/// A backdrop's geometry with its lengths in `em` made absolute at the
+/// font size `size`.
+fn absolute(
+    geometry: &BoxGeometry<eval::Length>,
+    size: folio_component::Abs,
+) -> BoxGeometry<folio_component::Abs> {
+    let len = |l: &BoxLen<eval::Length>| BoxLen {
+        ratio: l.ratio,
+        length: l.length.abs + l.length.em.at(size),
+    };
+    let point = |(x, y): &BoxPoint<eval::Length>| (len(x), len(y));
+    let points = |ps: &EcoVec<BoxPoint<eval::Length>>| ps.iter().map(point).collect();
+    match geometry {
+        BoxGeometry::Rect(a, b) => BoxGeometry::Rect(point(a), point(b)),
+        BoxGeometry::Circle(c, r) => BoxGeometry::Circle(point(c), len(r)),
+        BoxGeometry::Ellipse(c, rx, ry) => BoxGeometry::Ellipse(point(c), len(rx), len(ry)),
+        BoxGeometry::Polygon(ps) => BoxGeometry::Polygon(points(ps)),
+        BoxGeometry::Polyline(ps) => BoxGeometry::Polyline(points(ps)),
+        BoxGeometry::Path {
+            points: ps,
+            closed,
+            smooth,
+        } => BoxGeometry::Path {
+            points: points(ps),
+            closed: *closed,
+            smooth: *smooth,
+        },
+        BoxGeometry::Arrow(ps) => BoxGeometry::Arrow(points(ps)),
+        BoxGeometry::Group => BoxGeometry::Group,
+    }
 }
 
 /// An expansion whose header holds nothing, as when its conditions all
@@ -2156,6 +2746,9 @@ struct Expander<'r, 'e, R: Restyle> {
     /// one, so that the next starts a drawing of its own (D-887-2), even
     /// where the item showed nothing, as a field that is not set.
     seam: bool,
+    /// Whether the element's drawings go to Office files as editable
+    /// shapes (`export-as: native`).
+    native: bool,
 }
 
 /// Where items are expanded: the context of their nodes, the style of the
@@ -2382,6 +2975,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
             top: 1,
             style: at.inline.clone(),
             span: graphic.span,
+            native: self.native,
         }));
     }
 
@@ -2448,6 +3042,67 @@ impl<R: Restyle> Expander<'_, '_, R> {
             span: graphic.span,
         });
         true
+    }
+
+    /// A backdrop's items, styled under `parent`, those a condition shows:
+    /// each primitive matched by its name and classes, as a template's
+    /// primitives are, `nth` its place among its siblings.
+    fn box_items(
+        &mut self,
+        items: &[BoxItem],
+        cx: R::Cx,
+        parent: &ComputedStyle,
+        nth: &mut usize,
+        out: &mut EcoVec<BackdropDrawn>,
+    ) {
+        for item in items {
+            match item {
+                BoxItem::If(cond, then, otherwise) => {
+                    let shown = if truthy(&cond.eval(self.element)) {
+                        then
+                    } else {
+                        otherwise
+                    };
+                    self.box_items(shown, cx, parent, nth, out);
+                }
+                BoxItem::Graphic(graphic) => self.box_graphic(graphic, cx, parent, nth, out),
+            }
+        }
+    }
+
+    fn box_graphic(
+        &mut self,
+        graphic: &BoxGraphic,
+        cx: R::Cx,
+        parent: &ComputedStyle,
+        nth: &mut usize,
+        out: &mut EcoVec<BackdropDrawn>,
+    ) {
+        let name = NodeName::Element(QualifiedName::unqualified(graphic.name.clone()));
+        let (style, inner) =
+            self.restyle
+                .restyle_classed(name, graphic.classes.clone(), cx, parent, EcoVec::new());
+        let place = *nth;
+        *nth += 1;
+        if displays_none(&style, self.restyle.props()) {
+            return;
+        }
+        if matches!(graphic.geometry, BoxGeometry::Group) {
+            let mut inner_nth = 0;
+            for child in &graphic.children {
+                self.box_graphic(child, inner, &style, &mut inner_nth, out);
+            }
+            return;
+        }
+        let size = self.font_size(&style);
+        out.push(BackdropDrawn {
+            name: graphic.name.clone(),
+            geometry: absolute(&graphic.geometry, size),
+            classes: graphic.classes.clone(),
+            style,
+            nth: place,
+            span: graphic.span,
+        });
     }
 
     /// Whether a style computes `display: none`, counting it as hidden.

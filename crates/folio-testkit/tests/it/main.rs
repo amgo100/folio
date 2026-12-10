@@ -3,9 +3,11 @@
 //! (#1029). Run one module with
 //! `cargo test -p folio-testkit --test it <module>::`.
 
+mod containers;
 mod differential;
 mod fuzz;
 mod golden;
 mod leaks;
 mod refdoc;
+mod shapes;
 mod svg_text;

@@ -1,0 +1,34 @@
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4"; font-size: 10pt; justify: true; hyphenate: true; }
+heading { font-size: 13pt; space-before: 8pt; space-after: 5pt; keep-with-next: true; }
+paragraph { space-after: 3pt; }
+
+$accent: #1f5fa8;
+$accent-tint: #e8eef7;
+
+// A callout: its title in a header, its body below, and a backdrop of a
+// frame with cut corners around it all and a tab standing on its top edge
+// (SPEC §5.3). The text stays text; the backdrop stretches with the box.
+// Broken across pages, it is cut at the break (`backdrop-break: slice`, the
+// initial value): the tab stands on the first page only, and the frame is
+// open where the page breaks (#1212).
+callout {
+  padding: 9pt 8pt 6pt 8pt; space-before: 10pt; space-after: 8pt; breakable: true;
+}
+callout header { font-weight: bold; color: $accent; space-after: 2pt; }
+
+render callout {
+  header: field(title);
+  body: slot();
+  backdrop:
+    shape(polygon((0% + 4pt, 0%), (100% - 4pt, 0%), (100%, 0% + 4pt), (100%, 100% - 10pt),
+      (100% - 4pt, 100% - 6pt), (0% + 4pt, 100% - 6pt), (0%, 100% - 10pt), (0%, 0% + 4pt)),
+      class: "frame")
+    shape(polygon((0% + 4pt, 100% - 3pt), (35%, 100% - 3pt), (35% + 6pt, 100% + 4pt),
+      (0% + 4pt, 100% + 4pt)), class: "tab");
+}
+callout > backdrop shape.frame { stroke: 0.8pt $accent; fill: $accent-tint; }
+callout > backdrop shape.tab { stroke: none; fill: $accent; }
+
+// In PowerPoint, each callout starts a slide.
+@target pptx { doc { slide-break: callout; } }

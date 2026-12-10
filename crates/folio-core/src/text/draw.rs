@@ -20,7 +20,8 @@ use crate::eval::{self, Content, Element};
 use crate::locate::Origin;
 use crate::locate::StyledChildren;
 use crate::style::{
-    Child, ComputedStyle, NodeName, StyledNode, TemplateDrawing, content_elements, styled_children,
+    Backdrop, BoxGeometry, BoxLen, BoxPoint, Child, ComputedStyle, NodeName, StyledNode,
+    TemplateDrawing, content_elements, styled_children,
 };
 
 /// The width of a generated drawing, such as a plot, that `width` does not
@@ -122,6 +123,42 @@ pub struct TextDrawing {
     /// its element, as a template's rules are, so writers that tag output
     /// by meaning make it an artifact rather than a figure.
     pub decorative: bool,
+    /// Whether Office files get it as editable shapes (`export-as:
+    /// native`, SPEC §9.4) rather than a picture.
+    pub native: bool,
+}
+
+/// A template's backdrop for a block (SPEC §5.3): primitives whose points
+/// are in the block's border box, with their looks resolved, which layout
+/// fits to each slice of the block and draws behind its content.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct TextBackdrop {
+    /// Its primitives, in drawing order.
+    pub items: EcoVec<BackdropItem>,
+    /// Whether a block broken across pages fits it to the box its slices
+    /// make when set one above another, each slice drawing its part cut
+    /// at the break lines (`backdrop-break: slice`); else each slice draws
+    /// it whole, fitted to its own border box (`clone`).
+    pub slice: bool,
+}
+
+/// A primitive of a backdrop.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct BackdropItem {
+    /// Its geometry in the border box: ratios of the box and lengths, `y`
+    /// up from its foot.
+    pub geometry: BoxGeometry<Abs>,
+    /// How it looks.
+    pub look: Look,
+    /// Its primitive in the template.
+    pub span: Span,
+    /// The element whose block it decorates: its shapes are that
+    /// element's, which the variant shows or hides with it (SPEC §6.4).
+    pub location: Location,
+    /// Its element's name: `shape`, `path` or `arrow`.
+    pub element: QualifiedName,
+    /// Its classes.
+    pub classes: EcoVec<EcoString>,
 }
 
 /// A primitive of a drawing, with its look.
@@ -289,6 +326,7 @@ impl Collector<'_> {
                 within,
                 &mut Counts::default(),
                 &EcoVec::new(),
+                None,
             );
         }
         let style = &node.style;
@@ -355,6 +393,7 @@ impl Collector<'_> {
                 _ => None,
             },
             decorative: false,
+            native: self.native(style),
         };
         let mut builder = self.builder();
         builder.object_with(style, element, node.location, None, None);
@@ -362,6 +401,15 @@ impl Collector<'_> {
             object.drawing = Some(Arc::new(drawing));
         }
         self.finish(builder, style, element);
+    }
+
+    /// Whether a drawing's style asks for editable shapes in Office files
+    /// (`export-as: native`, SPEC §9.4).
+    fn native(&self, style: &ComputedStyle) -> bool {
+        matches!(
+            self.value(style, "export-as"),
+            Some(Value::Keyword(k)) if k.as_str() == "native"
+        )
     }
 
     /// Collects a drawing of a render template (SPEC §5.3) for `element`
@@ -436,6 +484,7 @@ impl Collector<'_> {
             items: items.into_iter().collect(),
             alt: None,
             decorative: true,
+            native: drawing.native,
         };
         // Layout keys drawings by location: each of an element's drawings
         // takes one of its own, made from its first primitive's span.
@@ -443,6 +492,64 @@ impl Collector<'_> {
         out.object_with(&drawing.style, element, location, None, None);
         if let Some(object) = out.objects.last_mut() {
             object.drawing = Some(Arc::new(drawing_object));
+        }
+    }
+
+    /// Records the backdrop of `element`'s block (SPEC §5.3): each
+    /// primitive with its look resolved from the style its template's
+    /// expansion gave it, and how a block broken across pages draws it
+    /// (`backdrop-break`).
+    pub(super) fn backdrop(
+        &mut self,
+        element: &Element,
+        style: &ComputedStyle,
+        backdrop: &Backdrop,
+    ) {
+        let mut items = EcoVec::new();
+        for drawn in &backdrop.items {
+            let name = QualifiedName::unqualified(drawn.name.clone());
+            let primitive = Element {
+                name: name.clone(),
+                kind: ElementKind::Block,
+                fields: eval::Dict::new(),
+                label: None,
+                span: drawn.span,
+                location: element.location,
+                origin: Origin::ROOT,
+            };
+            let look = self.look(&primitive, &drawn.style, Some(drawn.nth));
+            items.push(BackdropItem {
+                geometry: drawn.geometry.clone(),
+                look,
+                span: drawn.span,
+                location: element.location,
+                element: name,
+                classes: drawn.classes.clone(),
+            });
+        }
+        if items.is_empty() {
+            return;
+        }
+        // Layout leaves out a primitive that reaches further around its box
+        // than a page's largest side allows; say so where it is far out.
+        if let Some(far) = items.iter().find(|item| reaches_far(&item.geometry)) {
+            self.report_once(
+                "backdrop-far".into(),
+                Diagnostic::warning(
+                    far.span,
+                    "this backdrop primitive reaches far outside its box, and is left out \
+                     where it would make the drawing more than 14400pt across",
+                )
+                .with_hint("keep a backdrop's ratios between -100% and 200% of its box"),
+            );
+        }
+        let slice = !matches!(
+            self.value(style, "backdrop-break"),
+            Some(Value::Keyword(k)) if k.as_str() == "clone"
+        );
+        // The element's own block, which the caller has just opened.
+        if let Some(block) = self.blocks.last_mut() {
+            block.backdrop = Some(Arc::new(TextBackdrop { items, slice }));
         }
     }
 
@@ -484,7 +591,10 @@ impl Collector<'_> {
     /// children of its name that the variant shows (whether or not
     /// `hidden` or `answer-space` leaves them out where they stand, but
     /// not where `display: none` or content for other variants does), and
-    /// the wrappers its generator made, such as gridlines, none.
+    /// the wrappers its generator made, such as gridlines, none. A wrapper
+    /// the generator made inside one of those children, such as a point of
+    /// a series, takes the child's place, so what it holds takes the
+    /// child's colour; `enclosing` is that child's span and place.
     #[allow(clippy::too_many_arguments)]
     fn draw_children<'a>(
         &mut self,
@@ -496,6 +606,7 @@ impl Collector<'_> {
         within: Option<&Element>,
         counts: &mut Counts,
         groups: &EcoVec<Location>,
+        enclosing: Option<(Span, Place)>,
     ) {
         for child in content_elements(body) {
             // Content for some variants, a step control or a styled span
@@ -519,6 +630,7 @@ impl Collector<'_> {
                         within,
                         counts,
                         groups,
+                        enclosing,
                     );
                 } else if !is_variant_block(child) {
                     // A step control a step leaves out (`#only`) keeps the
@@ -540,11 +652,12 @@ impl Collector<'_> {
             let hidden = hidden || self.left_out(node.location);
             if let (Some(seen), Some(owner)) = (seen, within) {
                 // A wrapper the core made carries the span of the drawing's
-                // element (`eval::generate`).
-                let inner_place = if child.span == owner.span {
-                    Place::Off
-                } else {
-                    Place::At(seen)
+                // element, or of the child it was drawn inside, whose place
+                // it takes (`eval::generate`).
+                let inner_place = match enclosing {
+                    Some((span, place)) if child.span == span => place,
+                    _ if child.span == owner.span => Place::Off,
+                    _ => Place::At(seen),
                 };
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
@@ -556,9 +669,10 @@ impl Collector<'_> {
                         out,
                         inner_place,
                         hidden,
-                        None,
+                        Some(owner),
                         &mut Counts::default(),
                         &inner_groups,
+                        Some((child.span, inner_place)),
                     );
                 }
                 continue;
@@ -598,6 +712,7 @@ impl Collector<'_> {
                         None,
                         &mut Counts::default(),
                         &inner_groups,
+                        None,
                     );
                 }
                 continue;
@@ -1182,6 +1297,25 @@ fn blank(element: &Element) -> bool {
                 || matches!(node, eval::Node::Text { text, .. } if text.trim().is_empty())
         }),
         _ => true,
+    }
+}
+
+/// Whether a backdrop primitive reaches more than its box's size outside
+/// it, or more than half a page's largest side: a coordinate's ratio
+/// outside -100% to 200%, or its length past 7200pt either way.
+fn reaches_far(geometry: &BoxGeometry<Abs>) -> bool {
+    let far =
+        |l: &BoxLen<Abs>| !(-1.0..=2.0).contains(&l.ratio.get()) || l.length.to_pt().abs() > 7200.0;
+    let point = |(x, y): &BoxPoint<Abs>| far(x) || far(y);
+    match geometry {
+        BoxGeometry::Rect(a, b) => point(a) || point(b),
+        BoxGeometry::Circle(c, r) => point(c) || far(r),
+        BoxGeometry::Ellipse(c, rx, ry) => point(c) || far(rx) || far(ry),
+        BoxGeometry::Polygon(ps)
+        | BoxGeometry::Polyline(ps)
+        | BoxGeometry::Arrow(ps)
+        | BoxGeometry::Path { points: ps, .. } => ps.iter().any(point),
+        BoxGeometry::Group => false,
     }
 }
 

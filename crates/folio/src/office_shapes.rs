@@ -1,0 +1,390 @@
+//! A resolved drawing as the shapes of Office files (SPEC §9.4): the
+//! primitives that `folio_ooxml::shapes` writes as a DrawingML group, made
+//! from what layout resolved (`folio_core::layout::resolved`).
+//!
+//! A rectangle, circle or ellipse is a preset with its fill and line; any
+//! other primitive is a custom geometry of the outlines layout drew for it,
+//! its fill and line on one shape. Its head and tail are its line's ends,
+//! with the outlines layout drew for them, which the writer draws as shapes
+//! where Office's line ends do not match (`shapes::native_end`). Hatching,
+//! symbols and an axis's ticks are shapes of their own after it. Each
+//! primitive is named by its element and classes; the groups that hold
+//! primitives nest as they do in the drawing.
+
+use folio_component::{Abs, Color, LineCap, LineJoin, Location, Paint, PathItem, Point, Shape};
+use folio_core::layout::resolved::{
+    MarkRole, ResolvedDrawing, ResolvedGeometry, ResolvedItem, ResolvedKind,
+};
+use folio_draw::HeadKind;
+use folio_ooxml::content::EMU_PER_PT;
+use folio_ooxml::provenance::ProvenanceId;
+use folio_ooxml::shapes::{
+    self, Cap, Drawing, End, EndKind, Geometry, Group, Item, Join, Line, Path, Preset, Rgba,
+    Segment,
+};
+use folio_ooxml::theme::Rgb;
+use folio_syntax::Span;
+
+/// What the conversion asks of its caller.
+pub(crate) struct Names<'a> {
+    /// The id of the provenance of a node and instance.
+    pub id: &'a mut dyn FnMut(Span, Location) -> ProvenanceId,
+    /// A label's text as runs and formulas, or `None` where it holds what
+    /// the writer cannot write (an image), which makes the drawing its
+    /// picture.
+    pub label: &'a mut dyn FnMut(
+        &folio_core::layout::resolved::ResolvedLabel,
+    ) -> Option<Vec<shapes::Piece>>,
+}
+
+/// A resolved drawing as shapes, `size` points large: `origin` is where
+/// the drawing's own origin, the start of its baseline, lies from the top-
+/// left corner of that box (for a drawing in its own box, its height down;
+/// for a backdrop, what `resolve_backdrop` gives).
+pub(crate) fn drawing(
+    resolved: &ResolvedDrawing,
+    size: folio_component::Size,
+    origin: Point,
+    name: &str,
+    provenance: ProvenanceId,
+    names: &mut Names<'_>,
+) -> Drawing {
+    let at = |p: Point| -> shapes::Pt { (emu(p.x + origin.x), emu(p.y + origin.y)) };
+    // The groups open, outermost first, each with what it holds so far.
+    let mut stack: Vec<(Location, Group)> = Vec::new();
+    let mut top: Vec<Item> = Vec::new();
+    fn close(stack: &mut Vec<(Location, Group)>, top: &mut Vec<Item>) {
+        if let Some((_, group)) = stack.pop() {
+            match stack.last_mut() {
+                Some((_, outer)) => outer.items.push(Item::Group(group)),
+                None => top.push(Item::Group(group)),
+            }
+        }
+    }
+    for (index, item) in resolved.items.iter().enumerate() {
+        if item.hidden {
+            continue;
+        }
+        // Close the groups that do not hold it, open those that do.
+        let common = stack
+            .iter()
+            .zip(item.groups.iter())
+            .take_while(|((open, _), want)| open == *want)
+            .count();
+        while stack.len() > common {
+            close(&mut stack, &mut top);
+        }
+        for location in &item.groups[common..] {
+            stack.push((
+                *location,
+                Group {
+                    name: "group".into(),
+                    items: Vec::new(),
+                    provenance: (names.id)(Span::detached(), *location),
+                },
+            ));
+        }
+        let mut made = primitive(item, &at, names);
+        // Its label, a text box after it.
+        for label in resolved.labels.iter().filter(|l| l.item == index) {
+            let box_at = at(label.origin);
+            let label_name = format!("{} label", shape_name(item));
+            let provenance = (names.id)(item.provenance.span, item.provenance.location);
+            made.push(match (names.label)(label) {
+                Some(pieces) => Item::Label(shapes::Label {
+                    name: label_name,
+                    at: box_at,
+                    width: emu(label.size.width),
+                    height: emu(label.size.height),
+                    pieces,
+                    provenance,
+                }),
+                None => Item::Unsupported {
+                    reason: "a label holding an image".into(),
+                    provenance,
+                },
+            });
+        }
+        match stack.last_mut() {
+            Some((_, group)) => group.items.extend(made),
+            None => top.extend(made),
+        }
+    }
+    while !stack.is_empty() {
+        close(&mut stack, &mut top);
+    }
+    Drawing {
+        width: emu(size.width),
+        height: emu(size.height),
+        name: name.into(),
+        alt: resolved.alt.as_deref().unwrap_or_default().into(),
+        items: top,
+        provenance,
+    }
+}
+
+/// A primitive's name in the selection pane: its element and classes
+/// (`arrow.force`).
+fn shape_name(item: &ResolvedItem) -> String {
+    let mut name = item.provenance.element.name.to_string();
+    for class in &item.provenance.classes {
+        name.push('.');
+        name.push_str(class);
+    }
+    name
+}
+
+/// The shapes of one primitive, back to front.
+fn primitive(
+    item: &ResolvedItem,
+    at: &dyn Fn(Point) -> shapes::Pt,
+    names: &mut Names<'_>,
+) -> Vec<Item> {
+    let name = shape_name(item);
+    let provenance = (names.id)(item.provenance.span, item.provenance.location);
+    let marks = || item.marks.iter().zip(item.roles.iter().copied());
+    let of = |role: MarkRole| marks().find(|(_, r)| *r == role).map(|(m, _)| m);
+    let fill = of(MarkRole::Fill);
+    let line_mark = of(MarkRole::Line);
+    let line = line_mark
+        .and_then(|m| m.stroke.as_ref())
+        .map(|stroke| Line {
+            color: rgba(&stroke.paint),
+            width: emu(stroke.thickness),
+            dash: stroke
+                .dash
+                .as_ref()
+                .map(|d| d.array.iter().map(|a| emu(*a)).collect())
+                .unwrap_or_default(),
+            cap: match stroke.cap {
+                LineCap::Butt => Cap::Butt,
+                LineCap::Round => Cap::Round,
+                LineCap::Square => Cap::Square,
+            },
+            join: match stroke.join {
+                LineJoin::Miter => Join::Miter,
+                LineJoin::Round => Join::Round,
+                LineJoin::Bevel => Join::Bevel,
+            },
+            head: end(item, MarkRole::Head, at),
+            tail: end(item, MarkRole::Tail, at),
+        });
+    let fill_color = fill.and_then(|m| m.fill.as_ref()).map(rgba);
+    let mut out = Vec::new();
+    // Its outline: a preset where it is one.
+    let geometry = match &item.kind {
+        ResolvedKind::Shape {
+            geometry: ResolvedGeometry::Rect(a, b),
+        } => Some(preset(Preset::Rect, *a, *b, at)),
+        ResolvedKind::Shape {
+            geometry: ResolvedGeometry::Circle(c, r),
+        } => Some(preset(
+            Preset::Ellipse,
+            Point::new(c.x - *r, c.y - *r),
+            Point::new(c.x + *r, c.y + *r),
+            at,
+        )),
+        ResolvedKind::Shape {
+            geometry: ResolvedGeometry::Ellipse(c, rx, ry),
+        } => Some(preset(
+            Preset::Ellipse,
+            Point::new(c.x - *rx, c.y - *ry),
+            Point::new(c.x + *rx, c.y + *ry),
+            at,
+        )),
+        // Anything else: the outline layout drew, filled where it fills
+        // and stroked where it has a line.
+        _ => {
+            let mut paths = Vec::new();
+            match (fill, line_mark) {
+                // A closed outline's fill and line are the same path.
+                (Some(f), Some(l)) if f.path == l.path => {
+                    paths.extend(path_of(&f.path, true, true, at));
+                }
+                (f, l) => {
+                    if let Some(f) = f {
+                        paths.extend(path_of(&f.path, true, false, at));
+                    }
+                    if let Some(l) = l {
+                        paths.extend(path_of(&l.path, false, true, at));
+                    }
+                }
+            }
+            (!paths.is_empty()).then_some(Geometry::Custom(paths))
+        }
+    };
+    if let Some(geometry) = geometry
+        && (fill_color.is_some() || line.is_some())
+    {
+        out.push(Item::Shape(shapes::Shape {
+            name: name.clone(),
+            geometry,
+            fill: fill_color,
+            line,
+            provenance,
+        }));
+    }
+    // Hatching, symbols and ticks, each a shape of the marks it draws.
+    for (mark, role) in marks() {
+        let suffix = match role {
+            MarkRole::Hatch => "hatching",
+            MarkRole::Symbol => "symbol",
+            MarkRole::Ticks => "ticks",
+            MarkRole::Fill | MarkRole::Line | MarkRole::Head | MarkRole::Tail => continue,
+        };
+        if let Some(shape) = mark_shape(mark, format!("{name} {suffix}"), provenance, at) {
+            out.push(Item::Shape(shape));
+        }
+    }
+    out
+}
+
+/// A preset by two opposite corners.
+fn preset(kind: Preset, a: Point, b: Point, at: &dyn Fn(Point) -> shapes::Pt) -> Geometry {
+    let (a, b) = (at(a), at(b));
+    let (x0, y0) = (a.0.min(b.0), a.1.min(b.1));
+    Geometry::Preset {
+        kind,
+        at: (x0, y0),
+        width: (a.0 - b.0).abs(),
+        height: (a.1 - b.1).abs(),
+    }
+}
+
+/// A head or tail of a primitive's line, with the outline layout drew.
+fn end(item: &ResolvedItem, role: MarkRole, at: &dyn Fn(Point) -> shapes::Pt) -> Option<End> {
+    let head = match role {
+        MarkRole::Head => item.style.head?,
+        _ => item.style.tail?,
+    };
+    let mark = item
+        .marks
+        .iter()
+        .zip(item.roles.iter())
+        .find(|(_, r)| **r == role)
+        .map(|(m, _)| m)?;
+    let filled = mark.fill.is_some();
+    Some(End {
+        kind: match head.kind {
+            HeadKind::Stealth => EndKind::Stealth,
+            HeadKind::Triangle => EndKind::Triangle,
+            HeadKind::Open => EndKind::Open,
+            HeadKind::Bar => EndKind::Bar,
+            HeadKind::Dot => EndKind::Dot,
+        },
+        size: emu(head.size),
+        drawn: path_of(&mark.path, filled, !filled, at),
+    })
+}
+
+/// A mark as a shape of its own: its path with its fill and line.
+fn mark_shape(
+    mark: &Shape,
+    name: String,
+    provenance: ProvenanceId,
+    at: &dyn Fn(Point) -> shapes::Pt,
+) -> Option<shapes::Shape> {
+    let fill = mark.fill.as_ref().map(rgba);
+    let line = mark.stroke.as_ref().map(|stroke| Line {
+        color: rgba(&stroke.paint),
+        width: emu(stroke.thickness),
+        dash: stroke
+            .dash
+            .as_ref()
+            .map(|d| d.array.iter().map(|a| emu(*a)).collect())
+            .unwrap_or_default(),
+        cap: Cap::Butt,
+        join: Join::Miter,
+        head: None,
+        tail: None,
+    });
+    let paths = path_of(&mark.path, fill.is_some(), line.is_some(), at);
+    if paths.is_empty() || (fill.is_none() && line.is_none()) {
+        return None;
+    }
+    Some(shapes::Shape {
+        name,
+        geometry: Geometry::Custom(paths),
+        fill,
+        line,
+        provenance,
+    })
+}
+
+/// A fragment's path as one custom path of the writer, in EMU.
+fn path_of(
+    path: &folio_component::Path,
+    filled: bool,
+    stroked: bool,
+    at: &dyn Fn(Point) -> shapes::Pt,
+) -> Vec<Path> {
+    let segments: Vec<Segment> = path
+        .0
+        .iter()
+        .map(|item| match *item {
+            PathItem::MoveTo(p) => Segment::Move(at(p)),
+            PathItem::LineTo(p) => Segment::Line(at(p)),
+            PathItem::CubicTo(a, b, c) => Segment::Cubic(at(a), at(b), at(c)),
+            PathItem::ClosePath => Segment::Close,
+        })
+        .collect();
+    match segments.first() {
+        Some(Segment::Move(_)) => vec![Path {
+            segments,
+            filled,
+            stroked,
+        }],
+        _ => Vec::new(),
+    }
+}
+
+fn rgba(paint: &Paint) -> Rgba {
+    let Paint::Solid(Color { r, g, b, a }) = *paint;
+    Rgba {
+        rgb: Rgb(r, g, b),
+        alpha: a,
+    }
+}
+
+/// EMU of a length, rounded.
+fn emu(length: Abs) -> i64 {
+    (length.to_pt() * EMU_PER_PT as f64).round() as i64
+}
+
+/// A drawing with `export-as: native` as shapes (SPEC §9.4), as layout
+/// resolved it in its own box: its primitives by the provenance `ids`
+/// gives each node and instance, else `id`, and its labels' text by
+/// paragraph from `labels`. An error, for the export report, where the
+/// shapes writer cannot express it.
+pub(crate) fn native(
+    resolved: &ResolvedDrawing,
+    name: &str,
+    id: ProvenanceId,
+    ids: &std::collections::HashMap<(Span, Location), ProvenanceId>,
+    labels: &std::collections::HashMap<usize, Option<Vec<shapes::Piece>>>,
+) -> Result<Drawing, shapes::Fallback> {
+    let size = resolved.size;
+    let mut provenance =
+        |span: Span, location: Location| ids.get(&(span, location)).copied().unwrap_or(id);
+    let mut label = |label: &folio_core::layout::resolved::ResolvedLabel| {
+        labels.get(&label.paragraph).cloned().flatten()
+    };
+    let drawing = drawing(
+        resolved,
+        size,
+        Point::new(Abs::zero(), size.height),
+        name,
+        id,
+        &mut Names {
+            id: &mut provenance,
+            label: &mut label,
+        },
+    );
+    match shapes::coverage(&drawing) {
+        Ok(()) => Ok(drawing),
+        Err(uncovered) => Err(shapes::Fallback {
+            element: name.to_owned(),
+            uncovered,
+        }),
+    }
+}

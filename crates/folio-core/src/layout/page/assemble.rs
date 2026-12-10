@@ -15,6 +15,7 @@ use super::State;
 use super::floats::{Area, FloatSet, Step, walk_here};
 use super::run::{Break, Piece, Reach, Run};
 use crate::span_map::source_ref;
+use crate::text::TextBackdrop;
 
 /// A stretch of the margin column that a block reaching into it covers,
 /// from the top of the body (SPEC §7.6).
@@ -28,11 +29,38 @@ pub(in crate::layout) struct Keepout {
     pub(in crate::layout) next: Option<Abs>,
 }
 
+/// A slice of a block broken across pages whose backdrop is cut at its
+/// breaks (`backdrop-break: slice`, SPEC §5.3): drawn once every page is
+/// laid out, when the box its slices make when stacked is known
+/// ([`super::slice_backdrops`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(in crate::layout) struct Slice {
+    /// The element instance whose block it is.
+    pub(in crate::layout) location: Location,
+    /// The block's backdrop.
+    pub(in crate::layout) backdrop: Arc<TextBackdrop>,
+    /// The size of the slice's border box.
+    pub(in crate::layout) size: Size,
+    /// Whether the block starts on the page, and whether it ends there.
+    pub(in crate::layout) starts: bool,
+    pub(in crate::layout) ends: bool,
+    /// Where among the items of the slice's fragment the backdrop goes:
+    /// after its background and borders, before its content.
+    pub(in crate::layout) index: usize,
+}
+
 /// A page's body assembled: its fragment, how tall its content is, the
 /// sidenotes anchored in its lines with their anchor lines' baselines, the
-/// keepouts of its margin column, and the baselines of its lines of text
-/// from the top of the body.
-pub(super) type Assembled = (Fragment, Abs, Vec<(Arc<Note>, Abs)>, Vec<Keepout>, Vec<Abs>);
+/// keepouts of its margin column, the baselines of its lines of text from
+/// the top of the body, and the slices whose backdrops wait for every page.
+pub(super) type Assembled = (
+    Fragment,
+    Abs,
+    Vec<(Arc<Note>, Abs)>,
+    Vec<Keepout>,
+    Vec<Abs>,
+    Vec<Slice>,
+);
 
 /// Items positioned from the top-left of the body.
 pub(super) type Items = Vec<(Point, FragmentItem)>;
@@ -89,6 +117,11 @@ pub(super) struct Assembler {
     /// object or a float, which other assemblers set or which are not
     /// lines of text.
     all: Vec<Abs>,
+    /// The slices of broken blocks whose backdrops wait for every page to
+    /// be laid out (SPEC §5.3), where the assembler records them: in the
+    /// body of a page of the main flow. Elsewhere (notes, a layout
+    /// container's regions) a slice draws its backdrop whole.
+    slices: Option<Vec<Slice>>,
 }
 
 impl Assembler {
@@ -162,7 +195,23 @@ impl Assembler {
         let height = (y - top).max(Abs::zero());
         let size = Size::new((block.width + self.widen).max(Abs::zero()), height);
         let mut fragment = Fragment::new(size).with_location(open.location);
-        decorate(&mut fragment, block, !open.continued, !continues);
+        let (starts, ends) = (!open.continued, !continues);
+        // A slice of a block broken across pages cuts its backdrop at its
+        // breaks, once the block's other slices are known (SPEC §5.3).
+        let waits = !(starts && ends)
+            && self.slices.is_some()
+            && block.backdrop.as_ref().is_some_and(|b| b.slice);
+        decorate(&mut fragment, block, starts, ends, !waits);
+        if waits && let (Some(slices), Some(backdrop)) = (&mut self.slices, &block.backdrop) {
+            slices.push(Slice {
+                location: open.location,
+                backdrop: backdrop.clone(),
+                size,
+                starts,
+                ends,
+                index: fragment.items.len(),
+            });
+        }
         let origin = Point::new(block.x, top);
         for (pos, item) in open.items {
             fragment.push(Point::new(pos.x - origin.x, pos.y - origin.y), item);
@@ -237,6 +286,7 @@ pub(super) fn assemble(
         keepouts: Vec::new(),
         lines: Vec::new(),
         all: Vec::new(),
+        slices: None,
     };
 
     // The notes, set from the top of their area at the foot of the body:
@@ -293,6 +343,11 @@ pub(super) fn assemble(
     // The body's blocks reach into the margin column (SPEC §7.1).
     if run.is_main() && page.margin.is_some() {
         asm.extent = Some((page.column_reach(), page.margin_outer));
+    }
+    // The main flow's broken blocks cut their backdrops once every page is
+    // laid out (SPEC §5.3).
+    if run.is_main() {
+        asm.slices = Some(Vec::new());
     }
     let mut used = Abs::zero();
     if found.end > 0 {
@@ -388,7 +443,8 @@ pub(super) fn assemble(
                 .min_by(|a, b| a.to_pt().total_cmp(&b.to_pt())),
         })
         .collect();
-    (content, used, asm.margin, keepouts, asm.all)
+    let slices = asm.slices.unwrap_or_default();
+    (content, used, asm.margin, keepouts, asm.all, slices)
 }
 
 /// Lays the first `end` leaves of `run` into `asm` from `y`, the top of
@@ -672,6 +728,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
                     keepouts: Vec::new(),
                     lines: Vec::new(),
                     all: Vec::new(),
+                    slices: None,
                 };
                 sub.close(top + height, !(finished && piece.ends));
                 for (pos, item) in sub.items {
@@ -706,6 +763,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             keepouts: Vec::new(),
             lines: Vec::new(),
             all: Vec::new(),
+            slices: None,
         };
         let begin = if start.state == State::START {
             Walk::Start
@@ -774,7 +832,18 @@ pub(super) fn detach(items: &mut [(Point, FragmentItem)]) {
 
 /// Draws a block's background and borders into its fragment: the top
 /// border only where the block starts, the bottom one only where it ends.
-pub(super) fn decorate(fragment: &mut Fragment, block: &BlockBox, starts: bool, ends: bool) {
+///
+/// Its template's backdrop is drawn too where `backdrop`: fitted to this
+/// slice, as `backdrop-break: clone` draws it, or as a block that does not
+/// break draws it; a slice that cuts it at its breaks waits for the
+/// block's other slices ([`Slice`]).
+pub(super) fn decorate(
+    fragment: &mut Fragment,
+    block: &BlockBox,
+    starts: bool,
+    ends: bool,
+    backdrop: bool,
+) {
     let source = source_ref(block.span);
     let size = fragment.size;
     if let Some(paint) = &block.background {
@@ -816,5 +885,12 @@ pub(super) fn decorate(fragment: &mut Fragment, block: &BlockBox, starts: bool, 
             Point::new(w - half(s), Abs::zero()),
             Point::new(w - half(s), h),
         );
+    }
+    // Its template's backdrop, fitted to this slice, behind its content
+    // (SPEC §5.3).
+    if let Some(backdrop) = block.backdrop.as_ref().filter(|_| backdrop) {
+        for (at, item) in super::super::math::backdrop(backdrop, size) {
+            fragment.push(at, item);
+        }
     }
 }

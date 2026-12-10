@@ -1023,14 +1023,25 @@ impl World {
         result
     }
 
-    /// A file id for a new data file, if it is a text data file and fewer
+    /// A file id for a new data file, if it is a text data file (one of
+    /// the core's formats, or one a component's importer reads by its
+    /// extension) and fewer
     /// than [`MAX_DATA_IDS`] ids, half of all, are taken, so that sources
     /// always get one.
     fn data_id(&mut self, path: &ProjectPath) -> Option<FileId> {
+        // The core's text formats, and those its components' importers
+        // read by extension (SPEC §3.2), whose errors point into the file.
         let text = path.extension().is_some_and(|ext| {
             ["csv", "tsv", "json", "toml", "yaml", "yml", "txt", "bib"]
                 .iter()
                 .any(|known| ext.eq_ignore_ascii_case(known))
+                || self.project.components(&self.db).components().any(|c| {
+                    c.declarations
+                        .importers
+                        .iter()
+                        .flat_map(|i| &i.extensions)
+                        .any(|known| ext.eq_ignore_ascii_case(known))
+                })
         });
         if !text || self.ids.by_path.len() >= MAX_DATA_IDS {
             return None;

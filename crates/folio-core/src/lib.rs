@@ -20,6 +20,7 @@ pub mod eval;
 pub mod fonts;
 pub(crate) mod hash;
 pub mod image;
+pub mod importer;
 pub mod layout;
 pub mod lint;
 pub mod live;
