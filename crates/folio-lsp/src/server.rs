@@ -1,6 +1,7 @@
 //! The server's state and main loop.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::thread;
 
@@ -72,6 +73,10 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
                 ..lsp::CodeActionOptions::default()
             },
         )),
+        rename_provider: Some(lsp::OneOf::Right(lsp::RenameOptions {
+            prepare_provider: Some(true),
+            work_done_progress_options: lsp::WorkDoneProgressOptions::default(),
+        })),
         execute_command_provider: Some(lsp::ExecuteCommandOptions {
             commands: vec![PREVIEW_COMMAND.into(), PROMOTE_COMMAND.into()],
             ..lsp::ExecuteCommandOptions::default()
@@ -421,6 +426,16 @@ impl Server<'_> {
             self.send(response);
             return;
         }
+        if request.method == req::PrepareRenameRequest::METHOD {
+            let response = self.prepare_rename(request);
+            self.send(response);
+            return;
+        }
+        if request.method == req::Rename::METHOD {
+            let response = self.rename(request);
+            self.send(response);
+            return;
+        }
         if request.method == OVERRIDES {
             let response = self.overrides(&request);
             self.send(response);
@@ -601,9 +616,27 @@ impl Server<'_> {
 
     /// A promotion's edits as the client applies them, if every file it
     /// edits is in the world.
+    fn workspace_edit(&self, promotion: &folio::promote::Promotion) -> Option<lsp::WorkspaceEdit> {
+        let files = promotion
+            .files
+            .iter()
+            .map(|(file, edits)| {
+                let edits = edits.iter().map(|e| (e.range.clone(), e.text.as_str()));
+                (file.as_str(), edits.collect())
+            })
+            .collect::<Vec<_>>();
+        self.file_edits(&files)
+    }
+
+    /// Edits of files, by project path, as the client applies them, if
+    /// every file they edit is in the world: byte ranges of each source's
+    /// text and their new text.
     // See `code_action`.
     #[allow(clippy::mutable_key_type)]
-    fn workspace_edit(&self, promotion: &folio::promote::Promotion) -> Option<lsp::WorkspaceEdit> {
+    fn file_edits(
+        &self,
+        files: &[(&str, Vec<(Range<usize>, &str)>)],
+    ) -> Option<lsp::WorkspaceEdit> {
         let project = self.project.as_ref()?;
         let world = project.world.as_ref()?;
         let open: HashMap<String, Uri> = self
@@ -616,17 +649,14 @@ impl Server<'_> {
             open: &open,
         };
         let mut changes: HashMap<Uri, Vec<lsp::TextEdit>> = HashMap::new();
-        for (file, edits) in &promotion.files {
+        for (file, edits) in files {
             let (uri, text) = (uris.get(file)?, world.source(file)?);
             let index = LineIndex::new(text.text());
             changes
                 .entry(uri)
                 .or_default()
-                .extend(edits.iter().map(|edit| {
-                    lsp::TextEdit::new(
-                        index.range(edit.range.clone(), self.encoding),
-                        edit.text.to_string(),
-                    )
+                .extend(edits.iter().map(|(range, text)| {
+                    lsp::TextEdit::new(index.range(range.clone(), self.encoding), (*text).into())
                 }));
         }
         Some(lsp::WorkspaceEdit {
@@ -654,6 +684,87 @@ impl Server<'_> {
         self.promotions.1.push((promotion.clone(), result.clone()));
         self.dirty = true;
         result
+    }
+
+    /// The project path of a source the client names and the byte of a
+    /// position in its text, as the world has it: the editor's buffer
+    /// where the file is open.
+    fn place(&self, uri: &Uri, position: lsp::Position) -> Result<(String, usize), String> {
+        let project = self.project.as_ref().ok_or("no Folio project is open")?;
+        let world = project.world.as_ref().ok_or("the project is not loaded")?;
+        let path = convert::uri_to_path(uri)
+            .and_then(|path| project.project_path(&path))
+            .ok_or_else(|| format!("`{}` is not a file of the project", uri.as_str()))?;
+        let source = world
+            .source(&path)
+            .ok_or_else(|| format!("`{path}` is not a source of the project"))?;
+        let byte = LineIndex::new(source.text()).offset(position, self.encoding);
+        Ok((path, byte))
+    }
+
+    /// Answers `textDocument/prepareRename`: the name of the label at the
+    /// position, which the editor offers to rename, or why there is none
+    /// to rename there (SPEC §12.3).
+    fn prepare_rename(&self, request: Request) -> Response {
+        let id = request.id.clone();
+        let params = match request
+            .extract::<lsp::TextDocumentPositionParams>(req::PrepareRenameRequest::METHOD)
+        {
+            Ok((_, params)) => params,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        let found = self
+            .place(&params.text_document.uri, params.position)
+            .and_then(|(path, byte)| {
+                let world = self.project.as_ref().and_then(|p| p.world.as_ref());
+                let world = world.ok_or("the project is not loaded")?;
+                let (label, range) = folio::rename::label_at(world, &path, byte)
+                    .ok_or_else(|| folio::rename::RenameError::NoLabel.to_string())?;
+                let text = world.source(&path).expect("a source of the world");
+                let range = LineIndex::new(text.text()).range(range, self.encoding);
+                Ok(lsp::PrepareRenameResponse::RangeWithPlaceholder {
+                    range,
+                    placeholder: label.to_string(),
+                })
+            });
+        match found {
+            Ok(answer) => Response::new_ok(id, answer),
+            Err(message) => Response::new_err(id, ErrorCode::RequestFailed as i32, message),
+        }
+    }
+
+    /// Answers `textDocument/rename`: the edits that rename the label at
+    /// the position in every content file and stylesheet of the project,
+    /// or why it cannot be renamed so (`folio::rename`, D-1154-1).
+    fn rename(&self, request: Request) -> Response {
+        let id = request.id.clone();
+        let params = match request.extract::<lsp::RenameParams>(req::Rename::METHOD) {
+            Ok((_, params)) => params,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        let place = &params.text_document_position;
+        let edit = self
+            .place(&place.text_document.uri, place.position)
+            .and_then(|(path, byte)| {
+                let world = self.project.as_ref().and_then(|p| p.world.as_ref());
+                let world = world.ok_or("the project is not loaded")?;
+                let renamed = folio::rename::rename(world, &path, byte, &params.new_name)
+                    .map_err(|e| e.to_string())?;
+                let files = renamed
+                    .files
+                    .iter()
+                    .map(|(file, edits)| {
+                        let edits = edits.iter().map(|e| (e.range.clone(), e.text.as_str()));
+                        (file.as_str(), edits.collect())
+                    })
+                    .collect::<Vec<_>>();
+                self.file_edits(&files)
+                    .ok_or_else(|| "a file to rename in is not a file of the project".into())
+            });
+        match edit {
+            Ok(edit) => Response::new_ok(id, edit),
+            Err(message) => Response::new_err(id, ErrorCode::RequestFailed as i32, message),
+        }
     }
 
     /// Answers `folio/overrides`: the local overrides that the last check

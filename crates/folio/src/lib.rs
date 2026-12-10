@@ -39,6 +39,7 @@ mod pptx;
 mod pptx_template;
 pub mod promote;
 pub mod query;
+pub mod rename;
 pub mod span_map;
 pub mod toolchain;
 mod world;
