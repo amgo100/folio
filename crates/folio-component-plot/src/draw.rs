@@ -1195,8 +1195,18 @@ mod tests {
                 vec![instance("series", vec![])],
             )
         };
+        /// A cube root without the platform's maths library, by halving.
         fn cbrt(x: f64) -> f64 {
-            x.signum() * x.abs().cbrt()
+            let (mut lo, mut hi) = (0.0_f64, x.abs().max(1.0));
+            for _ in 0..100 {
+                let mid = (lo + hi) / 2.0;
+                if mid * mid * mid < x.abs() {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            x.signum() * lo
         }
         let g = draw(&p(-1.0), &mut Funcs(vec![cbrt], 0));
         assert_eq!(lines(&g).len(), 1, "{:?}", lines(&g));
