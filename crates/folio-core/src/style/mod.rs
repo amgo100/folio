@@ -71,7 +71,7 @@ pub(crate) use self::tree::{
 };
 pub use self::tree::{
     MasterStyle, NOTE_PART, Styled, StyledNode, VECTOR_PART, cell_columns, font_declaration,
-    font_declarations, slide_masters, styles,
+    font_declarations, pre_pass, slide_masters, styles,
 };
 pub(crate) use self::value::number;
 pub use self::value::{Declared, coerce, compute};

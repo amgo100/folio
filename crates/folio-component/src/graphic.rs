@@ -171,7 +171,9 @@ pub struct GraphicItem {
     pub class: Option<EcoString>,
     /// Its label (`label:`, SPEC §9.1), set beside it as a drawing's own
     /// primitives' labels are; `None` for none. A label primitive
-    /// ([`Primitive::Label`], [`Primitive::Text`]) has its text instead.
+    /// ([`Primitive::Label`], [`Primitive::Text`]) has its text instead,
+    /// and a group ([`Primitive::Group`]) takes none: the core leaves it
+    /// out with a warning.
     pub label: Option<LabelText>,
     /// The primitive.
     pub primitive: Primitive,

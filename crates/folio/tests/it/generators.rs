@@ -423,3 +423,53 @@ fn a_selector_on_the_instance_does_not_see_what_it_draws() {
     folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(colours(&world, None).contains(&Color::rgb(0xab, 0xcd, 0xef)));
 }
+
+#[test]
+fn the_children_keep_their_places_among_what_was_written() {
+    // The first slab is still the first, though the drawing's own
+    // primitives stand before it in the instance's body.
+    let sheet = format!("{SHEET}diagram slab:first shape.bar {{ fill: #00aa00; }}\n");
+    let world = world(MANIFEST, MAIN, &sheet);
+    let colours = colours(&world, None);
+    let count = |c: Color| colours.iter().filter(|x| **x == c).count();
+    assert_eq!(count(Color::rgb(0, 0xaa, 0)), 1, "{colours:?}");
+    assert_eq!(count(Color::rgb(0xff, 0, 0)), 1, "{colours:?}");
+}
+
+#[test]
+fn a_placeholder_or_a_hidden_drawing_counts_as_select_shows_it() {
+    let some = Color::rgb(0xfe, 0xdc, 0xba);
+    // A placeholder in the paper: the answer is for some variants.
+    let sheet =
+        format!("{SHEET}@variant paper {{ slab.answer {{ display: placeholder(\"x\"); }} }}\n");
+    let world = world(GROUPED, MAIN, &sheet);
+    assert!(colours(&world, Some("scheme")).contains(&some));
+    // A paper that hides the whole drawing does not count: the scheme
+    // shows every slab, so none is for some variants.
+    let main = format!("#block(class: \"wrap\")[\n{MAIN}]\n");
+    let sheet = format!(
+        "{SHEET}@variant paper {{ block.wrap {{ display: none; }} slab.answer {{ display: none; }} }}\n"
+    );
+    let world = self::world(GROUPED, &main, &sheet);
+    let colours = colours(&world, Some("scheme"));
+    assert!(!colours.contains(&some), "{colours:?}");
+}
+
+#[test]
+fn another_variants_style_diagnostics_stay_its_own() {
+    // The paper's build styles the scheme without the drawings, to find
+    // which slabs it shows; what that walk reports is the scheme's.
+    let sheet = format!("{SHEET}@variant scheme {{ slab {{ template: nosuch; }} }}\n");
+    let world = world(GROUPED, MAIN, &sheet);
+    let names = |variant: &str| -> Vec<String> {
+        folio::compile(&world, Target::Pdf, Some(&name(variant)))
+            .unwrap()
+            .diagnostics
+            .iter()
+            .map(|d| d.message.to_string())
+            .filter(|m| m.contains("nosuch"))
+            .collect()
+    };
+    assert!(names("paper").is_empty(), "{:?}", names("paper"));
+    assert!(!names("scheme").is_empty());
+}

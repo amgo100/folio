@@ -27,6 +27,8 @@ struct Site<'a> {
     element: &'a Element,
     node: &'a StyledNode,
     path: Vec<Location>,
+    /// Whether every ancestor shows its content.
+    shown: bool,
 }
 
 /// The styles of a build's document with what its graphic generators draw
@@ -56,7 +58,15 @@ pub(super) fn apply(
     };
     let (styled, fonts) = pre;
     let mut sites = Vec::new();
-    find(host, &doc.root, &styled.root, &mut Vec::new(), &mut sites);
+    find(
+        host,
+        props_of(styled),
+        &doc.root,
+        &styled.root,
+        true,
+        &mut Vec::new(),
+        &mut sites,
+    );
     if sites.is_empty() {
         return pre.clone();
     }
@@ -66,7 +76,7 @@ pub(super) fn apply(
     // without what generators draw, by the locations of their generated
     // instances.
     let others = other_trees(db, build);
-    let mut drawn: HashMap<Location, Content> = HashMap::new();
+    let mut bodies: HashMap<Location, Content> = HashMap::new();
     for site in &sites {
         let Some(registered) = host.generator(&site.element.name) else {
             continue;
@@ -139,7 +149,7 @@ pub(super) fn apply(
             // Which variants that show the instance show the child.
             let mut considered = 0usize;
             let mut showing = 0usize;
-            if displayed(props, site.node) {
+            if site.shown && displayed(props, site.node) {
                 considered += 1;
                 showing += usize::from(own.unwrap_or(false));
             }
@@ -200,10 +210,10 @@ pub(super) fn apply(
             }
         };
         if let Some(body) = body {
-            drawn.insert(site.element.location, body);
+            bodies.insert(site.element.location, body);
         }
     }
-    if drawn.is_empty() {
+    if bodies.is_empty() {
         return pre.clone();
     }
 
@@ -211,14 +221,14 @@ pub(super) fn apply(
     let mut originals: HashMap<Location, &Element> = HashMap::new();
     let mut affected: HashSet<Location> = HashSet::new();
     for site in &sites {
-        if let Some(body) = drawn.get(&site.element.location) {
+        if let Some(body) = bodies.get(&site.element.location) {
             originals.insert(site.element.location, site.element);
             affected.extend(site.path.iter().copied());
             affected.insert(site.element.location);
             locations_in(body, &mut affected);
         }
     }
-    let root = join(&doc.root, &drawn, &affected);
+    let root = join(&doc.root, &bodies, &affected);
 
     // The build styled again where the drawings stand.
     let cascade = cascade(db, build);
@@ -237,6 +247,7 @@ pub(super) fn apply(
     let mut reuse = HashMap::new();
     reusable(&styled.root, &affected, &mut reuse);
     walker.reuse = Some((reuse, affected));
+    walker.drawn = drawn(&root, &originals);
     walker.originals = originals;
     let node = walker.root(&root);
     walker.styler.finish();
@@ -263,10 +274,13 @@ pub(super) fn apply(
 /// Finds the generated instances of `element`, whose node is `node`, and
 /// of all it holds, with the locations of their ancestors. A generated
 /// instance inside another is the outer one's.
+#[allow(clippy::too_many_arguments)]
 fn find<'a>(
     host: &crate::component::ComponentHost,
+    props: &Properties,
     element: &'a Element,
     node: &'a StyledNode,
+    shown: bool,
     path: &mut Vec<Location>,
     out: &mut Vec<Site<'a>>,
 ) {
@@ -275,24 +289,31 @@ fn find<'a>(
             element,
             node,
             path: path.clone(),
+            shown,
         });
         return;
     }
+    let shown = shown && displayed(props, node);
     path.push(element.location);
     for (child, child_node) in styled_children(element, node) {
         match child {
-            Child::Element(inner) => find(host, inner, child_node, path, out),
+            Child::Element(inner) => find(host, props, inner, child_node, shown, path, out),
             Child::Part(_, content) => {
+                let shown = shown && displayed(props, child_node);
                 let mut kids = StyledChildren::new(child_node);
                 for inner in content_elements(content) {
                     if let Some(inner_node) = kids.element(inner) {
-                        find(host, inner, inner_node, path, out);
+                        find(host, props, inner, inner_node, shown, path, out);
                     }
                 }
             }
         }
     }
     path.pop();
+}
+
+fn props_of(styled: &Styled) -> &Properties {
+    &styled.properties
 }
 
 /// The first-walk trees of the other variants of the build's numbering
@@ -328,15 +349,18 @@ fn other_trees<'db>(db: &'db dyn Db, build: Build<'db>) -> Vec<HashMap<Location,
             continue;
         };
         let mut nodes = HashMap::new();
-        index(host, &tree.root, &mut nodes);
+        index(host, &tree.properties, &tree.root, &mut nodes);
         out.push(nodes);
     }
     out
 }
 
 /// The nodes of a tree's generated instances, by location.
+/// Instances under an ancestor that does not show its content are left
+/// out: that variant does not show them.
 fn index<'a>(
     host: &crate::component::ComponentHost,
+    props: &Properties,
     node: &'a StyledNode,
     out: &mut HashMap<Location, &'a StyledNode>,
 ) {
@@ -347,8 +371,11 @@ fn index<'a>(
         out.insert(node.location, node);
         return;
     }
+    if !displayed(props, node) {
+        return;
+    }
     for child in &node.children {
-        index(host, child, out);
+        index(host, props, child, out);
     }
 }
 
@@ -373,16 +400,17 @@ fn chain_to(instance: &StyledNode, location: Location) -> Option<Vec<&StyledNode
 }
 
 /// Whether a node's `display` shows its content: not `none`, nor a space
-/// in its place (`hidden`, `answer-space`, SPEC §6.3).
+/// or a placeholder in its place (`hidden`, `answer-space`,
+/// `placeholder(..)`, SPEC §6.3), as Select reads it.
 fn displayed(props: &Properties, node: &StyledNode) -> bool {
-    !matches!(
-        node.style.value(props, builtin_id!("display")),
-        Some(folio_component::Value::None)
-    ) && !matches!(
-        node.style.value(props, builtin_id!("display")),
-        Some(folio_component::Value::Keyword(mode))
-            if matches!(mode.as_str(), "hidden" | "answer-space")
-    )
+    match node.style.value(props, builtin_id!("display")) {
+        Some(folio_component::Value::None) => false,
+        Some(folio_component::Value::Keyword(mode)) => {
+            !matches!(mode.as_str(), "hidden" | "answer-space")
+        }
+        Some(folio_component::Value::Call(name, _)) => name.as_str() != "placeholder",
+        _ => true,
+    }
 }
 
 /// Whether a variant whose instance node is `instance` shows a child named
@@ -400,15 +428,32 @@ fn shows(
         Some(value) => Some(vec![value]),
     };
     if let Some(only) = only {
-        let kept = only.iter().any(|value| match value {
-            folio_component::Value::Keyword(n) => {
-                n.as_str() == name.name.as_str() || n.as_str() == name.to_string()
-            }
-            folio_component::Value::Str(n) => {
-                n.as_str() == name.name.as_str() || *n == name.to_string()
-            }
+        let names: Vec<EcoString> = only
+            .iter()
+            .filter_map(|value| match value {
+                folio_component::Value::Keyword(n) => Some(EcoString::from(n.as_str())),
+                folio_component::Value::Str(n) => Some(n.clone()),
+                _ => None,
+            })
+            .collect();
+        let named = |node_name: &NodeName| match node_name {
+            NodeName::Element(n) => names
+                .iter()
+                .any(|k| k.as_str() == n.name.as_str() || *k == n.to_string()),
+            NodeName::Part(n) => names.iter().any(|k| k.as_str() == n.as_str()),
             _ => false,
-        });
+        };
+        // Select keeps a child that is named, or that holds a named
+        // element or part, condensed (SPEC §6.3).
+        fn holds(node: &StyledNode, named: &dyn Fn(&NodeName) -> bool) -> bool {
+            node.children
+                .iter()
+                .any(|c| named(&c.name) || holds(c, named))
+        }
+        let kept = match chain.last() {
+            Some(child) => named(&NodeName::Element(name.clone())) || holds(child, &named),
+            None => false,
+        };
         if !kept {
             return false;
         }
@@ -519,4 +564,74 @@ fn file_of(db: &dyn Db, build: Build<'_>, span: Span) -> ProjectPath {
                 .map(|(path, _)| path.clone())
         })
         .unwrap_or_else(|| project.manifest(db).project.entry.v.clone())
+}
+
+/// The generated instances of a document tree as written, by location.
+pub(super) fn originals<'a>(
+    db: &dyn Db,
+    build: Build<'_>,
+    root: &'a Element,
+) -> HashMap<Location, &'a Element> {
+    fn walk<'a>(
+        host: &crate::component::ComponentHost,
+        element: &'a Element,
+        out: &mut HashMap<Location, &'a Element>,
+    ) {
+        if element.name.namespace.is_some() && host.generates(&element.name) {
+            out.insert(element.location, element);
+            return;
+        }
+        for (_, value) in element.fields.iter() {
+            if let Value::Content(content) = value {
+                for inner in content_elements(content) {
+                    walk(host, inner, out);
+                }
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    if let Some(host) = crate::db::component_host(db, build.project(db)).as_ref() {
+        walk(host, root, &mut out);
+    }
+    out
+}
+
+/// The elements generators drew in `root`, the document with the drawings
+/// joined: what each generated instance holds that it did not hold as
+/// written.
+pub(super) fn drawn(root: &Element, originals: &HashMap<Location, &Element>) -> HashSet<Location> {
+    fn walk(
+        element: &Element,
+        originals: &HashMap<Location, &Element>,
+        out: &mut HashSet<Location>,
+    ) {
+        if let Some(original) = originals.get(&element.location) {
+            let mut written = HashSet::new();
+            for (_, value) in original.fields.iter() {
+                if let Value::Content(content) = value {
+                    locations_in(content, &mut written);
+                }
+            }
+            for (_, value) in element.fields.iter() {
+                if let Value::Content(content) = value {
+                    let mut all = HashSet::new();
+                    locations_in(content, &mut all);
+                    out.extend(all.difference(&written).copied());
+                }
+            }
+            return;
+        }
+        for (_, value) in element.fields.iter() {
+            if let Value::Content(content) = value {
+                for inner in content_elements(content) {
+                    walk(inner, originals, out);
+                }
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    if !originals.is_empty() {
+        walk(root, originals, &mut out);
+    }
+    out
 }

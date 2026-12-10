@@ -297,7 +297,7 @@ fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location
 /// instances and children from, in their own build and in those of the
 /// other variants of its numbering group (SPEC §3.2).
 #[salsa::tracked(returns(ref))]
-fn pre_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location, Span)>)> {
+pub fn pre_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location, Span)>)> {
     style_build(db, build, false, true).map(|(styled, _, fonts)| (styled, fonts))
 }
 
@@ -434,6 +434,12 @@ pub(crate) fn styled_with_steps<'a>(
     let mut reuse = HashMap::new();
     collect_nodes(base, &mut reuse);
     walker.reuse = Some((reuse, affected));
+    // A generated instance's children as written, as the style stage saw
+    // them (SPEC §3.2).
+    if !std::ptr::eq(root, &doc.root) {
+        walker.originals = generate::originals(db, build, &doc.root);
+        walker.drawn = generate::drawn(root, &walker.originals);
+    }
     let root = walker.root(root);
     walker.styler.finish();
     drop(compiler.take_held());
@@ -617,6 +623,7 @@ impl<'a> Walker<'a> {
             step_decls: None,
             reuse: None,
             originals: HashMap::new(),
+            drawn: HashSet::new(),
         }
     }
 }
@@ -885,6 +892,9 @@ struct Walker<'a> {
     /// The generated instances as written, by location, whose children
     /// `:has` sees: what their generators drew is not (SPEC §3.2).
     originals: HashMap<Location, &'a Element>,
+    /// The elements generators drew, by location, which count among
+    /// themselves alone for positions ([`Self::kind`]).
+    drawn: HashSet<Location>,
 }
 
 /// What an expansion depends on.
@@ -2009,11 +2019,11 @@ impl<'a> Walker<'a> {
     /// each time.
     fn rank(&self, siblings: &[Child<'_>], i: usize) -> u32 {
         let count = || -> Arc<[u32]> {
-            let mut counts = [0u32; 3];
+            let mut counts = [0u32; 4];
             siblings
                 .iter()
                 .map(|&child| {
-                    let count = &mut counts[usize::from(kind_of(child))];
+                    let count = &mut counts[usize::from(self.kind(child))];
                     if matches!(child, Child::Element(_)) {
                         *count = count.saturating_add(1);
                     }
@@ -2030,6 +2040,17 @@ impl<'a> Walker<'a> {
             None => count(),
         };
         ranks[i]
+    }
+
+    /// What a child counts among for positions and previous siblings
+    /// ([`kind_of`]); what a generator drew counts among itself alone, so
+    /// that the children written in its instance keep the places they had
+    /// when the generator read their styles (SPEC §3.2).
+    fn kind(&self, child: Child<'_>) -> u8 {
+        match child {
+            Child::Element(element) if self.drawn.contains(&element.location) => 3,
+            _ => kind_of(child),
+        }
     }
 
     /// [`view`](Self::view), with previous siblings only if `prev`: those
@@ -2064,8 +2085,8 @@ impl<'a> Walker<'a> {
             // numbers beside it (D-648-1). First and last step past the
             // neighbours of the other kind; the index comes from ranks
             // counted once per list of siblings.
-            let kind = kind_of(siblings[i]);
-            let counted = |j: &usize| kind_of(siblings[*j]) == kind;
+            let kind = self.kind(siblings[i]);
+            let counted = |j: &usize| self.kind(siblings[*j]) == kind;
             let full = Position {
                 first: need.first && !(body.start..i).any(|j| counted(&j)),
                 last: need.last && !(i + 1..body.end).any(|j| counted(&j)),

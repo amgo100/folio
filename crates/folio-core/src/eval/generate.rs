@@ -397,7 +397,15 @@ impl Vm<'_> {
             }
             _ => return Ok(Content::new()),
         };
-        // A label primitive's text is its body; any other takes a label.
+        // A label primitive's text is its body; a group has no label of its
+        // own (SPEC §9.1), and any other primitive takes one.
+        if item.label.is_some() && name == "group" {
+            self.warn(EvalError::warning(
+                span,
+                "a group of primitives takes no label, so this one is left out; label one of \
+                 the primitives it holds",
+            ));
+        }
         if let Some(label) = &item.label
             && !matches!(name, "label" | "group")
         {

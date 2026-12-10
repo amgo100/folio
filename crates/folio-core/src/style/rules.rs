@@ -1407,7 +1407,7 @@ impl<'a> Compiler<'a> {
                     }
                     // A generator draws before Step styling, from the
                     // computed values of the properties it declares, so a
-                    // step rule cannot set one (SPEC §3.2, D-1129-8).
+                    // step rule cannot set one (SPEC §3.2, D-1129-8, D-1131-2).
                     self.drop_generator_reads(&mut rule);
                     out.steps.push(StepRule { rule, steps })
                 }
@@ -1419,7 +1419,7 @@ impl<'a> Compiler<'a> {
 
     /// Reports, at each declaration of a `:step` rule, a property that a
     /// graphic generator declares it reads, and leaves it out of the rule
-    /// (SPEC §3.2, D-1129-8): a property of the generator's component
+    /// (SPEC §3.2, D-1129-8, D-1131-2): a property of the generator's component
     /// wherever the rule sets it, and a property of the core where the
     /// rule styles an element of that component.
     fn drop_generator_reads(&self, rule: &mut Rule) {
