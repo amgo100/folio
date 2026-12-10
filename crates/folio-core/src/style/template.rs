@@ -808,14 +808,23 @@ impl Compile<'_> {
             self.error(call.callee().span(), "a geometry is called by name", None);
             return None;
         };
-        let args: Vec<ast::Expr<'_>> = call
-            .args()
-            .items()
-            .filter_map(|a| match a {
-                ast::Arg::Pos(e) => Some(e),
-                _ => None,
-            })
-            .collect();
+        let mut args: Vec<ast::Expr<'_>> = Vec::new();
+        for arg in call.args().items() {
+            match arg {
+                ast::Arg::Pos(e) => args.push(e),
+                other => {
+                    self.error(
+                        other.span(),
+                        eco_format!(
+                            "a backdrop's `{}` takes only points and radii",
+                            callee.get()
+                        ),
+                        None,
+                    );
+                    return None;
+                }
+            }
+        }
         let span = call.span();
         let geometry = match (callee.get().as_str(), &args[..]) {
             ("rect", [a, b]) => BoxGeometry::Rect(self.box_point(*a)?, self.box_point(*b)?),
@@ -881,14 +890,15 @@ impl Compile<'_> {
     /// A point of a backdrop: `(x, y)`, each a ratio, a length or both.
     fn box_point(&self, expr: ast::Expr<'_>) -> Option<BoxPoint<eval::Length>> {
         if let ast::Expr::Array(array) = expr {
-            let items: Vec<ast::Expr<'_>> = array
+            let items: Option<Vec<ast::Expr<'_>>> = array
                 .items()
-                .filter_map(|i| match i {
+                .map(|i| match i {
                     ast::ArrayItem::Pos(e) => Some(e),
                     ast::ArrayItem::Spread(_) => None,
                 })
                 .collect();
-            if let [x, y] = items[..] {
+            if let Some([x, y]) = items.as_deref() {
+                let (x, y) = (*x, *y);
                 return Some((self.box_len(x)?, self.box_len(y)?));
             }
         }

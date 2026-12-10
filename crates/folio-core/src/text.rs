@@ -2134,6 +2134,22 @@ impl Collector<'_> {
             }
         }
         if element.kind == ElementKind::Inline
+            && node.template.as_ref().is_some_and(|t| t.backdrop.is_some())
+            && self.reported.insert("backdrop-inline".into())
+        {
+            // A backdrop draws behind a block's box (SPEC §5.3); an inline
+            // element has none.
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    element.span,
+                    "an inline element has no box to draw a backdrop behind, so its template's \
+                     backdrop is left out",
+                )
+                .with_hint("give the backdrop to the template of a block element"),
+            );
+        }
+        if element.kind == ElementKind::Inline
             && let Some(expansion) = &node.template
             && expansion.body.is_some()
         {

@@ -103,7 +103,8 @@ pub(super) fn drawings(
 /// What a block's backdrop draws in a box of `size`, its border box or a
 /// slice of it (SPEC §5.3): each point's ratios of the box and lengths
 /// resolved, `y` up from its foot, a circle's radius a ratio of the box's
-/// shorter side and an ellipse's radii of its width and height, drawn as a
+/// shorter side and an ellipse's radii of its width and height (a negative
+/// radius drawn as none), drawn as a
 /// drawing's primitives are, with the box's top-left corner at `(0, 0)`.
 pub(in crate::layout) fn backdrop(
     backdrop: &TextBackdrop,
@@ -130,7 +131,7 @@ pub(in crate::layout) fn backdrop(
                     radii: (zero, zero),
                 },
                 BoxGeometry::Circle(c, r) => {
-                    let r = folio_component::Scalar::new(len(r, w.min(h)));
+                    let r = folio_component::Scalar::new(len(r, w.min(h)).max(0.0));
                     DrawKind::Shape {
                         geometry: "circle".into(),
                         points: EcoVec::from([point(c)]),
@@ -141,8 +142,8 @@ pub(in crate::layout) fn backdrop(
                     geometry: "ellipse".into(),
                     points: EcoVec::from([point(c)]),
                     radii: (
-                        folio_component::Scalar::new(len(rx, w)),
-                        folio_component::Scalar::new(len(ry, h)),
+                        folio_component::Scalar::new(len(rx, w).max(0.0)),
+                        folio_component::Scalar::new(len(ry, h).max(0.0)),
                     ),
                 },
                 BoxGeometry::Polygon(ps) => DrawKind::Shape {

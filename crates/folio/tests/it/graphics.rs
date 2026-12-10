@@ -911,6 +911,14 @@ fn backdrops() {
             "arrow((0%, 0%), (1%, 1%), label: \"x\")",
             "a backdrop takes no `label`",
         ),
+        (
+            "shape(circle((50%, 50%), 10%, fill: red))",
+            "a backdrop's `circle` takes only points and radii",
+        ),
+        (
+            "shape(polygon((0%, 0%), (1%, 1%), (..(2%, 2%))))",
+            "a backdrop's point is two coordinates",
+        ),
     ] {
         let w = world(
             &format!("render example {{ backdrop: {part}; }}\n"),
