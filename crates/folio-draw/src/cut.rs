@@ -19,6 +19,10 @@ const EPS: f64 = 1e-9;
 /// shows.
 const TOLERANCE: f64 = 0.01;
 
+/// The length given to a dash of no length, in points, whose caps alone
+/// show: far below what a page shows.
+const DOT: f64 = 0.001;
+
 /// The part of the region `path` fills (its subpaths closed) that lies
 /// between `top` and `bottom`, with `y` downwards: at or below `top` where
 /// it is given and at or above `bottom` where it is given. The cut edges
@@ -62,7 +66,22 @@ pub fn stroke_outline(
         .with_miter_limit(miter_limit);
     let (pattern, offset) = dash;
     if !pattern.is_empty() && pattern.iter().any(|d| *d > 0.0) {
-        style = style.with_dashes(offset, pattern.iter().copied());
+        // A dash of no length paints only its caps, the dots of a dotted
+        // line, but the stroker leaves such a dash out: it gets a length
+        // too small to show, taken from the gap after it.
+        let mut pattern: Vec<f64> = pattern.to_vec();
+        if pattern.len() % 2 == 1 {
+            let again = pattern.clone();
+            pattern.extend(again);
+        }
+        for i in (0..pattern.len()).step_by(2) {
+            if pattern[i] <= 0.0 {
+                let take = DOT.min(pattern[i + 1] / 2.0);
+                pattern[i] = take;
+                pattern[i + 1] -= take;
+            }
+        }
+        style = style.with_dashes(offset, pattern);
     }
     kurbo::stroke(
         path.elements().iter().copied(),
@@ -301,6 +320,20 @@ mod tests {
         assert!((half.area().abs() - area).abs() < 0.01, "{}", half.area());
         let b = half.bounding_box();
         assert!(b.y0.abs() < 1e-9 && (b.y1 - 10.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_dotted_line_keeps_its_dots() {
+        // Dots: dashes of no length with round caps, as a dotted style
+        // draws them.
+        let mut line = BezPath::new();
+        line.move_to((0.0, 0.0));
+        line.line_to((0.0, 40.0));
+        let dots = stroke_outline(&line, 2.0, Cap::Round, Join::Round, 4.0, (&[0.0, 4.0], 0.0));
+        let cut = clip_band(&dots, Some(10.0), None);
+        // Seven or eight dots of 2pt across below the line.
+        let area = cut.area().abs();
+        assert!(area > 6.0 * std::f64::consts::PI * 0.9, "{area}");
     }
 
     #[test]

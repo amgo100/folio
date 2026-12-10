@@ -245,6 +245,11 @@ pub(in crate::layout) fn backdrop_slice(
     starts: bool,
     ends: bool,
 ) -> Vec<(Point, FragmentItem)> {
+    // A stack too tall to draw as one drawing with room around its box
+    // draws each slice whole, as `clone` does.
+    if stacked.height.to_pt() > MAX_SIDE - 800.0 {
+        return self::backdrop(backdrop, folio_component::Size::new(stacked.width, height));
+    }
     let top = (!starts).then_some(0.0);
     let bottom = (!ends).then_some(height.to_pt());
     let mut out = Vec::new();
@@ -277,7 +282,8 @@ fn cut_item(
             // How far beyond its path a shape paints: its stroke, with
             // room for a miter.
             let reach = shape.stroke.as_ref().map_or(0.0, |s| {
-                s.thickness.to_pt() / 2.0 * s.miter_limit.get().max(1.0)
+                // A square cap on a slanted line reaches √2 of its half.
+                s.thickness.to_pt() / 2.0 * s.miter_limit.get().max(std::f64::consts::SQRT_2)
             });
             let bounds = kurbo_bounds(&path);
             let (y0, y1) = (bounds.y0 - reach, bounds.y1 + reach);
@@ -310,9 +316,11 @@ fn cut_item(
                     .flat_map(|d| d.array.iter().map(|a| a.to_pt()))
                     .collect();
                 let phase = stroke.dash.as_ref().map_or(0.0, |d| d.phase.to_pt());
+                // A stroke of no width, which PDF draws as the thinnest
+                // line a device shows, is cut as a hairline of 0.1pt.
                 let outline = folio_draw::stroke_outline(
                     &path,
-                    stroke.thickness.to_pt(),
+                    stroke.thickness.to_pt().max(0.1),
                     match stroke.cap {
                         LineCap::Butt => folio_draw::Cap::Butt,
                         LineCap::Round => folio_draw::Cap::Round,

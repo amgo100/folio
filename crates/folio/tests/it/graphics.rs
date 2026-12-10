@@ -905,11 +905,7 @@ fn backdrops() {
         let frame: Vec<&Drawn> = shapes.iter().filter(|s| red(s)).collect();
         assert!(!frame.is_empty(), "page {i}: {shapes:?}");
         // The tab only where the block starts.
-        assert_eq!(
-            shapes.iter().any(&green),
-            i == 0,
-            "page {i}: {shapes:?}"
-        );
+        assert_eq!(shapes.iter().any(&green), i == 0, "page {i}: {shapes:?}");
         let top = frame
             .iter()
             .flat_map(|s| s.points.iter().map(|p| p.1))

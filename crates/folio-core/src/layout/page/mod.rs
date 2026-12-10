@@ -2916,7 +2916,8 @@ fn build_pages(
 /// between its breaks, cut at the break lines only; the first slice draws
 /// what lies above the box, and the last what lies below it. Each page's
 /// hash takes in what it draws. A block whose last slice a run cut short
-/// by `last` does not reach is fitted to the slices the run made.
+/// by `last` does not reach is fitted to the slices the run made, so the
+/// preview may draw such a page again once the full run lays out the rest.
 fn slice_backdrops(
     pages: &mut EcoVec<Page>,
     hashes: &mut EcoVec<u64>,
@@ -2966,8 +2967,11 @@ fn slice_backdrops(
             for (at, item) in &items {
                 drawn.push(*at, item.clone());
             }
-            mixed.write_u64(content_hash(&drawn));
-            insert_into(&mut page_out.fragment, slice, items);
+            let found = insert_into(&mut page_out.fragment, slice, items);
+            debug_assert!(found, "the slice of {:?} is on its page", slice.location);
+            if found {
+                mixed.write_u64(content_hash(&drawn));
+            }
         }
         *hash = mixed.finish();
     }
