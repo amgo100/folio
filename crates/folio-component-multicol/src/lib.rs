@@ -191,6 +191,32 @@ struct Geometry {
     rtl: bool,
 }
 
+/// The geometry of the set of `flow` in the region of `regions`: as many
+/// of the columns asked for as the region holds with a gap between each
+/// two, so that none starts past its right edge.
+fn geometry(flow: &ChildFlow, regions: &Regions, cx: &dyn LayoutCx) -> Geometry {
+    let count = match flow.trigger {
+        Value::Int(n) => n.clamp(1, MAX_COLUMNS) as usize,
+        _ => 1,
+    };
+    let gap = length(cx, flow, "column-gap").unwrap_or_else(|| em(cx, flow, Em::new(1.0)));
+    let gap = gap.max(Abs::zero());
+    let width = regions.size.width;
+    let mut count = count;
+    while count > 1 && gap * (count - 1) as f64 >= width {
+        count -= 1;
+    }
+    let column = ((width - gap * (count - 1) as f64) / count as f64).max(Abs::zero());
+    let rtl = matches!(cx.value(flow, "lang"), Some(Value::Str(tag)) if right_to_left(&tag));
+    Geometry {
+        count,
+        column,
+        gap,
+        width,
+        rtl,
+    }
+}
+
 impl Geometry {
     /// Where column `i` starts, from the left of the region: the first
     /// column at the start of the set's lines, on the left in a language
@@ -232,19 +258,20 @@ impl LayoutContainer for ColumnSet {
     /// §7.5, §13.2), here where it fits or at its column's top or foot, and
     /// counts toward its column's height in balancing. The core reads the
     /// edges the areas stand at and places each float in the region
-    /// [`LayoutCx::flow_into`] fills, a column, so the strips' places are
-    /// the columns' without their gaps, which this call cannot read.
-    fn float_areas(&self, flow: &ChildFlow, regions: &Regions) -> EcoVec<FloatArea> {
-        let count = match flow.trigger {
-            Value::Int(n) => n.clamp(1, MAX_COLUMNS) as usize,
-            _ => 1,
-        };
-        let column = regions.size.width / count as f64;
+    /// [`LayoutCx::flow_into`] fills, a column; the strips stand where
+    /// `layout` sets the columns.
+    fn float_areas(
+        &self,
+        flow: &ChildFlow,
+        regions: &Regions,
+        cx: &dyn LayoutCx,
+    ) -> EcoVec<FloatArea> {
+        let geometry = geometry(flow, regions, cx);
         let mut areas = EcoVec::new();
-        for i in 0..count {
-            let x = column * i as f64;
-            areas.push(FloatArea::new(x, column, FloatEdge::Top));
-            areas.push(FloatArea::new(x, column, FloatEdge::Bottom));
+        for i in 0..geometry.count {
+            let x = geometry.x(i);
+            areas.push(FloatArea::new(x, geometry.column, FloatEdge::Top));
+            areas.push(FloatArea::new(x, geometry.column, FloatEdge::Bottom));
         }
         areas
     }
@@ -256,32 +283,12 @@ impl LayoutContainer for ColumnSet {
         resume: Option<&ContainerState>,
         cx: &mut dyn LayoutCx,
     ) -> ContainerResult {
-        let count = match flow.trigger {
-            Value::Int(n) => n.clamp(1, MAX_COLUMNS) as usize,
-            _ => 1,
-        };
         if matches!(cx.value(flow, "footnote-columns"), Some(Value::Keyword(k)) if k.as_str() == "per-column")
         {
             cx.notes_in_regions();
         }
-        let gap = length(cx, flow, "column-gap").unwrap_or_else(|| em(cx, flow, Em::new(1.0)));
-        let gap = gap.max(Abs::zero());
-        let width = regions.size.width;
-        // As many of the columns asked for as the region holds with a gap
-        // between each two, so that none starts past its right edge.
-        let mut count = count;
-        while count > 1 && gap * (count - 1) as f64 >= width {
-            count -= 1;
-        }
-        let column = ((width - gap * (count - 1) as f64) / count as f64).max(Abs::zero());
-        let rtl = matches!(cx.value(flow, "lang"), Some(Value::Str(tag)) if right_to_left(&tag));
-        let geometry = Geometry {
-            count,
-            column,
-            gap,
-            width,
-            rtl,
-        };
+        let geometry = geometry(flow, regions, &*cx);
+        let width = geometry.width;
         let auto = matches!(cx.value(flow, "column-fill"), Some(Value::Auto));
         let weight = match cx.value(flow, "balance-weight") {
             Some(Value::Int(n)) => n as f64,
