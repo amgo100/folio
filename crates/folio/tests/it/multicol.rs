@@ -514,7 +514,6 @@ fn columns_whose_gaps_fill_the_width_keep_inside_it() {
     assert!(all.contains("After the set."));
 }
 
-
 #[test]
 fn a_set_that_ends_in_its_region_is_balanced() {
     let sheet = format!("{SHEET}.bal {{ columns: 2; column-gap: 12pt; }}\n");
@@ -525,7 +524,12 @@ fn a_set_that_ends_in_its_region_is_balanced() {
     assert!(page_text(&pages.pages[0]).contains("After the set."));
     let runs = page_runs(&pages.pages[0]);
     let half = Abs::mm(15.0) + Abs::mm(59.0);
-    let after = runs.iter().find(|(_, t)| t.contains("After the set.")).unwrap().0.y;
+    let after = runs
+        .iter()
+        .find(|(_, t)| t.contains("After the set."))
+        .unwrap()
+        .0
+        .y;
     let foot = |right: bool| {
         runs.iter()
             .filter(|(p, _)| (p.x > half) == right && p.y < after)
@@ -551,7 +555,10 @@ fn a_balanced_set_on_a_grid_keeps_its_lines_and_what_follows_on_the_grid() {
     let first = page.baselines.first().copied().unwrap();
     for baseline in page.baselines.iter() {
         let lines = (*baseline - first).to_pt() / 14.0;
-        assert!((lines - lines.round()).abs() < 1e-3, "{baseline:?} off the grid");
+        assert!(
+            (lines - lines.round()).abs() < 1e-3,
+            "{baseline:?} off the grid"
+        );
     }
     assert!(page_text(page).contains("After the set."));
 }
@@ -563,7 +570,10 @@ fn incremental_layout_of_a_balanced_set_matches_a_fresh_build() {
     let mut world = world_with(&source, &sheet);
     let mut text = source.clone();
     for (from, to) in [
-        ("Paragraph 3:", "Paragraph three, much longer than before it was:"),
+        (
+            "Paragraph 3:",
+            "Paragraph three, much longer than before it was:",
+        ),
         ("Paragraph 11:", "P11:"),
         ("Before the set.", "Before."),
     ] {

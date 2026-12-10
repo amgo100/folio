@@ -361,13 +361,15 @@ fn balance(
         let score = score(&candidate, excess, line, weight);
         // The cheapest, and of equally cheap ones the shortest.
         let better = best.as_ref().is_none_or(|(b, kept)| {
-            score < *b || (score == *b && candidate.fragment.size.height < kept.fragment.size.height)
+            score < *b
+                || (score == *b && candidate.fragment.size.height < kept.fragment.size.height)
         });
         if better {
             best = Some((score, candidate));
         }
     }
-    best.expect("the shortest candidate is within a line of itself").1
+    best.expect("the shortest candidate is within a line of itself")
+        .1
 }
 
 /// The cost of a balanced candidate: how much taller it is than the

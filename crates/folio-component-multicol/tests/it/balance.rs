@@ -38,8 +38,7 @@ impl LayoutCx for Model {
         let mut used = 0.0;
         let mut end = start;
         while end < self.heights.len()
-            && (used + self.heights[end] <= size.height.to_pt() + 1e-9
-                || (force && end == start))
+            && (used + self.heights[end] <= size.height.to_pt() + 1e-9 || (force && end == start))
         {
             used += self.heights[end];
             end += 1;
@@ -53,8 +52,8 @@ impl LayoutCx for Model {
             fragment.push_fragment(Point::new(Abs::zero(), Abs::pt(y)), line);
             y += self.heights[i];
         }
-        let next = (end < self.heights.len())
-            .then(|| FlowPosition::new(EcoVec::from([end as u64])));
+        let next =
+            (end < self.heights.len()).then(|| FlowPosition::new(EcoVec::from([end as u64])));
         FlowPiece::new(fragment, next, end == start && start < self.heights.len())
     }
 
@@ -196,7 +195,10 @@ fn even_lines_balance_into_equal_columns() {
     };
     let found = columns(&fragment);
     assert_eq!(found.len(), 3);
-    assert!(found.iter().all(|(_, _, lines)| lines.len() == 10), "{found:?}");
+    assert!(
+        found.iter().all(|(_, _, lines)| lines.len() == 10),
+        "{found:?}"
+    );
     assert_eq!(fragment.size.height, Abs::pt(120.0));
 }
 
@@ -211,5 +213,8 @@ fn filled_in_order_the_first_column_takes_the_region() {
         panic!("the set ends in its region");
     };
     let found = columns(&fragment);
-    assert_eq!(found.iter().map(|c| c.2.len()).collect::<Vec<_>>(), [20, 10]);
+    assert_eq!(
+        found.iter().map(|c| c.2.len()).collect::<Vec<_>>(),
+        [20, 10]
+    );
 }
