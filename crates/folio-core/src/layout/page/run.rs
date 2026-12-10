@@ -90,6 +90,10 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// SPEC §13.2): in the regions of a layout container, not where the
     /// core sets a container's flow as one column itself.
     pub(in crate::layout) column_breaks: bool,
+    /// For a region of a layout container, the leaf of the flow it ends
+    /// before at the latest, even where that leaf would fit
+    /// (`LayoutCx::flow_into_before`, SPEC §3.3, D-1126-1).
+    pub(in crate::layout) until: Option<usize>,
 }
 
 /// How far a block reaches past the body on a page, into the margin
@@ -544,6 +548,7 @@ impl<'a> Run<'a> {
             drops_start: false,
             container_floats: None,
             column_breaks: false,
+            until: None,
         }
     }
 
@@ -1753,7 +1758,14 @@ pub(super) fn break_page<'a>(
             };
         }
         let overflow = (bottom - space).max(Abs::zero());
-        if last || boundary.forced || boundary.column && run.page.column_breaks {
+        // A region of a layout container that must end before the leaf
+        // after this one (D-1126-1).
+        let stop = !last
+            && run.page.until.is_some_and(|until| {
+                let next = &run.leaves[k + 1];
+                next.item >= until && next.line.as_ref().is_none_or(|(_, line)| *line == 0)
+            });
+        if last || stop || boundary.forced || boundary.column && run.page.column_breaks {
             return Break {
                 end: k + 1,
                 read: k + 1,
@@ -2286,6 +2298,19 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             .map(|(_, span)| *span)
             .collect(),
         floats: floats.left(),
+        // What the break costs, where the page ends inside the flow and is
+        // not forced to (D-1125-1).
+        cost: if found.forced {
+            0.0
+        } else {
+            run.boundary(found.end).penalty
+        }
+        .to_bits(),
+        last_line: run.leaves[..found.end]
+            .iter()
+            .rev()
+            .find(|leaf| leaf.line.is_some())
+            .map_or(Abs::zero(), |leaf| leaf.height()),
         handed: floats.handed_before(found.end),
         margin: margin.into_iter().collect(),
         bleeds,

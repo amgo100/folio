@@ -81,8 +81,8 @@ pub use self::component::{
     Component, ComponentManifest, Declarations, Formatting, INTERFACE_VERSION, SUPPORTED_INTERFACES,
 };
 pub use self::container::{
-    ChildFlow, ContainerDecl, ContainerResult, ContainerState, FloatArea, FloatEdge, FlowPiece,
-    FlowPosition, IntrinsicSizes, LayoutContainer, LayoutCx, Regions,
+    BlockPeek, ChildFlow, ContainerDecl, ContainerResult, ContainerState, FloatArea, FloatEdge,
+    FlowPiece, FlowPosition, IntrinsicSizes, LayoutContainer, LayoutCx, Regions,
 };
 pub use self::draw::{
     Color, Dash, FillRule, LineCap, LineJoin, Paint, Path, PathItem, Shape, Stroke,

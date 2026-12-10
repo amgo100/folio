@@ -1271,3 +1271,122 @@ fn a_column_break_in_a_flow_the_core_sets_as_one_column_is_ignored() {
         assert_eq!(all.matches(needle).count(), 1, "{needle}");
     }
 }
+
+/// A block with `span: true` stops the columns before it, is set across
+/// them, and the set goes on in columns below it: the prototype through
+/// `peek`, `flow_into_before` and `flow_block` (D-1126-1).
+#[test]
+fn a_spanning_block_stops_the_columns_and_is_set_across_them() {
+    let mut main = String::from("Before the set.\n\n#cols.set(class: \"two\")[\n");
+    for p in 0..6 {
+        if p == 3 {
+            main.push_str(&format!(
+                "#cols.set(class: \"wide\")[Spanning: {}]\n\n",
+                prose(7, 40)
+            ));
+        }
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 25)));
+    }
+    main.push_str("]\n\nAfter the set.\n");
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.wide {{ cols.span: true; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let (page, _) = find(&pages, "Spanning:");
+    let runs = page_runs(&pages.pages[page]);
+    // Across the columns: its first line reaches past the first column.
+    let line = runs.iter().find(|(_, t)| t.contains("Spanning:")).unwrap();
+    assert!(line.1.chars().count() > 60, "{line:?}");
+    // What comes before it stands above it, and what comes after it below
+    // it.
+    let place = |needle: &str| {
+        let (page, at) = find(&pages, needle);
+        (page, at.y.to_pt())
+    };
+    let span_at = place("Spanning:");
+    for p in 0..3 {
+        assert!(place(&format!("Paragraph {p}:")) < span_at, "{p}");
+    }
+    // The prototype fills its columns in turn and does not balance the
+    // segment above the block; multicol does (#1125, #1126).
+    for p in 3..6 {
+        assert!(place(&format!("Paragraph {p}:")) > span_at, "{p}");
+    }
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert_eq!(all.matches("Spanning:").count(), 1);
+}
+
+/// Each column break a container makes reports what it costs and the
+/// height of the last line before it (D-1125-1): a break inside a block
+/// that keeps together costs what breaking it does.
+#[test]
+fn a_column_break_reports_its_cost_and_last_line() {
+    let columns = Columns::new(false);
+    let mut registry = Registry::new();
+    registry.register(columns.clone()).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(MANIFEST, None)
+        .unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}paragraph {{ keep-together: true; }}\n"),
+        )
+        .unwrap();
+    // Paragraphs taller than a column, which must break inside.
+    let mut main = String::from("#cols.set(class: \"two\")[\n");
+    for p in 0..3 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p, 700)));
+    }
+    main.push_str("]\n");
+    world.set_source("main.fol", &main).unwrap();
+    pages(&world);
+    let breaks = columns.breaks();
+    assert!(!breaks.is_empty());
+    assert!(
+        breaks
+            .iter()
+            .all(|(cost, _)| cost.is_finite() && *cost >= 0.0)
+    );
+    assert!(breaks.iter().any(|(_, line)| *line > Abs::zero()));
+    assert!(breaks.iter().any(|(cost, _)| *cost >= 1000.0), "{breaks:?}");
+}
+
+/// A set that starts with a spanning block sets it across the columns
+/// first and goes on in columns below it (#1189 review).
+#[test]
+fn a_set_that_starts_with_a_spanning_block_sets_it_first() {
+    let mut main = format!(
+        "#cols.set(class: \"two\")[\n#cols.set(class: \"wide\")[Spanning: {}]\n\n",
+        prose(7, 40)
+    );
+    for p in 0..4 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 25)));
+    }
+    main.push_str("]\n");
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.wide {{ cols.span: true; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let (page, spanning) = find(&pages, "Spanning:");
+    for p in 0..4 {
+        let (at_page, at) = find(&pages, &format!("Paragraph {p}:"));
+        assert!((at_page, at.y.to_pt()) > (page, spanning.y.to_pt()), "{p}");
+    }
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .all(|d| !d.message.contains("placed nothing")),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
