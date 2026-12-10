@@ -1050,3 +1050,32 @@ fn zip_part(bytes: &[u8], name: &str) -> String {
     file.read_to_string(&mut text).unwrap();
     text
 }
+
+/// `export-as: native` (SPEC §5.3, §9.4): a template's inline drawing is a
+/// group of shapes in Word, its element's text staying text, where without
+/// it the element is a picture.
+#[test]
+fn a_template_drawing_with_native_export_is_shapes() {
+    let template = "render example { header: row(shape(circle((0, 0), 0.3), class: \"dot\") \
+                    field(title)); body: slot(); }\n";
+    let document = |style: &str| {
+        let w = world(style, EXAMPLE);
+        let docx = folio::compile(&w, Target::Docx, None).unwrap();
+        assert!(
+            docx.diagnostics
+                .iter()
+                .all(|d| d.severity != Severity::Error),
+            "{:?}",
+            docx.diagnostics
+        );
+        zip_part(&docx.output.expect("a DOCX file"), "word/document.xml")
+    };
+    let picture = document(template);
+    assert!(!picture.contains("<wpg:wgp>"), "{picture}");
+    // Its text is in the picture, as its description.
+    assert!(!picture.contains(">A ball falls.<"), "{picture}");
+    let native = document(&format!("{template}example {{ export-as: native; }}\n"));
+    assert!(native.contains("<wpg:wgp>"), "{native}");
+    assert!(native.contains(r#"name="shape""#), "{native}");
+    assert!(native.contains(">A ball falls.<"), "{native}");
+}

@@ -53,6 +53,9 @@ pub(super) enum Item {
         /// formula's block is, which spans the line.
         cropped: bool,
     },
+    /// A drawing with `export-as: native` (SPEC §9.4): its shapes as
+    /// layout resolves it, its picture where they cannot express it.
+    Native(Box<NativeDrawing>),
     /// The space `hidden` or `answer-space` keeps without ruled lines:
     /// the height layout gives it.
     Space {
@@ -62,6 +65,22 @@ pub(super) enum Item {
     /// Where a table stands, by its index in [`super::tables`]'s drafts:
     /// the drafts after it, to its end, are its cells'.
     Table(usize),
+}
+
+/// A drawing written as editable shapes, with what the walk knows of it
+/// before layout resolves it.
+#[derive(Debug, Clone)]
+pub(super) struct NativeDrawing {
+    pub(super) location: Location,
+    /// Its element's name, which names the group.
+    pub(super) name: String,
+    pub(super) alt: String,
+    pub(super) provenance: ProvenanceId,
+    /// The provenance of each primitive, by its node and instance.
+    pub(super) ids: HashMap<(folio_syntax::Span, Location), ProvenanceId>,
+    /// Its labels' text as runs and formulas, by paragraph; `None` for one
+    /// the shapes writer cannot write.
+    pub(super) labels: HashMap<usize, Option<Vec<folio_ooxml::shapes::Piece>>>,
 }
 
 /// A paragraph before the pictures of layout's boxes are made.
@@ -722,6 +741,115 @@ impl<'a> Cx<'a> {
         super::notes::after_paragraph(self, paragraph);
     }
 
+    /// A drawing with `export-as: native`: the provenance of its
+    /// primitives and its labels' text, which layout places.
+    fn native(
+        &mut self,
+        object: &folio_core::text::TextObject,
+        drawing: &folio_core::text::TextDrawing,
+        provenance: ProvenanceId,
+        alt: String,
+    ) -> NativeDrawing {
+        let mut ids = HashMap::new();
+        let mut paragraphs = Vec::new();
+        for item in &drawing.items {
+            ids.insert(
+                (item.span, item.location),
+                self.id(item.span, item.location),
+            );
+            paragraphs.extend(item.label.as_ref().map(|l| l.paragraph));
+            if let folio_core::text::DrawKind::Axis { ticks, .. } = &item.kind {
+                paragraphs.extend(ticks.iter().filter_map(|(_, p)| *p));
+            }
+        }
+        let labels = paragraphs
+            .into_iter()
+            .map(|p| (p, self.label_pieces(p)))
+            .collect();
+        NativeDrawing {
+            location: object.location,
+            name: object.element.name.to_string(),
+            alt,
+            provenance,
+            ids,
+            labels,
+        }
+    }
+
+    /// A label's paragraph as the shapes writer's runs and formulas, each
+    /// in its look; `None` for one that holds what a text box cannot, such
+    /// as an image or a picture of a box.
+    fn label_pieces(&mut self, index: usize) -> Option<Vec<folio_ooxml::shapes::Piece>> {
+        use folio_ooxml::docx::{Color, FontRef};
+        use folio_ooxml::shapes::{Look, Piece};
+        let paragraph = self.collected.paragraphs.get(index)?;
+        let start = super::numbering::Start {
+            skip: 0,
+            field: None,
+            numbered: false,
+        };
+        let context = RunContext {
+            paragraph,
+            mask: 0,
+            exported: false,
+            start: &start,
+        };
+        let mut format = ParagraphFormat::default();
+        let items = self.runs(&context, &mut format);
+        let fallback_font = match &self.defaults.run.font {
+            Some(FontRef::Family(family)) => family.clone(),
+            _ => "Calibri".to_owned(),
+        };
+        let look = |run: &RunFormat| Look {
+            font: match &run.font {
+                Some(FontRef::Family(family)) => family.clone(),
+                _ => fallback_font.clone(),
+            },
+            // From half-points.
+            size: run.size.map_or(1100, |s| s * 50),
+            color: match run.color {
+                Some(Color::Rgb(rgb) | Color::Scheme(_, rgb)) => rgb,
+                None => Rgb(0, 0, 0),
+            },
+            bold: run.bold.unwrap_or(false),
+            italic: run.italic.unwrap_or(false),
+        };
+        let mut pieces = Vec::new();
+        for item in items {
+            match item {
+                Item::Styled {
+                    run,
+                    math: Some(math),
+                    ..
+                } => {
+                    let fallback = folio_ooxml::omml::text(&math).unwrap_or_default();
+                    pieces.push(Piece::Math {
+                        look: look(&run.format),
+                        math: *math,
+                        fallback,
+                    });
+                }
+                Item::Styled { run, .. } | Item::Inline(Inline::Run(run)) => {
+                    pieces.push(Piece::Run {
+                        look: look(&run.format),
+                        text: run.text,
+                        provenance: run.provenance,
+                    })
+                }
+                Item::Inline(Inline::Math(math)) => {
+                    let fallback = folio_ooxml::omml::text(&math.math).unwrap_or_default();
+                    pieces.push(Piece::Math {
+                        look: look(&math.format),
+                        math: math.math,
+                        fallback,
+                    });
+                }
+                _ => return None,
+            }
+        }
+        Some(pieces)
+    }
+
     /// The runs of a paragraph, each with its complete formatting, which
     /// the styles made later turn into direct formatting; images are
     /// pictures, inline formulas Office Math.
@@ -778,14 +906,21 @@ impl<'a> Cx<'a> {
                             seen_math.push(chunk.formula);
                             self.inline_math(chunk.formula, &style.style, context, &mut items);
                         } else if let Some(drawing) = &object.drawing {
-                            // A picture of the drawing as layout sets it
+                            // A picture of the drawing as layout sets it,
+                            // or with `export-as: native` its shapes
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
-                            items.push(Item::Laid {
-                                location: object.location,
-                                alt: drawing.alt.as_deref().unwrap_or("").to_owned(),
-                                provenance,
-                                cropped: false,
+                            let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
+                            items.push(match drawing.native {
+                                true => Item::Native(Box::new(
+                                    self.native(object, drawing, provenance, alt),
+                                )),
+                                false => Item::Laid {
+                                    location: object.location,
+                                    alt,
+                                    provenance,
+                                    cropped: false,
+                                },
                             });
                         }
                     }
@@ -1439,11 +1574,16 @@ pub(super) fn finish(
     let floats = std::mem::take(&mut cx.render.floats);
     let made = cx.styles.make(&cx.defaults);
     let mut wanted = HashSet::new();
+    let mut natives = Vec::new();
     let mut spaces = false;
     for item in drafts.iter().flat_map(|d| &d.items) {
         match item {
             Item::Laid { location, .. } => {
                 wanted.insert(*location);
+            }
+            Item::Native(native) => {
+                wanted.insert(native.location);
+                natives.push(native.location);
             }
             Item::Space { .. } => spaces = true,
             Item::Inline(_) | Item::Styled { .. } | Item::Table(_) => {}
@@ -1471,6 +1611,25 @@ pub(super) fn finish(
     let boxes = pages
         .map(|p| drawing::boxes(p, &wanted))
         .unwrap_or_default();
+    // The drawings written as shapes, as the same layout pass resolved
+    // them (SPEC §9.4).
+    let resolved: HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>> =
+        match natives.is_empty() {
+            true => HashMap::new(),
+            false => {
+                let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+                let pass = cx.build.pass_of(cx.db, settled);
+                folio_core::layout::lines(cx.db, pass)
+                    .as_ref()
+                    .map(|lines| {
+                        natives
+                            .iter()
+                            .filter_map(|l| Some((*l, lines.maths.drawing(*l)?.clone())))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            }
+        };
     // Backdrops behind their elements' text (SPEC §5.3).
     if let Some(pages) = pages {
         super::backdrop::anchor(cx, &mut drafts, pages, &floats.paragraphs);
@@ -1653,6 +1812,59 @@ pub(super) fn finish(
                             provenance,
                         })),
                         None => {}
+                    }
+                }
+                Item::Native(native) => {
+                    let NativeDrawing {
+                        location,
+                        name,
+                        alt,
+                        provenance,
+                        ids,
+                        labels,
+                    } = *native;
+                    // Its picture, of its box as layout laid the page out,
+                    // or of the drawing itself where the page holds no box
+                    // of its own, such as a template's drawing.
+                    let own = resolved.get(&location).map(|r| {
+                        let mut fragment = folio_component::Fragment::new(r.size);
+                        fragment.items.extend(folio_core::layout::drawing_items(r));
+                        fragment
+                    });
+                    let picture = boxes
+                        .get(&location)
+                        .or(own.as_ref())
+                        .filter(|f| drawing::shown(f.size))
+                        .and_then(|f| cx.render.export(f, &alt, provenance));
+                    let shapes = resolved
+                        .get(&location)
+                        .map(|r| crate::office_shapes::native(r, &name, provenance, &ids, &labels));
+                    match (shapes, picture) {
+                        (Some(Ok(shapes)), Some(picture)) => paragraph.content.push(
+                            Inline::Drawing(Box::new(folio_ooxml::docx::drawing::InlineDrawing {
+                                drawing: shapes,
+                                fallback: picture,
+                            })),
+                        ),
+                        (shapes, picture) => {
+                            if let Some(Err(fallback)) = shapes {
+                                cx.pictures.push(fallback);
+                            }
+                            match picture {
+                                Some(picture) => paragraph.content.push(Inline::Picture(picture)),
+                                None if !alt.is_empty() => {
+                                    paragraph.content.push(Inline::Run(Run {
+                                        text: alt,
+                                        format: RunFormat {
+                                            italic: Some(true),
+                                            ..RunFormat::default()
+                                        },
+                                        provenance,
+                                    }))
+                                }
+                                None => {}
+                            }
+                        }
                     }
                 }
                 Item::Space { location, part } => {

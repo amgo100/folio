@@ -594,6 +594,30 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .unwrap_or_default()
         }
     };
+    // The drawings written as shapes, as the same layout pass resolved
+    // them (SPEC §9.4).
+    let natives: Vec<Location> = deck_slides
+        .iter()
+        .flat_map(|made| made.free.iter())
+        .filter(|f| matches!(f.kind, FreeKind::Native(_)))
+        .map(|f| f.location)
+        .collect();
+    let drawings: Drawings = match natives.is_empty() {
+        true => Drawings::new(),
+        false => {
+            let settled = folio_core::pipeline::settle(db, build).clone();
+            let pass = build.pass_of(db, settled);
+            folio_core::layout::lines(db, pass)
+                .as_ref()
+                .map(|lines| {
+                    natives
+                        .iter()
+                        .filter_map(|l| Some((*l, lines.maths.drawing(*l)?.clone())))
+                        .collect()
+                })
+                .unwrap_or_default()
+        }
+    };
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
     let measured = Measured { extents: &extents };
@@ -627,7 +651,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     lifted = Some(below);
                 }
             }
-            place(&mut out, free, body_frame, &boxes, scale, &mut cx.render);
+            place(
+                &mut out,
+                free,
+                body_frame,
+                &boxes,
+                &drawings,
+                scale,
+                &mut cx.render,
+            );
             steps.push((out, owners, elsewhere));
         }
         if let Some(lifted) = lifted {
@@ -1967,6 +1999,36 @@ enum FreeKind {
     /// box (SPEC §5.3, §11.3): a group of shapes behind the placeholders,
     /// at the element's laid-out box.
     Backdrop(Box<Backdrop>),
+    /// A drawing with `export-as: native` (SPEC §9.4): a group of shapes
+    /// at its laid-out box, or its picture where they cannot express it.
+    Native(Box<Native>),
+}
+
+/// A drawing written as editable shapes, with what the walk knows of it
+/// before layout resolves it.
+struct Native {
+    /// Its element's name, which names the group.
+    name: String,
+    /// Its description.
+    alt: String,
+    /// Its own provenance.
+    id: ProvenanceId,
+    /// The provenance of each primitive, by its node and instance.
+    ids: HashMap<(Span, Location), ProvenanceId>,
+    /// Its labels' text as runs and formulas, by paragraph; `None` for one
+    /// the shapes writer cannot write.
+    labels: HashMap<usize, Option<Vec<folio_ooxml::shapes::Piece>>>,
+}
+
+impl Native {
+    /// Its shapes, as layout resolved it.
+    fn shapes(
+        &self,
+        resolved: &folio_core::layout::resolved::ResolvedDrawing,
+    ) -> Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback> {
+        crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels)
+            .map(Box::new)
+    }
 }
 
 /// An element's backdrop, with the provenance of what it draws, which the
@@ -2888,6 +2950,95 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// A drawing with `export-as: native`: the provenance of its
+    /// primitives and its labels' text, which layout places.
+    fn native(
+        &mut self,
+        object: &folio_core::text::TextObject,
+        drawing: &folio_core::text::TextDrawing,
+        id: ProvenanceId,
+        alt: String,
+        fonts: &ThemeFonts,
+    ) -> Native {
+        let mut ids = HashMap::new();
+        let mut paragraphs = Vec::new();
+        for item in &drawing.items {
+            let key = (item.span, item.location);
+            ids.insert(key, self.id(item.span, item.location));
+            paragraphs.extend(item.label.as_ref().map(|l| l.paragraph));
+            if let folio_core::text::DrawKind::Axis { ticks, .. } = &item.kind {
+                paragraphs.extend(ticks.iter().filter_map(|(_, p)| *p));
+            }
+        }
+        let labels = paragraphs
+            .into_iter()
+            .map(|p| (p, self.label_pieces(p, fonts)))
+            .collect();
+        Native {
+            name: object.element.name.to_string(),
+            alt,
+            id,
+            ids,
+            labels,
+        }
+    }
+
+    /// A label's paragraph as the shapes writer's runs and formulas, each
+    /// in its look; `None` for one that holds what a text box cannot, such
+    /// as an image.
+    fn label_pieces(
+        &mut self,
+        index: usize,
+        fonts: &ThemeFonts,
+    ) -> Option<Vec<folio_ooxml::shapes::Piece>> {
+        use folio_ooxml::shapes::{Look, Piece};
+        let paragraph = self.collected.paragraphs.get(index)?;
+        let full = run_style(self.props, &paragraph.style);
+        let mut placed = Vec::new();
+        let runs = self.runs(paragraph, &TextStyle::default(), fonts, None, &mut placed);
+        let math = std::mem::take(&mut self.inline_math);
+        if !placed.is_empty() {
+            return None;
+        }
+        let look = |style: &TextStyle| {
+            let font = style.font.as_ref().or(full.font.as_ref());
+            Look {
+                font: fonts.family(font).unwrap_or_else(|| fonts.minor.clone()),
+                size: style.size.or(full.size).unwrap_or(1800),
+                color: match style.color.or(full.color) {
+                    Some(Color::Rgb(rgb)) => rgb,
+                    _ => Rgb(0, 0, 0),
+                },
+                bold: style.bold.or(full.bold).unwrap_or(false),
+                italic: style.italic.or(full.italic).unwrap_or(false),
+            }
+        };
+        let mut pieces = Vec::new();
+        let mut formulas = math.into_iter().peekable();
+        for (i, run) in runs.iter().enumerate() {
+            while let Some(m) = formulas.next_if(|m| m.at <= i) {
+                pieces.push(Piece::Math {
+                    look: look(&m.style),
+                    math: m.math,
+                    fallback: m.fallback,
+                });
+            }
+            pieces.push(Piece::Run {
+                text: run.text.clone(),
+                look: look(&run.style),
+                provenance: run.provenance,
+            });
+        }
+        for m in formulas {
+            pieces.push(Piece::Math {
+                look: look(&m.style),
+                math: m.math,
+                fallback: m.fallback,
+            });
+        }
+        Some(pieces)
+    }
+
     /// An element's backdrop, with the provenance of what it draws.
     fn backdrop(&mut self, block: &TextBlock) -> Option<Backdrop> {
         let drawn = block.backdrop.clone()?;
@@ -3477,16 +3628,24 @@ impl<'a> Cx<'a> {
                                 barrier,
                             );
                         } else if let Some(drawing) = &object.drawing {
-                            // A picture of the drawing as layout sets it
+                            // A picture of the drawing as layout sets it,
+                            // or with `export-as: native` its shapes
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
-                            free.push(Free {
-                                location: object.location,
-                                kind: FreeKind::Laid {
-                                    alt: drawing.alt.as_deref().unwrap_or("").to_owned(),
+                            let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
+                            let kind = match drawing.native {
+                                true => FreeKind::Native(Box::new(
+                                    self.native(object, drawing, provenance, alt, fonts),
+                                )),
+                                false => FreeKind::Laid {
+                                    alt,
                                     provenance,
                                     math: None,
                                 },
+                            };
+                            free.push(Free {
+                                location: object.location,
+                                kind,
                             });
                         }
                     }
@@ -3969,6 +4128,23 @@ fn boxes(
     (out, extents)
 }
 
+/// Where the innermost fragment of `location` inside `fragment` stands
+/// from `at`, and its size; `None` where none inside it is of it.
+fn innermost(
+    fragment: &Fragment,
+    location: Location,
+    at: folio_component::Point,
+) -> Option<(folio_component::Point, folio_component::Size)> {
+    let inner = fragment.items.iter().find_map(|(offset, item)| match item {
+        FragmentItem::Group(group) => innermost(group, location, at + *offset),
+        _ => None,
+    });
+    inner.or_else(|| (fragment.location() == location).then_some((at, fragment.size)))
+}
+
+/// The drawings written as shapes, as layout resolved them, by location.
+type Drawings = HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>>;
+
 fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Frame {
     Frame {
         x: emu(origin.x),
@@ -3987,6 +4163,7 @@ fn place(
     free: Vec<Free>,
     body: Frame,
     boxes: &Boxes,
+    drawings: &Drawings,
     scale: (f64, f64),
     render: &mut Render<'_>,
 ) {
@@ -4042,9 +4219,46 @@ fn place(
             *seen += 1;
             (frame, *count == 1, fragment)
         });
-        match item.kind {
+        // A native drawing as its shapes where layout resolved it and they
+        // express it; else, reported, as its picture.
+        let kind = match item.kind {
+            FreeKind::Native(native) => {
+                // The drawing's own box: the innermost of its location, as
+                // its block may share it, scaled as the block's is.
+                let own = laid.map(|(frame, _, fragment)| {
+                    let (at, size) = innermost(fragment, location, folio_component::Point::zero())
+                        .unwrap_or((folio_component::Point::zero(), fragment.size));
+                    Frame {
+                        x: frame.x + emu(at.x * scale.0),
+                        y: frame.y + emu(at.y * scale.1),
+                        width: emu(size.width * scale.0),
+                        height: emu(size.height * scale.1),
+                    }
+                });
+                match (own, drawings.get(&location).map(|d| native.shapes(d))) {
+                    (Some(frame), Some(Ok(drawing))) => {
+                        slide.shapes.push(Shape::Drawing { frame, drawing });
+                        continue;
+                    }
+                    (_, outcome) => {
+                        if let Some(Err(fallback)) = outcome {
+                            render.pictures.push(fallback);
+                        }
+                        FreeKind::Laid {
+                            alt: native.alt,
+                            provenance: native.id,
+                            math: None,
+                        }
+                    }
+                }
+            }
+            kind => kind,
+        };
+        match kind {
             // Placed above, before the rest.
             FreeKind::Backdrop(_) => {}
+            // Made a picture above where not shapes.
+            FreeKind::Native(_) => {}
             FreeKind::Picture(picture) => {
                 let frame = match laid {
                     Some((frame, true, _)) => frame,

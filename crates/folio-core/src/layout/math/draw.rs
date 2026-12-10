@@ -219,6 +219,7 @@ pub fn resolve_backdrop(
         items,
         alt: None,
         decorative: true,
+        native: false,
     };
     let (resolved, _) = resolve(&drawing, &mut |_| None);
     // The drawing's `(0, 0)` at the box's foot, on its left edge.
@@ -496,6 +497,19 @@ fn lay_out(
 
 /// A drawing's fragments, from the drawing resolved: each visible
 /// primitive's marks in order, then its labels, drawn above the baseline.
+/// What a resolved drawing draws, from the top-left corner of its box: its
+/// fragments as the targets that draw fragments place them, for a writer
+/// that needs its picture without the page it stands on, such as the
+/// fallback of Office shapes (SPEC §9.4).
+pub fn drawing_items(resolved: &ResolvedDrawing) -> Vec<(Point, FragmentItem)> {
+    let shift = Point::new(Abs::zero(), resolved.size.height);
+    lower_drawing(resolved.clone())
+        .items
+        .into_iter()
+        .map(|(at, item)| (at + shift, item))
+        .collect()
+}
+
 fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
     let mut items: EcoVec<(Point, FragmentItem)> = EcoVec::new();
     for item in resolved.items.iter().filter(|i| !i.hidden) {
@@ -1474,6 +1488,7 @@ mod tests {
             })]),
             alt: Some("a force".into()),
             decorative: false,
+            native: false,
         };
         let (resolved, problems) = resolve(&drawing, &mut |_| None);
         assert!(problems.is_empty());
@@ -1537,6 +1552,7 @@ mod tests {
             ]),
             alt: None,
             decorative: false,
+            native: false,
         };
         let (resolved, _) = resolve(&drawing, &mut |_| None);
         assert!(resolved.items[1].hidden);
@@ -1571,6 +1587,7 @@ mod tests {
             ]),
             alt: None,
             decorative: false,
+            native: false,
         };
         let (laid, problems) = lay_out(&drawing, &mut |_| None);
         assert!(problems.is_empty());
@@ -1602,6 +1619,7 @@ mod tests {
             ]),
             alt: None,
             decorative: false,
+            native: false,
         };
         // 4 units across, 25pt each; the circle reaches 25pt above and
         // below its centre, so the path's 2 units take the other 75pt.
@@ -1630,6 +1648,7 @@ mod tests {
             })]),
             alt: None,
             decorative: false,
+            native: false,
         };
         let frame = frame(&drawing);
         assert!((frame.unit_x - 25.0).abs() < 1e-9);
