@@ -1,7 +1,7 @@
 // A5 worksheets with column sets (SPEC §13.2): a two-column set with a
 // rule between its columns that breaks across pages, and a glossary in
 // three columns whose notes stand under their columns.
-@tokens { rule: #7a7a7a; }
+$rule: #7a7a7a;
 
 page { page-size: A5; margin-top: 16mm; margin-bottom: 16mm;
        margin-inner: 16mm; margin-outer: 16mm; }

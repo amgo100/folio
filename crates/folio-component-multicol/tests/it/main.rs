@@ -5,3 +5,4 @@
 
 mod conformance;
 mod dependency_direction;
+mod suite;

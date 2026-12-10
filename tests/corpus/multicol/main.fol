@@ -50,7 +50,7 @@ A ball is kicked at 20 metres per second at 30 degrees above level ground. Its v
 
 The questions below are set in one column again: the column set ended with its element.
 
-+ A ball rolls off a table 0.80 m high at 2.0 m s⁻¹. How far from the table does it land?
++ A ball rolls off a table 0.80 m high at #qty(2.0, "m s^-1"). How far from the table does it land?
 + A stone is thrown horizontally from a cliff and lands 3.0 s later. How high is the cliff?
 + Explain why the time of flight does not depend on the horizontal speed.
 
@@ -74,4 +74,16 @@ The questions below are set in one column again: the column set ended with its e
 / Parabola: the curve a projectile follows when the air is ignored.#footnote[A curve of the form $y = a x^2 + b x + c$.]
 
 / Greatest height: the height at which the vertical velocity is zero.
+
+/ Horizontal velocity: the component of the velocity along the ground, constant when the air is ignored.
+
+/ Vertical velocity: the component of the velocity upwards, which changes by the acceleration of free fall every second.
+
+/ Launch angle: the angle above the horizontal at which a projectile sets off.
+
+/ Displacement: the distance from the start in a given direction.
+
+/ Acceleration of free fall: the acceleration of an object falling under gravity alone, about 9.81 metres per second per second near the Earth.
+
+/ Resolving: splitting a vector into two components at right angles.
 ]

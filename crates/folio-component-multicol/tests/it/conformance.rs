@@ -7,7 +7,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use folio::{Registry, Severity, Target, World};
+use folio::{Name, Registry, Target, World};
 use folio_component::Component;
 use folio_component_multicol::Multicol;
 
@@ -59,14 +59,17 @@ fn its_stylesheet_and_properties_load_and_every_target_builds() {
     world.set_source("main.fol", MAIN).unwrap();
     world.set_source("main.fsty", SHEET).unwrap();
     for target in [Target::Pdf, Target::Docx, Target::Pptx] {
-        let compiled = folio::compile(&world, target, Some("all")).unwrap();
-        let errors: Vec<_> = compiled
+        let all = Name::new("all").unwrap();
+        let compiled = folio::compile(&world, target, Some(&all)).unwrap();
+        // The properties resolve unqualified, and nothing is reported of
+        // them: a deck of one slide is all PowerPoint warns of.
+        let reported: Vec<_> = compiled
             .diagnostics
             .iter()
-            .filter(|d| d.severity == Severity::Error)
             .map(|d| d.message.to_string())
+            .filter(|m| !m.contains("the presentation has one slide"))
             .collect();
-        assert!(errors.is_empty(), "{target:?}: {errors:?}");
+        assert!(reported.is_empty(), "{target:?}: {reported:?}");
         assert!(compiled.output.is_some(), "{target:?} has an output");
     }
 }
