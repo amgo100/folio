@@ -1198,6 +1198,7 @@ fn draw_item(
                         }
                         if let Some(line) = &minor_line {
                             push(
+                                MarkRole::Ticks,
                                 Mark {
                                     path: minor_path,
                                     fill: None,
