@@ -1,0 +1,619 @@
+//! Package components (SPEC §3.4, §3.6, decision D-1148-1): a directory
+//! with `folio-package.toml`, declared in `[components]` by its path, whose
+//! elements, properties, default stylesheet, words and lints a project
+//! uses by unqualified and qualified names.
+
+use std::fs;
+use std::path::Path;
+
+use folio::style::{NodeName, Styled, StyledNode};
+use folio::{Diagnostic, Severity, Target, World};
+use folio_component::Value;
+
+fn manifest(extra: &str) -> String {
+    format!(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+         [components]\n\"@school/house\" = {{ path = \"house\" }}\n{extra}"
+    )
+}
+
+const PACKAGE: &str = "\
+[package]
+name = \"@school/house\"
+version = \"1.2.0\"
+folio-component = \"1\"
+edition = \"2027\"
+style = \"house.fsty\"
+
+[properties.accent-bar]
+type = \"color\"
+initial = \"#1f5fa8\"
+affects = \"paint\"
+
+[words.callout-note]
+en = \"Note\"
+pl = \"Uwaga\"
+
+[lints.callout-title]
+element = \"callout\"
+reads = [\"title\"]
+function = \"check-callout\"
+";
+
+const LIB: &str = "\
+#import \"blocks/inline.fol\": keyword
+
+#element callout(
+  title: content = none,
+  tone: choice(\"info\", \"warning\") = \"info\",
+) {
+  kind: block
+  counter: auto
+  ref-key: \"callout\"
+  words: (en: \"Callout\", pl: \"Ramka\")
+}
+
+#let check-callout(it) = if it.title == none {
+  (message: \"a callout has no title\", field: \"title\")
+}
+";
+
+const INLINE: &str = "\
+#element keyword() {
+  kind: inline
+  body: inline
+}
+";
+
+const SHEET: &str = "\
+callout { space-before: 6pt; }
+render keyword { body: strong(slot()); }
+";
+
+const MAIN: &str = "\
+#callout(title: [Units])[Force is measured in #keyword[newtons].] <c:units>
+
+#house.callout(tone: \"warning\", title: [Signs])[Take upwards as positive.]
+
+See @c:units.
+";
+
+const STYLE: &str = "\
+callout { numbering: \"1\"; }
+house.callout[tone=warning] { space-before: 9pt; house.accent-bar: #b03a2e; }
+";
+
+/// A world with the package `@school/house` in the directory `house` of
+/// the project, with `files` replacing or adding to its files and the
+/// project's.
+fn world_with(extra: &str, files: &[(&str, &str)]) -> World {
+    world_in("en", extra, files)
+}
+
+/// [`world_with`] in a language.
+fn world_in(lang: &str, extra: &str, files: &[(&str, &str)]) -> World {
+    let mut all: Vec<(&str, &str)> = vec![
+        ("house/folio-package.toml", PACKAGE),
+        ("house/lib.fol", LIB),
+        ("house/blocks/inline.fol", INLINE),
+        ("house/house.fsty", SHEET),
+        ("main.fol", MAIN),
+        ("styles/main.fsty", STYLE),
+    ];
+    for (path, text) in files {
+        all.retain(|(p, _)| p != path);
+        all.push((path, text));
+    }
+    let manifest = manifest(extra).replace("lang = \"en\"", &format!("lang = \"{lang}\""));
+    let mut world = World::builder().build(&manifest, None).unwrap();
+    for (path, text) in all {
+        if path.ends_with(".toml") {
+            world.set_file(path, text.as_bytes().to_vec()).unwrap();
+        } else {
+            world.set_source(path, text).unwrap();
+        }
+    }
+    world
+}
+
+fn world() -> World {
+    world_with("", &[])
+}
+
+fn compile(world: &World, target: Target) -> Vec<Diagnostic> {
+    folio::compile(world, target, None)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter(|d| !d.message.contains("not laid out") && !d.message.contains("not implemented"))
+        .cloned()
+        .collect()
+}
+
+/// Every diagnostic's message and hints, joined.
+fn diagnostics(world: &World) -> Vec<String> {
+    compile(world, Target::Pdf)
+        .iter()
+        .map(|d| {
+            let mut text = d.message.to_string();
+            for hint in &d.hints {
+                text.push_str(" | ");
+                text.push_str(hint);
+            }
+            text
+        })
+        .collect()
+}
+
+/// The file each diagnostic is in, with its message.
+fn located(world: &World) -> Vec<(String, String)> {
+    let snapshot = world.snapshot();
+    compile(world, Target::Pdf)
+        .iter()
+        .map(|d| {
+            let file = folio::diag::resolve(&snapshot, d)
+                .location
+                .map(|l| l.path.to_string())
+                .unwrap_or_default();
+            (file, d.message.to_string())
+        })
+        .collect()
+}
+
+fn styled(world: &World) -> Styled {
+    folio::styles(world, Target::Pdf, None).unwrap().unwrap()
+}
+
+/// The nodes of an element of a namespace, in document order.
+fn all<'a>(styled: &'a Styled, namespace: &str, element: &str) -> Vec<&'a StyledNode> {
+    styled
+        .nodes()
+        .into_iter()
+        .filter(|n| match &n.name {
+            NodeName::Element(qualified) => {
+                qualified.name.as_str() == element
+                    && qualified.namespace.as_ref().map(|n| n.as_str()) == Some(namespace)
+            }
+            _ => false,
+        })
+        .collect()
+}
+
+fn property(styled: &Styled, node: &StyledNode, name: &str) -> Value {
+    styled
+        .value(node, name)
+        .cloned()
+        .unwrap_or_else(|| panic!("no `{name}`"))
+}
+
+#[test]
+fn a_package_is_used_by_qualified_and_unqualified_names() {
+    let world = world();
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    let styled = styled(&world);
+    let callouts = all(&styled, "house", "callout");
+    assert_eq!(callouts.len(), 2);
+    assert_eq!(all(&styled, "house", "keyword").len(), 1);
+    // The package's default stylesheet, then the project's rules, by
+    // unqualified and qualified names.
+    assert_eq!(
+        property(&styled, callouts[0], "space-before"),
+        Value::Length(folio_component::Abs::pt(6.0))
+    );
+    assert_eq!(
+        property(&styled, callouts[1], "space-before"),
+        Value::Length(folio_component::Abs::pt(9.0))
+    );
+    // Its property, at its initial value and as the project sets it.
+    assert_eq!(
+        property(&styled, callouts[0], "house.accent-bar"),
+        Value::Color(folio_component::Color::rgb(0x1f, 0x5f, 0xa8))
+    );
+    assert_eq!(
+        property(&styled, callouts[1], "house.accent-bar"),
+        Value::Color(folio_component::Color::rgb(0xb0, 0x3a, 0x2e))
+    );
+    // Numbered by its counter and referenced by its key's word.
+    let resolved = folio::resolve(&world, Target::Pdf, None).unwrap().unwrap();
+    let references: Vec<String> = resolved
+        .references
+        .iter()
+        .map(|r| r.text.as_str().replace('\u{a0}', "~"))
+        .collect();
+    assert_eq!(references, ["Callout~1"]);
+}
+
+/// The words of the elements and of the manifest follow the language.
+#[test]
+fn words_follow_the_language() {
+    let world = world_in("pl", "", &[]);
+    let resolved = folio::resolve(&world, Target::Pdf, None).unwrap().unwrap();
+    let references: Vec<String> = resolved
+        .references
+        .iter()
+        .map(|r| r.text.as_str().replace('\u{a0}', "~"))
+        .collect();
+    assert_eq!(references, ["Ramka~1"]);
+    // A template reads the manifest's words with `word(..)`.
+    let sheet = format!("{SHEET}render callout {{ header: strong(word(callout-note)); }}\n");
+    let world = world_in("pl", "", &[("house/house.fsty", &sheet)]);
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    let text = folio::text(&world, Target::Pdf, None).unwrap().unwrap();
+    let all: String = text
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(all.contains("Uwaga"), "{all}");
+}
+
+#[test]
+fn lints_are_functions_of_the_package() {
+    let main = "#callout[No title.]\n\n#callout(title: [T])[Titled.]\n";
+    let world = world_with("", &[("main.fol", main)]);
+    let found = compile(&world, Target::Pdf);
+    let lints: Vec<_> = found
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("house.callout-title"))
+        .collect();
+    assert_eq!(lints.len(), 1, "{found:?}");
+    assert_eq!(lints[0].severity, Severity::Warning);
+    assert_eq!(lints[0].message, "a callout has no title (field `title`)");
+
+    // An error, from a dictionary, and a message for each part's instances.
+    let lib = LIB.replace(
+        "(message: \\\"a callout has no title\\\", field: \\\"title\\\")",
+        "",
+    );
+    let lib = lib.replace(
+        "#let check-callout(it) = if it.title == none {\n  (message: \"a callout has no title\", field: \"title\")\n}",
+        "#let check-callout(it) = (\n  (message: \"tone \" + it.tone, severity: \"error\"),\n  \"body holds \" + str(it.body.len()),\n)",
+    );
+    let main = "#callout(title: [T])[#keyword[a] and #keyword[b]]\n";
+    // A lint sees only the fields it reads.
+    let package = PACKAGE.replace("reads = [\"title\"]", "reads = [\"title\", \"tone\"]");
+    let world = world_with(
+        "",
+        &[
+            ("house/lib.fol", &lib),
+            ("house/folio-package.toml", &package),
+            ("main.fol", main),
+        ],
+    );
+    let found = compile(&world, Target::Pdf);
+    let lints: Vec<(Severity, String)> = found
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("house.callout-title"))
+        .map(|d| (d.severity, d.message.to_string()))
+        .collect();
+    assert_eq!(
+        lints,
+        [
+            (Severity::Error, "tone info".to_string()),
+            (Severity::Warning, "body holds 2".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn a_lint_function_that_fails_is_an_error_in_the_package() {
+    let missing = LIB.replace("#let check-callout", "#let other");
+    let world = world_with("", &[("house/lib.fol", &missing)]);
+    let found = located(&world);
+    assert!(
+        found
+            .iter()
+            .any(|(file, message)| file == "house/folio-package.toml"
+                && message
+                    == "package `@school/house`: lint `house.callout-title`: \
+                           `house/lib.fol` defines no function `check-callout`"),
+        "{found:?}"
+    );
+
+    let wrong = LIB.replace(
+        "(message: \"a callout has no title\", field: \"title\")",
+        "42",
+    );
+    let main = "#callout[No title.]\n";
+    let world = world_with("", &[("house/lib.fol", &wrong), ("main.fol", main)]);
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/house`: lint `house.callout-title`: \
+                                    a message is a string or a dictionary, not 42"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+
+    // An evaluation error points into the package's file.
+    let failing = LIB.replace(
+        "(message: \"a callout has no title\", field: \"title\")",
+        "1 + \"a\"",
+    );
+    let world = world_with("", &[("house/lib.fol", &failing), ("main.fol", main)]);
+    assert!(
+        located(&world)
+            .iter()
+            .any(|(file, _)| file == "house/lib.fol"),
+        "{:?}",
+        located(&world)
+    );
+}
+
+#[test]
+fn errors_in_a_package_name_the_package_and_the_file() {
+    // The manifest.
+    let bad = PACKAGE.replace("version = \"1.2.0\"", "version = \"one\"");
+    let world = world_with("", &[("house/folio-package.toml", &bad)]);
+    let found = located(&world);
+    assert!(
+        found.contains(&(
+            "house/folio-package.toml".into(),
+            "package `@school/house`: `one` is not a version".into()
+        )),
+        "{found:?}"
+    );
+    // Its name must be the one the project declares it by.
+    let renamed = PACKAGE.replace("@school/house", "@school/other");
+    let world = world_with("", &[("house/folio-package.toml", &renamed)]);
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "the package is named `@school/other`, but the project declares it as \
+             `@school/house`"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+    // A declaration.
+    let lib = format!("{LIB}\n#element broken(x: wrongtype) {{}}\n");
+    let world = world_with("", &[("house/lib.fol", &lib)]);
+    let found = located(&world);
+    assert!(
+        found
+            .iter()
+            .any(|(file, m)| file == "house/lib.fol" && m == "unknown type `wrongtype`"),
+        "{found:?}"
+    );
+    // A directory without a manifest.
+    let mut world = World::builder().build(&manifest(""), None).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    assert_eq!(
+        diagnostics(&world),
+        [
+            "package `@school/house` has no `folio-package.toml` in `house` | a package's \
+             directory holds its manifest, `folio-package.toml`, with its name and version \
+             under `[package]`"
+        ]
+    );
+}
+
+#[test]
+fn a_package_reads_only_its_own_files() {
+    let lib = format!("{LIB}\n#import \"../main.fol\"\n");
+    let world = world_with("", &[("house/lib.fol", &lib)]);
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "a file of package `@school/house` cannot read files outside the package"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+    // Nor does the project read a package's files.
+    let main = format!("#import \"house/blocks/inline.fol\": keyword\n{MAIN}");
+    let world = world_with("", &[("main.fol", &main)]);
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "`house/blocks/inline.fol` is a file of package `@school/house`, which the project \
+             cannot import"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
+#[test]
+fn a_package_with_a_component_s_namespace_is_not_hosted() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+                    [components]\n\"@school/exam\" = { path = \"house\" }\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    let package = PACKAGE
+        .replace("@school/house", "@school/exam")
+        .replace("style = \"house.fsty\"\n", "");
+    world
+        .set_file("house/folio-package.toml", package.into_bytes())
+        .unwrap();
+    world.set_source("house/lib.fol", LIB).unwrap();
+    world.set_source("house/blocks/inline.fol", INLINE).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/exam` has the namespace `exam`, which component `exam` has too"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
+/// A package declares every target, so its elements reach Word through
+/// the generic mapping without a fallback warning, as the project's do.
+#[test]
+fn a_package_s_elements_reach_word_without_warnings() {
+    let world = world_with("[variants.notes]\ntargets = [\"pdf\", \"docx\"]\n", &[]);
+    let notes = folio::Name::new("notes").unwrap();
+    let compiled = folio::compile(&world, Target::Docx, Some(&notes)).unwrap();
+    let found: Vec<&str> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert!(
+        !compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code.as_deref() == Some("mapping-fallback")),
+        "{found:?}"
+    );
+    assert!(!compiled.has_errors(), "{found:?}");
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+/// A package outside the project is read under a root that starts with
+/// its name, where no file of the project can be, and diagnostics in it
+/// name that path.
+#[test]
+fn a_package_outside_the_project_is_read_by_the_loader() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("notes");
+    let house = dir.path().join("house-style");
+    write(
+        &root,
+        "folio.toml",
+        &manifest("").replace("path = \"house\"", "path = \"../house-style\""),
+    );
+    write(&root, "main.fol", MAIN);
+    write(&root, "styles/main.fsty", STYLE);
+    write(&house, "folio-package.toml", PACKAGE);
+    write(&house, "lib.fol", LIB);
+    write(&house, "blocks/inline.fol", INLINE);
+    write(&house, "house.fsty", SHEET);
+    write(&house, ".hidden.fol", "#element hidden() {}\n");
+
+    let mut loader = folio::loader::Loader::new(&root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let sources: Vec<&str> = world.source_paths().map(|p| p.as_str()).collect();
+    assert_eq!(
+        sources,
+        [
+            "@school/house/blocks/inline.fol",
+            "@school/house/house.fsty",
+            "@school/house/lib.fol",
+            "main.fol",
+            "styles/main.fsty"
+        ]
+    );
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+
+    // An error in it names the package's file.
+    write(
+        &house,
+        "lib.fol",
+        &format!("{LIB}\n#element broken(x: wrongtype) {{}}\n"),
+    );
+    loader.load(&mut world, &mut warnings).unwrap();
+    let found = located(&world);
+    assert!(
+        found
+            .iter()
+            .any(|(file, m)| file == "@school/house/lib.fol" && m == "unknown type `wrongtype`"),
+        "{found:?}"
+    );
+
+    // A manifest that no longer declares it drops its files.
+    write(
+        &root,
+        "folio.toml",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
+    );
+    let update = loader
+        .update(&mut world, [root.join("folio.toml")], &mut warnings)
+        .unwrap();
+    assert!(
+        update.changed.contains("@school/house/lib.fol"),
+        "{update:?}"
+    );
+    assert!(world.source_paths().all(|p| !p.as_str().starts_with('@')));
+}
+
+#[test]
+fn a_package_may_not_take_the_project_s_namespace() {
+    let world = world_with(
+        "",
+        &[(
+            "house/folio-package.toml",
+            &PACKAGE.replace("@school/house", "@school/project"),
+        )],
+    );
+    let mut world = world;
+    world
+        .set_manifest(&manifest("").replace("@school/house", "@school/project"))
+        .unwrap();
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/project` has the namespace `project`, which holds the elements \
+             the project declares"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
+/// A package's formatting mode is not checked yet, which a warning says.
+#[test]
+fn a_package_s_formatting_has_no_effect_yet() {
+    let package = PACKAGE.replace("style = ", "formatting = \"strict\"\nstyle = ");
+    let world = world_with("", &[("house/folio-package.toml", &package)]);
+    assert_eq!(
+        diagnostics(&world),
+        ["package `formatting` has no effect yet: a package's formatting mode is not checked"]
+    );
+}
+
+/// The loader leaves out a package whose directory holds the project, and
+/// the project's own files under an outside package's root, with warnings.
+#[test]
+fn the_loader_warns_of_paths_it_cannot_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("notes");
+    write(
+        &root,
+        "folio.toml",
+        &manifest("").replace("path = \"house\"", "path = \"..\""),
+    );
+    write(&root, "main.fol", "Text.\n");
+    write(&root, "styles/main.fsty", "");
+    let mut loader = folio::loader::Loader::new(&root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    let messages: Vec<&str> = warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["package `@school/house` is not read: its directory `..` holds the project"]
+    );
+
+    let house = dir.path().join("house-style");
+    write(&house, "folio-package.toml", PACKAGE);
+    write(&house, "lib.fol", LIB);
+    write(&house, "blocks/inline.fol", INLINE);
+    write(&house, "house.fsty", SHEET);
+    write(
+        &root,
+        "folio.toml",
+        &manifest("").replace("path = \"house\"", "path = \"../house-style\""),
+    );
+    write(&root, "@school/house/notes.fol", "Shadowed.\n");
+    let mut loader = folio::loader::Loader::new(&root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    let messages: Vec<&str> = warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        [
+            "the project's files under `@school/house` are left out: that path holds the files \
+             of the package of the same name"
+        ]
+    );
+    assert!(world.source("@school/house/notes.fol").is_none());
+}

@@ -1,0 +1,21 @@
+[package]
+name = "@school/house"
+version = "1.0.0"
+folio-component = "1"
+edition = "2027"
+style = "house.fsty"
+
+# The colour of a callout's bar, which a project's stylesheet may set.
+[properties.accent-bar]
+type = "color"
+initial = "#1f5fa8"
+affects = "paint"
+
+[words.callout-note]
+en = "Note"
+pl = "Uwaga"
+
+[lints.callout-title]
+element = "callout"
+reads = ["title"]
+function = "check-callout"
