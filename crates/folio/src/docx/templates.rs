@@ -504,7 +504,7 @@ fn framed_as_block(cx: &Cx<'_>, element: &TextBlock) -> bool {
 /// The header a template of a header and a body made for an element: the
 /// first of its parts named `header`, as the template's header is set
 /// before its body; a content field of that name it places comes after.
-fn template_header(element: &TextBlock) -> Option<&TextBlock> {
+pub(super) fn template_header(element: &TextBlock) -> Option<&TextBlock> {
     element.children.iter().find_map(|child| match child {
         TextFlow::Block(part) if is_header(part, element.span) => Some(part),
         _ => None,

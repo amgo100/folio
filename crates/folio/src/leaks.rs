@@ -255,9 +255,14 @@ fn check_deck(
         }
         // Drawings written as shapes (SPEC §9.4): their descriptions and
         // their labels' text, of what the variant shows.
-        for shape in &slide.shapes {
-            if let folio_ooxml::deck::Shape::Drawing { drawing, .. } = shape {
-                shown_drawing(drawing, &shown_id, true, found);
+        for shape in slide.shapes.iter().chain(&slide.behind) {
+            match shape {
+                folio_ooxml::deck::Shape::Drawing { drawing, .. }
+                | folio_ooxml::deck::Shape::Group {
+                    backdrop: Some(drawing),
+                    ..
+                } => shown_drawing(drawing, &shown_id, true, found),
+                _ => {}
             }
         }
         // The text boxes, a display formula's and its fallback's, and the
@@ -362,13 +367,20 @@ fn docx_drawings(
     blocks: &[folio_ooxml::docx::Block],
     f: &mut dyn FnMut(&folio_ooxml::shapes::Drawing),
 ) {
-    use folio_ooxml::docx::{Block, Inline, RowMerge};
+    use folio_ooxml::docx::{Block, Inline, RowMerge, drawing::Floated};
     for block in blocks {
         match block {
             Block::Paragraph(paragraph) => {
                 for inline in &paragraph.content {
-                    if let Inline::Drawing(drawing) = inline {
-                        f(&drawing.drawing);
+                    match inline {
+                        Inline::Drawing(drawing) => f(&drawing.drawing),
+                        // A backdrop behind the text (SPEC §5.3).
+                        Inline::Anchored(anchored) => {
+                            if let Floated::Drawing(drawing) = &anchored.content {
+                                f(&drawing.drawing);
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }

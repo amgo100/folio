@@ -484,8 +484,7 @@ impl Collector<'_> {
     /// Records the backdrop of `element`'s block (SPEC §5.3): each
     /// primitive with its look resolved from the style its template's
     /// expansion gave it, and how a block broken across pages draws it
-    /// (`backdrop-break`). Warns, once per build, that Word and PowerPoint
-    /// draw no backdrop yet (#1144).
+    /// (`backdrop-break`).
     pub(super) fn backdrop(
         &mut self,
         element: &Element,
@@ -534,22 +533,6 @@ impl Collector<'_> {
             self.value(style, "backdrop-break"),
             Some(Value::Keyword(k)) if k.as_str() == "clone"
         );
-        if matches!(
-            self.build.target(self.db),
-            folio_component::Target::Docx | folio_component::Target::Pptx
-        ) && self.reported.insert("backdrop-office".into())
-        {
-            diag::report(
-                self.db,
-                Diagnostic::warning(
-                    element.span,
-                    "Word and PowerPoint draw no backdrop yet, so this element's backdrop is \
-                     left out there, unless the element is written as a picture; its text is \
-                     written as it is",
-                )
-                .with_hint("backdrops in Office files are #1144"),
-            );
-        }
         // The element's own block, which the caller has just opened.
         if let Some(block) = self.blocks.last_mut() {
             block.backdrop = Some(Arc::new(TextBackdrop { items, slice }));

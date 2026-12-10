@@ -239,6 +239,7 @@ fn deck() -> Deck {
         footer: Vec::new(),
         template: None,
         fonts: Vec::new(),
+        pictures: Vec::new(),
     }
 }
 
@@ -835,6 +836,7 @@ fn a_group_of_panels_and_lines() {
                 outline,
             },
         ],
+        backdrop: None,
     });
     let written = deck.write(&ZipOptions::default()).unwrap();
     let entries = entries(&written.bytes);

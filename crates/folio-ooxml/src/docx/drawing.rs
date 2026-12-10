@@ -65,6 +65,9 @@ pub enum Floated {
     /// A text box of blocks, without a border, fill or inner margins,
     /// which grows to fit them. Its paragraphs hold no anchored drawings.
     TextBox(Vec<Block>),
+    /// A drawing as editable shapes (SPEC §9.4), its picture the fallback
+    /// of applications that do not read Word's groups.
+    Drawing(Box<InlineDrawing>),
 }
 
 /// A drawing in the line as editable shapes (SPEC §9.4): a Word group
@@ -99,6 +102,8 @@ pub enum Relative {
     Paragraph,
     /// The line that anchors it (down the page only).
     Line,
+    /// The column it stands in, or the table cell (across the page only).
+    Column,
     /// The margin on the inside of the page Word sets it on: the left
     /// margin of a right-hand page and the right margin of a left-hand
     /// one, where margins mirror (across the page only).
@@ -116,6 +121,7 @@ impl Relative {
             Relative::Page => "page",
             Relative::Paragraph => "paragraph",
             Relative::Line => "line",
+            Relative::Column => "column",
             Relative::InsideMargin => "insideMargin",
             Relative::OutsideMargin => "outsideMargin",
         }
@@ -163,6 +169,9 @@ pub enum Wrap {
     TopAndBottom,
     /// Beside its box (`wp:wrapSquare`), on the sides given.
     Square(WrapText),
+    /// Behind the text, which takes no notice of it (`wp:wrapNone` with
+    /// `behindDoc`): a block's backdrop (SPEC §5.3).
+    Behind,
 }
 
 /// The sides text takes beside a drawing wrapped square (`wrapText`).
@@ -271,7 +280,10 @@ pub fn write_anchor(
             ("distR", &right),
             ("simplePos", "0"),
             ("relativeHeight", &height),
-            ("behindDoc", "0"),
+            (
+                "behindDoc",
+                if frame.wrap == Wrap::Behind { "1" } else { "0" },
+            ),
             ("locked", "0"),
             ("layoutInCell", "1"),
             ("allowOverlap", if frame.overlap { "1" } else { "0" }),
@@ -290,6 +302,7 @@ pub fn write_anchor(
     match frame.wrap {
         Wrap::TopAndBottom => w.empty("wp:wrapTopAndBottom", &[]),
         Wrap::Square(text) => w.empty("wp:wrapSquare", &[("wrapText", text.as_str())]),
+        Wrap::Behind => w.empty("wp:wrapNone", &[]),
     }
     let id = id.to_string();
     w.empty(
@@ -592,6 +605,37 @@ pub(crate) fn write_anchored(
             w.end("w:drawing");
             w.end("w:r");
             parts.picture_logged(picture);
+        }
+        Floated::Drawing(drawing) => {
+            let ids = parts
+                .media
+                .add(parts.pkg, &drawing.fallback.image)?
+                .relate(parts.pkg, parts.part);
+            w.start("w:r", &[]);
+            w.start("mc:AlternateContent", &[]);
+            w.start(
+                "mc:Choice",
+                &[("xmlns:wpg", shapes::WORD_GROUP), ("Requires", "wpg")],
+            );
+            w.start("w:drawing", &[]);
+            write_anchor(w, &frame, id, |w| {
+                shapes::write_word_graphic(w, &drawing.drawing, &mut WordHost { parts })
+            });
+            w.end("w:drawing");
+            w.end("mc:Choice");
+            w.start("mc:Fallback", &[]);
+            w.start("w:drawing", &[]);
+            let name = id.to_string();
+            write_anchor(w, &frame, id, |w| {
+                write_picture_graphic(w, &drawing.fallback, &name, frame.name, |w| {
+                    write_blip(w, &ids)
+                })
+            });
+            w.end("w:drawing");
+            w.end("mc:Fallback");
+            w.end("mc:AlternateContent");
+            w.end("w:r");
+            parts.picture_logged(&drawing.fallback);
         }
         Floated::TextBox(blocks) => {
             let mut written = Ok(());
