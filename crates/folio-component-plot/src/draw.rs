@@ -641,6 +641,14 @@ struct View {
 }
 
 impl View {
+    /// Whether its ranges span a finite, positive width and height, so
+    /// that the plot can be drawn; it is refined for only if so.
+    fn drawable(&self) -> bool {
+        [self.x.1 - self.x.0, self.y.1 - self.y.0]
+            .iter()
+            .all(|s| s.is_finite() && *s > 0.0)
+    }
+
     /// A point in the frame the plot is drawn in, scaled to points on a
     /// plot [`REFERENCE_WIDTH`] wide.
     fn page(&self, (px, py): GraphicPoint) -> GraphicPoint {
@@ -708,10 +716,17 @@ fn refine(
     (a, b): (f64, f64),
     view: &View,
 ) -> Vec<Option<GraphicPoint>> {
+    // A plot whose values are too large to draw takes no more samples.
+    if !view.drawable() {
+        return first;
+    }
+    // An interval not yet tested: the first ones, which the bound always
+    // covers, and those that hold an end of the line, whose search ranks
+    // below an interval that strays by more than a point.
     let fresh = Open {
         whole: 0,
         anchor: 0.0,
-        weight: f64::INFINITY,
+        weight: 1.0,
     };
     // Each sample's x, its y where the function is defined there, and the
     // interval after it while it may be halved.
@@ -733,22 +748,24 @@ fn refine(
     let mut budget = MAX_REFINED;
     for _ in 0..MAX_DEPTH {
         // The intervals this level halves: all of them, or those that
-        // strayed most while the samples last.
-        let mut open: Vec<(usize, f64)> = nodes
+        // strayed most while the samples last, after the steps on their
+        // way to being jumps, the longest run first, so that a jump is
+        // confirmed though a busy stretch elsewhere wants the samples.
+        let mut open: Vec<(usize, u8, f64)> = nodes
             .iter()
             .enumerate()
-            .filter_map(|(k, n)| n.open.map(|o| (k, o.weight)))
+            .filter_map(|(k, n)| n.open.map(|o| (k, o.whole, o.weight)))
             .collect();
         if open.is_empty() || budget == 0 {
             break;
         }
         if open.len() > budget {
-            open.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            open.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.total_cmp(&a.2)).then(a.0.cmp(&b.0)));
             open.truncate(budget);
             open.sort_by_key(|a| a.0);
         }
         budget -= open.len();
-        let mut chosen = open.into_iter().map(|(k, _)| k).peekable();
+        let mut chosen = open.into_iter().map(|(k, _, _)| k).peekable();
         let mut next: Vec<Node> = Vec::with_capacity(nodes.len() * 2);
         for k in 0..nodes.len() {
             let node = nodes[k];
@@ -842,10 +859,15 @@ fn split(
 ) -> Option<(Open, Open)> {
     let (pp, mp, qp) = (view.page(p), view.page(m), view.page(q));
     let stray = distance(pp, qp, mp);
-    // Beyond an edge, unless the curve strays enough to reach it: how far
-    // the middle sample lies above or below the chord.
-    let gap = (mp.1 - (pp.1 + qp.1) / 2.0).abs();
-    if view.hidden([p, m, q], if gap.is_nan() { f64::INFINITY } else { gap }) {
+    // Beyond an edge, unless the curve may reach it between the samples.
+    // Beyond by more than the middle sample's gap from the chord, the
+    // interval's rise and its width together, nothing between the
+    // samples is likely to reach the plot.
+    let reach = (mp.1 - (pp.1 + qp.1) / 2.0).abs() + (qp.1 - pp.1).abs() + (qp.0 - pp.0).abs();
+    if view.hidden(
+        [p, m, q],
+        if reach.is_nan() { f64::INFINITY } else { reach },
+    ) {
         return None;
     }
     let rise = (qp.1 - pp.1).abs();
@@ -859,7 +881,12 @@ fn split(
     // A half whose rise is most of the whole's leaves the step whole, and
     // carries the rise its run began with; only where the middle sample
     // lies between the ends, not at a peak or a trough inside the interval.
-    let between = (mp.1 - pp.1) * (qp.1 - mp.1) >= 0.0;
+    // (within the tolerance: a function that falls a little before it
+    // jumps up still jumps).
+    let between = {
+        let (lo, hi) = (pp.1.min(qp.1), pp.1.max(qp.1));
+        (lo - mp.1).max(mp.1 - hi) <= TOLERANCE_PT
+    };
     let half = |a: GraphicPoint, b: GraphicPoint| {
         let (whole, anchor) = if stepped && between && (b.1 - a.1).abs() > rise * 0.75 {
             let anchor = if state.whole == 0 { rise } else { state.anchor };
@@ -1273,6 +1300,34 @@ mod tests {
             .map(|p| p.1)
             .fold(f64::MAX, f64::min);
         assert!(low < 0.01, "{low}");
+    }
+
+    /// A jump beside a stretch that takes every sample is still found,
+    /// and a plot too large to draw takes no samples past its first.
+    #[test]
+    fn jumps_come_before_the_bound() {
+        let p = plot(
+            vec![("x", arr([n(0.0), n(1.0)])), ("y", arr([n(-1.0), n(2.0)]))],
+            vec![instance("series", vec![])],
+        );
+        let mut cx = Funcs(
+            vec![|x| sine(1.0 / x) * 0.5 + if x > 0.7 { 1.0 } else { 0.0 }],
+            0,
+        );
+        let g = draw(&p, &mut cx);
+        let pieces = lines(&g);
+        let across = pieces
+            .iter()
+            .any(|p| p.iter().any(|p| p.0 < 0.69) && p.iter().any(|p| p.0 > 0.71));
+        assert!(!across, "the line joins across the jump at 0.7");
+
+        let huge = plot(
+            vec![("x", arr([n(-1e308), n(1e308)]))],
+            vec![instance("series", vec![])],
+        );
+        let mut cx = Funcs(vec![|x| x], 0);
+        let _ = draw(&huge, &mut cx);
+        assert_eq!(cx.1, FIRST_SAMPLES + 1);
     }
 
     /// `sin(1/x)` near 0 never settles: its samples stay within the bound,
