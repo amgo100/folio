@@ -1296,3 +1296,4 @@ fn incremental_layout_of_a_set_with_floats_and_notes_matches_a_fresh_build() {
         }
     }
 }
+
