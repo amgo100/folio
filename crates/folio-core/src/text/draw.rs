@@ -1303,19 +1303,6 @@ fn blank(element: &Element) -> bool {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tick_texts() {
-        assert_eq!(tick_text(2.0, '.'), "2");
-        assert_eq!(tick_text(0.1 + 0.2, '.'), "0.3");
-        assert_eq!(tick_text(-1.5, ','), "\u{2212}1,5");
-        assert_eq!(tick_text(-0.0, '.'), "0");
-    }
-}
-
 /// Whether a backdrop primitive reaches more than its box's size outside
 /// it, or more than half a page's largest side: a coordinate's ratio
 /// outside -100% to 200%, or its length past 7200pt either way.
@@ -1332,5 +1319,18 @@ fn reaches_far(geometry: &BoxGeometry<Abs>) -> bool {
         | BoxGeometry::Arrow(ps)
         | BoxGeometry::Path { points: ps, .. } => ps.iter().any(point),
         BoxGeometry::Group => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tick_texts() {
+        assert_eq!(tick_text(2.0, '.'), "2");
+        assert_eq!(tick_text(0.1 + 0.2, '.'), "0.3");
+        assert_eq!(tick_text(-1.5, ','), "\u{2212}1,5");
+        assert_eq!(tick_text(-0.0, '.'), "0");
     }
 }
