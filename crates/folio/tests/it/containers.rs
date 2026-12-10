@@ -2020,3 +2020,139 @@ fn a_section_is_seen_through_unless_it_declares_a_containers_property() {
         "a section that declares it"
     );
 }
+
+/// A test component whose container sets a `cols.set` in two columns of
+/// unequal widths, a third and the rest, through the frozen interface:
+/// each call of `flow_into` takes the size of its own column (SPEC §3.3,
+/// #1123).
+mod unequal {
+    use ecow::EcoVec;
+    use folio_component::{
+        Abs, ChildFlow, Component, ComponentManifest, ComponentName, ContainerDecl,
+        ContainerResult, ContainerState, Declarations, Fragment, LayoutContainer, LayoutCx, Name,
+        Point, PropertyDecl, PropertyType, Regions, Size, Target, Value,
+    };
+
+    /// The gap between the columns.
+    pub(super) const GAP: Abs = Abs::pt(12.0);
+
+    #[derive(Debug, Default)]
+    pub(super) struct Unequal;
+
+    impl Component for Unequal {
+        fn manifest(&self) -> ComponentManifest {
+            ComponentManifest::new(
+                ComponentName::new("uneq").unwrap(),
+                semver::Version::new(0, 0, 0),
+                [Target::Pdf],
+            )
+        }
+
+        fn declarations(&self) -> Declarations {
+            let mut declarations = Declarations::new();
+            declarations.properties = EcoVec::from([PropertyDecl::new(
+                Name::new("on").unwrap(),
+                PropertyType::Bool,
+                Value::Bool(false),
+            )]);
+            declarations.containers = EcoVec::from([ContainerDecl::new(
+                Name::new("columns").unwrap(),
+                Name::new("on").unwrap(),
+            )]);
+            declarations
+        }
+
+        fn layout_container(&self, name: &str) -> Option<&dyn LayoutContainer> {
+            (name == "columns").then_some(self as &dyn LayoutContainer)
+        }
+    }
+
+    impl LayoutContainer for Unequal {
+        fn layout(
+            &self,
+            flow: &ChildFlow,
+            regions: &Regions,
+            resume: Option<&ContainerState>,
+            cx: &mut dyn LayoutCx,
+        ) -> ContainerResult {
+            let width = regions.size.width;
+            let first = (width - GAP) / 3.0;
+            let widths = [first, width - GAP - first];
+            let mut at = resume.and_then(|s| s.positions.first().cloned());
+            let mut fragment =
+                Fragment::new(Size::new(width, Abs::zero())).with_location(flow.location);
+            let mut x = Abs::zero();
+            for (i, w) in widths.into_iter().enumerate() {
+                let force = regions.must_progress && i == 0;
+                let piece =
+                    cx.flow_into(flow, at.as_ref(), Size::new(w, regions.size.height), force);
+                if piece.empty {
+                    break;
+                }
+                fragment.size.height = fragment.size.height.max(piece.fragment.size.height);
+                fragment.push_fragment(Point::new(x, Abs::zero()), piece.fragment);
+                x += w + GAP;
+                at = piece.next;
+                if at.is_none() {
+                    return ContainerResult::Done(fragment);
+                }
+            }
+            match at {
+                Some(_) if fragment.items.is_empty() => ContainerResult::NoFit,
+                Some(next) => ContainerResult::Break {
+                    fragment,
+                    resume: ContainerState::new(EcoVec::from([next]), EcoVec::new()),
+                },
+                None => ContainerResult::Done(fragment),
+            }
+        }
+    }
+}
+
+/// Columns of unequal widths need nothing more of the interface than a
+/// size per region: the narrow first column and the wide second each hold
+/// lines broken at their own width (SPEC §3.3, #1123).
+#[test]
+fn a_container_sets_columns_of_unequal_widths() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
+                    [components]\ncols = { version = \"0.0.0\" }\nuneq = { version = \"0.0.0\" }\n";
+    let mut registry = Registry::new();
+    registry.register(Columns::new(false)).unwrap();
+    registry.register(unequal::Unequal).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(manifest, None)
+        .unwrap();
+    world
+        .set_source("main.fsty", &format!("{SHEET}.uneq {{ uneq.on: true; }}\n"))
+        .unwrap();
+    world.set_source("main.fol", &document(30, "uneq")).unwrap();
+    let pages = pages(&world);
+    assert!(pages.pages.len() > 1, "the set breaks across pages");
+    // The body is 118mm wide from 15mm: the first column a third of it less
+    // the gap, the second the rest.
+    let body = Abs::mm(118.0);
+    let left = Abs::mm(15.0);
+    let first = (body - unequal::GAP) / 3.0;
+    let second_x = left + first + unequal::GAP;
+    let runs = page_runs(&pages.pages[1]);
+    let at = |x: Abs| {
+        runs.iter()
+            .filter(|(p, _)| (p.x - x).to_pt().abs() < 0.5)
+            .map(|(_, t)| t.chars().count())
+            .max()
+            .unwrap_or(0)
+    };
+    let (narrow, wide) = (at(left), at(second_x));
+    assert!(narrow > 0 && wide > 0, "{runs:?}");
+    // The wide column's lines are about twice as long.
+    assert!(wide > narrow * 3 / 2, "{narrow} {wide}");
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{:?}",
+        diagnostics(&world)
+    );
+}

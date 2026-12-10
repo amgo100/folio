@@ -13,6 +13,102 @@
 //! when the flow continues, a [`ContainerState`] to resume from in the
 //! next. The state is part of the layout part of the flow state (§2.3),
 //! so it holds positions and small data only.
+//!
+//! # Stability
+//!
+//! This interface is frozen for interface version 1
+//! ([`INTERFACE_VERSION`](crate::INTERFACE_VERSION), `folio-component =
+//! "1"`, SPEC §3.5). Within it, changes are additive only: a new method of
+//! [`LayoutContainer`] or [`LayoutCx`] comes with a default, and a new field
+//! or variant of a type comes with that type's constructors, which is why
+//! every type is `#[non_exhaustive]`. A container written against version
+//! 1 keeps building and laying out the same.
+//!
+//! # Example
+//!
+//! A container that sets its child flow in two columns side by side, each
+//! as wide as half the region less a gap, and breaks where the second is
+//! full. Each call of [`LayoutCx::flow_into`] takes a size of its own, so
+//! columns of unequal widths need nothing more than other sizes.
+//!
+//! ```
+//! use folio_component::{
+//!     Abs, ChildFlow, ContainerResult, ContainerState, Fragment, LayoutContainer, LayoutCx,
+//!     Point, Regions, Size, Value,
+//! };
+//!
+//! struct TwoColumns;
+//!
+//! impl LayoutContainer for TwoColumns {
+//!     fn layout(
+//!         &self,
+//!         flow: &ChildFlow,
+//!         regions: &Regions,
+//!         resume: Option<&ContainerState>,
+//!         cx: &mut dyn LayoutCx,
+//!     ) -> ContainerResult {
+//!         // The gap from the element's own property, as a component reads
+//!         // its properties: unqualified.
+//!         let gap = match cx.value(flow, "gap") {
+//!             Some(Value::Length(gap)) => gap,
+//!             _ => Abs::pt(12.0),
+//!         };
+//!         let column = (regions.size.width - gap) / 2.0;
+//!         let size = Size::new(column, regions.size.height);
+//!         let mut at = resume.and_then(|state| state.positions.first().cloned());
+//!         let mut fragment = Fragment::new(Size::new(regions.size.width, Abs::zero()))
+//!             .with_location(flow.location);
+//!         for i in 0..2 {
+//!             // A fresh region must take something: the first column then
+//!             // takes at least the flow's first line or block.
+//!             let force = regions.must_progress && i == 0;
+//!             let piece = cx.flow_into(flow, at.as_ref(), size, force);
+//!             if piece.empty {
+//!                 break;
+//!             }
+//!             fragment.size.height = fragment.size.height.max(piece.fragment.size.height);
+//!             fragment.push_fragment(Point::new((column + gap) * i as f64, Abs::zero()), piece.fragment);
+//!             at = piece.next;
+//!             if at.is_none() {
+//!                 return ContainerResult::Done(fragment);
+//!             }
+//!         }
+//!         match at {
+//!             // Nothing at all fitted in a region that need not take it.
+//!             Some(_) if fragment.items.is_empty() => ContainerResult::NoFit,
+//!             Some(next) => ContainerResult::Break {
+//!                 fragment,
+//!                 resume: ContainerState::new([next].into_iter().collect(), Default::default()),
+//!             },
+//!             None => ContainerResult::Done(fragment),
+//!         }
+//!     }
+//! }
+//! #
+//! # // A stand-in for the core: a flow of five lines 10pt tall.
+//! # use folio_component::{FlowPiece, FlowPosition, IntrinsicSizes, Location};
+//! # struct Lines;
+//! # impl LayoutCx for Lines {
+//! #     fn flow_into(&mut self, _: &ChildFlow, from: Option<&FlowPosition>, size: Size, _: bool) -> FlowPiece {
+//! #         let start = from.map_or(0, |p| p.code[0]);
+//! #         let fits = (size.height.to_pt() / 10.0) as u64;
+//! #         let end = (start + fits).min(5);
+//! #         let height = Abs::pt(10.0 * (end - start) as f64);
+//! #         let mut part = Fragment::new(Size::new(size.width, height));
+//! #         if end > start { part.push_fragment(Point::default(), Fragment::new(Size::new(size.width, height))); }
+//! #         let next = (end < 5).then(|| FlowPosition::new([end].into_iter().collect()));
+//! #         FlowPiece::new(part, next, end == start)
+//! #     }
+//! #     fn measure(&mut self, _: &ChildFlow) -> IntrinsicSizes { IntrinsicSizes::default() }
+//! #     fn value(&self, _: &ChildFlow, _: &str) -> Option<Value> { None }
+//! # }
+//! # let flow = ChildFlow::new(Location::DETACHED, Value::Int(2), 0);
+//! # let regions = Regions::new(Size::new(Abs::pt(212.0), Abs::pt(20.0)), Abs::pt(100.0), true);
+//! # let first = TwoColumns.layout(&flow, &regions, None, &mut Lines);
+//! # let ContainerResult::Break { resume, .. } = first else { panic!("{first:?}") };
+//! # let next = TwoColumns.layout(&flow, &regions, Some(&resume), &mut Lines);
+//! # assert!(matches!(next, ContainerResult::Done(_)), "{next:?}");
+//! ```
 
 use ecow::EcoVec;
 
@@ -48,15 +144,23 @@ pub trait LayoutContainer: Send + Sync {
 
     /// The float areas the container offers in the region of `regions`,
     /// beside the top and foot of the page's body (SPEC §3.3, §7.5), such
-    /// as the top and foot of each column of a column set. The core reads
-    /// the edges they stand at: a float of the child flow with
-    /// `float-area: container` stands at the top or foot of the region
-    /// [`LayoutCx::flow_into`] fills where it is anchored, where an area
-    /// stands at that edge, and the region is that much shorter for the
-    /// flow. The default offers none, so the child flow's floats go to the
-    /// page's float areas (D-1121-1).
-    fn float_areas(&self, flow: &ChildFlow, regions: &Regions) -> EcoVec<FloatArea> {
-        let _ = (flow, regions);
+    /// as the top and foot of each column of a column set. `cx` answers
+    /// [`LayoutCx::value`], so that the areas can stand where the
+    /// container's own properties put its columns; nothing is laid out
+    /// here. In this version the core reads the edges the areas stand at:
+    /// a float of the child flow with `float-area: container` stands at the
+    /// top or foot of the region [`LayoutCx::flow_into`] fills where it is
+    /// anchored, where an area stands at that edge, at that region's width,
+    /// and the region is that much shorter for the flow. The default offers
+    /// none, so the child flow's floats go to the page's float areas
+    /// (D-1121-1).
+    fn float_areas(
+        &self,
+        flow: &ChildFlow,
+        regions: &Regions,
+        cx: &dyn LayoutCx,
+    ) -> EcoVec<FloatArea> {
+        let _ = (flow, regions, cx);
         EcoVec::new()
     }
 }
@@ -393,6 +497,9 @@ pub trait LayoutCx {
     /// (SPEC §3.3, §7.8), unless [`LayoutCx::notes_in_regions`] asked for
     /// them at the foot of each region. With `force`, the region takes at
     /// least the flow's first line or block, overflowing it if need be.
+    /// Each call takes a size of its own, and the core breaks the flow's
+    /// paragraphs again at that width, so columns of unequal widths, or a
+    /// region narrower than the last, need nothing more (SPEC §3.3).
     fn flow_into(
         &mut self,
         flow: &ChildFlow,
