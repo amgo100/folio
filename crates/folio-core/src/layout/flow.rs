@@ -402,6 +402,10 @@ pub(super) struct Float {
     pub class: EcoString,
     /// How many pages it may wait after its anchor's page (`max-defer`).
     pub max_defer: usize,
+    /// Whether, in a layout container's child flow, it goes to the page's
+    /// float areas rather than the container's (`float-area: page`, SPEC
+    /// §7.5, D-1121-1).
+    pub page_area: bool,
     /// Its box's `space-before`, which separates it from what is above
     /// it, and its `space-after`.
     pub space_before: Abs,
@@ -2406,6 +2410,9 @@ impl Builder<'_> {
         self.floats
             && !self.in_note
             && !self.in_cell
+            // Not a layout container's child flow, whose outermost box is
+            // the container's content box, of no element instance.
+            && self.stack.first().is_none_or(|(_, l)| *l != Location::DETACHED)
             && self.stack.len() == depth
             && self.sizes.inline.is_none()
             && self.sizes.block.is_none()
@@ -2826,6 +2833,8 @@ impl Builder<'_> {
             Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(0).min(MAX_DEFER),
             _ => 2,
         };
+        let page_area =
+            matches!(value("float-area"), Some(Value::Keyword(k)) if k.as_str() == "page");
         let builder = Builder {
             sizes: self.sizes,
             displays: self.displays.clone(),
@@ -2916,6 +2925,7 @@ impl Builder<'_> {
             place,
             class,
             max_defer,
+            page_area,
             space_before,
             space_after,
             head,
@@ -3326,7 +3336,7 @@ impl Builder<'_> {
             spaces: self.spaces,
             space_at: self.space_at,
             marks: Vec::new(),
-            floats: false,
+            floats: self.floats,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3362,7 +3372,7 @@ impl Builder<'_> {
             cells: Vec::new(),
             spaces: EcoVec::new(),
             marks: Vec::new(),
-            floats: EcoVec::new(),
+            floats: std::mem::take(&mut builder.anchored),
         };
         // The child flow's marks are set at the container's leaf.
         let marks = std::mem::take(&mut builder.marks);

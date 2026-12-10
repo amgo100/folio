@@ -544,6 +544,10 @@ struct PageOut {
     /// The floats the page leaves waiting for the next, in order (SPEC
     /// §7.5).
     floats: EcoVec<Waiting>,
+    /// For a region of a layout container, the floats handed back to the
+    /// page builder, each with how far below the region's top it left the
+    /// child flow (D-1121-1).
+    handed: EcoVec<(Arc<super::flow::Float>, Abs)>,
     /// The sidenotes anchored on the page, set in its margin column, each
     /// with its anchor line's baseline from the top of the body (SPEC §7.6).
     margin: EcoVec<(Arc<super::flow::Note>, Abs)>,
@@ -2448,6 +2452,7 @@ fn build_pages(
             places_notes: true,
             outer_right: !page_master.inner_right,
             drops_start: false,
+            container_floats: None,
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         unextended.extend(out.unextended.iter().copied());

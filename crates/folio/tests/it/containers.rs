@@ -917,3 +917,127 @@ fn notes_under_a_column_stand_on_the_grid_of_notes() {
         "{plain:?}"
     );
 }
+
+/// Figures for the float tests: a box 30mm tall, at the top of its area.
+const FIGURES: &str = "figure.box { min-height: 30mm; border: 0.5pt; }\n\
+                       figure.top { placement: top; }\n\
+                       figure.page-area { float-area: page; }\n";
+
+/// A set of six short paragraphs with a figure of `class` anchored
+/// before its fifth, which the balanced set puts in its second column.
+fn figure_document(class: &str) -> String {
+    let mut out = format!(
+        "Before the set. {}\n\n#cols.set(class: \"two\")[\n",
+        prose(0, 40)
+    );
+    for p in 0..6 {
+        if p == 4 {
+            out.push_str(&format!(
+                "#figure(class: \"{class}\")[][Caption of the figure]\n\n"
+            ));
+        }
+        out.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 25)));
+    }
+    out.push_str("]\n\nAfter the set. ");
+    out.push_str(&prose(99, 30));
+    out.push('\n');
+    out
+}
+
+fn figure_world(class: &str) -> World {
+    let mut world = world(&figure_document(class));
+    world
+        .set_source("main.fsty", &format!("{SHEET}{FIGURES}"))
+        .unwrap();
+    world
+}
+
+/// The page, place and text of the run holding `needle`.
+fn find(pages: &Pages, needle: &str) -> (usize, Point) {
+    pages
+        .pages
+        .iter()
+        .enumerate()
+        .find_map(|(i, page)| {
+            page_runs(page)
+                .into_iter()
+                .find(|(_, t)| t.contains(needle))
+                .map(|(p, _)| (i, p))
+        })
+        .unwrap_or_else(|| panic!("no run holds {needle:?}"))
+}
+
+/// A figure anchored in a set's second column floats to the top of that
+/// column, at the column's width, by default (`float-area: container`,
+/// D-1121-1): below the text before the set, beside the first column.
+#[test]
+fn a_figure_in_a_column_floats_to_the_top_of_its_column() {
+    let pages = pages(&figure_world("box top"));
+    let (page, caption) = find(&pages, "Caption of the figure");
+    let (set_page, _) = find(&pages, "Paragraph 0:");
+    let (_, before) = find(&pages, "Before the set.");
+    assert_eq!(page, set_page);
+    // In the second column: right of the middle of the body (15mm, 59mm).
+    assert!(caption.x > Abs::mm(74.0), "{caption:?}");
+    // At its top: below the text before the set, and above every line of
+    // the second column.
+    assert!(caption.y > before.y, "{caption:?}");
+    let column_two: Vec<_> = page_runs(&pages.pages[page])
+        .into_iter()
+        .filter(|(p, t)| p.x > Abs::mm(74.0) && t.starts_with("Paragraph") || t.contains("energy"))
+        .map(|(p, _)| p.y)
+        .collect();
+    assert!(
+        column_two.iter().all(|&y| y > caption.y),
+        "{column_two:?} {caption:?}"
+    );
+}
+
+/// With `float-area: page` the figure goes to the top of the page's body,
+/// above the text before the set (D-1121-1).
+#[test]
+fn a_figure_with_float_area_page_floats_to_the_top_of_the_page() {
+    let pages = pages(&figure_world("box top page-area"));
+    let (page, caption) = find(&pages, "Caption of the figure");
+    let (before_page, before) = find(&pages, "Before the set.");
+    assert_eq!(page, before_page);
+    assert!(caption.y < before.y, "{caption:?} {before:?}");
+    // The text of the set is still all there, once.
+    let all: String = pages.pages.iter().map(page_text).collect();
+    for p in 0..6 {
+        assert_eq!(all.matches(&format!("Paragraph {p}:")).count(), 1, "{p}");
+    }
+}
+
+/// Edits to a set that holds a column float, and to the float itself, give
+/// what a fresh build gives (SPEC §3.3).
+#[test]
+fn incremental_layout_of_a_set_with_floats_matches_a_fresh_build() {
+    for class in ["box top", "box top page-area", "box"] {
+        let source = figure_document(class);
+        let mut world = figure_world(class);
+        let edits = [
+            ("Paragraph 1:", "Paragraph one, longer than it was:"),
+            ("Caption of the figure", "Caption of the figure, edited"),
+            ("Paragraph 5:", "P5:"),
+        ];
+        let mut text = source.clone();
+        for (from, to) in edits {
+            let start = text.find(from).unwrap();
+            world
+                .edit_source("main.fol", start..start + from.len(), to)
+                .unwrap();
+            text.replace_range(start..start + from.len(), to);
+            let mut fresh = self::world(&text);
+            fresh
+                .set_source("main.fsty", &format!("{SHEET}{FIGURES}"))
+                .unwrap();
+            assert_eq!(
+                pages(&world).hashes,
+                pages(&fresh).hashes,
+                "{class}: after {from:?}"
+            );
+            assert_eq!(pdf(&world), pdf(&fresh), "{class}: after {from:?}");
+        }
+    }
+}

@@ -11,8 +11,8 @@ use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
 use super::super::flow::{
-    Band, BlockObject, Boundary, Caches, Constraint, Flow, KEEP, Leaf, Note, ParagraphInfo, Part,
-    UNBREAKABLE, Walk,
+    Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, KEEP, Leaf, Note, ParagraphInfo,
+    Part, UNBREAKABLE, Walk,
 };
 use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
@@ -81,6 +81,10 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// layout container whose leaf starts a page whose top drops the spaces
     /// before it (SPEC §3.3).
     pub(in crate::layout) drops_start: bool,
+    /// For a region of a layout container's child flow, the float areas
+    /// the container offers in it: the floats they cannot take are handed
+    /// back to the page builder (SPEC §3.3, D-1121-1). `None` elsewhere.
+    pub(in crate::layout) container_floats: Option<super::floats::Edges>,
 }
 
 /// How far a block reaches past the body on a page, into the margin
@@ -531,6 +535,7 @@ impl<'a> Run<'a> {
             places_notes: true,
             outer_right: self.page.outer_right,
             drops_start: false,
+            container_floats: None,
         }
     }
 
@@ -1647,6 +1652,7 @@ pub(super) fn break_page<'a>(
         y += run.snap(k, y, movable);
         y += run.leaves[k].height();
         reserved += run.reserve(k);
+        hand_floats(run, floats, notes, k, &mut y, height - reserved);
         if run.page.places_notes {
             notes.anchor(run, k);
             // The notes of a layout container go to the page's foot: where
@@ -1781,6 +1787,68 @@ pub(super) fn break_page<'a>(
         y += floats.walk(run, k + 1, Walk::Through);
         k += 1;
     }
+}
+
+/// The floats layout container leaf `k` hands back join the page, as the
+/// floats anchored at it do, from where each left the child flow below its
+/// top, `y` less the leaf's height (SPEC §3.3, §7.5, D-1121-1). Where they
+/// take room from the top or foot of the body, the container is laid out
+/// again once in the room they leave, and the floats of that layout join
+/// instead; `y` moves by the change in its height. `space` is the height
+/// the body's content may fill with no float at its top or foot.
+fn hand_floats<'a>(
+    run: &mut Run<'a>,
+    floats: &mut FloatSet<'a>,
+    notes: &mut NoteSet<'a>,
+    k: usize,
+    y: &mut Abs,
+    space: Abs,
+) {
+    if !run.is_main() {
+        return;
+    }
+    let handed = |run: &Run<'a>| -> Vec<(&'a Arc<Float>, Abs)> {
+        let flow: &'a Flow = run.flow;
+        let (Some(laid), Leaf::Container(leaf)) = (
+            run.leaves[k].container.as_ref(),
+            &flow.items[run.leaves[k].item].leaf,
+        ) else {
+            return Vec::new();
+        };
+        let leaf: &'a super::super::container::ContainerLeaf = leaf;
+        laid.floats
+            .iter()
+            .filter_map(|(float, at)| child_float(&leaf.flow, float).map(|f| (f, *at)))
+            .collect()
+    };
+    let list = handed(run);
+    if list.is_empty() {
+        return;
+    }
+    let top = *y - run.leaves[k].height();
+    let mark = floats.len();
+    let areas = floats.top + floats.bottom;
+    floats.hand(&list, k, top, space);
+    let taken = floats.top + floats.bottom - areas;
+    let room = run.room - taken;
+    if taken.to_pt() > EPSILON && room > Abs::zero() {
+        floats.truncate(mark);
+        let old = run.leaves[k].height();
+        run.relay(k, room);
+        *y += run.leaves[k].height() - old;
+        let list = handed(run);
+        floats.hand(&list, k, top, space);
+    }
+    floats.notes_since(mark, notes, k);
+}
+
+/// `float` among the floats of `flow`, as the flow holds it.
+fn child_float<'f>(flow: &'f Flow, float: &Arc<Float>) -> Option<&'f Arc<Float>> {
+    flow.items
+        .iter()
+        .flat_map(|item| item.floats.iter())
+        .chain(flow.floats.iter())
+        .find(|f| Arc::ptr_eq(f, float))
 }
 
 /// Whether a page that starts with a line of a paragraph holds the notes
@@ -2077,6 +2145,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             .map(|(_, span)| *span)
             .collect(),
         floats: floats.left(),
+        handed: floats.handed_before(found.end),
         margin: margin.into_iter().collect(),
         bleeds,
     };
