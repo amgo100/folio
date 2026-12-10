@@ -654,6 +654,11 @@ fn out_of_range(
                         )),
                     }
                 }
+                // A qualified furniture call records its component as its
+                // one argument (SPEC §3.2).
+                Value::Call(_, args) if crate::component::furniture_namespace(args).is_some() => {
+                    None
+                }
                 Value::Call(name, args) if !args.is_empty() => {
                     Some(eco_format!("`{name}()` takes no arguments"))
                 }
@@ -1399,9 +1404,105 @@ impl<'a> Values<'a> {
 
     /// A call: of a function of the standard library, or a keyword with
     /// arguments.
+    /// A call of a page-furniture function qualified with its component's
+    /// namespace (SPEC §3.2), as the call of its name with the argument
+    /// that records the namespace ([`crate::component::furniture_namespace`]),
+    /// or `None` when `target` is no component's namespace but a module of
+    /// the standard library, or the component has an element of that name.
+    /// An unknown namespace or a function the component does not declare is
+    /// an error that names close matches.
+    fn furniture_call(
+        &self,
+        target: ast::Ident<'_>,
+        field: ast::Ident<'_>,
+        call: ast::FuncCall<'_>,
+    ) -> VResult<Option<Declared>> {
+        let host = crate::db::component_host(self.db, self.project);
+        let components: Vec<&folio_component::Registered> =
+            host.iter().flat_map(|h| h.components()).collect();
+        let namespace = target.get().as_str();
+        let globals = eval::globals(self.db, self.project);
+        let Some(component) = components
+            .iter()
+            .find(|c| c.manifest.namespace().as_str() == namespace)
+        else {
+            if globals.get(namespace).is_some() {
+                return Ok(None);
+            }
+            let names: Vec<String> = components
+                .iter()
+                .filter(|c| !c.declarations.furniture.is_empty())
+                .map(|c| c.manifest.namespace().to_string())
+                .collect();
+            let candidates: Vec<&str> = names.iter().map(String::as_str).collect();
+            let mut error = EvalError::new(
+                target.span(),
+                eco_format!("no component in use has the namespace `{namespace}`"),
+            );
+            if let Some(close) = crate::project::suggest(namespace, &candidates) {
+                error = error.with_hint(eco_format!("did you mean `{close}`?"));
+            }
+            return Err(error.into());
+        };
+        let function = field.get().as_str();
+        if component.element(function).is_some() {
+            return Ok(None);
+        }
+        let declared: Vec<&str> = component
+            .declarations
+            .furniture
+            .iter()
+            .map(|f| f.name.as_str())
+            .collect();
+        if !declared.contains(&function) {
+            let mut error = EvalError::new(
+                field.span(),
+                eco_format!(
+                    "component `{}` declares no page-furniture function `{function}`",
+                    component.name()
+                ),
+            );
+            error = match crate::project::suggest(function, &declared) {
+                Some(close) => {
+                    error.with_hint(eco_format!("did you mean `{namespace}.{close}()`?"))
+                }
+                None if declared.is_empty() => error,
+                None => error.with_hint(eco_format!(
+                    "it declares {}",
+                    declared
+                        .iter()
+                        .map(|f| format!("`{namespace}.{f}()`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
+            };
+            return Err(error.into());
+        }
+        if call.args().items().next().is_some() {
+            return bail(
+                call.args().span(),
+                eco_format!("`{namespace}.{function}()` takes no arguments"),
+            );
+        }
+        let name = keyword(function, field.span())?;
+        let marker = Declared::Call(
+            Name::new(crate::component::FURNITURE_NAMESPACE).expect("an identifier"),
+            EcoVec::from([Declared::Keyword(component.manifest.namespace())]),
+        );
+        Ok(Some(Declared::Call(name, EcoVec::from([marker]))))
+    }
+
     fn call(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
         let span = call.span();
         let callee = call.callee();
+        // A page-furniture function qualified with its component:
+        // `exam.turn-over()` (SPEC §3.2).
+        if let ast::Expr::FieldAccess(access) = callee
+            && let ast::Expr::Ident(target) = access.target()
+            && let Some(found) = self.furniture_call(target, access.field(), call)?
+        {
+            return Ok(found);
+        }
         let func = match callee {
             ast::Expr::Ident(ident) => {
                 match eval::globals(self.db, self.project).get(ident.get()) {

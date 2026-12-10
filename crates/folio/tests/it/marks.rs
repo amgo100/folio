@@ -311,6 +311,93 @@ fn a_furniture_clash_is_reported() {
         .collect();
     assert_eq!(clashes.len(), 1, "{diagnostics:?}");
     assert!(clashes[0].message.contains("`topics`") && clashes[0].message.contains("`rival`"));
+    assert_eq!(
+        clashes[0].hints[0],
+        "call one by its component to choose: `topics.topic-line()` or `rival.topic-line()`"
+    );
+}
+
+/// Both components of [`a_furniture_clash_is_reported`] with `footer` as
+/// the footer's `content`.
+fn rivals(footer: &str) -> World {
+    let mut registry = Registry::new();
+    registry.register(Topics).unwrap();
+    registry.register(Rival).unwrap();
+    let manifest = format!(
+        "{MANIFEST}\n[components]\ntopics = {{ version = \"0.0.0\" }}\n\
+         rival = {{ version = \"0.0.0\" }}\n"
+    );
+    let mut world = World::builder()
+        .components(registry)
+        .build(&manifest, None)
+        .unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{PAGE}page footer {{ content: {footer}; }}\n"),
+        )
+        .unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    world
+}
+
+/// A furniture function qualified with its component's namespace calls
+/// that component's (SPEC §3.2, #882).
+#[test]
+fn a_qualified_furniture_call_chooses_the_component() {
+    let world = rivals("rival.topic-line()");
+    assert_eq!(furniture(&pages(&world).pages[0]), "Rival");
+    let world = rivals("topics.topic-line() \" / \" rival.topic-line()");
+    assert_eq!(
+        furniture(&pages(&world).pages[0]),
+        "Sheet 1 (no topic) / Rival"
+    );
+    let diagnostics = folio::compile(&world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics;
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|d| d.severity == folio::Severity::Error),
+        "{diagnostics:?}"
+    );
+}
+
+/// An unknown component, or a function the component does not declare,
+/// is an error at the declaration that names close matches.
+#[test]
+fn a_qualified_furniture_call_that_names_nothing() {
+    let errors = |footer: &str| -> Vec<String> {
+        folio::compile(&rivals(footer), Target::Pdf, None)
+            .unwrap()
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == folio::Severity::Error)
+            .map(|d| {
+                let mut text = d.message.to_string();
+                for hint in &d.hints {
+                    text.push_str(" | ");
+                    text.push_str(hint);
+                }
+                text
+            })
+            .collect()
+    };
+    assert_eq!(
+        errors("rivl.topic-line()"),
+        ["no component in use has the namespace `rivl` | did you mean `rival`?"]
+    );
+    assert_eq!(
+        errors("rival.topic-lin()"),
+        [
+            "component `rival` declares no page-furniture function `topic-lin` | did you mean \
+             `rival.topic-line()`?"
+        ]
+    );
+    assert_eq!(
+        errors("rival.topic-line(1)"),
+        ["`rival.topic-line()` takes no arguments"]
+    );
 }
 
 /// The exam's furniture follows the manifest's language where no

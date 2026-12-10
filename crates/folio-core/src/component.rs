@@ -853,3 +853,31 @@ mod tests {
         assert_eq!(located.hints.len(), 1);
     }
 }
+
+/// The name of the argument by which a stylesheet value records the
+/// component of a qualified page-furniture call (SPEC §3.2):
+/// `exam.turn-over()` is the call `turn-over` with the one argument
+/// `namespace(exam)`, which no stylesheet writes itself.
+pub const FURNITURE_NAMESPACE: &str = "namespace";
+
+/// The argument that records the component of a qualified furniture call.
+pub fn furniture_namespace_arg(namespace: Name) -> folio_component::Value {
+    folio_component::Value::Call(
+        Name::new(FURNITURE_NAMESPACE).expect("an identifier"),
+        ecow::EcoVec::from([folio_component::Value::Keyword(namespace)]),
+    )
+}
+
+/// The namespace a furniture call's arguments name, when it is qualified
+/// (`exam.turn-over()`), or `None` for an unqualified call.
+pub fn furniture_namespace(args: &[folio_component::Value]) -> Option<&Name> {
+    match args {
+        [folio_component::Value::Call(marker, inner)] if marker.as_str() == FURNITURE_NAMESPACE => {
+            match inner.as_slice() {
+                [folio_component::Value::Keyword(namespace)] => Some(namespace),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
