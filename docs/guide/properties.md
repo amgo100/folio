@@ -283,6 +283,6 @@ The multicol component sets an element's content in columns. Its properties appl
 | `multicol.column-gap` | The space between two columns: a length | `1em` | no | yes |
 | `multicol.column-rule` | A line in the middle of each gap between two columns that hold text, written as a border: `none`, or a width, a style (`solid`, `dashed`, `dotted`) and a colour, each optional | `none` | no | yes |
 | `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |
-| `multicol.column-span` | `none`, or `all` for a block that spans every column of its set | `none` | no | no effect yet |
+| `multicol.column-span` | `none`, or `all` for a block that spans every column of its set: the columns above it are balanced, and the set goes on in columns below it | `none` | no | yes, for a block directly in the set; not yet for one after a heading in the set |
 | `multicol.footnote-columns` | `page` (a set's footnotes at the foot of the page) or `per-column` (each at the foot of its column) | `page` | no | yes |
 | `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks, as the cost of one line of difference between the columns, where a widow or an orphan costs 150; at `1` a column a line taller is preferred to an awkward break | `1` | no | yes |
