@@ -370,21 +370,29 @@ def decoration_checks(pdf: Pdf) -> list[dict]:
                     part["bottom"] = got[3] - want_bottom
             r["parts"].append(part)
         if case.kind == "shaded":
-            # Which is drawn on top inside the text's indents, where both the
-            # group's fill and the paragraphs' shading lie: a spot at the end
-            # of line 3, clear of its words.
-            third = lines[2]
-            x = right - g.DECO_INDENT - 30
-            y = third[2] - off + g.DECO_LINE / 2
-            img = pdf.render(third[0], (x - 1, y - 1, 2, 2), 300)
-            n = img.w * img.h
-            avg = [sum(img.px[3 * k + ch] for k in range(n)) / n for ch in range(3)]
+            # Which is drawn on top between the text's indents, where both the
+            # group's fill and the paragraphs' shading lie: spots at the end of
+            # each line, clear of its words, each read as the colour it is
+            # close to, if either.
+            seen = []
+            for wd in lines:
+                x = right - g.DECO_INDENT - 10
+                y = wd[2] - off + g.DECO_LINE / 2
+                if any(o[0] == wd[0] and o[1] - 2 <= x <= o[3] + 2 and o[2] - 2 <= y <= o[4] + 2
+                       for o in pdf.words):
+                    continue
+                img = pdf.render(wd[0], (x - 1, y - 1, 2, 2), 300)
+                n = img.w * img.h
+                avg = [sum(img.px[3 * k + ch] for k in range(n)) / n for ch in range(3)]
 
-            def dist(rgb: str) -> float:
-                return sum(abs(a - int(rgb[2 * i:2 * i + 2], 16)) for i, a in enumerate(avg))
+                def dist(rgb: str) -> float:
+                    return sum(abs(v - int(rgb[2 * i:2 * i + 2], 16)) for i, v in enumerate(avg))
 
-            r["on_top"] = ("the shading" if dist(g.DECO_SHADE) < dist(g.DECO_FILL)
-                           else "the group")
+                d_shade, d_fill = dist(g.DECO_SHADE), dist(g.DECO_FILL)
+                seen.append("the shading" if d_shade <= 60 and d_shade < d_fill else
+                            "the group" if d_fill <= 60 else "neither colour")
+            r["on_top"] = (seen[0] if seen and len(set(seen)) == 1
+                           else f"not one colour: {', '.join(seen) or 'no clear spot'}")
         results.append(r)
     return results
 
@@ -402,7 +410,7 @@ def report(results: list[dict], fixture: str, app: str) -> None:
             print(f"  {r['case']} {r['title']}: lines on pages {r['pages']} "
                   f"({', '.join(map(str, r['lines_per_page']))})")
             if "on_top" in r:
-                print(f"    inside the text's indents, {r['on_top']} is drawn on top")
+                print(f"    between the text's indents: {r['on_top']} on top")
             for p in r["parts"]:
                 if not p.get("found"):
                     print(f"    lines {p['lines']}: no decoration found on page {p['page']}")

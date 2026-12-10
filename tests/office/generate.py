@@ -2331,7 +2331,7 @@ def decorations() -> None:
                     + ("" if inner else ind))
 
     for i, case in enumerate(DECO_CASES):
-        brk = "<w:pageBreakBefore/>" if i and case.tag not in ("D1", "D2", "T2", "T3", "T4") else ""
+        brk = "<w:pageBreakBefore/>" if i and case.tag not in ("D1", "T2", "T3", "T4") else ""
         if i == 0 or brk:
             body.append(para(run(f"PAGE{case.tag} reference line at the top of the body"),
                              f"{brk}<w:widowControl w:val=\"0\"/>{exact}"))
