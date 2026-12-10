@@ -21,7 +21,8 @@ const OVERRIDES: &str = "#{fig:a} {\n  space-before: 14pt;\n}\n";
 const MAIN: &str = "= Forces\n\n\
                     #rule figure { padding: 2pt; }\n\n\
                     #figure(class: \"wide\", override: (space-after: 20pt))[A] <fig:a>\n\n\
-                    #figure[B *strong*] <fig:b>\n";
+                    #figure[B *strong*] <fig:b>\n\n\
+                    #figure(override: (background: rgb(\"d62728\")))[C]\n";
 
 fn world() -> World {
     let mut world = World::new(MANIFEST).unwrap();
@@ -44,7 +45,8 @@ fn text(world: &World, span: folio::Span) -> Option<String> {
     Some(source.text()[location.bytes].to_owned())
 }
 
-/// The inspector's values are those of the styled tree, for every element
+/// The inspector's values are those of the styled tree (a raw colour in
+/// an `override`, which the walk warns of, included), for every element
 /// of the document and every property, in each build: where it says a
 /// declaration sets a value, the declaration is the last of its property
 /// in cascade order; where it says the value is inherited, it is the

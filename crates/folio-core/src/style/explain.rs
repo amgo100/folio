@@ -21,7 +21,7 @@ use folio_syntax::Span;
 use super::builtin_id;
 use super::computed::{Computed, ComputedStyle};
 use super::props::{PropId, Properties};
-use super::rules::{Decl, DeclValue, Origin, Rule, cascade};
+use super::rules::{Decl, DeclValue, Origin, Priority, cascade};
 use super::selector::Specificity;
 use super::value::{coerce, compute};
 use crate::db::{Build, Db};
@@ -29,7 +29,7 @@ use crate::locate::Location;
 
 /// What the walk used to compute an element's style
 /// ([`super::tree::explain_walk`]).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Eq, PartialEq)]
 pub(super) struct Recorded {
     /// The parent's style; `None` for the root.
     pub parent: Option<ComputedStyle>,
@@ -39,9 +39,9 @@ pub(super) struct Recorded {
     /// The declarations of content that apply to it, lowest priority
     /// first: those of scoped rules, then its own.
     pub local: EcoVec<Decl>,
-    /// The scoped rules in effect, which the declarations of scoped rules
-    /// among [`Self::local`] come from.
-    pub scoped: Vec<Rule>,
+    /// For each of [`Self::local`], the selector and priority of the scoped
+    /// rule it comes from; `None` for the element's own declarations.
+    pub scoped: Vec<Option<(Span, Priority)>>,
     /// The style computed.
     pub style: ComputedStyle,
 }
@@ -129,7 +129,10 @@ pub fn explain(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Expl
     if base.sample(db).is_some() {
         base = base.without_sample(db);
     }
-    let recorded = super::tree::explain_walk(db, base, location)?;
+    let recorded = super::tree::explain_walk(db, base)
+        .as_ref()?
+        .get(&location)?
+        .clone();
     let cascade = cascade(db, base);
     let props = &cascade.properties;
     let size = match recorded.style.value(props, builtin_id!("font-size")) {
@@ -141,16 +144,12 @@ pub fn explain(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Expl
     for &index in &recorded.rules {
         let rule = &cascade.rules[index as usize];
         for decl in &rule.declarations {
-            all.push((decl, described(props, decl, Some(rule), size)));
+            let from = (rule.selector_span, rule.priority);
+            all.push((decl, described(props, decl, Some(from), size)));
         }
     }
-    for decl in &recorded.local {
-        let rule = recorded.scoped.iter().find(|rule| {
-            rule.declarations
-                .iter()
-                .any(|d| d.span == decl.span && d.prop == decl.prop)
-        });
-        all.push((decl, described(props, decl, rule, size)));
+    for (decl, from) in recorded.local.iter().zip(&recorded.scoped) {
+        all.push((decl, described(props, decl, *from, size)));
     }
 
     let padding = builtin_id!("padding");
@@ -181,7 +180,7 @@ pub fn explain(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Expl
             let source = if winner.is_some() {
                 declared.remove(0);
                 PropertySource::Declared
-            } else if id == lang && recorded.parent.is_none() {
+            } else if id == lang && recorded.parent.is_none() && declared.is_empty() {
                 PropertySource::Manifest
             } else if prop.inherited && recorded.parent.is_some() {
                 PropertySource::Inherited
@@ -204,9 +203,15 @@ pub fn explain(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Expl
     })
 }
 
-/// A declaration as the inspector describes it, from the rule it is in, if
-/// any: an element's own declarations are in none.
-fn described(props: &Properties, decl: &Decl, rule: Option<&Rule>, size: Abs) -> Declaration {
+/// A declaration as the inspector describes it, with the selector and
+/// priority of the rule it is in, if any: an element's own declarations
+/// are in none.
+fn described(
+    props: &Properties,
+    decl: &Decl,
+    rule: Option<(Span, Priority)>,
+    size: Abs,
+) -> Declaration {
     let prop = props.get(decl.prop);
     let fits = match &decl.value {
         DeclValue::Template(_) => true,
@@ -216,9 +221,9 @@ fn described(props: &Properties, decl: &Decl, rule: Option<&Rule>, size: Abs) ->
     };
     Declaration {
         span: decl.span,
-        selector: rule.map(|r| r.selector_span),
-        origin: rule.map_or(Origin::Local, |r| r.priority.origin),
-        specificity: rule.map(|r| r.priority.specificity),
+        selector: rule.map(|(selector, _)| selector),
+        origin: rule.map_or(Origin::Local, |(_, priority)| priority.origin),
+        specificity: rule.map(|(_, priority)| priority.specificity),
         fits,
     }
 }

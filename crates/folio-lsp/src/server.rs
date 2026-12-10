@@ -772,7 +772,8 @@ impl Server<'_> {
             Ok(place) => place,
             Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
         };
-        let wanted_variant = params.get("variant").and_then(|v| v.as_str());
+        // An absent variant is any; `null` is a build of no variant.
+        let wanted_variant = params.get("variant").map(|v| v.as_str());
         let wanted_target = params.get("target").and_then(|v| v.as_str());
         let answer = self
             .place(&place.text_document.uri, place.position)
@@ -783,8 +784,7 @@ impl Server<'_> {
                     .builds()
                     .into_iter()
                     .find(|(variant, target)| {
-                        wanted_variant
-                            .is_none_or(|w| variant.as_ref().is_some_and(|v| v.as_str() == w))
+                        wanted_variant.is_none_or(|w| variant.as_ref().map(|v| v.as_str()) == w)
                             && wanted_target.is_none_or(|w| target.as_str() == w)
                     })
                     .ok_or_else(|| {

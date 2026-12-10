@@ -67,7 +67,7 @@ exports.activate = (context) => {
   }));
 
   context.subscriptions.push(vscode.window.onDidChangeTextEditorSelection((event) => {
-    if (!stylesPanel || event.textEditor.document.languageId !== 'folio') return;
+    if (!stylesPanel || !isContent(event.textEditor)) return;
     clearTimeout(stylesTimer);
     stylesTimer = setTimeout(() => inspect(event.textEditor), 200);
   }));
@@ -91,10 +91,17 @@ function reveal(editor) {
   });
 }
 
+// Whether an editor shows a content file: stylesheets hold no elements, and
+// the panel keeps its answer while one is shown, such as a declaration
+// opened from it.
+function isContent(editor) {
+  return editor.document.languageId === 'folio' && editor.document.uri.path.endsWith('.fol');
+}
+
 // Asks the server which rules style the element at the cursor, and shows
 // the answer in the panel.
 async function inspect(editor) {
-  if (!client || !stylesPanel || editor.document.languageId !== 'folio') return;
+  if (!client || !stylesPanel || !isContent(editor)) return;
   lastEditor = editor;
   const position = editor.selection.active;
   try {
@@ -114,7 +121,7 @@ async function onStylesMessage(message) {
   if (message.ready) {
     // The panel's script has loaded: what was posted before it is lost.
     const editor = lastEditor || vscode.window.activeTextEditor;
-    if (editor) inspect(editor);
+    if (editor && isContent(editor)) inspect(editor);
   } else if (message.open) {
     const uri = vscode.Uri.parse(message.open.uri);
     const r = message.open.range;
@@ -130,7 +137,10 @@ async function onStylesMessage(message) {
 // properties, each with the declaration that sets it and those it
 // overrides, struck through.
 function stylesHtml() {
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
+  const nonce = require('crypto').randomBytes(16).toString('base64');
+  return `<!doctype html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+<style nonce="${nonce}">
 body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); }
 table { border-collapse: collapse; width: 100%; }
 td { vertical-align: top; padding: 2px 6px; border-bottom: 1px solid var(--vscode-panel-border); }
@@ -147,7 +157,7 @@ a { color: var(--vscode-textLink-foreground); cursor: pointer; }
 <p><label>Build <select id="build"></select></label>
 <label><input type="checkbox" id="all"> all properties</label></p>
 <table id="table"></table>
-<script>
+<script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
 let answer = null;
 const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);

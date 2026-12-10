@@ -115,33 +115,38 @@ pub fn explain(
 
 /// The label of the element at `location` in a document tree.
 fn label_of(element: &folio_core::eval::Element, location: Location) -> Option<EcoString> {
-    use folio_core::eval::{Node, Value};
     if element.location == location {
         return element.label.clone();
     }
-    for (_, value) in element.fields.iter() {
-        let Value::Content(content) = value else {
-            continue;
-        };
-        for node in content.nodes() {
-            let found = match node {
-                Node::Element(child) => label_of(child, location),
-                Node::Slot(slot) => slot.body.nodes().iter().find_map(|node| match node {
-                    Node::Element(child) => label_of(child, location),
-                    _ => None,
-                }),
-                _ => None,
-            };
-            if found.is_some() {
-                return found;
-            }
-        }
+    element
+        .fields
+        .iter()
+        .find_map(|(_, value)| label_in(value, location))
+}
+
+/// The label of the element at `location` among the elements a field's
+/// value holds: in content, slots, arrays and dictionaries.
+fn label_in(value: &folio_core::eval::Value, location: Location) -> Option<EcoString> {
+    use folio_core::eval::{Content, Node, Value};
+    fn in_content(content: &Content, location: Location) -> Option<EcoString> {
+        content.nodes().iter().find_map(|node| match node {
+            Node::Element(child) => label_of(child, location),
+            Node::Slot(slot) => in_content(&slot.body, location),
+            _ => None,
+        })
     }
-    None
+    match value {
+        Value::Content(content) => in_content(content, location),
+        Value::Array(items) => items.iter().find_map(|v| label_in(v, location)),
+        Value::Dict(dict) => dict.iter().find_map(|(_, v)| label_in(v, location)),
+        _ => None,
+    }
 }
 
 /// A computed value as a stylesheet writes it: lengths in points, ratios
-/// as percentages, colours in hex, keywords bare, strings quoted.
+/// as percentages, colours in hex, keywords bare, strings quoted, lists
+/// with spaces between their items, but strings, such as a `font` chain's
+/// families, with commas.
 pub fn value_text(value: &folio_component::Value) -> String {
     use folio_component::Value as V;
     let number = |x: f64| {
@@ -160,7 +165,10 @@ pub fn value_text(value: &folio_component::Value) -> String {
         V::Bool(b) => b.to_string(),
         V::Int(i) => i.to_string(),
         V::Number(n) => number(n.get()),
-        V::Str(s) => format!("{s:?}"),
+        V::Str(s) => format!(
+            "\"{}\"",
+            s.as_str().replace('\\', "\\\\").replace('"', "\\\"")
+        ),
         V::Keyword(k) => k.to_string(),
         V::Length(abs) => format!("{}pt", number(abs.to_pt())),
         V::Em(em) => format!("{}em", number(em.get())),
@@ -171,7 +179,8 @@ pub fn value_text(value: &folio_component::Value) -> String {
         V::Angle(a) => format!("{}deg", number(a.get().to_degrees())),
         V::Fraction(f) => format!("{}fr", number(f.get())),
         V::Call(name, args) => format!("{name}({})", list(args, ", ")),
-        V::Array(items) => list(items, ", "),
+        V::Array(items) if items.iter().all(|v| matches!(v, V::Str(_))) => list(items, ", "),
+        V::Array(items) => list(items, " "),
         V::Dict(entries) => format!(
             "({})",
             entries
