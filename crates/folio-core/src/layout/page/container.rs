@@ -210,7 +210,7 @@ fn lay_from(
     // offers, at the top or foot of its regions; the rest go back to the
     // page builder (D-1121-1).
     let mut edges = Edges::default();
-    for area in container.float_areas(&flow, &regions) {
+    for area in container.float_areas(&flow, &regions, &cx) {
         match area.edge {
             FloatEdge::Top => edges.top = true,
             FloatEdge::Bottom => edges.bottom = true,

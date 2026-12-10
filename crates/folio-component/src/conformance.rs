@@ -43,9 +43,20 @@
 //!   a [`Probe::read`] edit, which changes a field they read, runs one
 //!   again.
 //!
-//! Containers' rules (§3.3) and the replay of runtime event logs (§10.5)
-//! join the suite as checks of their own when those extension points
-//! settle.
+//! - **Containers**: each layout container the component declares keeps
+//!   the contract of §3.3, driven through regions of several shapes by a
+//!   stand-in for the core (the `containers` module): it makes progress
+//!   on a fresh region, returns `Done` only with the part that ends its
+//!   flow and `NoFit` where nothing fits, keeps states that hold only the
+//!   core's positions, is pure, asks for no negative region, names its
+//!   flow's instance
+//!   on its fragment and places the core's parts unchanged, and ends its
+//!   flow on regions of no height, regions one line tall and regions whose
+//!   parts a float takes whole. [`check_containers`] runs it alone, without
+//!   a host.
+//!
+//! The replay of runtime event logs (§10.5) joins the suite as a check of
+//! its own when that extension point settles.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -69,6 +80,8 @@ use crate::registry::Registry;
 use crate::runtime::RuntimeBehaviour;
 use crate::value::Value;
 
+mod containers;
+
 /// The environment variable that makes a run of the suite the child of
 /// another: it names the directory the child writes its builds to.
 pub const CHILD_ENV: &str = "FOLIO_CONFORMANCE_CHILD";
@@ -89,6 +102,7 @@ pub struct Suite {
     make: Box<dyn Fn() -> Arc<dyn Component>>,
     samples: Vec<Sample>,
     threads: bool,
+    triggers: HashMap<EcoString, Vec<Value>>,
 }
 
 impl Debug for Suite {
@@ -109,7 +123,16 @@ impl Suite {
             make: Box::new(move || Arc::new(make())),
             samples: Vec::new(),
             threads: true,
+            triggers: HashMap::new(),
         }
+    }
+
+    /// The suite, checking the layout container `container` with the
+    /// trigger values `values` rather than those it would pick from the
+    /// type of the property that opens it (an `int` checks with 2 and 3).
+    pub fn trigger(mut self, container: impl Into<EcoString>, values: Vec<Value>) -> Self {
+        self.triggers.insert(container.into(), values);
+        self
     }
 
     /// The suite, checking the component with one more sample.
@@ -146,6 +169,7 @@ impl Suite {
             return report;
         }
         self.check_declarations(&mut report);
+        containers::check(&*(self.make)(), &self.triggers, &mut report);
         if self.samples.is_empty() {
             report.fail(Check::Totality, None, "the suite has no samples");
             return report;
@@ -805,6 +829,8 @@ pub enum Check {
     Totality,
     /// Calls run again only when what they read changes.
     Incremental,
+    /// Layout containers keep the contract of the interface.
+    Containers,
 }
 
 impl Display for Check {
@@ -814,6 +840,7 @@ impl Display for Check {
             Self::Determinism => "determinism",
             Self::Totality => "totality",
             Self::Incremental => "incremental",
+            Self::Containers => "containers",
         })
     }
 }
@@ -880,6 +907,24 @@ impl Report {
             self.failures.push(failure);
         }
     }
+}
+
+/// The layout-container check alone ([`Check::Containers`]): the containers
+/// `component` declares, each checked with the trigger values its opening
+/// property's type gives, without a host or samples.
+pub fn check_containers(component: &dyn Component) -> Report {
+    check_containers_with(component, &HashMap::new())
+}
+
+/// [`check_containers`], with the trigger values `triggers` gives by
+/// container name, as [`Suite::trigger`] gives them.
+pub fn check_containers_with(
+    component: &dyn Component,
+    triggers: &HashMap<EcoString, Vec<Value>>,
+) -> Report {
+    let mut report = Report::default();
+    containers::check(component, triggers, &mut report);
+    report
 }
 
 /// A component wrapped to record the calls the compiler makes to it,
