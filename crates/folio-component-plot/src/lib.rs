@@ -36,14 +36,15 @@
 
 mod bars;
 mod draw;
+mod fits;
 
 pub use self::draw::draw;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
-    ElementSchema, FieldDecl, FieldType, GeneratorDecl, Graphic, GraphicCx, Instance, Name, Target,
-    Value,
+    ElementSchema, FieldDecl, FieldType, GeneratorDecl, Graphic, GraphicCx, Instance, Name,
+    PropertyDecl, PropertyType, QualifiedName, Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -59,6 +60,11 @@ pub const GRIDLINE: &str = "gridline";
 pub const POINT: &str = "point";
 /// The element that wraps each error bar of a data series.
 pub const ERRORBAR: &str = "errorbar";
+/// A fit of a model to a data series, and the element that wraps its
+/// curve inside the series.
+pub const FIT: &str = "fit";
+/// The property that sets a fit's equation beside its curve.
+pub const SHOW_EQUATION: &str = "show-equation";
 
 /// The default stylesheet.
 const SHEET: &str = include_str!("plot.fsty");
@@ -89,7 +95,12 @@ impl Component for Plot {
         let mut declarations = Declarations::new();
         declarations.elements = schemas();
         declarations.stylesheet = Some(EcoString::from(SHEET));
-        declarations.generators = EcoVec::from([GeneratorDecl::new(name(PLOT))]);
+        declarations.properties = EcoVec::from([
+            // Whether a fit sets its equation beside its curve.
+            PropertyDecl::new(name(SHOW_EQUATION), PropertyType::Bool, Value::Bool(false)),
+        ]);
+        declarations.generators = EcoVec::from([GeneratorDecl::new(name(PLOT))
+            .reading([QualifiedName::new(SHOW_EQUATION).expect("a property name")])]);
         declarations
     }
 
@@ -162,9 +173,27 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         schema
     };
 
+    // A fit: the series it fits, by its class (`of: "measured"`), its
+    // model, the x values its curve spans, and the significant figures of
+    // its equation. Its curve is drawn inside the series, wrapped in a
+    // `fit`, so that a variant that hides the series hides its fit.
+    let mut fit = ElementSchema::new(name(FIT), ElementKind::Block);
+    fit.fields = EcoVec::from([
+        optional("of", FieldType::Str),
+        FieldDecl::with_default(
+            name("model"),
+            FieldType::Choice(fits::Model::NAMES.iter().map(|&n| n.into()).collect()),
+            Value::Str("linear".into()),
+        ),
+        optional("domain", FieldType::Array(Box::new(FieldType::Number))),
+        FieldDecl::with_default(name("digits"), FieldType::Int, Value::Int(3)),
+    ]);
+    fit.body = Body::Content(ContentKind::Blocks);
+
     EcoVec::from([
         plot,
         series,
+        fit,
         wrapper(GRIDLINE),
         wrapper(POINT),
         wrapper(ERRORBAR),

@@ -754,6 +754,7 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "libm",
  "semver",
 ]
 
