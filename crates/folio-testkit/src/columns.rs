@@ -49,8 +49,8 @@ impl Columns {
     }
 
     /// What each column break the container's layouts have made costs, and
-    /// the height of the last line before it, in the order made: a record
-    /// for tests (D-1125-1).
+    /// the height of the last line before it, in the order made, the trial
+    /// layouts of its balancing included: a record for tests (D-1125-1).
     pub fn breaks(&self) -> Vec<(f64, Abs)> {
         self.set
             .breaks
@@ -204,12 +204,25 @@ fn next_span(
     }
 }
 
+/// Whether the flow continues at `at` (its start where `None`) exactly
+/// where the block that starts at `start` does: positions are opaque, so
+/// the core says (D-1126-1).
+fn at_block(
+    cx: &mut dyn LayoutCx,
+    flow: &ChildFlow,
+    at: Option<&FlowPosition>,
+    start: &FlowPosition,
+) -> bool {
+    cx.peek(flow, at)
+        .is_some_and(|b| b.here && b.start == *start)
+}
+
 /// Fills `count` columns `column` wide and `gap` apart, in a region
 /// `width` wide, each `height` tall at most, from `at`, as segments: the
 /// columns up to a block with `span: true`, that block across them, and
 /// on below it. The set's fragment, where the flow continues, and the cost
-/// and last line of each column break; `None` when not even the first
-/// column takes anything.
+/// and last line of each column break that leaves content for the next
+/// column; `None` when not even the first column takes anything.
 #[allow(clippy::type_complexity)]
 fn fill(
     cx: &mut dyn LayoutCx,
@@ -223,13 +236,21 @@ fn fill(
     let mut costs = Vec::new();
     let mut y = Abs::zero();
     let mut first = true;
+    // Whether anything is placed in the region yet: the first piece of a
+    // fresh one must take something.
+    let mut any = false;
     loop {
         let span = next_span(cx, flow, at.as_ref());
         let mut tallest = Abs::zero();
-        let mut placed = false;
+        let mut at_span = span
+            .as_ref()
+            .is_some_and(|start| at_block(cx, flow, at.as_ref(), start));
         for i in 0..count {
+            if at_span {
+                break;
+            }
             let size = Size::new(column, (height - y).max(Abs::zero()));
-            let force = must && first && i == 0;
+            let force = must && !any;
             let piece = match &span {
                 Some(before) => cx.flow_into_before(flow, at.as_ref(), before, size, force),
                 None => cx.flow_into(flow, at.as_ref(), size, force),
@@ -237,7 +258,7 @@ fn fill(
             if piece.empty {
                 break;
             }
-            placed = true;
+            any = true;
             // The baselines of the set: its first column's, and below a
             // block that spans it, the next segment's first column's.
             if i == 0 {
@@ -247,39 +268,46 @@ fn fill(
                 fragment.last_baseline = y + piece.fragment.last_baseline;
             }
             tallest = tallest.max(piece.fragment.size.height);
-            costs.push((piece.cost, piece.last_line));
             let x = (column + gap) * i as f64;
             fragment.push_fragment(Point::new(x, y), piece.fragment);
             at = piece.next;
-            if at.is_none() || at == span {
+            // Where the flow has ended, no block follows.
+            at_span = at.is_some()
+                && span
+                    .as_ref()
+                    .is_some_and(|start| at_block(cx, flow, at.as_ref(), start));
+            if at.is_some() && !at_span {
+                costs.push((piece.cost, piece.last_line));
+            }
+            if at.is_none() || at_span {
                 break;
             }
         }
-        if !placed && first && span.as_ref() != at.as_ref() {
+        if !any && !at_span {
             return None;
         }
         y += tallest;
         first = false;
+        if !at_span {
+            break;
+        }
         // The spanning block across the columns, then on below it.
-        match &span {
-            Some(start) if at.as_ref() == Some(start) => {
-                let size = Size::new(width, (height - y).max(Abs::zero()));
-                let piece: FlowPiece = cx.flow_block(flow, at.as_ref(), size, false);
-                if piece.empty {
-                    break;
-                }
-                fragment.last_baseline = y + piece.fragment.last_baseline;
-                y += piece.fragment.size.height;
-                fragment.push_fragment(
-                    Point::new(Abs::zero(), y - piece.fragment.size.height),
-                    piece.fragment,
-                );
-                at = piece.next;
-                if at.is_none() {
-                    break;
-                }
+        let size = Size::new(width, (height - y).max(Abs::zero()));
+        let piece: FlowPiece = cx.flow_block(flow, at.as_ref(), size, must && !any);
+        if piece.empty {
+            if !any {
+                return None;
             }
-            _ => break,
+            break;
+        }
+        any = true;
+        fragment.last_baseline = y + piece.fragment.last_baseline;
+        let top = y;
+        y += piece.fragment.size.height;
+        fragment.push_fragment(Point::new(Abs::zero(), top), piece.fragment);
+        at = piece.next;
+        if at.is_none() {
+            break;
         }
     }
     fragment.size.height = y;

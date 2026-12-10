@@ -1721,6 +1721,14 @@ pub(super) fn break_page<'a>(
         // placed here stand in the boundary after it (SPEC §7.5).
         // A float is placed beside the content and the notes anchored
         // above it.
+        // A region of a layout container that must end before the leaf
+        // after this one (D-1126-1). The floats anchored before that leaf
+        // still join this region, as a page takes those at its break.
+        let stop = run.page.until.is_some_and(|until| {
+            run.get(k + 1).is_some_and(|next| {
+                next.item >= until && next.line.as_ref().is_none_or(|(_, line)| *line == 0)
+            })
+        });
         let before = floats.len();
         if floats.anchors_at(run, k + 1) {
             let left = height - reserved - floats.top - floats.bottom;
@@ -1758,13 +1766,6 @@ pub(super) fn break_page<'a>(
             };
         }
         let overflow = (bottom - space).max(Abs::zero());
-        // A region of a layout container that must end before the leaf
-        // after this one (D-1126-1).
-        let stop = !last
-            && run.page.until.is_some_and(|until| {
-                let next = &run.leaves[k + 1];
-                next.item >= until && next.line.as_ref().is_none_or(|(_, line)| *line == 0)
-            });
         if last || stop || boundary.forced || boundary.column && run.page.column_breaks {
             return Break {
                 end: k + 1,

@@ -409,11 +409,12 @@ impl Cx<'_> {
                 true,
             );
         }
-        // A region that starts where it must end places nothing.
-        if until.is_some_and(|until| until <= state.item && waiting.is_empty()) {
+        // A region that starts where it must end places nothing, its floats
+        // waiting on.
+        if until.is_some_and(|until| until <= state.item) {
             return FlowPiece::new(
                 Fragment::new(Size::new(size.width, Abs::zero())),
-                from.cloned(),
+                Some(encode_with(&state, &waiting, flow)),
                 true,
             );
         }
@@ -563,10 +564,10 @@ impl LayoutCx for Cx<'_> {
         // The block that starts at `from`, or the next after the one it is
         // inside.
         let starts = state.line == 0 && state.band.is_empty() && state.container.is_none();
-        let i = match self.block_of(state.item) {
-            Some(i) if leaf.blocks[i].0 == state.item && starts => i,
-            Some(i) => i + 1,
-            None => 0,
+        let (i, here) = match self.block_of(state.item) {
+            Some(i) if leaf.blocks[i].0 == state.item && starts => (i, true),
+            Some(i) => (i + 1, false),
+            None => (0, false),
         };
         let (start, style) = leaf.blocks.get(i)?;
         let values = style
@@ -574,15 +575,13 @@ impl LayoutCx for Cx<'_> {
             .map(|style| self.containers.values(leaf.index, style))
             .unwrap_or_default();
         // Breakable where its box lets a region break it and it holds more
-        // than one leaf or line.
+        // than one leaf, or a paragraph, whose lines a narrower region may
+        // make more.
         let item = &leaf.flow.items[*start];
         let boxed = item.stack.get(1).map(|(b, _)| b);
-        let lines = match &item.leaf {
-            Leaf::Paragraph(p) => p.layout.lines.len(),
-            _ => 1,
-        };
+        let paragraph = matches!(item.leaf, Leaf::Paragraph(_));
         let breakable = boxed.is_none_or(|b| b.breakable && !b.keep_together)
-            && (self.block_end(i) > start + 1 || lines > 1);
+            && (self.block_end(i) > start + 1 || paragraph);
         let at = |item| {
             encode(&State {
                 item,
@@ -594,6 +593,7 @@ impl LayoutCx for Cx<'_> {
             at(self.block_end(i)),
             values,
             breakable,
+            here,
         ))
     }
 

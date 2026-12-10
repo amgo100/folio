@@ -1356,3 +1356,37 @@ fn a_column_break_reports_its_cost_and_last_line() {
     assert!(breaks.iter().any(|(_, line)| *line > Abs::zero()));
     assert!(breaks.iter().any(|(cost, _)| *cost >= 1000.0), "{breaks:?}");
 }
+
+/// A set that starts with a spanning block sets it across the columns
+/// first and goes on in columns below it (#1189 review).
+#[test]
+fn a_set_that_starts_with_a_spanning_block_sets_it_first() {
+    let mut main = format!(
+        "#cols.set(class: \"two\")[\n#cols.set(class: \"wide\")[Spanning: {}]\n\n",
+        prose(7, 40)
+    );
+    for p in 0..4 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 25)));
+    }
+    main.push_str("]\n");
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.wide {{ cols.span: true; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let (page, spanning) = find(&pages, "Spanning:");
+    for p in 0..4 {
+        let (at_page, at) = find(&pages, &format!("Paragraph {p}:"));
+        assert!((at_page, at.y.to_pt()) > (page, spanning.y.to_pt()), "{p}");
+    }
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .all(|d| !d.message.contains("placed nothing")),
+        "{:?}",
+        diagnostics(&world)
+    );
+}

@@ -339,6 +339,11 @@ pub struct BlockPeek {
     pub values: EcoVec<(Name, Value)>,
     /// Whether a region may break it.
     pub breakable: bool,
+    /// Whether the position peeked from stands at the block's start, with
+    /// nothing of the flow before it left: positions are opaque, and two
+    /// of the same place may differ in what they carry, such as floats
+    /// waiting for a region.
+    pub here: bool,
 }
 
 impl BlockPeek {
@@ -348,12 +353,14 @@ impl BlockPeek {
         end: FlowPosition,
         values: EcoVec<(Name, Value)>,
         breakable: bool,
+        here: bool,
     ) -> Self {
         Self {
             start,
             end,
             values,
             breakable,
+            here,
         }
     }
 
