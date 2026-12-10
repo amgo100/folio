@@ -107,8 +107,9 @@ impl Containers {
 
     /// Whether a block of `style`, inside a block of `parent`, sets a
     /// property of container `index`'s component: to other than its initial
-    /// value and its parent's, which an inherited property takes. Such a
-    /// block is one the container sees (#1197).
+    /// value, and for an inherited property, other than its parent's, which
+    /// it would take anyway. Such a block is one the container sees
+    /// (#1197).
     pub(super) fn sets_any(
         &self,
         index: usize,
@@ -127,7 +128,11 @@ impl Containers {
                 ))
                 .and_then(|id| {
                     let value = style.value(props, id)?;
-                    Some(*value != props.get(id).initial && Some(value) != parent.value(props, id))
+                    let property = props.get(id);
+                    // An inherited property is set where it differs from the
+                    // value it inherits; another, where it is not initial.
+                    let inherited = property.inherited && Some(value) == parent.value(props, id);
+                    Some(*value != property.initial && !inherited)
                 })
                 .unwrap_or(false)
         })
