@@ -2235,6 +2235,7 @@ DECO_LINE = 14.0  # exact lines, in points
 DECO_PAD = 6.0  # the decoration's padding above and below the text
 DECO_INDENT = 12.0  # the text's indent from the decoration's sides
 DECO_FILL, DECO_STRIPE, DECO_EDGE = "DBEAFE", "1D4ED8", "93C5FD"
+DECO_SHADE = "FEF3C7"  # the paragraphs' own shading in case D2
 BODY_W = (PAGE_W - 2 * MARGIN) / 20  # 451.3pt
 LINES_PER_PAGE = 49  # floor((841.9 - 144) / 14)
 
@@ -2270,6 +2271,8 @@ DECO_CASES = [
     DecoCase("D0", "paragraph borders and shading, the control", 6, (), kind="borders"),
     DecoCase("D1", "a group behind the text, anchored at the first paragraph", 6,
              ((1, 6, True, True),)),
+    DecoCase("D2", "a group behind text that has its own shading", 6,
+             ((1, 6, True, True),), kind="shaded"),
     DecoCase("T1", "one-cell table, anchored in the cell, layoutInCell 1", 4,
              ((1, 4, True, True),), kind="table-cell"),
     DecoCase("T2", "one-cell table, anchored in the cell, layoutInCell 0", 4,
@@ -2316,6 +2319,8 @@ def decorations() -> None:
               f'w:line="{round(DECO_LINE * 20)}" w:lineRule="exact"/>')
         extra = (" " + filler(k, case.extra_words)) if case.extra_words else ""
         border = ""
+        if case.kind == "shaded":
+            border = f'<w:shd w:val="clear" w:color="auto" w:fill="{DECO_SHADE}"/>'
         if case.kind == "borders":
             edge = f'w:val="single" w:sz="6" w:space="4" w:color="{DECO_EDGE}"'
             border = (f'<w:pBdr><w:top {edge}/><w:left w:val="single" w:sz="24" w:space="4" '
@@ -2326,7 +2331,7 @@ def decorations() -> None:
                     + ("" if inner else ind))
 
     for i, case in enumerate(DECO_CASES):
-        brk = "<w:pageBreakBefore/>" if i and case.tag not in ("D1", "T2", "T3", "T4") else ""
+        brk = "<w:pageBreakBefore/>" if i and case.tag not in ("D1", "D2", "T2", "T3", "T4") else ""
         if i == 0 or brk:
             body.append(para(run(f"PAGE{case.tag} reference line at the top of the body"),
                              f"{brk}<w:widowControl w:val=\"0\"/>{exact}"))
@@ -2345,7 +2350,7 @@ def decorations() -> None:
                                     layout_in_cell=layout_in_cell)
             return out
 
-        if case.kind in ("paragraphs", "borders"):
+        if case.kind in ("paragraphs", "borders", "shaded"):
             for k in range(1, case.lines + 1):
                 body.append(block_line(case, k, anchors_at(k)))
         else:

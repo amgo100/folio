@@ -369,6 +369,22 @@ def decoration_checks(pdf: Pdf) -> list[dict]:
                 else:
                     part["bottom"] = got[3] - want_bottom
             r["parts"].append(part)
+        if case.kind == "shaded":
+            # Which is drawn on top inside the text's indents, where both the
+            # group's fill and the paragraphs' shading lie: a spot at the end
+            # of line 3, clear of its words.
+            third = lines[2]
+            x = right - g.DECO_INDENT - 30
+            y = third[2] - off + g.DECO_LINE / 2
+            img = pdf.render(third[0], (x - 1, y - 1, 2, 2), 300)
+            n = img.w * img.h
+            avg = [sum(img.px[3 * k + ch] for k in range(n)) / n for ch in range(3)]
+
+            def dist(rgb: str) -> float:
+                return sum(abs(a - int(rgb[2 * i:2 * i + 2], 16)) for i, a in enumerate(avg))
+
+            r["on_top"] = ("the shading" if dist(g.DECO_SHADE) < dist(g.DECO_FILL)
+                           else "the group")
         results.append(r)
     return results
 
@@ -385,6 +401,8 @@ def report(results: list[dict], fixture: str, app: str) -> None:
                 continue
             print(f"  {r['case']} {r['title']}: lines on pages {r['pages']} "
                   f"({', '.join(map(str, r['lines_per_page']))})")
+            if "on_top" in r:
+                print(f"    inside the text's indents, {r['on_top']} is drawn on top")
             for p in r["parts"]:
                 if not p.get("found"):
                     print(f"    lines {p['lines']}: no decoration found on page {p['page']}")
