@@ -162,7 +162,20 @@ struct Graphic {
     classes: EcoVec<EcoString>,
     unit: Option<eval::Length>,
     children: EcoVec<Graphic>,
+    /// Its label's text (`label:`), or a `label` primitive's body.
+    label: Option<LabelSource>,
     span: Span,
+}
+
+/// The text of a template drawing's label (SPEC §5.3, §9.3): text in
+/// quotes, or the value of one of the element's fields (`field(title)`).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum LabelSource {
+    /// Text in quotes.
+    Text(EcoString),
+    /// The value of a field of the element: a content field's content, or
+    /// a plain value's text.
+    Field(Name),
 }
 
 /// An inline primitive.
@@ -402,6 +415,34 @@ impl Compile<'_> {
         };
         for items in header.iter().chain(&body) {
             scan(items, &mut reads, &mut office);
+        }
+        // A drawing is decoration, which no target reads: a field shown
+        // only in a label is not read (SPEC §5.3, D-960-1 = B).
+        if self.applies {
+            let mut text = Vec::new();
+            let mut labels = Vec::new();
+            for items in header.iter().chain(&body) {
+                text_fields(items, &mut text);
+                label_fields(items, &mut labels);
+            }
+            for (field, at) in labels {
+                if !text.contains(&field) {
+                    self.report(
+                        Diagnostic::warning(
+                            at,
+                            eco_format!(
+                                "this label shows `{field}`, which is drawn but not read: a \
+                                 template's drawing is decoration"
+                            ),
+                        )
+                        .with_code(UNREAD_LABEL)
+                        .with_hint(eco_format!(
+                            "show it as text too, with `field({field})`, so that a screen \
+                             reader reads it"
+                        )),
+                    );
+                }
+            }
         }
         // `slot(s, element)` takes from what the template's `slot(s)`
         // places, in its body (D-478-1): without them, the rest of the slot
@@ -876,24 +917,45 @@ impl Compile<'_> {
         named: &[ast::Named<'_>],
         out: &mut EcoVec<Item>,
     ) -> bool {
+        // `label((x, y), "text")`: its point, and its text as its body.
+        let mut label = None;
+        let mut at = None;
+        let mut positional = positional;
         if name == "label" {
-            if self.applies {
-                self.report(
-                    Diagnostic::warning(
-                        span,
-                        "a template does not draw `label` yet, so it is left out",
-                    )
-                    .with_hint(
-                        "write the text with the template's other primitives, beside the \
-                         drawing; a drawing in content, `#draw[..]`, draws labels (SPEC §9)",
-                    ),
+            let [_, text] = positional[..] else {
+                return self.arity(
+                    span,
+                    "`label` takes a point and its text: `label((0, 1), \"x\")` or \
+                     `label((0, 1), field(title))`",
                 );
-            }
-            return true;
+            };
+            let Some(source) = self.label_source(text) else {
+                return false;
+            };
+            label = Some(source);
+            at = Some(positional[0]);
+            positional = &[];
         }
         let mut classes = EcoVec::new();
         let mut unit = None;
         let mut args = EcoVec::new();
+        // A label's point is its field `at`.
+        if let Some(expr) = at {
+            let Some(value) = self
+                .values
+                .single(expr)
+                .and_then(|v| self.graphic_value(v, expr.span()))
+            else {
+                return false;
+            };
+            args.push(eval::Arg {
+                span: expr.span(),
+                name: Some("at".into()),
+                scope: None,
+                value,
+                spelling: None,
+            });
+        }
         for n in named {
             let key = n.name().get();
             let expr = n.expr();
@@ -929,13 +991,11 @@ impl Compile<'_> {
                         }
                     }
                 }
-                "label" => {
-                    self.error(
-                        n.name().span(),
-                        eco_format!("a template's `{name}` takes no `label` yet"),
-                        Some("write the label's text with the template's other primitives"),
-                    );
-                    return false;
+                "label" if name != "label" && name != "group" => {
+                    let Some(source) = self.label_source(expr) else {
+                        return false;
+                    };
+                    label = Some(source);
                 }
                 _ if name == "group" => {
                     self.error(
@@ -1028,9 +1088,40 @@ impl Compile<'_> {
             classes,
             unit,
             children,
+            label,
             span,
         })));
         true
+    }
+
+    /// A label's text: text in quotes, or `field(name)`, a field of the
+    /// element.
+    fn label_source(&self, expr: ast::Expr<'_>) -> Option<LabelSource> {
+        if let ast::Expr::FuncCall(call) = expr
+            && matches!(call.callee(), ast::Expr::Ident(i) if i.get() == "field")
+        {
+            let args: Vec<_> = call.args().items().collect();
+            let [ast::Arg::Pos(name)] = args[..] else {
+                self.arity(call.span(), "`field` takes one field name");
+                return None;
+            };
+            let field = self.ident(name, "field")?;
+            if !self.check_field(&field, name.span()) {
+                return None;
+            }
+            return Some(LabelSource::Field(field));
+        }
+        match self.values.single(expr)? {
+            Declared::Value(eval::Value::Str(text)) => Some(LabelSource::Text(text)),
+            _ => {
+                self.error(
+                    expr.span(),
+                    "a label's text is text in quotes or a field, `field(title)`",
+                    None,
+                );
+                None
+            }
+        }
     }
 
     /// A graphic primitive's argument as a value of the expression
@@ -1563,6 +1654,56 @@ fn collect_words(items: &[Item], out: &mut Vec<(Name, Span)>) {
     }
 }
 
+/// The code of the warning at a template label that shows a field the
+/// template shows nowhere as text (D-960-1), which `--strict-a11y` makes an
+/// error.
+pub const UNREAD_LABEL: &str = "template-label-unread";
+
+/// The fields items show as text: `field(f)` and `slot(f)`, under any
+/// condition.
+fn text_fields(items: &[Item], out: &mut Vec<Name>) {
+    for item in items {
+        match item {
+            Item::Field(name) | Item::Slot(name, _) => out.push(name.clone()),
+            Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                text_fields(inner, out)
+            }
+            Item::Layout(_, cells, _, _) => cells.iter().for_each(|c| text_fields(c, out)),
+            Item::If(_, then, otherwise) => {
+                text_fields(then, out);
+                text_fields(otherwise, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The fields the labels of items' drawings show, each with its primitive.
+fn label_fields(items: &[Item], out: &mut Vec<(Name, Span)>) {
+    fn graphic(g: &Graphic, out: &mut Vec<(Name, Span)>) {
+        if let Some(LabelSource::Field(name)) = &g.label {
+            out.push((name.clone(), g.span));
+        }
+        for child in &g.children {
+            graphic(child, out);
+        }
+    }
+    for item in items {
+        match item {
+            Item::Graphic(g) => graphic(g, out),
+            Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                label_fields(inner, out)
+            }
+            Item::Layout(_, cells, _, _) => cells.iter().for_each(|c| label_fields(c, out)),
+            Item::If(_, then, otherwise) => {
+                label_fields(then, out);
+                label_fields(otherwise, out);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Collects the fields items read, and raises the Office class to what
 /// they use.
 fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
@@ -1584,7 +1725,17 @@ fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
                     scan(cell, reads, office);
                 }
             }
-            Item::Graphic(_) => *office = OfficeClass::Graphic,
+            Item::Graphic(_) => {
+                *office = OfficeClass::Graphic;
+                // The fields its labels show.
+                let mut labels = Vec::new();
+                label_fields(std::slice::from_ref(item), &mut labels);
+                for (name, _) in labels {
+                    if !reads.contains(&name) {
+                        reads.push(name);
+                    }
+                }
+            }
             Item::If(cond, then, otherwise) => {
                 cond.reads(reads);
                 scan(then, reads, office);
@@ -1646,6 +1797,7 @@ impl Expansion {
                         }
                     }
                     Piece::Block(block) => walk(&block.children, out),
+                    // A label shows a field's text, and places none of it.
                     Piece::Text { .. }
                     | Piece::Counter { .. }
                     | Piece::Image { .. }
@@ -1758,8 +1910,13 @@ pub struct Drawing {
 /// A graphic primitive of a template's drawing.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Drawn {
-    /// The primitive: `shape`, `path`, `arrow` or `axis`.
+    /// The primitive: `shape`, `path`, `arrow`, `axis` or `label`.
     pub name: Name,
+    /// Its label: its text, and the style of its part `label` (a `label`
+    /// primitive's text is its body, in its own style). A field's value is
+    /// its text: a content field's plain text, so that the label, which is
+    /// decoration, places none of its content (D-960-1).
+    pub label: Option<(EcoString, ComputedStyle)>,
     /// Its fields, as content's call of it would give them.
     pub fields: eval::Dict,
     /// Its computed style.
@@ -2252,8 +2409,39 @@ impl<R: Restyle> Expander<'_, '_, R> {
             }
             return true;
         }
+        // A label in the style of the primitive's part `label`, as
+        // content's labels are (SPEC §9.3); a `label` primitive's text in
+        // its own.
+        let text = graphic.label.as_ref().and_then(|source| match source {
+            LabelSource::Text(text) => Some(text.clone()),
+            LabelSource::Field(name) => match self.element.get(name)? {
+                eval::Value::None => None,
+                eval::Value::Content(content) => {
+                    Some(content.plain_text()).filter(|t| !t.trim().is_empty())
+                }
+                eval::Value::Str(s) => Some(s.clone()),
+                other => Some(other.repr()),
+            },
+        });
+        let label = match text {
+            Some(text) if graphic.name.as_str() == "label" => Some((text, style.clone())),
+            Some(text) => {
+                // Matched by the name `label`, which a selector resolves to
+                // the built-in element: `example shape label { .. }`.
+                let part = NodeName::Element(QualifiedName::unqualified(
+                    Name::new("label").expect("an identifier"),
+                ));
+                let (part_style, _) =
+                    self.restyle
+                        .restyle_classed(part, EcoVec::new(), cx, &style, EcoVec::new());
+                // A label `display: none` hides draws nothing.
+                (!displays_none(&part_style, self.restyle.props())).then_some((text, part_style))
+            }
+            None => None,
+        };
         out.push(Drawn {
             name: graphic.name.clone(),
+            label,
             fields: graphic.fields.clone(),
             style,
             nth,
