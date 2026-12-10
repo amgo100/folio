@@ -470,25 +470,26 @@ pub(crate) fn layout(series: &[BarSeries<'_>], categories: &[EcoString]) -> Vec<
     // The slots: each series every variant shows that does not stack, and
     // one for those that stack, at the place of the first of them.
     let mut slots: Vec<Vec<usize>> = Vec::new();
-    let mut across: Vec<usize> = Vec::new();
-    let stack_slot = series
-        .iter()
-        .position(|s| s.shaping && s.stack)
-        .map(|first| {
-            series[..first]
-                .iter()
-                .filter(|s| s.shaping && !s.stack)
-                .count()
-        });
-    for (k, s) in series.iter().enumerate() {
-        match (s.shaping, s.stack, stack_slot) {
-            (true, false, _) => slots.push(vec![k]),
-            (_, true, Some(slot)) => {
-                while slots.len() <= slot {
-                    slots.push(Vec::new());
+    let mut stack_slot: Option<usize> = None;
+    for (k, s) in series.iter().enumerate().filter(|(_, s)| s.shaping) {
+        if s.stack {
+            match stack_slot {
+                Some(slot) => slots[slot].push(k),
+                None => {
+                    stack_slot = Some(slots.len());
+                    slots.push(vec![k]);
                 }
-                slots[slot].push(k);
             }
+        } else {
+            slots.push(vec![k]);
+        }
+    }
+    // Then those for some variants: on the stack where they stack and
+    // there is one, else across the room.
+    let mut across: Vec<usize> = Vec::new();
+    for (k, s) in series.iter().enumerate().filter(|(_, s)| !s.shaping) {
+        match (s.stack, stack_slot) {
+            (true, Some(slot)) => slots[slot].push(k),
             _ => across.push(k),
         }
     }
@@ -735,5 +736,43 @@ mod tests {
         // Written first, it still stands on top.
         assert_eq!(a_bar.y, (0.0, 2.0));
         assert_eq!(b_bar.y, (2.0, 3.0));
+    }
+
+    /// A series for some variants that stacks, written before the series
+    /// every variant shows, moves none of them.
+    #[test]
+    fn order_leaves_no_gap() {
+        let a = rows(&[(1.0, 2.0)]);
+        let b = rows(&[(1.0, 1.0)]);
+        let c = rows(&[(1.0, 3.0)]);
+        let bars = layout(
+            &[
+                BarSeries {
+                    at: 0,
+                    rows: &c,
+                    stack: true,
+                    shaping: false,
+                },
+                BarSeries {
+                    at: 1,
+                    rows: &a,
+                    stack: false,
+                    shaping: true,
+                },
+                BarSeries {
+                    at: 2,
+                    rows: &b,
+                    stack: true,
+                    shaping: true,
+                },
+            ],
+            &[],
+        );
+        let x = |series: usize| bars.iter().find(|b| b.series == series).unwrap().x;
+        // Two slots, A first and the stack second; C on top of B.
+        assert_eq!(x(1), (0.6, 1.0));
+        assert_eq!(x(2), (1.0, 1.4));
+        assert_eq!(x(0), x(2));
+        assert_eq!(bars.iter().find(|b| b.series == 0).unwrap().y, (1.0, 4.0));
     }
 }
