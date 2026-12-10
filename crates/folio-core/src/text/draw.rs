@@ -137,6 +137,14 @@ pub struct DrawItem {
     pub span: Span,
     /// Its element instance.
     pub location: Location,
+    /// Its element's name: `arrow`, `shape` ..
+    pub element: QualifiedName,
+    /// Its classes, as `class:` gives them.
+    pub classes: EcoVec<EcoString>,
+    /// The groups that hold it, outermost first: `group` elements and the
+    /// elements of a generated drawing's component that hold primitives
+    /// (a series, a gridline), by location.
+    pub groups: EcoVec<Location>,
     /// Whether a variant hides it (`hidden`, `answer-space`): it draws
     /// nothing and has no label, but keeps its place in the drawing's size
     /// (SPEC §6.3).
@@ -280,6 +288,7 @@ impl Collector<'_> {
                 false,
                 within,
                 &mut Counts::default(),
+                &EcoVec::new(),
             );
         }
         let style = &node.style;
@@ -388,7 +397,9 @@ impl Collector<'_> {
                 template: None,
                 trailer: None,
             };
-            if let Some(item) = self.draw_item(&primitive, &node, Some(drawn.nth), false) {
+            if let Some(item) =
+                self.draw_item(&primitive, &node, Some(drawn.nth), false, &EcoVec::new())
+            {
                 items.push(item);
             }
         }
@@ -459,6 +470,7 @@ impl Collector<'_> {
         hidden: bool,
         within: Option<&Element>,
         counts: &mut Counts,
+        groups: &EcoVec<Location>,
     ) {
         for child in content_elements(body) {
             // Content for some variants, a step control or a styled span
@@ -473,7 +485,16 @@ impl Collector<'_> {
                 if let Some(node) = kids.element(child) {
                     let hidden = hidden || self.left_out(node.location);
                     let mut inner_kids = StyledChildren::new(node);
-                    self.draw_children(inner, &mut inner_kids, out, place, hidden, within, counts);
+                    self.draw_children(
+                        inner,
+                        &mut inner_kids,
+                        out,
+                        place,
+                        hidden,
+                        within,
+                        counts,
+                        groups,
+                    );
                 } else if !is_variant_block(child) {
                     // A step control a step leaves out (`#only`) keeps the
                     // places of what it holds, so the colours of the rest
@@ -502,6 +523,8 @@ impl Collector<'_> {
                 };
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
+                    let mut inner_groups = groups.clone();
+                    inner_groups.push(node.location);
                     self.draw_children(
                         inner,
                         &mut inner_kids,
@@ -510,6 +533,7 @@ impl Collector<'_> {
                         hidden,
                         None,
                         &mut Counts::default(),
+                        &inner_groups,
                     );
                 }
                 continue;
@@ -538,6 +562,8 @@ impl Collector<'_> {
             if is_builtin(&child.name, "group") {
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
+                    let mut inner_groups = groups.clone();
+                    inner_groups.push(node.location);
                     self.draw_children(
                         inner,
                         &mut inner_kids,
@@ -546,11 +572,12 @@ impl Collector<'_> {
                         hidden,
                         None,
                         &mut Counts::default(),
+                        &inner_groups,
                     );
                 }
                 continue;
             }
-            if let Some(item) = self.draw_item(child, node, index, hidden) {
+            if let Some(item) = self.draw_item(child, node, index, hidden, groups) {
                 out.push(item);
             }
         }
@@ -563,6 +590,7 @@ impl Collector<'_> {
         node: &StyledNode,
         nth: Option<usize>,
         hidden: bool,
+        groups: &EcoVec<Location>,
     ) -> Option<DrawItem> {
         let points = |name: &str| -> EcoVec<DrawPoint> {
             match element.field(name) {
@@ -675,12 +703,27 @@ impl Collector<'_> {
             Some((field, content)) if !hidden => self.draw_label(element, node, field, content),
             _ => None,
         };
+        let classes = match element.field("class") {
+            Some(eval::Value::Array(names)) => names
+                .as_slice()
+                .iter()
+                .filter_map(|n| match n {
+                    eval::Value::Str(n) => Some(n.clone()),
+                    _ => None,
+                })
+                .collect(),
+            Some(eval::Value::Str(names)) => names.split_whitespace().map(Into::into).collect(),
+            _ => EcoVec::new(),
+        };
         Some(DrawItem {
             kind,
             look,
             label,
             span: element.span,
             location: node.location,
+            element: element.name.clone(),
+            classes,
+            groups: groups.clone(),
             hidden,
         })
     }
