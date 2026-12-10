@@ -682,3 +682,125 @@ fn a_column_break_starts_the_next_column() {
     assert!(x_of(&pages.pages[1], "Third paragraph").unwrap() < half);
     assert!(warnings(&diagnostics(&world)).is_empty());
 }
+
+/// A set of two balanced columns, a block across them, and the rest of
+/// the set below it in columns again (SPEC §13.2, #1126).
+fn spanned(before: usize, after: usize) -> String {
+    let mut out = format!(
+        "{ELEMENT}#element banner() {{\n  kind: block\n  body: blocks\n}}\n\n\
+         Before the set.\n\n#set(class: \"two\")[\n"
+    );
+    for p in 0..before {
+        out.push_str(&format!("Above {p}: {}\n\n", prose(p + 1, 40)));
+    }
+    out.push_str("#banner(class: \"wide\")[The banner spans both columns. ");
+    out.push_str(&prose(50, 30));
+    out.push_str("]\n\n");
+    for p in 0..after {
+        out.push_str(&format!("Below {p}: {}\n\n", prose(p + 20, 40)));
+    }
+    out.push_str("]\n\nAfter the set.\n");
+    out
+}
+
+const SPAN_SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                          margin-inner: 15mm; margin-outer: 15mm; }\n\
+                          doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+                          .two { columns: 2; column-gap: 12pt; column-rule: 0.4pt solid; }\n\
+                          .wide { column-span: all; }\n";
+
+#[test]
+fn a_spanning_block_splits_a_set_into_segments() {
+    let world = world_with(&spanned(3, 3), SPAN_SHEET);
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let left = x_of(page, "Before the set.").unwrap();
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let runs = page_runs(page);
+    let y = |needle: &str| runs.iter().find(|(_, t)| t.contains(needle)).unwrap().0.y;
+    // The banner starts at the body's left and runs past its middle.
+    assert_eq!(x_of(page, "The banner spans"), Some(left));
+    assert!(
+        runs.iter()
+            .any(|(p, t)| t.contains("banner") || p.y == y("The banner spans") && p.x > half)
+    );
+    // Above it, the segment is balanced in two columns; below it, the rest
+    // is in two columns again.
+    let banner = y("The banner spans");
+    let above: Vec<_> = runs
+        .iter()
+        .filter(|(p, _)| p.y < banner && p.y > y("Before"))
+        .collect();
+    assert!(above.iter().any(|(p, _)| p.x < half) && above.iter().any(|(p, _)| p.x > half));
+    assert!(y("Above 0") < banner && banner < y("Below 0"));
+    assert!(runs.iter().any(|(p, _)| p.y > banner && p.x > half));
+    // The rules stand beside each segment, not across the banner.
+    for (_, top, foot) in page_rules(page) {
+        assert!(
+            foot <= banner - Abs::pt(5.0) || top >= banner,
+            "{top:?}..{foot:?} {banner:?}"
+        );
+    }
+    assert!(
+        warnings(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+}
+
+#[test]
+fn a_spanning_block_that_does_not_fit_starts_the_next_page() {
+    // Enough above it to leave less room than the banner needs.
+    let world = world_with(&spanned(12, 2), SPAN_SHEET);
+    let pages = pages(&world);
+    let text: Vec<String> = pages.pages.iter().map(page_text).collect();
+    let banner = text
+        .iter()
+        .position(|t| t.contains("The banner spans"))
+        .unwrap();
+    let last_above = text.iter().rposition(|t| t.contains("Above 11")).unwrap();
+    assert!(banner >= last_above);
+    // Every paragraph once, in order.
+    let all = text.concat();
+    let mut at = 0;
+    for needle in (0..12)
+        .map(|p| format!("Above {p}:"))
+        .chain(["The banner spans".to_string()])
+        .chain((0..2).map(|p| format!("Below {p}:")))
+    {
+        let found = all[at..]
+            .find(&needle)
+            .unwrap_or_else(|| panic!("{needle}"));
+        at += found + needle.len();
+    }
+    assert!(
+        warnings(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+}
+
+#[test]
+fn incremental_layout_of_a_spanned_set_matches_a_fresh_build() {
+    let source = spanned(8, 6);
+    let mut world = world_with(&source, SPAN_SHEET);
+    let mut text = source.clone();
+    for (from, to) in [
+        (
+            "Above 2:",
+            "Above two, a good deal longer than it was before:",
+        ),
+        ("The banner spans", "The banner, edited, spans"),
+        ("Below 4:", "B4:"),
+    ] {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let fresh = world_with(&text, SPAN_SHEET);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+}
+
