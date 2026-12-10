@@ -263,7 +263,7 @@ pub fn backdrop_slice(
 ) -> Vec<(Point, FragmentItem)> {
     // A stack too tall to draw as one drawing with room around its box
     // draws each slice whole, as `clone` does.
-    if stacked.height.to_pt() > MAX_SIDE - 800.0 {
+    if stacked.height.to_pt() > MAX_BACKDROP_STACK {
         return self::backdrop(backdrop, folio_component::Size::new(stacked.width, height));
     }
     let top = (!starts).then_some(0.0);
@@ -472,6 +472,11 @@ struct Pending {
 /// is drawn as nothing, with a warning, so that no geometry far off the
 /// page reaches the writers.
 const MAX_SIDE: f64 = 14_400.0;
+
+/// The tallest stack of a block's slices, in points, to which `slice`
+/// fits its backdrop (SPEC §5.3): one taller draws each slice whole, as
+/// `clone` does, as a drawing with room around its box would be too large.
+pub const MAX_BACKDROP_STACK: f64 = MAX_SIDE - 800.0;
 
 /// How far a tick's mark reaches on each side of its axis, in points.
 const TICK: f64 = 2.0;

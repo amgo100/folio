@@ -202,9 +202,10 @@ pub(super) fn anchor(
         let name = format!("{} backdrop", block.element.name);
         // With `backdrop-break: slice`, a block broken across pages draws
         // in each slice its part of the backdrop fitted to the slices
-        // stacked, cut at the breaks, which Word cannot do to a shape: each
-        // slice is a picture of its part.
-        let sliced = drawn.slice && laid.len() > 1;
+        // stacked, cut at the breaks: the primitives a slice holds whole
+        // are shapes, those a break cuts, which Word cannot cut, a picture
+        // of their parts. A stack too tall draws each slice whole, as
+        // layout does.
         let stacked = Size::new(
             laid.iter()
                 .map(|(_, _, size)| size.width)
@@ -212,6 +213,9 @@ pub(super) fn anchor(
             laid.iter()
                 .fold(Abs::zero(), |sum, (_, _, size)| sum + size.height),
         );
+        let sliced = drawn.slice
+            && laid.len() > 1
+            && stacked.height.to_pt() <= folio_core::layout::MAX_BACKDROP_STACK;
         let mut above = Abs::zero();
         let last = laid.len().saturating_sub(1);
         for (k, &(page, at, size)) in laid.iter().enumerate() {
@@ -254,6 +258,9 @@ pub(super) fn anchor(
                     (k != last).then_some(size.height),
                 );
                 let mut kept = ecow::EcoVec::new();
+                // Whether a primitive the slice keeps comes after one a
+                // break cuts, which a picture above the group would cover.
+                let mut covered = false;
                 for item in resolved.items.iter() {
                     match extent(item).map(|(y0, y1)| (y0 + origin.y, y1 + origin.y)) {
                         // Wholly above or below the slice: drawn elsewhere.
@@ -262,13 +269,19 @@ pub(super) fn anchor(
                         Some((y0, y1))
                             if top.is_none_or(|t| y0 >= t) && bottom.is_none_or(|b| y1 <= b) =>
                         {
+                            covered |= !cut.is_empty();
                             kept.push(item.clone())
                         }
-                        Some(_) => cut.push(item.provenance.span),
+                        Some(_) => cut.push((item.provenance.span, item.provenance.location)),
                         None => {}
                     }
                 }
                 resolved.items = kept;
+                // Out of drawing order, the slice is one picture of its part.
+                if covered {
+                    resolved.items = ecow::EcoVec::new();
+                    cut = drawn.items.iter().map(|i| (i.span, i.location)).collect();
+                }
             }
             let ids: HashMap<(folio_syntax::Span, Location), _> = drawn
                 .items
@@ -290,14 +303,9 @@ pub(super) fn anchor(
             );
             // What the backdrop draws in the slice, of the primitives in
             // `spans` or all of them.
-            let part = |spans: Option<&[folio_syntax::Span]>| {
+            let part = |keep: &dyn Fn(&folio_core::text::BackdropItem) -> bool| {
                 let backdrop = folio_core::text::TextBackdrop {
-                    items: drawn
-                        .items
-                        .iter()
-                        .filter(|item| spans.is_none_or(|s| s.contains(&item.span)))
-                        .cloned()
-                        .collect(),
+                    items: drawn.items.iter().filter(|i| keep(i)).cloned().collect(),
                     slice: drawn.slice,
                 };
                 let mut fragment = Fragment::new(size);
@@ -328,7 +336,10 @@ pub(super) fn anchor(
             if !shapes.items.is_empty() {
                 // Its picture, the fallback of applications that do not read
                 // Word's groups, and its whole where it cannot be shapes.
-                let Some(picture) = picture_of(cx, &part(None)) else {
+                // Of the primitives it holds, not the cut ones above it.
+                let uncut =
+                    |i: &folio_core::text::BackdropItem| !cut.contains(&(i.span, i.location));
+                let Some(picture) = picture_of(cx, &part(&uncut)) else {
                     continue;
                 };
                 let content = match folio_ooxml::shapes::coverage(&shapes) {
@@ -347,7 +358,8 @@ pub(super) fn anchor(
                 anchors.push(anchored_at(content, size, at_place, &name, id));
             }
             if !cut.is_empty()
-                && let Some(picture) = picture_of(cx, &part(Some(&cut)))
+                && let Some(picture) =
+                    picture_of(cx, &part(&|i| cut.contains(&(i.span, i.location))))
             {
                 let name = format!("{name} cut");
                 anchors.push(anchored_at(
@@ -421,7 +433,14 @@ fn anchored_at(
 /// foot of its marks, grown by the reach of their strokes; `None` for one
 /// that paints nothing.
 fn extent(item: &folio_core::layout::resolved::ResolvedItem) -> Option<(Abs, Abs)> {
+    fn grow(out: &mut Option<(Abs, Abs)>, y0: Abs, y1: Abs) {
+        *out = Some(match *out {
+            None => (y0, y1),
+            Some((a, b)) => (a.min(y0), b.max(y1)),
+        });
+    }
     let mut out: Option<(Abs, Abs)> = None;
+    let mut last = Point::zero();
     for mark in &item.marks {
         let reach = mark.stroke.as_ref().map_or(Abs::zero(), |s| {
             s.thickness / 2.0 * s.miter_limit.get().max(std::f64::consts::SQRT_2)
@@ -431,15 +450,27 @@ fn extent(item: &folio_core::layout::resolved::ResolvedItem) -> Option<(Abs, Abs
                 folio_component::PathItem::MoveTo(p) | folio_component::PathItem::LineTo(p) => {
                     std::slice::from_ref(p)
                 }
-                folio_component::PathItem::CubicTo(a, b, c) => &[*a, *b, *c],
+                // A curve by points along it, not its control points, as
+                // layout measures it.
+                folio_component::PathItem::CubicTo(a, b, c) => {
+                    let p0 = last;
+                    for step in 1..=16 {
+                        let t = f64::from(step) / 16.0;
+                        let u = 1.0 - t;
+                        let y = p0.y * (u * u * u)
+                            + a.y * (3.0 * u * u * t)
+                            + b.y * (3.0 * u * t * t)
+                            + c.y * (t * t * t);
+                        grow(&mut out, y - reach, y + reach);
+                    }
+                    last = *c;
+                    &[]
+                }
                 folio_component::PathItem::ClosePath => &[],
             };
             for p in points {
-                let (y0, y1) = (p.y - reach, p.y + reach);
-                out = Some(match out {
-                    None => (y0, y1),
-                    Some((a, b)) => (a.min(y0), b.max(y1)),
-                });
+                grow(&mut out, p.y - reach, p.y + reach);
+                last = *p;
             }
         }
     }

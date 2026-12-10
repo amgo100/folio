@@ -113,7 +113,8 @@ pub use self::master::{
 use self::math::maths;
 pub use self::math::{Display, LaidMath, Maths, Number};
 pub use self::math::{
-    backdrop as backdrop_items, backdrop_slice as backdrop_slice_items, resolve_backdrop, resolved,
+    MAX_BACKDROP_STACK, backdrop as backdrop_items, backdrop_slice as backdrop_slice_items,
+    resolve_backdrop, resolved,
 };
 pub use self::page::{
     FILL, FirstPages, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages, Regions,
