@@ -285,4 +285,4 @@ The multicol component sets an element's content in columns. Its properties appl
 | `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |
 | `multicol.column-span` | `none`, or `all` for a block that spans every column of its set | `none` | no | no effect yet |
 | `multicol.footnote-columns` | `page` (a set's footnotes at the foot of the page) or `per-column` (each at the foot of its column) | `page` | no | yes |
-| `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks | `1` | no | no effect yet: balancing takes the shortest columns that hold the set |
+| `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks, as the cost of one line of difference between the columns, where a widow or an orphan costs 150; at `1` a column a line taller is preferred to an awkward break | `1` | no | yes |

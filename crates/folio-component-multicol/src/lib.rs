@@ -20,9 +20,9 @@
 //!   `per-column`, the notes anchored in a column are set at the foot of
 //!   that column rather than at the foot of the page;
 //! - `balance-weight` (a number, initially `1`): how much the balancer
-//!   prefers equal columns to fewer awkward breaks (SPEC §16.1), which
-//!   weighs nothing until the container interface reports break costs
-//!   (D-1125-1).
+//!   prefers equal columns to fewer awkward breaks (SPEC §16.1): the cost
+//!   of a line of unevenness, against the core's break costs, where a widow
+//!   or an orphan costs 150.
 //!
 //! The container ([`ColumnSet`]) fills the columns of a region in order,
 //! each through [`LayoutCx::flow_into`], the first at the start of the
@@ -308,6 +308,12 @@ struct Filled {
     columns: usize,
     /// The heights of the columns, added up.
     height_sum: Abs,
+    /// What the breaks that end its columns cost, added up, as the core
+    /// scores them (widows, orphans, broken keeps, a heading at a column's
+    /// foot).
+    cost: f64,
+    /// The tallest last line of text of its columns.
+    last_line: Abs,
     /// Where the child flow continues, or `None` where it ends.
     next: Option<FlowPosition>,
 }
@@ -336,9 +342,13 @@ impl Filled {
     }
 }
 
-/// The most layouts of a set's columns that balancing tries in a region,
-/// past the one that fills them in order.
+/// The most layouts of a set's columns that balancing's search tries in a
+/// region, past the one that fills them in order.
 const MAX_TRIES: usize = 16;
+
+/// The heights within a line above the shortest that balancing tries
+/// where the shortest breaks its columns at a cost.
+const EXTRA_CANDIDATES: usize = 4;
 
 /// The columns of a set that ends in its region, balanced (SPEC §13.2):
 /// as short as they can be while they still hold the rest of the flow,
@@ -369,7 +379,8 @@ fn balance(
     };
     let to_units = |h: Abs| ((h - offset).to_pt() / unit.to_pt()).ceil().max(0.0) as i64;
     let height = |k: i64| offset + unit * k as f64;
-    let mut high = to_units(full.fragment.size.height);
+    let full_height = full.fragment.size.height;
+    let mut high = to_units(full_height);
     // No height below the material spread evenly holds it: the search
     // starts one unit below that, so that the even split itself is tried.
     let mut low = (to_units(full.height_sum / geometry.count as f64) - 1)
@@ -395,6 +406,34 @@ fn balance(
         .iter()
         .map(|c| c.fragment.size.height)
         .fold(Abs::inf(), Abs::min);
+    // A line is the tallest last line the core reports, or the estimate.
+    let reported = candidates
+        .iter()
+        .map(|c| c.last_line)
+        .fold(Abs::zero(), Abs::max);
+    let line = if reported > Abs::zero() {
+        reported
+    } else {
+        line
+    };
+    // Where the shortest breaks its columns at a cost, taller heights
+    // within a line of it may break them more cheaply: a few are tried.
+    let cheapest = candidates
+        .iter()
+        .filter(|c| c.fragment.size.height == shortest)
+        .map(|c| c.cost)
+        .fold(f64::INFINITY, f64::min);
+    if cheapest > 0.0 {
+        for k in 1..=EXTRA_CANDIDATES {
+            let h = shortest + line * (k as f64 / EXTRA_CANDIDATES as f64);
+            let h = height(to_units(h)).min(height(to_units(full_height)));
+            if let Some(filled) = fill(cx, flow, at.clone(), geometry, h, false)
+                && filled.next.is_none()
+            {
+                candidates.push(filled);
+            }
+        }
+    }
     let mut best: Option<(f64, Filled)> = None;
     for candidate in candidates {
         let excess = candidate.fragment.size.height - shortest;
@@ -415,9 +454,10 @@ fn balance(
         .1
 }
 
-/// The cost of a balanced candidate: how much taller it is than the
-/// shortest that holds the set, in lines, weighted by `balance-weight`,
-/// plus the cost of its column breaks ([`break_cost`]).
+/// The cost of a balanced candidate: the cost of its column breaks
+/// ([`break_cost`]), in the core's units, where a widow or an orphan costs
+/// 150, plus how much taller it is than the shortest that holds the set,
+/// in lines, times `balance-weight`: the cost of a line of unevenness.
 fn score(candidate: &Filled, excess: Abs, line: Abs, weight: f64) -> f64 {
     let lines = if line > Abs::zero() {
         excess.to_pt() / line.to_pt()
@@ -428,11 +468,10 @@ fn score(candidate: &Filled, excess: Abs, line: Abs, weight: f64) -> f64 {
 }
 
 /// The cost of a candidate's column breaks: widows, orphans, keeps and a
-/// heading at a column's foot (SPEC §13.2). The container interface does
-/// not report what a break costs yet (D-1125-1), so every candidate costs
-/// the same and the shortest wins.
-fn break_cost(_candidate: &Filled) -> f64 {
-    0.0
+/// heading at a column's foot, as the core scores the break that ends
+/// each column (SPEC §13.2, D-1125-1 = A).
+fn break_cost(candidate: &Filled) -> f64 {
+    candidate.cost
 }
 
 /// Fills the columns of `geometry` in order, each `height` tall, from
@@ -450,6 +489,8 @@ fn fill(
         Fragment::new(Size::new(geometry.width, Abs::zero())).with_location(flow.location);
     let mut tallest = Abs::zero();
     let mut height_sum = Abs::zero();
+    let mut cost = 0.0;
+    let mut last_line = Abs::zero();
     let mut columns = 0;
     let size = Size::new(geometry.column, height);
     for i in 0..geometry.count {
@@ -472,6 +513,8 @@ fn fill(
         fragment.last_baseline = piece.fragment.last_baseline;
         tallest = tallest.max(piece.fragment.size.height);
         height_sum += piece.fragment.size.height;
+        cost += piece.cost;
+        last_line = last_line.max(piece.last_line);
         fragment.push_fragment(Point::new(geometry.x(i), Abs::zero()), piece.fragment);
         columns += 1;
         at = piece.next;
@@ -488,6 +531,8 @@ fn fill(
         fragment,
         columns,
         height_sum,
+        cost,
+        last_line,
         next: at,
     })
 }
