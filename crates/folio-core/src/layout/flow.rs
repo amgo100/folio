@@ -858,6 +858,10 @@ pub(super) struct Boundary {
     pub penalty: f64,
     /// Whether a break here is forced.
     pub forced: bool,
+    /// Whether a block here asks for a column break (`break-before:
+    /// column`) in a layout container's child flow: a container's region
+    /// ends here, and the page's own flow ignores it (SPEC §13.2).
+    pub column: bool,
     /// Whether the page after a forced break here must be odd (`true`) or
     /// even (`false`), if either.
     pub parity: Option<bool>,
@@ -1172,6 +1176,7 @@ impl Flow {
             space_at: &space_at,
             marks: Vec::new(),
             floats: true,
+            columns: false,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -1712,6 +1717,8 @@ pub(super) struct Blank {
     penalty: f64,
     /// Whether a page break before it is forced.
     forced: bool,
+    /// Whether a column break before it is asked for ([`Boundary::column`]).
+    column: bool,
     /// For a forced break, the parity of the page it starts, if any.
     parity: Option<bool>,
     /// The notes of the footnotes anchored in it, blank ([`Note::blank`]).
@@ -1789,14 +1796,22 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         // of the blocks that end there, kept at the foot of a page that a
         // break there ends, those of the blocks that start, kept at the top
         // of the next, and the rest, dropped (#634).
-        let (gap, solid, top, penalty, forced, parity) = match i {
-            0 => (Abs::zero(), Abs::zero(), Abs::zero(), 0.0, false, None),
+        let (gap, solid, top, penalty, forced, column, parity) = match i {
+            0 => (
+                Abs::zero(),
+                Abs::zero(),
+                Abs::zero(),
+                0.0,
+                false,
+                false,
+                None,
+            ),
             _ => {
                 let b = &item.before;
                 let bottom = b.walk(Walk::Bottom, |_, _| {});
                 let top = b.walk(Walk::Top, |_, _| {});
                 let gap = (b.gap() - bottom - top).max(Abs::zero());
-                (gap, bottom, top, b.penalty, b.forced, b.parity)
+                (gap, bottom, top, b.penalty, b.forced, b.column, b.parity)
             }
         };
         let from = out.len();
@@ -1811,6 +1826,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         solid,
                         penalty,
                         forced,
+                        column,
                         parity,
                         notes: EcoVec::new(),
                         band: None,
@@ -1839,6 +1855,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             solid,
                             penalty,
                             forced,
+                            column,
                             parity,
                             notes,
                             band: None,
@@ -1853,6 +1870,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             solid: Abs::zero(),
                             penalty: between.penalty,
                             forced: false,
+                            column: false,
                             parity: None,
                             notes,
                             band: None,
@@ -1874,6 +1892,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         solid,
                         penalty,
                         forced,
+                        column,
                         parity,
                         notes: EcoVec::new(),
                         band: None,
@@ -1890,6 +1909,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     solid,
                     penalty,
                     forced: forced && top == Abs::zero(),
+                    column: column && top == Abs::zero(),
                     parity: if top == Abs::zero() { parity } else { None },
                     notes: EcoVec::new(),
                     band: Some(blank_band(band, location, &mut headers)),
@@ -1906,6 +1926,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     solid,
                     penalty,
                     forced,
+                    column,
                     parity,
                     notes,
                     band: None,
@@ -1926,6 +1947,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             solid: Abs::zero(),
             penalty: 0.0,
             forced: false,
+            column: false,
             parity: None,
             notes: EcoVec::new(),
             band: None,
@@ -2043,6 +2065,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 before.parts.push(Part::Lead(blank.gap));
                 before.penalty = blank.penalty;
                 before.forced = blank.forced;
+                before.column = blank.column;
                 before.parity = blank.parity;
             }
             Item {
@@ -2102,6 +2125,7 @@ fn slices(height: Abs, spacing: Abs, body: Abs) -> Blanks {
                 solid: Abs::zero(),
                 penalty,
                 forced: false,
+                column: false,
                 parity: None,
                 notes: EcoVec::new(),
                 band: None,
@@ -2247,6 +2271,10 @@ struct Builder<'a> {
     /// layout container's in it, not a note's, a cell's or measured
     /// content's.
     floats: bool,
+    /// Whether a block asks for a column break here ([`Boundary::column`]):
+    /// in a layout container's child flow, and in the content it measures
+    /// for hidden content, so that variants break alike (SPEC §6.3).
+    columns: bool,
     /// The floats that left the flow since the last leaf, anchored before
     /// the next ([`Item::floats`], [`Flow::floats`]).
     anchored: EcoVec<Arc<Float>>,
@@ -2720,6 +2748,7 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: false,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -2879,6 +2908,7 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: false,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3273,6 +3303,7 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: false,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3349,6 +3380,7 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: self.floats,
+            columns: true,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3375,13 +3407,17 @@ impl Builder<'_> {
         builder.stack.pop();
         builder.pending.push(Event::Close(content));
         let end = builder.boundary(None);
-        // Its origins name the paragraphs of its lines, which the pages'
-        // line lists hold (`Page::lines`).
+        // Its origins are kept out of the leaf, as a band's cells' are, so
+        // that the leaf is equal wherever an edit moved it (SPEC §2.3): the
+        // flow's cell origins hold them at the leaf, as the only source,
+        // for the pages' line lists (`Page::lines`).
+        let origins = std::mem::take(&mut builder.origins);
+        let cells = std::mem::take(&mut builder.cells);
         let mut flow = Flow {
             items: builder.items,
             end,
-            origins: builder.origins,
-            cells: builder.cells,
+            origins: Vec::new(),
+            cells: Vec::new(),
             spaces: EcoVec::new(),
             marks: Vec::new(),
             floats: std::mem::take(&mut builder.anchored),
@@ -3415,6 +3451,7 @@ impl Builder<'_> {
 
         let at = self.items.len();
         self.marks.extend(marks.into_iter().map(|(_, m)| (at, m)));
+        self.cells.push((at, vec![CellSource { origins, cells }]));
         self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
     }
 
@@ -3686,6 +3723,7 @@ impl Builder<'_> {
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
+            columns: self.columns,
             anchored: EcoVec::new(),
             clears: Vec::new(),
         };
@@ -3755,6 +3793,7 @@ impl Builder<'_> {
             before.parts.push(Part::Lead(blank.gap));
             before.penalty += blank.penalty;
             before.forced |= blank.forced;
+            before.column |= blank.column;
             before.parity = before.parity.or(blank.parity);
         }
         if !blanks.foot.is_empty() {
@@ -4018,7 +4057,6 @@ impl Builder<'_> {
     /// The boundary between the last leaf and `next`: what closed and
     /// opened since, and its cost.
     fn boundary(&mut self, next: Option<&Leaf>) -> Boundary {
-        let in_container = self.in_container();
         let events = std::mem::take(&mut self.pending);
         let mut out = Boundary::default();
         let prev = self.prev.as_ref();
@@ -4052,7 +4090,7 @@ impl Builder<'_> {
                             // it, so the container moves to its next region;
                             // in the page's own flow it falls where it falls
                             // (SPEC §13.2).
-                            BreakBefore::Column => out.forced |= in_container,
+                            BreakBefore::Column => out.column |= self.columns,
                             BreakBefore::Page => out.forced = true,
                             BreakBefore::OddPage => {
                                 out.forced = true;

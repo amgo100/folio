@@ -1236,3 +1236,38 @@ fn a_column_break_moves_a_block_to_the_next_column() {
     assert_eq!(page, 0);
     assert!(!warned(&world));
 }
+
+/// Where the core sets a container's flow as one column itself, a column
+/// break falls where it falls: no page breaks, nothing left out (#1180).
+#[test]
+fn a_column_break_in_a_flow_the_core_sets_as_one_column_is_ignored() {
+    let main = document(6, "two")
+        .replace(
+            "Paragraph 2:",
+            "#cols.set(class: \"brk\")[Broken off.]\n\nParagraph 2:",
+        )
+        .replace(
+            "Paragraph 4:",
+            "#cols.set(class: \"brk\")[Broken again.]\n\nParagraph 4:",
+        );
+    let mut world = world_with(&main, true);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.brk {{ break-before: column; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    let mut plain = world_with(&main, true);
+    plain.set_source("main.fsty", SHEET).unwrap();
+    assert_eq!(pages.pages.len(), self::pages(&plain).pages.len());
+    let all: String = pages.pages.iter().map(page_text).collect();
+    for needle in [
+        "Broken off.",
+        "Broken again.",
+        "Paragraph 5:",
+        "After the set.",
+    ] {
+        assert_eq!(all.matches(needle).count(), 1, "{needle}");
+    }
+}

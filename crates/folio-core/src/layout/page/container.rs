@@ -13,12 +13,12 @@ use folio_syntax::Span;
 use std::sync::Arc;
 
 use super::super::container::{ContainerLeaf, Containers};
-use super::super::flow::{Caches, Float, Flow, Note, Origin};
+use super::super::flow::{Caches, Float, Flow, Note};
 use super::super::master::BaselineGrid;
+use super::PageLine;
 use super::floats::{Edges, Limits, Waiting};
 use super::run::{PageRequest, layout_page};
 use super::{CellAt, State};
-use super::{PageLine, cell_origin};
 
 /// The data of a [`ContainerState`] that the core gives a container that
 /// failed to place anything in a fresh region: the core lays the rest of
@@ -57,10 +57,10 @@ pub(in crate::layout) struct Laid {
     /// its anchor line's baseline from the top of its fragment, which the
     /// page's margin column sets (SPEC §3.3, §7.6).
     pub(in crate::layout) margin: EcoVec<(Arc<Note>, Abs)>,
-    /// The lines of the child flow it places, each its paragraph, as an
-    /// index into the build's text, and its line, in the order the
+    /// The lines of the child flow it places, each its leaf of the child
+    /// flow, its line and the path into a band's cell, in the order the
     /// container's fragment holds them (`Page::lines`).
-    pub(in crate::layout) lines: EcoVec<(usize, usize)>,
+    pub(in crate::layout) lines: EcoVec<PageLine>,
 }
 
 /// Lays out `leaf` from `resume` (its start when `None`) in a region
@@ -150,6 +150,7 @@ fn lay_from(
         in_regions: !page_notes,
         top,
         limits,
+        columns: false,
         edges: Some(Edges::default()),
         grid,
         note_grid,
@@ -183,6 +184,7 @@ fn lay_from(
         }
     }
     cx.edges = Some(edges);
+    cx.columns = true;
     let result = container.layout(&flow, &regions, resume, &mut cx);
     let laid = match result {
         ContainerResult::Done(fragment) => Some((fragment, None)),
@@ -211,6 +213,7 @@ fn lay_from(
                     ),
                 )]),
                 lost: false,
+                columns: false,
                 ..cx
             };
             Some(fallback(cx, &flow, from.as_ref(), size))
@@ -233,6 +236,7 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         in_regions: true,
         top: false,
         limits: Limits::DEFAULT,
+        columns: false,
         edges: None,
         grid: None,
         note_grid: None,
@@ -301,6 +305,10 @@ struct Cx<'a> {
     /// What the page's master gives floats, which its regions' floats keep
     /// to (SPEC §7.5).
     limits: Limits,
+    /// Whether the container arranges the child flow's regions, so that a
+    /// column break ends one: not where the core sets the flow as one
+    /// column itself (SPEC §3.3, §13.2).
+    columns: bool,
     /// The float areas the container offers in its regions, `None` where
     /// the child flow's floats stay in it (SPEC §3.3, D-1121-1).
     edges: Option<Edges>,
@@ -322,7 +330,7 @@ struct PieceMarks {
     baselines: EcoVec<Abs>,
     floats: EcoVec<(Arc<Float>, Abs)>,
     margin: EcoVec<(Arc<Note>, Abs)>,
-    lines: EcoVec<(usize, usize)>,
+    lines: EcoVec<PageLine>,
 }
 
 impl Cx<'_> {
@@ -408,6 +416,7 @@ impl LayoutCx for Cx<'_> {
             outer_right: true,
             drops_start: self.top,
             container_floats: self.edges,
+            column_breaks: self.columns,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {
@@ -473,7 +482,11 @@ impl LayoutCx for Cx<'_> {
                 baselines: out.baselines.clone(),
                 floats: out.handed.clone(),
                 margin: out.margin.clone(),
-                lines: paragraph_lines(flow, state.item, &out.lines),
+                lines: out
+                    .lines
+                    .iter()
+                    .map(|(k, line, path)| (state.item + k, *line, path.clone()))
+                    .collect(),
             },
         ));
         FlowPiece::new(fragment, next, false)
@@ -515,7 +528,7 @@ fn piece_marks(
             .extend(marks.floats.iter().map(|(f, at)| (f.clone(), y + *at)));
         out.margin
             .extend(marks.margin.iter().map(|(n, at)| (n.clone(), y + *at)));
-        out.lines.extend(marks.lines.iter().copied());
+        out.lines.extend(marks.lines.iter().cloned());
         return;
     }
     for (pos, item) in &fragment.items {
@@ -556,24 +569,6 @@ fn encode_into(state: &State, code: &mut EcoVec<u64>) {
             code.extend(inner.data.iter().map(|&d| d as u64));
         }
     }
-}
-
-/// The lines `lines` of a part of `flow` that starts at leaf `start`, each
-/// as its paragraph, an index into the build's text, and its line.
-fn paragraph_lines(flow: &Flow, start: usize, lines: &[PageLine]) -> EcoVec<(usize, usize)> {
-    lines
-        .iter()
-        .filter_map(|line| match line {
-            PageLine::Leaf(k, line, None) => match flow.origins.get(start + k)? {
-                Origin::Paragraph(p) => Some((*p, *line)),
-                Origin::Empty => None,
-            },
-            PageLine::Leaf(k, line, Some(path)) => {
-                cell_origin(&flow.cells, start + k, path).map(|p| (p, *line))
-            }
-            PageLine::Paragraph(p, line) => Some((*p, *line)),
-        })
-        .collect()
 }
 
 /// A state of `flow` with the floats that wait for its next region, as a
