@@ -3,7 +3,7 @@
   "displayName": "Folio (development)",
   "description": "Runs `folio lsp` for diagnostics, and the browser preview with source sync",
   "publisher": "local",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "engines": { "vscode": "^1.82.0" },
   "main": "./extension.js",
@@ -11,7 +11,8 @@
   "contributes": {
     "languages": [{ "id": "folio", "extensions": [".fol", ".fsty"] }],
     "commands": [
-      { "command": "folio.openPreview", "title": "Open Preview", "category": "Folio" }
+      { "command": "folio.openPreview", "title": "Open Preview", "category": "Folio" },
+      { "command": "folio.inspectStyles", "title": "Inspect Styles", "category": "Folio" }
     ],
     "configuration": {
       "title": "Folio",

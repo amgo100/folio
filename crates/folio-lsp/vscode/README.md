@@ -15,7 +15,12 @@ What it does:
 - clicking on a page of the preview selects the source it comes from;
 - **Rename Symbol** (F2) on a label, a reference to it (`@fig:ball`) or an
   id selector (`#{fig:ball}`) renames it in every content file and
-  stylesheet of the project.
+  stylesheet of the project;
+- **Folio: Inspect Styles** (Command Palette) opens a panel beside the
+  editor that shows which rules style the element at the cursor: each
+  property's value and where it comes from, the declaration that sets it
+  and, struck through, those it overrides, with local overrides marked.
+  Click a declaration to open it; choose another build at the top.
 
 The preview shows the files as saved: save, or turn on Auto Save, to see an
 edit. In a file with unsaved changes the cursor and clicks may land a little

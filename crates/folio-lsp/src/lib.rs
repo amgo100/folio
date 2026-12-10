@@ -48,6 +48,14 @@
 //! [`folio::rename`]; a name the project already uses is refused
 //! (D-1154-1).
 //!
+//! The request `folio/styles`, with a `textDocument`, a `position` and
+//! optionally a `variant` and a `target`, answers which rules style the
+//! element at the position in that build: every computed property, where
+//! its value comes from, the declaration that sets it and those it
+//! overrides, each with its place, selector, origin and specificity, and
+//! whether it is a local override (SPEC §5.1, §5.4, §12.3), through
+//! [`folio::explain`].
+//!
 //! Positions in the preview are those of the files on disk: in a buffer
 //! with unsaved changes the same place may be elsewhere.
 //!

@@ -20,6 +20,7 @@ use folio_syntax::{FileId, Span, SyntaxNode};
 use folio_text::Lang;
 
 use super::computed::{Computed, ComputedStyle, Styler, Used};
+use super::explain::Recorded;
 use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
@@ -420,6 +421,26 @@ pub(crate) fn styled_with_steps<'a>(
 /// When `fonts`, it records the `font` declarations that set elements'
 /// fonts ([`font_declarations`]).
 fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Option<StyleBuild> {
+    style_walk(db, build, columns, fonts, None).map(|(built, _)| built)
+}
+
+/// What the walk used to compute the style of the element at a location
+/// (`explain::explain`): the build is styled as [`style_build`] styles it,
+/// every section by this walk. `None` when the document could not be
+/// built or the build has no such element.
+pub(super) fn explain_walk(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Recorded> {
+    style_walk(db, build, false, true, Some(location)).and_then(|(_, recorded)| recorded)
+}
+
+/// [`style_build`], recording what the style of the element at `explain`
+/// was computed from.
+fn style_walk(
+    db: &dyn Db,
+    build: Build<'_>,
+    columns: bool,
+    fonts: bool,
+    explain: Option<Location>,
+) -> Option<(StyleBuild, Option<Recorded>)> {
     let project = build.project(db);
     // The rules first, so that their errors are reported even when the
     // document cannot be built.
@@ -444,7 +465,8 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
     for node in found {
         walker.compile_scoped(node);
     }
-    walker.blocks = !walker.has_scoped && !columns && fonts;
+    walker.blocks = !walker.has_scoped && !columns && fonts && explain.is_none();
+    walker.explain = explain;
 
     let page = {
         let key = MatchKey::new(db, build, super::rules::page_view(), None);
@@ -536,7 +558,10 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
         .iter()
         .map(|location| (*location, walker.cell_columns[location]))
         .collect();
-    Some((styled, columns, walker.font_declarations))
+    Some((
+        (styled, columns, walker.font_declarations),
+        walker.explained,
+    ))
 }
 
 impl<'a> Walker<'a> {
@@ -589,6 +614,8 @@ impl<'a> Walker<'a> {
             fixed: None,
             step_decls: None,
             reuse: None,
+            explain: None,
+            explained: None,
         }
     }
 }
@@ -854,6 +881,10 @@ struct Walker<'a> {
     /// The nodes of the style stage's tree, by element, and the elements to
     /// style again: any other element keeps its node ([`styled_with_steps`]).
     reuse: Option<(HashMap<Location, &'a StyledNode>, HashSet<Location>)>,
+    /// The element whose style the walk records what it was computed from
+    /// ([`explain_walk`]), and what it recorded.
+    explain: Option<Location>,
+    explained: Option<Recorded>,
 }
 
 /// What an expansion depends on.
@@ -981,6 +1012,21 @@ impl<'a> Walker<'a> {
         }
         if let (Child::Element(_), Some(font)) = (child, font) {
             self.font_declarations.push((location, font));
+        }
+        if self.explain == Some(location)
+            && self.explained.is_none()
+            && matches!(child, Child::Element(_))
+        {
+            let mut rules = matched.clone();
+            rules.extend(placeholder.iter().copied());
+            rules.make_mut().sort_unstable();
+            self.explained = Some(Recorded {
+                parent: parent.cloned(),
+                rules,
+                local: local.clone(),
+                scoped: self.scoped.clone(),
+                style: style.clone(),
+            });
         }
         // What this node holds is dropped with it.
         let dropped_above = self.dropped;

@@ -1112,3 +1112,125 @@ fn a_label_is_renamed_across_content_and_stylesheets() {
     );
     client.shut_down();
 }
+
+/// `folio/styles` answers, for the element at a position in the editor's
+/// buffer, every computed property with the declaration that sets it and
+/// those it overrides, each with its place, selector, origin and
+/// specificity, and whether it is a local override (SPEC §5.1, §5.4,
+/// §12.3); the build is the manifest's first unless the parameters choose
+/// one.
+#[test]
+fn the_styles_of_an_element_are_explained() {
+    let manifest = format!(
+        "{}styles = [\"styles/main.fsty\"]\n\n[formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n\n\
+         [variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n",
+        manifest(folio::VERSION)
+    );
+    let main = "= Forces\n\n#figure[A] <fig:a>\n";
+    let dir = project(&manifest, main);
+    fs::create_dir_all(dir.path().join("styles")).unwrap();
+    fs::write(
+        dir.path().join("styles/main.fsty"),
+        "figure { space-before: 6pt; }\n@variant markscheme { figure { space-before: 8pt; } }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("styles/overrides.fsty"),
+        "#{fig:a} {\n  space-before: 14pt;\n}\n",
+    )
+    .unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/main.fsty"));
+    let overrides_uri = uri(&dir.path().join("styles/overrides.fsty"));
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    // The buffer moves the figure down a line.
+    client.open(&main_uri, main);
+    client.settle();
+    client.change(&main_uri, 2, [0, 0, 0, 0], "\n");
+    client.settle();
+
+    let at = json!({
+        "textDocument": { "uri": main_uri },
+        "position": { "line": 3, "character": 2 },
+    });
+    let response = client.request("folio/styles", at.clone());
+    let answer = response.response_result.expect("an answer");
+    assert_eq!(
+        answer["build"],
+        json!({ "variant": "exam", "target": "pdf" })
+    );
+    assert_eq!(answer["builds"].as_array().unwrap().len(), 2);
+    assert_eq!(answer["element"]["name"], "figure");
+    assert_eq!(answer["element"]["label"], "fig:a");
+    assert_eq!(answer["element"]["uri"], main_uri);
+    assert_eq!(
+        answer["element"]["range"]["start"],
+        json!({ "line": 3, "character": 1 })
+    );
+    let property = |answer: &Value, name: &str| {
+        answer["properties"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == name)
+            .cloned()
+            .unwrap()
+    };
+    let before = property(&answer, "space-before");
+    assert_eq!(before["value"], "14pt");
+    assert_eq!(before["source"], "declared");
+    assert_eq!(
+        before["declaration"],
+        json!({
+            "uri": overrides_uri,
+            "range": {
+                "start": { "line": 1, "character": 2 },
+                "end": { "line": 1, "character": 21 },
+            },
+            "text": "space-before: 14pt;",
+            "selector": "#{fig:a}",
+            "origin": "overrides",
+            "specificity": [1, 0, 0],
+            "override": true,
+            "fits": true,
+        })
+    );
+    let overridden = before["overridden"].as_array().unwrap();
+    // The project's rule, then the base stylesheet's, which is in no file.
+    assert_eq!(overridden.len(), 2);
+    assert_eq!(overridden[1]["origin"], "base");
+    assert_eq!(overridden[1]["uri"], Value::Null);
+    assert_eq!(overridden[0]["uri"], sheet_uri);
+    assert_eq!(overridden[0]["selector"], "figure");
+    assert_eq!(overridden[0]["origin"], "project");
+    assert_eq!(overridden[0]["override"], false);
+    // A property nothing declares: inherited or initial, with no
+    // declaration.
+    let lang = property(&answer, "lang");
+    assert_eq!(lang["source"], "inherited");
+    assert_eq!(lang["declaration"], Value::Null);
+
+    // Another build: the mark scheme's overlay is overridden too.
+    let mut chosen = at.clone();
+    chosen["variant"] = json!("markscheme");
+    let response = client.request("folio/styles", chosen.clone());
+    let answer = response.response_result.expect("an answer");
+    assert_eq!(answer["build"]["variant"], "markscheme");
+    let before = property(&answer, "space-before");
+    let origins: Vec<&Value> = before["overridden"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| &d["origin"])
+        .collect();
+    assert_eq!(
+        origins,
+        [&json!("variant"), &json!("project"), &json!("base")]
+    );
+    // A build the manifest does not declare is refused.
+    chosen["variant"] = json!("slides");
+    let response = client.request("folio/styles", chosen);
+    assert!(response.response_result.is_err());
+    client.shut_down();
+}
