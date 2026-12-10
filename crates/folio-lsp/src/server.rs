@@ -1,7 +1,6 @@
 //! The server's state and main loop.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::thread;
 
@@ -474,7 +473,7 @@ impl Server<'_> {
             return none();
         };
         // The files it edits are known before it is checked.
-        if self.workspace_edit(&promotion).is_none() {
+        if self.workspace_edit(&promotion.files).is_none() {
             return none();
         }
         let title = "Move to an id rule in the overrides sheet";
@@ -589,7 +588,7 @@ impl Server<'_> {
             return None;
         };
         match self.promotion_check(&promotion) {
-            Ok(()) => self.workspace_edit(&promotion),
+            Ok(()) => self.workspace_edit(&promotion.files),
             Err(message) => {
                 self.show(
                     lsp::MessageType::WARNING,
@@ -614,28 +613,13 @@ impl Server<'_> {
         folio::promote::promote_at(world, &path, byte, &folio::promote::PromoteTo::Id).ok()
     }
 
-    /// A promotion's edits as the client applies them, if every file it
-    /// edits is in the world.
-    fn workspace_edit(&self, promotion: &folio::promote::Promotion) -> Option<lsp::WorkspaceEdit> {
-        let files = promotion
-            .files
-            .iter()
-            .map(|(file, edits)| {
-                let edits = edits.iter().map(|e| (e.range.clone(), e.text.as_str()));
-                (file.as_str(), edits.collect())
-            })
-            .collect::<Vec<_>>();
-        self.file_edits(&files)
-    }
-
     /// Edits of files, by project path, as the client applies them, if
-    /// every file they edit is in the world: byte ranges of each source's
-    /// text and their new text.
+    /// every file they edit is in the world: a promotion's or a rename's.
     // See `code_action`.
     #[allow(clippy::mutable_key_type)]
-    fn file_edits(
+    fn workspace_edit<P: AsRef<str>>(
         &self,
-        files: &[(&str, Vec<(Range<usize>, &str)>)],
+        files: &[(P, folio::rename::Edits)],
     ) -> Option<lsp::WorkspaceEdit> {
         let project = self.project.as_ref()?;
         let world = project.world.as_ref()?;
@@ -650,13 +634,17 @@ impl Server<'_> {
         };
         let mut changes: HashMap<Uri, Vec<lsp::TextEdit>> = HashMap::new();
         for (file, edits) in files {
+            let file = file.as_ref();
             let (uri, text) = (uris.get(file)?, world.source(file)?);
             let index = LineIndex::new(text.text());
             changes
                 .entry(uri)
                 .or_default()
-                .extend(edits.iter().map(|(range, text)| {
-                    lsp::TextEdit::new(index.range(range.clone(), self.encoding), (*text).into())
+                .extend(edits.iter().map(|edit| {
+                    lsp::TextEdit::new(
+                        index.range(edit.range.clone(), self.encoding),
+                        edit.text.to_string(),
+                    )
                 }));
         }
         Some(lsp::WorkspaceEdit {
@@ -750,16 +738,9 @@ impl Server<'_> {
                 let world = world.ok_or("the project is not loaded")?;
                 let renamed = folio::rename::rename(world, &path, byte, &params.new_name)
                     .map_err(|e| e.to_string())?;
-                let files = renamed
-                    .files
-                    .iter()
-                    .map(|(file, edits)| {
-                        let edits = edits.iter().map(|e| (e.range.clone(), e.text.as_str()));
-                        (file.as_str(), edits.collect())
-                    })
-                    .collect::<Vec<_>>();
-                self.file_edits(&files)
-                    .ok_or_else(|| "a file to rename in is not a file of the project".into())
+                self.workspace_edit(&renamed.files).ok_or_else(|| {
+                    "a file the label is written in cannot be named to the editor".into()
+                })
             });
         match edit {
             Ok(edit) => Response::new_ok(id, edit),
