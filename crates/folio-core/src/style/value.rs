@@ -1402,15 +1402,14 @@ impl<'a> Values<'a> {
             .map_err(|m| EvalError::new(span, m).into())
     }
 
-    /// A call: of a function of the standard library, or a keyword with
-    /// arguments.
     /// A call of a page-furniture function qualified with its component's
     /// namespace (SPEC §3.2), as the call of its name with the argument
     /// that records the namespace ([`crate::component::furniture_namespace`]),
-    /// or `None` when `target` is no component's namespace but a module of
-    /// the standard library, or the component has an element of that name.
-    /// An unknown namespace or a function the component does not declare is
-    /// an error that names close matches.
+    /// or `None` when `target` is no component's namespace, or the
+    /// component declares no such function but has an element of that name.
+    /// A namespace close to that of a component with furniture functions,
+    /// or a function the component does not declare, is an error that names
+    /// close matches; another unknown name is left to the module lookup.
     fn furniture_call(
         &self,
         target: ast::Ident<'_>,
@@ -1421,12 +1420,15 @@ impl<'a> Values<'a> {
         let components: Vec<&folio_component::Registered> =
             host.iter().flat_map(|h| h.components()).collect();
         let namespace = target.get().as_str();
-        let globals = eval::globals(self.db, self.project);
         let Some(component) = components
             .iter()
             .find(|c| c.manifest.namespace().as_str() == namespace)
         else {
-            if globals.get(namespace).is_some() {
+            if namespace == "tok"
+                || eval::globals(self.db, self.project)
+                    .get(namespace)
+                    .is_some()
+            {
                 return Ok(None);
             }
             let names: Vec<String> = components
@@ -1435,25 +1437,27 @@ impl<'a> Values<'a> {
                 .map(|c| c.manifest.namespace().to_string())
                 .collect();
             let candidates: Vec<&str> = names.iter().map(String::as_str).collect();
-            let mut error = EvalError::new(
+            // A name close to a component's is that component, misspelt.
+            let Some(close) = crate::project::suggest(namespace, &candidates) else {
+                return Ok(None);
+            };
+            return Err(EvalError::new(
                 target.span(),
                 eco_format!("no component in use has the namespace `{namespace}`"),
-            );
-            if let Some(close) = crate::project::suggest(namespace, &candidates) {
-                error = error.with_hint(eco_format!("did you mean `{close}`?"));
-            }
-            return Err(error.into());
+            )
+            .with_hint(eco_format!("did you mean `{close}`?"))
+            .into());
         };
         let function = field.get().as_str();
-        if component.element(function).is_some() {
-            return Ok(None);
-        }
         let declared: Vec<&str> = component
             .declarations
             .furniture
             .iter()
             .map(|f| f.name.as_str())
             .collect();
+        if !declared.contains(&function) && component.element(function).is_some() {
+            return Ok(None);
+        }
         if !declared.contains(&function) {
             let mut error = EvalError::new(
                 field.span(),
@@ -1492,6 +1496,8 @@ impl<'a> Values<'a> {
         Ok(Some(Declared::Call(name, EcoVec::from([marker]))))
     }
 
+    /// A call: of a function of the standard library, or a keyword with
+    /// arguments.
     fn call(&self, call: ast::FuncCall<'_>) -> VResult<Declared> {
         let span = call.span();
         let callee = call.callee();
@@ -1528,6 +1534,17 @@ impl<'a> Values<'a> {
                 unreachable!("other callees are functions");
             };
             let name = keyword(ident.get(), ident.span())?;
+            // The argument by which a qualified furniture call records its
+            // component is the compiler's own.
+            if name.as_str() == crate::component::FURNITURE_NAMESPACE {
+                return bail(
+                    ident.span(),
+                    eco_format!(
+                        "`{name}(..)` is not a value a stylesheet writes; call a component's \
+                         furniture function by its namespace, such as `exam.turn-over()`"
+                    ),
+                );
+            }
             let mut args = EcoVec::new();
             for arg in call.args().items() {
                 match arg {

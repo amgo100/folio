@@ -398,6 +398,14 @@ fn a_qualified_furniture_call_that_names_nothing() {
         errors("rival.topic-line(1)"),
         ["`rival.topic-line()` takes no arguments"]
     );
+    // The argument that records a qualified call's component is not
+    // written by hand.
+    assert!(
+        errors("topic-line(namespace(rival))")[0]
+            .starts_with("`namespace(..)` is not a value a stylesheet writes"),
+    );
+    // A name close to no component's is left to the module lookup.
+    assert!(errors("zzz.topic-line()")[0].starts_with("unknown module `zzz`"));
 }
 
 /// The exam's furniture follows the manifest's language where no
