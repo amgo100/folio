@@ -65,6 +65,7 @@ mod masters;
 mod math;
 mod maths;
 mod model;
+mod multicol;
 mod namespaces;
 mod nested_header_grid;
 mod nesting;
