@@ -237,8 +237,8 @@ impl Vm<'_> {
             location: Location::DETACHED,
             origin: self.origin,
         };
-        // An element a component draws gets its drawing (SPEC §3.2).
-        let element = self.generated(element)?;
+        // An element a component draws gets its drawing in the Style stage
+        // (SPEC §3.2, `crate::style`).
         let element = self.lowered(element)?;
         // A live region is checked as it is called, and rendered when the
         // slide around it is made (SPEC §10.6).

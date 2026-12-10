@@ -1405,12 +1405,92 @@ impl<'a> Compiler<'a> {
                             .cloned()
                             .collect();
                     }
+                    // A generator draws before Step styling, from the
+                    // computed values of the properties it declares, so a
+                    // step rule cannot set one (SPEC §3.2, D-1129-8).
+                    self.drop_generator_reads(&mut rule);
                     out.steps.push(StepRule { rule, steps })
                 }
                 None => out.rules.push(rule),
             }
         }
         out
+    }
+
+    /// Reports, at each declaration of a `:step` rule, a property that a
+    /// graphic generator declares it reads, and leaves it out of the rule
+    /// (SPEC §3.2, D-1129-8): a property of the generator's component
+    /// wherever the rule sets it, and a property of the core where the
+    /// rule styles an element of that component.
+    fn drop_generator_reads(&self, rule: &mut Rule) {
+        let Some(host) = self.host else {
+            return;
+        };
+        let subject = rule
+            .selector
+            .steps
+            .last()
+            .and_then(|(_, compound)| match &compound.name {
+                Some(NodeName::Element(name)) => Some(name),
+                _ => None,
+            });
+        let mut read = Vec::new();
+        for component in host.components() {
+            let namespace = component.manifest.namespace();
+            for generator in &component.declarations.generators {
+                for name in &generator.reads {
+                    let own = QualifiedName::qualified(namespace.clone(), name.name.clone());
+                    let (id, ours) = match &name.namespace {
+                        Some(ns) => (self.properties.find(name), *ns == namespace),
+                        None => match self.properties.find(&own) {
+                            Some(id) => (Some(id), true),
+                            None => (self.properties.find(name), false),
+                        },
+                    };
+                    let Some(id) = id else {
+                        continue;
+                    };
+                    let styled =
+                        ours || subject.is_some_and(|s| s.namespace.as_ref() == Some(&namespace));
+                    if styled {
+                        read.push((id, generator.element.clone(), namespace.clone()));
+                    }
+                }
+            }
+        }
+        if read.is_empty()
+            || !rule
+                .declarations
+                .iter()
+                .any(|d| read.iter().any(|r| r.0 == d.prop))
+        {
+            return;
+        }
+        for decl in rule.declarations.iter() {
+            let Some((_, element, namespace)) = read.iter().find(|r| r.0 == decl.prop) else {
+                continue;
+            };
+            let property = self.properties.get(decl.prop).name.clone();
+            self.report(
+                Diagnostic::error(
+                    decl.span,
+                    eco_format!(
+                        "`{property}` cannot be set in a `:step` rule, as the generator of \
+                         `{namespace}.{element}` reads it"
+                    ),
+                )
+                .with_hint(
+                    "a generated drawing is drawn before `:step` rules apply; set it in a rule \
+                     without `:step`, or show and hide what the drawing holds with steps",
+                ),
+            );
+        }
+        rule.declarations = rule
+            .declarations
+            .iter()
+            .filter(|d| !read.iter().any(|r| r.0 == d.prop))
+            .cloned()
+            .collect();
     }
 
     /// Warns about the declarations of a compiled rule that set a property

@@ -1,0 +1,415 @@
+//! Graphic generators in the Style stage (SPEC §3.2, §9.1, #1131): a test
+//! component draws one of each primitive, which stylesheet rules style; its
+//! generator reads the computed values of the properties it declares; a
+//! child that a stylesheet hides in some variants of the numbering group
+//! is marked as for some variants; a `:step` rule may not set a property a
+//! generator reads; and a selector on the instance does not see what the
+//! generator draws.
+
+use ecow::{EcoString, EcoVec};
+use folio::{FragmentItem, Target, World, WorldBuilder};
+use folio_component::{
+    AxisTitle, AxisTitleForm, Body, Color, Component, ComponentManifest, ComponentName,
+    ContentKind, Declarations, ElementKind, ElementSchema, FieldDecl, FieldType, GeneratorDecl,
+    Geometry, Graphic, GraphicCx, GraphicItem, Instance, LabelText, Name, Paint, Primitive,
+    PropertyDecl, PropertyType, QualifiedName, Target as ComponentTarget, Value,
+};
+
+fn name(text: &str) -> Name {
+    Name::new(text).unwrap()
+}
+
+/// A component whose element `diagram` draws one of each primitive: a bar
+/// inside each `part` child, a circle, an ellipse, a polygon, a polyline,
+/// a labelled arrow, a group of two paths wrapped in a `mark`, a label of
+/// text, maths and a quantity, and an axis with a title. With
+/// `diagram-style: boxed` it draws a frame too, and with `title-form:
+/// parentheses` its axis title takes parentheses. A child for some
+/// variants gets a dot.
+struct Shapes;
+
+impl Component for Shapes {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new("shapes").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [ComponentTarget::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut diagram = ElementSchema::new(name("diagram"), ElementKind::Block);
+        diagram.body = Body::Content(ContentKind::Blocks);
+        let mut part = ElementSchema::new(name("part"), ElementKind::Block);
+        part.fields = EcoVec::from([FieldDecl::with_default(
+            name("height"),
+            FieldType::Number,
+            Value::Number(1.0.into()),
+        )]);
+        part.body = Body::Content(ContentKind::Blocks);
+        let mut mark = ElementSchema::new(name("mark"), ElementKind::Block);
+        mark.body = Body::Content(ContentKind::Blocks);
+        let mut out = Declarations::new();
+        out.elements = EcoVec::from([diagram, part, mark]);
+        out.properties = EcoVec::from([
+            PropertyDecl::new(
+                name("diagram-style"),
+                PropertyType::Keyword(EcoVec::from([name("plain"), name("boxed")])),
+                Value::Keyword(name("plain")),
+            ),
+            PropertyDecl::new(
+                name("title-form"),
+                PropertyType::Keyword(EcoVec::from([name("slash"), name("parentheses")])),
+                Value::Keyword(name("slash")),
+            ),
+        ]);
+        out.generators = EcoVec::from([GeneratorDecl::new(name("diagram")).reading([
+            QualifiedName::new("diagram-style").unwrap(),
+            QualifiedName::new("shapes.title-form").unwrap(),
+            QualifiedName::new("font-size").unwrap(),
+        ])]);
+        out
+    }
+
+    fn generate(
+        &self,
+        element: &str,
+        instance: &Instance,
+        cx: &mut dyn GraphicCx,
+    ) -> Option<Graphic> {
+        assert_eq!(element, "diagram");
+        let mut out = Graphic::new();
+        // The core's property is read too: the instance's font size.
+        assert!(matches!(
+            cx.property(None, "font-size"),
+            Some(Value::Length(_))
+        ));
+        assert_eq!(cx.property(None, "color"), None, "an undeclared property");
+        let boxed = matches!(
+            cx.property(None, "diagram-style"),
+            Some(Value::Keyword(k)) if k.as_str() == "boxed"
+        );
+        if boxed {
+            out.push(
+                GraphicItem::new(Primitive::Shape {
+                    geometry: Geometry::Rect((-1.0, -1.0), (11.0, 6.0)),
+                })
+                .class("frame"),
+            );
+        }
+        for (i, part) in instance.children().enumerate() {
+            let height = match part.field("height") {
+                Some(Value::Number(h)) => h.get(),
+                Some(Value::Int(h)) => *h as f64,
+                _ => 1.0,
+            };
+            let x = i as f64;
+            out.push(
+                GraphicItem::new(Primitive::Shape {
+                    geometry: Geometry::Rect((x, 0.0), (x + 0.8, height)),
+                })
+                .within(i)
+                .class("bar"),
+            );
+            if cx.in_some_variants(i) {
+                out.push(
+                    GraphicItem::new(Primitive::Shape {
+                        geometry: Geometry::Circle((x + 0.4, -0.5), 0.1),
+                    })
+                    .class("some"),
+                );
+            }
+        }
+        out.push(
+            GraphicItem::new(Primitive::Shape {
+                geometry: Geometry::Circle((5.0, 1.0), 0.5),
+            })
+            .class("dot"),
+        );
+        out.push(
+            GraphicItem::new(Primitive::Shape {
+                geometry: Geometry::Ellipse((7.0, 1.0), 1.0, 0.5),
+            })
+            .class("oval"),
+        );
+        out.push(
+            GraphicItem::new(Primitive::Shape {
+                geometry: Geometry::Polygon(EcoVec::from([(8.0, 0.0), (9.0, 0.0), (8.5, 1.0)])),
+            })
+            .class("tri"),
+        );
+        out.push(
+            GraphicItem::new(Primitive::Shape {
+                geometry: Geometry::Polyline(EcoVec::from([(0.0, 3.0), (1.0, 4.0), (2.0, 3.0)])),
+            })
+            .class("zig"),
+        );
+        out.push(
+            GraphicItem::new(Primitive::Arrow {
+                points: EcoVec::from([(3.0, 3.0), (5.0, 4.0)]),
+            })
+            .label(LabelText::new().math("F")),
+        );
+        out.push(
+            GraphicItem::new(Primitive::Group {
+                items: EcoVec::from([
+                    GraphicItem::new(Primitive::Path {
+                        points: EcoVec::from([(6.0, 3.0), (7.0, 4.0)]),
+                        closed: false,
+                        smooth: false,
+                    }),
+                    GraphicItem::new(Primitive::Path {
+                        points: EcoVec::from([(7.0, 3.0), (8.0, 4.0)]),
+                        closed: false,
+                        smooth: false,
+                    }),
+                ]),
+            })
+            .wrapped(name("mark")),
+        );
+        out.push(GraphicItem::new(Primitive::Text {
+            at: (9.0, 4.0),
+            text: LabelText::new()
+                .text("Mass ")
+                .math("m")
+                .text(" is ")
+                .quantity(2.5, Some("kg".into())),
+        }));
+        let form = match cx.property(None, "shapes.title-form") {
+            Some(Value::Keyword(k)) if k.as_str() == "parentheses" => AxisTitleForm::Parentheses,
+            _ => AxisTitleForm::Slash,
+        };
+        out.push(GraphicItem::new(Primitive::Axis {
+            from: (0.0, -2.0),
+            to: (10.0, -2.0),
+            range: (0.0, 10.0),
+            ticks: EcoVec::from([0.0, 5.0, 10.0]),
+            title: Some(AxisTitle::new("t", Some("s".into())).form(form)),
+        }));
+        Some(out)
+    }
+}
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                        styles = [\"main.fsty\"]\n\n\
+                        [components]\nshapes = { version = \"0.0.0\" }\n";
+
+const GROUPED: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                       styles = [\"main.fsty\"]\n\n\
+                       [variants]\npaper = {}\nscheme = {}\n\n\
+                       [[numbering-groups]]\nvariants = [\"paper\", \"scheme\"]\n\n\
+                       [components]\nshapes = { version = \"0.0.0\" }\n";
+
+const MAIN: &str = "#diagram[\n  #part(height: 2)\n  #part(height: 3, class: \"answer\")\n]\n";
+
+/// Rules that give each primitive a colour of its own.
+const SHEET: &str = "part shape.bar { fill: #ff0000; }\n\
+                     diagram shape.dot { fill: #00ff00; }\n\
+                     diagram shape.oval { fill: #0000ff; }\n\
+                     diagram shape.tri { fill: #ffff00; }\n\
+                     diagram shape.zig { stroke-color: #ff00ff; }\n\
+                     diagram arrow { stroke-color: #00ffff; }\n\
+                     diagram mark { stroke-color: #123456; }\n\
+                     diagram shape.frame { fill: #abcdef; }\n\
+                     diagram shape.some { fill: #fedcba; }\n";
+
+fn world(manifest: &str, main: &str, sheet: &str) -> World {
+    let mut registry = WorldBuilder::first_party();
+    registry.register(Shapes).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(manifest, None)
+        .unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world.set_source("main.fsty", sheet).unwrap();
+    world
+}
+
+/// The fill and stroke colours of every shape on the first page.
+fn colours(world: &World, variant: Option<&str>) -> Vec<Color> {
+    let variant = variant.map(name);
+    let pages = folio::pages(world, Target::Pdf, variant.as_ref())
+        .unwrap()
+        .unwrap();
+    let mut out = Vec::new();
+    fn walk(fragment: &folio::Fragment, out: &mut Vec<Color>) {
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => walk(group, out),
+                FragmentItem::Shape { shape, .. } => {
+                    if let Some(Paint::Solid(fill)) = &shape.fill {
+                        out.push(*fill);
+                    }
+                    if let Some(stroke) = &shape.stroke {
+                        let Paint::Solid(colour) = &stroke.paint;
+                        out.push(*colour);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    walk(&pages.pages[0].fragment, &mut out);
+    out
+}
+
+/// The text of every paragraph of a build.
+fn texts(world: &World, variant: Option<&str>) -> Vec<EcoString> {
+    let variant = variant.map(name);
+    let text = folio::text(world, Target::Pdf, variant.as_ref())
+        .unwrap()
+        .unwrap();
+    text.paragraphs
+        .iter()
+        .map(|p| p.shaped.paragraph.text.clone())
+        .collect()
+}
+
+#[test]
+fn a_generator_draws_every_primitive_styled_by_rules() {
+    let world = world(MANIFEST, MAIN, SHEET);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(compiled.output.is_some());
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let colours = colours(&world, None);
+    for (colour, what) in [
+        (Color::rgb(0xff, 0, 0), "the bars inside the parts"),
+        (Color::rgb(0, 0xff, 0), "the circle"),
+        (Color::rgb(0, 0, 0xff), "the ellipse"),
+        (Color::rgb(0xff, 0xff, 0), "the polygon"),
+        (Color::rgb(0xff, 0, 0xff), "the polyline"),
+        (Color::rgb(0, 0xff, 0xff), "the arrow"),
+        (
+            Color::rgb(0x12, 0x34, 0x56),
+            "the group's paths, through its wrapper",
+        ),
+    ] {
+        assert!(colours.contains(&colour), "{what}: {colours:?}");
+    }
+    // Two bars, one inside each part.
+    let bars = colours
+        .iter()
+        .filter(|c| **c == Color::rgb(0xff, 0, 0))
+        .count();
+    assert_eq!(bars, 2, "{colours:?}");
+    // The undeclared `diagram-style` is `plain`: no frame.
+    assert!(!colours.contains(&Color::rgb(0xab, 0xcd, 0xef)));
+    // The label's text, maths and quantity, and the axis title, are set.
+    let texts = texts(&world, None);
+    let all = texts.join("|");
+    assert!(all.contains("Mass"), "{all}");
+    assert!(all.contains("kg"), "{all}");
+}
+
+#[test]
+fn a_generator_reads_the_properties_it_declares() {
+    let boxed = format!("{SHEET}diagram {{ diagram-style: boxed; title-form: parentheses; }}\n");
+    let world = world(MANIFEST, MAIN, &boxed);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert!(colours(&world, None).contains(&Color::rgb(0xab, 0xcd, 0xef)));
+}
+
+#[test]
+fn a_child_a_stylesheet_hides_in_some_variants_is_for_some_variants() {
+    let sheet = format!("{SHEET}@variant paper {{ part.answer {{ display: none; }} }}\n");
+    let world = world(GROUPED, MAIN, &sheet);
+    let some = Color::rgb(0xfe, 0xdc, 0xba);
+    // The paper hides the answer, the scheme shows it: drawn for both,
+    // marked as for some variants, so a dot stands under it in both.
+    for variant in ["paper", "scheme"] {
+        let compiled = folio::compile(&world, Target::Pdf, Some(&name(variant))).unwrap();
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{:?}",
+            compiled.diagnostics
+        );
+        let colours = colours(&world, Some(variant));
+        assert_eq!(
+            colours.iter().filter(|c| **c == some).count(),
+            1,
+            "{variant}: {colours:?}"
+        );
+    }
+    // The paper leaves the answer's bar out with the answer.
+    let bars = |variant| {
+        colours(&world, Some(variant))
+            .iter()
+            .filter(|c| **c == Color::rgb(0xff, 0, 0))
+            .count()
+    };
+    assert_eq!(bars("paper"), 1);
+    assert_eq!(bars("scheme"), 2);
+
+    // A child every variant hides is not drawn at all.
+    let sheet = format!("{SHEET}part.answer {{ display: none; }}\n");
+    let world = self::world(GROUPED, MAIN, &sheet);
+    for variant in ["paper", "scheme"] {
+        let colours = colours(&world, Some(variant));
+        assert!(!colours.contains(&some), "{variant}: {colours:?}");
+    }
+}
+
+#[test]
+fn a_step_rule_cannot_set_a_property_a_generator_reads() {
+    let sheet = format!("{SHEET}diagram:step(2) {{ diagram-style: boxed; }}\n");
+    let world = world(MANIFEST, MAIN, &sheet);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    let messages: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("`shapes.diagram-style` cannot be set in a `:step` rule")),
+        "{messages:?}"
+    );
+    // A core property the generator reads, on its element.
+    let sheet = format!("{SHEET}diagram:step(2) {{ font-size: 20pt; }}\n");
+    let world = self::world(MANIFEST, MAIN, &sheet);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.iter().any(|d| d
+            .message
+            .contains("`font-size` cannot be set in a `:step` rule")),
+        "{:?}",
+        compiled.diagnostics
+    );
+    // Elsewhere, a step may set it.
+    let sheet = format!("{SHEET}heading:step(2) {{ font-size: 20pt; }}\n");
+    let world = self::world(MANIFEST, MAIN, &sheet);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        !compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("cannot be set in a `:step` rule")),
+        "{:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn a_selector_on_the_instance_does_not_see_what_it_draws() {
+    // The diagram holds no `mark` as written: the rule does not match, so
+    // the style stays `plain` and no frame is drawn.
+    let sheet = format!("{SHEET}diagram:has(mark) {{ diagram-style: boxed; }}\n");
+    let world = world(MANIFEST, MAIN, &sheet);
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(!colours(&world, None).contains(&Color::rgb(0xab, 0xcd, 0xef)));
+    // A child written in it is seen.
+    let sheet = format!("{SHEET}diagram:has(part) {{ diagram-style: boxed; }}\n");
+    let world = self::world(MANIFEST, MAIN, &sheet);
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(colours(&world, None).contains(&Color::rgb(0xab, 0xcd, 0xef)));
+}

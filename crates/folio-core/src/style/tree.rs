@@ -36,6 +36,8 @@ use crate::pipeline::slides::{DEFAULT_INSET, DEFAULT_SLIDE_SIZE, SlideSheet, mas
 use crate::project::ProjectPath;
 use crate::text::{CellSpec, MAX_TRACKS};
 
+mod generate;
+
 /// The styled document of a build: a computed style for every node of its
 /// document tree, and for the page.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -62,6 +64,11 @@ pub struct Styled {
     /// What the stylesheets say of slides (SPEC §11.3), which the Sequence
     /// stage reads ([`crate::pipeline::slides`]).
     pub slides: Arc<SlideSheet>,
+    /// The `doc` element of the document tree with what graphic generators
+    /// draw joined to their instances (SPEC §3.2), which the styles are of
+    /// and Select reads; `None` where nothing is drawn, so the document
+    /// tree is the model's.
+    pub document: Option<Arc<Element>>,
 }
 
 /// The style of a page master where it stands (SPEC §7.1): the style of
@@ -280,6 +287,17 @@ fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location
     if build.sample(db).is_some() {
         return style_pass(db, build.without_sample(db)).clone();
     }
+    let pre = pre_pass(db, build).as_ref()?;
+    Some(generate::apply(db, build, pre))
+}
+
+/// The styles of a build's document without what graphic generators draw,
+/// with the `font` declarations recorded: the first walk of
+/// [`style_pass`], which generators read the computed values of their
+/// instances and children from, in their own build and in those of the
+/// other variants of its numbering group (SPEC §3.2).
+#[salsa::tracked(returns(ref))]
+fn pre_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location, Span)>)> {
     style_build(db, build, false, true).map(|(styled, _, fonts)| (styled, fonts))
 }
 
@@ -392,6 +410,14 @@ pub(crate) fn styled_with_steps<'a>(
         build.version(db).clone(),
     )
     .as_ref()?;
+    // The document with what generators draw, which the styles are of.
+    let root = match styles(db, build)
+        .as_ref()
+        .and_then(|s| s.document.as_deref())
+    {
+        Some(root) => root,
+        None => &doc.root,
+    };
     let tokens = cascade.tokens();
     let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
     // What styling the build reports, it reports already; a build keeps
@@ -399,7 +425,7 @@ pub(crate) fn styled_with_steps<'a>(
     compiler.hold_once();
     let mut walker = Walker::new(db, build, cascade, &compiler, false, false);
     let mut found = Vec::new();
-    collect_rules(&doc.root, &mut found);
+    collect_rules(root, &mut found);
     walker.has_scoped = !found.is_empty();
     for node in found {
         walker.compile_scoped(node);
@@ -408,7 +434,7 @@ pub(crate) fn styled_with_steps<'a>(
     let mut reuse = HashMap::new();
     collect_nodes(base, &mut reuse);
     walker.reuse = Some((reuse, affected));
-    let root = walker.root(&doc.root);
+    let root = walker.root(root);
     walker.styler.finish();
     drop(compiler.take_held());
     Some(root)
@@ -530,6 +556,7 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
                 Arc::new(slides)
             }
         },
+        document: None,
     };
     let columns = walker
         .columns_in_order
@@ -589,6 +616,7 @@ impl<'a> Walker<'a> {
             fixed: None,
             step_decls: None,
             reuse: None,
+            originals: HashMap::new(),
         }
     }
 }
@@ -854,6 +882,9 @@ struct Walker<'a> {
     /// The nodes of the style stage's tree, by element, and the elements to
     /// style again: any other element keeps its node ([`styled_with_steps`]).
     reuse: Option<(HashMap<Location, &'a StyledNode>, HashSet<Location>)>,
+    /// The generated instances as written, by location, whose children
+    /// `:has` sees: what their generators drew is not (SPEC §3.2).
+    originals: HashMap<Location, &'a Element>,
 }
 
 /// What an expansion depends on.
@@ -2058,8 +2089,15 @@ impl<'a> Walker<'a> {
             (Position::default(), EcoVec::new())
         };
         let children = if need.children {
-            siblings[i]
-                .children()
+            // A generated instance's children as written (SPEC §3.2).
+            let own = match siblings[i] {
+                Child::Element(element) => match self.originals.get(&element.location) {
+                    Some(original) => Child::Element(original),
+                    None => siblings[i],
+                },
+                part => part,
+            };
+            own.children()
                 .iter()
                 .filter(|&&c| !is_transparent(c))
                 .map(|&c| {
