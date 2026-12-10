@@ -64,9 +64,12 @@ impl Containers {
     /// value of its trigger: the first, in the order the components
     /// declare them, whose trigger is not at its initial value.
     pub(super) fn find(&self, style: &ComputedStyle, props: &Properties) -> Option<(usize, Value)> {
+        let size = font_size(style, props);
         self.list.iter().enumerate().find_map(|(i, host)| {
             let value = style.value(props, host.trigger)?;
-            (*value != host.initial && *value != Value::None).then(|| (i, value.clone()))
+            // An initial value in `em` computes to a length (#1204).
+            (*value != initial_at(&host.initial, size) && *value != Value::None)
+                .then(|| (i, value.clone()))
         })
     }
 
@@ -136,6 +139,7 @@ impl Containers {
             return false;
         };
         let namespace = host.component.manifest.namespace();
+        let size = font_size(style, props);
         host.component.declarations.properties.iter().any(|decl| {
             props
                 .find(&QualifiedName::qualified(
@@ -150,7 +154,6 @@ impl Containers {
                     if property.inherited && Some(value) == parent.value(props, id) {
                         return Some(false);
                     }
-                    let size = super::master::length(style, props, "font-size");
                     Some(*value != initial_at(&property.initial, size))
                 })
                 .unwrap_or(false)
@@ -177,6 +180,15 @@ impl Containers {
                 Some((decl.name.clone(), style.value(props, id)?.clone()))
             })
             .collect()
+    }
+}
+
+/// The font size a block of `style` computes `em` lengths at, 11pt where it
+/// has none, as the style stage takes it.
+fn font_size(style: &ComputedStyle, props: &Properties) -> Abs {
+    match style.value(props, super::builtin(props, "font-size")) {
+        Some(Value::Length(size)) => *size,
+        _ => Abs::pt(11.0),
     }
 }
 
