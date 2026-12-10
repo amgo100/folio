@@ -14,8 +14,8 @@
 //! - `column-fill` (`balance | auto`, initially `balance`): `balance`
 //!   balances the columns of a set where it ends, `auto` fills them in
 //!   order;
-//! - `column-span` (`none | all`, initially `none`): declared, for spanning
-//!   blocks (#1126);
+//! - `column-span` (`none | all`, initially `none`): `all` sets a block
+//!   across the columns of its set, splitting the set into segments;
 //! - `footnote-columns` (`page | per-column`, initially `page`): with
 //!   `per-column`, the notes anchored in a column are set at the foot of
 //!   that column rather than at the foot of the page;
@@ -31,7 +31,12 @@
 //! records where the child flow continues and the column it continues in.
 //! Where the set ends in a region, it is balanced: a binary search finds
 //! the shortest columns that hold the rest, and of the layouts tried within
-//! a line of the shortest the cheapest wins.
+//! a line of the shortest the cheapest wins. A block with `column-span:
+//! all` ends the columns of a segment, found by looking ahead at the
+//! blocks of the flow ([`LayoutCx::peek`]); the segment above it is
+//! balanced ([`LayoutCx::flow_into_before`]), the block is set across the
+//! set's width ([`LayoutCx::flow_block`]), and a new segment opens below
+//! it. The state it resumes from records the segment and the column.
 //!
 //! The component depends only on `folio-component` (SPEC §2.2), and is
 //! versioned with the compiler.
@@ -276,13 +281,30 @@ impl LayoutContainer for ColumnSet {
         let resume_at = |at: Option<FlowPosition>, segment: i64| {
             ContainerState::new(at.into_iter().collect(), EcoVec::from([segment, 0]))
         };
+        let step = regions.baseline_grid.filter(|s| *s > Abs::zero());
         loop {
+            // On a baseline grid, each part after the first starts a whole
+            // number of grid lines below the set's top, where the core sets
+            // its lines on the grid as it stands from the set's top.
+            if let Some(step) = step
+                && any
+            {
+                y = step * (y.to_pt() / step.to_pt() - 1e-9).ceil().max(0.0);
+            }
             let room = (regions.size.height - y).max(Abs::zero());
             let force = regions.must_progress && !any;
             // At, or inside, a block that spans the columns: across them.
-            if cx.peek(flow, at.as_ref()).is_some_and(|b| spans(&b)) {
+            if let Some(block) = cx.peek(flow, at.as_ref()).filter(spans) {
                 let piece = cx.flow_block(flow, at.as_ref(), Size::new(width, room), force);
-                if piece.empty {
+                // A block that spans the columns is not broken below what
+                // the region holds already: where it does not fit whole, it
+                // moves to the next region, as an unbreakable block does.
+                // Only at a region's top does it break.
+                let broken = piece.next.is_some()
+                    && cx
+                        .peek(flow, piece.next.as_ref())
+                        .is_some_and(|b| spans(&b) && !b.here);
+                if piece.empty || (any && block.here && broken) {
                     // It does not fit below what the region holds: the set
                     // breaks before it, as before an unbreakable block.
                     if !any {
@@ -294,9 +316,16 @@ impl LayoutContainer for ColumnSet {
                         resume: resume_at(at, segment),
                     };
                 }
-                place(&mut set, &piece.fragment, y, !any);
+                // As a group, the part the core laid out, so that the core
+                // finds its lines, floats and notes in the set.
+                if !any {
+                    set.first_baseline = y + piece.fragment.first_baseline;
+                }
+                set.last_baseline = y + piece.fragment.last_baseline;
+                let height = piece.fragment.size.height;
+                set.push_fragment(Point::new(Abs::zero(), y), piece.fragment);
                 any = true;
-                y += piece.fragment.size.height;
+                y += height;
                 at = piece.next;
                 if at.is_none() {
                     break;
@@ -336,19 +365,9 @@ impl LayoutContainer for ColumnSet {
             // block that spans the columns, and at the set's end unless the
             // set is filled in order.
             if filled.ended && geometry.count > 1 && (run.before.is_some() || !auto) {
-                let grid = regions
-                    .baseline_grid
-                    .filter(|s| *s > Abs::zero())
-                    .map(|step| {
-                        // The grid as it stands from the segment's top.
-                        let past = (y - regions.grid_offset).to_pt().rem_euclid(step.to_pt());
-                        let offset = if past == 0.0 {
-                            0.0
-                        } else {
-                            step.to_pt() - past
-                        };
-                        (step, Abs::pt(offset))
-                    });
+                // The segment starts on a grid line from the set's top, so the
+                // grid stands from its top as from the set's.
+                let grid = step.map(|step| (step, regions.grid_offset));
                 filled = balance(cx, &run, at.clone(), grid, filled, line, weight);
             }
             let part = filled.finish(flow, geometry, rule.clone());

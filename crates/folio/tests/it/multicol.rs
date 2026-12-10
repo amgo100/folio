@@ -683,9 +683,38 @@ fn a_column_break_starts_the_next_column() {
     assert!(warnings(&diagnostics(&world)).is_empty());
 }
 
+/// Where each glyph run of a page starts, where it ends, and its text.
+fn line_ends(page: &Page) -> Vec<(Point, Abs, String)> {
+    fn walk(fragment: &Fragment, at: Point, out: &mut Vec<(Point, Abs, String)>) {
+        for (pos, item) in &fragment.items {
+            let p = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                folio::FragmentItem::Group(group) => walk(group, p, out),
+                folio::FragmentItem::Text(run) => {
+                    let width = run
+                        .glyphs
+                        .iter()
+                        .map(|g| g.x_advance.at(run.size))
+                        .fold(Abs::zero(), |a, b| a + b);
+                    out.push((p, p.x + width, run.text.to_string()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&page.fragment, Point::zero(), &mut out);
+    out
+}
+
 /// A set of two balanced columns, a block across them, and the rest of
 /// the set below it in columns again (SPEC §13.2, #1126).
 fn spanned(before: usize, after: usize) -> String {
+    spanned_with(before, after, 30)
+}
+
+/// [`spanned`], with a banner of `words` words after its first sentence.
+fn spanned_with(before: usize, after: usize, words: usize) -> String {
     let mut out = format!(
         "{ELEMENT}#element banner() {{\n  kind: block\n  body: blocks\n}}\n\n\
          Before the set.\n\n#set(class: \"two\")[\n"
@@ -694,8 +723,8 @@ fn spanned(before: usize, after: usize) -> String {
         out.push_str(&format!("Above {p}: {}\n\n", prose(p + 1, 40)));
     }
     out.push_str("#banner(class: \"wide\")[The banner spans both columns. ");
-    out.push_str(&prose(50, 30));
-    out.push_str("]\n\n");
+    out.push_str(&prose(50, words));
+    out.push_str(" The banner ends.]\n\n");
     for p in 0..after {
         out.push_str(&format!("Below {p}: {}\n\n", prose(p + 20, 40)));
     }
@@ -720,9 +749,11 @@ fn a_spanning_block_splits_a_set_into_segments() {
     let y = |needle: &str| runs.iter().find(|(_, t)| t.contains(needle)).unwrap().0.y;
     // The banner starts at the body's left and runs past its middle.
     assert_eq!(x_of(page, "The banner spans"), Some(left));
+    let ends = line_ends(page);
     assert!(
-        runs.iter()
-            .any(|(p, t)| t.contains("banner") || p.y == y("The banner spans") && p.x > half)
+        ends.iter()
+            .any(|(at, end, t)| t.contains("The banner spans") && at.x == left && *end > half),
+        "the banner's first line runs past the body's middle"
     );
     // Above it, the segment is balanced in two columns; below it, the rest
     // is in two columns again.
@@ -750,34 +781,41 @@ fn a_spanning_block_splits_a_set_into_segments() {
 
 #[test]
 fn a_spanning_block_that_does_not_fit_starts_the_next_page() {
-    // Enough above it to leave less room than the banner needs.
-    let world = world_with(&spanned(12, 2), SPAN_SHEET);
-    let pages = pages(&world);
-    let text: Vec<String> = pages.pages.iter().map(page_text).collect();
-    let banner = text
-        .iter()
-        .position(|t| t.contains("The banner spans"))
-        .unwrap();
-    let last_above = text.iter().rposition(|t| t.contains("Above 11")).unwrap();
-    assert!(banner >= last_above);
-    // Every paragraph once, in order.
-    let all = text.concat();
-    let mut at = 0;
-    for needle in (0..12)
-        .map(|p| format!("Above {p}:"))
-        .chain(["The banner spans".to_string()])
-        .chain((0..2).map(|p| format!("Below {p}:")))
-    {
-        let found = all[at..]
-            .find(&needle)
-            .unwrap_or_else(|| panic!("{needle}"));
-        at += found + needle.len();
+    // A banner of some ten full-width lines after a segment that leaves
+    // less room than that on its page: it moves to the next page whole,
+    // as an unbreakable block would, rather than break.
+    for before in 8..14 {
+        let world = world_with(&spanned_with(before, 2, 140), SPAN_SHEET);
+        let pages = pages(&world);
+        let text: Vec<String> = pages.pages.iter().map(page_text).collect();
+        let starts = text
+            .iter()
+            .position(|t| t.contains("The banner spans"))
+            .unwrap();
+        let ends = text
+            .iter()
+            .position(|t| t.contains("The banner ends."))
+            .unwrap();
+        assert_eq!(starts, ends, "{before}: the banner broke across pages");
+        // Every paragraph once, in order.
+        let all = text.concat();
+        let mut at = 0;
+        for needle in (0..before)
+            .map(|p| format!("Above {p}:"))
+            .chain(["The banner spans".to_string()])
+            .chain((0..2).map(|p| format!("Below {p}:")))
+        {
+            let found = all[at..]
+                .find(&needle)
+                .unwrap_or_else(|| panic!("{needle}"));
+            at += found + needle.len();
+        }
+        assert!(
+            warnings(&diagnostics(&world)).is_empty(),
+            "{:?}",
+            warnings(&diagnostics(&world))
+        );
     }
-    assert!(
-        warnings(&diagnostics(&world)).is_empty(),
-        "{:?}",
-        warnings(&diagnostics(&world))
-    );
 }
 
 #[test]
