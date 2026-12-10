@@ -90,7 +90,7 @@ pub(in crate::layout) fn lay_container(
 ) -> Option<Laid> {
     let len = leaf.flow.items.len();
     let from = resume
-        .and_then(|s| earliest(s, len))
+        .and_then(|s| earliest(s, &leaf.flow))
         .map_or(State::START, |p| decode(&p, len));
     let laid = lay_from(
         leaf, caches, width, room, full, must, resume, page_notes, top, limits, grid, note_grid,
@@ -98,11 +98,12 @@ pub(in crate::layout) fn lay_container(
     let to = laid
         .resume
         .as_ref()
-        .and_then(|s| earliest(s, len))
+        .and_then(|s| earliest(s, &leaf.flow))
         .map_or(State::end(len), |p| decode(&p, len));
     // A state that holds no position the core can read: the part is the
     // leaves the child flow placed.
-    let unread = |state: Option<&ContainerState>| state.is_some_and(|s| earliest(s, len).is_none());
+    let unread =
+        |state: Option<&ContainerState>| state.is_some_and(|s| earliest(s, &leaf.flow).is_none());
     let from = match laid.items.first() {
         Some(&first) if unread(resume) => State {
             item: first,
@@ -158,7 +159,7 @@ fn lay_from(
     }
     let Some(container) = containers.get(leaf.index) else {
         // A container its component does not give: laid out as one column.
-        let from = resume.and_then(|s| earliest(s, leaf.flow.items.len()));
+        let from = resume.and_then(|s| earliest(s, &leaf.flow));
         return Some(fallback(cx, &flow, from.as_ref(), size));
     };
     let regions = match grid {
@@ -193,7 +194,7 @@ fn lay_from(
             // Nothing placed, or no progress, in a fresh region: the core
             // continues from the earliest place the container stood at,
             // or from the start.
-            let from = resume.and_then(|s| earliest(s, leaf.flow.items.len()));
+            let from = resume.and_then(|s| earliest(s, &leaf.flow));
             let name = containers.name(leaf.index);
             let cx = Cx {
                 items: EcoVec::new(),
@@ -240,17 +241,29 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
 }
 
 /// The earliest place in the child flow that a container's state holds,
-/// of the positions the core gave it; `None` for the start where it holds
-/// none the core can read.
-fn earliest(state: &ContainerState, len: usize) -> Option<FlowPosition> {
-    state
+/// of the positions the core gave it, with the floats that wait in any of
+/// them; `None` for the start where it holds none the core can read.
+fn earliest(state: &ContainerState, flow: &Flow) -> Option<FlowPosition> {
+    let len = flow.items.len();
+    let read: Vec<_> = state
         .positions
         .iter()
         .filter_map(|p| decode_from(&mut p.code.iter().copied()).map(|s| (p, s)))
+        .collect();
+    let mut waiting: Vec<Waiting> = Vec::new();
+    for (p, _) in &read {
+        for w in decode_with(p, flow).1 {
+            if !waiting.iter().any(|v| Arc::ptr_eq(&v.float, &w.float)) {
+                waiting.push(w);
+            }
+        }
+    }
+    let (_, first) = read
+        .into_iter()
         // The end of the flow, where floats still wait for a region.
-        .filter(|(p, s)| s.item < len || s.item == len && p.code.len() > encode(s).code.len())
-        .min_by_key(|(_, s)| (s.item, s.line))
-        .map(|(p, _)| p.clone())
+        .filter(|(_, s)| s.item < len || s.item == len && !waiting.is_empty())
+        .min_by_key(|(_, s)| (s.item, s.line))?;
+    Some(encode_with(&first, &waiting, flow))
 }
 
 /// The core's layout of a container's flow from `from` as one column in a

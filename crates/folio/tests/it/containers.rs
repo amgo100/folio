@@ -1114,6 +1114,7 @@ fn a_column_float_that_fits_no_area_waits_and_gets_a_column_of_its_own() {
     for p in 0..5 {
         assert_eq!(all.matches(&format!("Paragraph {p}:")).count(), 1, "{p}");
     }
+    assert_eq!(all.matches("Paragraph 5").count(), 1, "{all}");
 }
 
 /// The footnote in a column float is set, once, as the footnotes of the
