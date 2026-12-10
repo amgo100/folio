@@ -3,9 +3,11 @@
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    AxisTitle, Graphic, GraphicCx, GraphicItem, GraphicPoint, Instance, Name, Primitive, Value,
+    AxisTitle, Geometry, Graphic, GraphicCx, GraphicItem, GraphicPoint, Instance, Name, Primitive,
+    Value,
 };
 
+use crate::bars::{self, Bar, BarRow, BarSeries, BarX};
 use crate::{ERRORBAR, GRIDLINE, POINT, SERIES};
 
 /// The number of intervals a function is first sampled at, before the
@@ -49,7 +51,7 @@ const OVERHANG: f64 = 0.06;
 /// its axes' ranges with their overhang, whatever the data's units.
 const FRAME: (f64, f64) = (150.0, 100.0);
 /// The most rows of data a series reads.
-const MAX_ROWS: usize = 10_000;
+pub(crate) const MAX_ROWS: usize = 10_000;
 
 /// An axis as a plot's field gives it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -88,6 +90,10 @@ impl Datum {
 enum Points {
     /// Measured points.
     Data(Vec<Datum>),
+    /// Bars, each at an x, and whether they stack.
+    Bars(Vec<BarRow>, bool),
+    /// The bins of a histogram: each one's edges and height.
+    Histogram(Vec<(f64, f64, f64)>),
     /// A function, sampled over its domain later, when the plot's range
     /// is known.
     Function(Option<(f64, f64)>),
@@ -108,11 +114,35 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         .collect();
     let mut found: Vec<(usize, Points)> = Vec::new();
     for &(i, s) in &series {
-        match s.field("data") {
-            Some(data) if *data != Value::None => {
+        let kind = match s.field("kind") {
+            Some(Value::Str(kind)) => kind.as_str(),
+            _ => "line",
+        };
+        let data = s.field("data").filter(|d| **d != Value::None);
+        match (kind, data) {
+            ("bar", Some(data)) => {
+                let stack = matches!(s.field("stack"), Some(Value::Bool(true)));
+                found.push((i, Points::Bars(bars::bar_rows(s, data, i, &mut out), stack)));
+            }
+            ("histogram", Some(data)) => {
+                let values = bars::histogram_values(s, data, i, &mut out);
+                let bins = bars::bins(s, i, &mut out);
+                let density = matches!(s.field("density"), Some(Value::Bool(true)));
+                found.push((
+                    i,
+                    Points::Histogram(bars::histogram(&values, &bins, density, i, &mut out)),
+                ));
+            }
+            ("bar" | "histogram", None) => {
+                out.problem(
+                    Some(i),
+                    format!("a `{kind}` series draws its `data`, which it has none of"),
+                );
+            }
+            (_, Some(data)) => {
                 found.push((i, Points::Data(data_points(s, data, i, &mut out))));
             }
-            _ => {
+            (_, None) => {
                 let domain = match s.field("domain") {
                     Some(Value::Array(d)) => match d.as_slice() {
                         [a, b] => number(a).zip(number(b)),
@@ -157,8 +187,92 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     };
     let shaping = |i: &usize| shapes.contains(i);
 
-    // The ranges: as given, or the data's (and the functions' domains)
-    // rounded out to ticks.
+    // The bars of the bar series and histograms, in the data's
+    // coordinates; bars at categories stand at their places among the
+    // plot's categories, in the order the series first name them.
+    // The categories, and the places of the bars, come from the series
+    // every variant shows, so that a series for some variants, such as
+    // the answer of a mark scheme, leaves no trace on the axis or the
+    // spacing of the others (SPEC §6.4).
+    let categorical = found.iter().any(|(i, p)| {
+        shaping(i) && matches!(p, Points::Bars(rows, _) if rows.iter().any(|r| matches!(r.x, BarX::Cat(_))))
+    });
+    let mut categories: Vec<EcoString> = Vec::new();
+    if categorical {
+        for (i, p) in &found {
+            if let Points::Bars(rows, _) = p
+                && shaping(i)
+            {
+                for row in rows {
+                    if !categories.contains(&row.label) {
+                        categories.push(row.label.clone());
+                    }
+                }
+            }
+        }
+    }
+    let bar_series: Vec<BarSeries<'_>> = found
+        .iter()
+        .filter_map(|(i, p)| match p {
+            Points::Bars(rows, stack) => Some(BarSeries {
+                at: *i,
+                rows,
+                stack: *stack,
+                shaping: shaping(i),
+            }),
+            _ => None,
+        })
+        .collect();
+    for s in &bar_series {
+        if categorical && s.rows.iter().any(|r| !categories.contains(&r.label)) {
+            out.problem(
+                Some(s.at),
+                "this bar series, for some variants, names categories the series every \
+                 variant shows do not, so its bars there are left out",
+            );
+        }
+        if !s.shaping && !(s.stack && bars::shaping_stack(&bar_series)) {
+            out.problem(
+                Some(s.at),
+                "this bar series is for some variants, so the bars every variant shows \
+                 leave no room beside them for it, and it stands across their places; give \
+                 it `stack: true` to stand on them instead",
+            );
+        }
+    }
+    if categorical {
+        for (i, p) in &found {
+            if matches!(
+                p,
+                Points::Data(_) | Points::Function(_) | Points::Histogram(_)
+            ) {
+                out.problem(
+                    Some(*i),
+                    "this series stands at numbers, and the plot's x axis is of categories, \
+                     so it is left out",
+                );
+            }
+        }
+    }
+    let mut rects = bars::layout(&bar_series, &categories);
+    drop(bar_series);
+    if categorical {
+        found.retain(|(_, p)| matches!(p, Points::Bars(..)));
+    }
+    for (i, p) in &found {
+        if let Points::Histogram(bins) = p {
+            rects.extend(bins.iter().map(|&(lo, hi, h)| Bar {
+                series: *i,
+                x: (lo, hi),
+                y: (0.0, h),
+            }));
+        }
+    }
+    let shaping_rects = || rects.iter().filter(|r| shaping(&r.series));
+
+    // The ranges: as given, or the data's (and the functions' domains, and
+    // the bars) rounded out to ticks; an axis of categories runs half a
+    // place past the first and the last.
     let data_x = found
         .iter()
         .filter(|(i, _)| shaping(i))
@@ -166,9 +280,21 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             // The error bars too.
             Points::Data(points) => points.iter().flat_map(Datum::xs).collect::<Vec<_>>(),
             Points::Function(Some((a, b))) => vec![*a, *b],
-            Points::Function(None) => Vec::new(),
-        });
-    let (x0, x1) = range(&x, data_x.collect());
+            Points::Function(None) | Points::Bars(..) | Points::Histogram(_) => Vec::new(),
+        })
+        .chain(shaping_rects().flat_map(|r| [r.x.0, r.x.1]));
+    let (x0, x1) = if categories.is_empty() {
+        range(&x, data_x.collect())
+    } else {
+        if x.min.is_some() || x.max.is_some() {
+            out.problem(
+                None,
+                "this plot's x axis is of categories, which stand at their places, so its `x` \
+                 range is left out; its title stays",
+            );
+        }
+        (-0.5, categories.len() as f64 - 0.5)
+    };
     // Functions are sampled over the x range to find the y range.
     let mut sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = Vec::new();
     let mut domains: Vec<(f64, f64)> = Vec::new();
@@ -201,8 +327,9 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                     .filter(datum_in_x)
                     .flat_map(Datum::ys)
                     .collect::<Vec<_>>(),
-                Points::Function(_) => Vec::new(),
+                Points::Function(_) | Points::Bars(..) | Points::Histogram(_) => Vec::new(),
             })
+            .chain(shaping_rects().flat_map(|r| [r.y.0, r.y.1]))
             .chain(
                 sampled
                     .iter()
@@ -276,7 +403,13 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
 
     // Graph paper: a gridline at every tick, wrapped so that rules
     // address it (`plot gridline { display: block; }`).
-    let x_ticks = ticks(x0, x1);
+    // An axis of categories has no ticks of numbers: its categories'
+    // names stand below it instead.
+    let x_ticks = if categories.is_empty() {
+        ticks(x0, x1)
+    } else {
+        Vec::new()
+    };
     let y_ticks = ticks(y0, y1);
     let line = |points: [GraphicPoint; 2]| Primitive::Path {
         points: points.into_iter().map(at).collect(),
@@ -307,6 +440,18 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         title: y.title.clone(),
     }));
 
+    // The names of the categories, each below its place on the x axis
+    // (`plot label.category`).
+    for (k, name) in categories.iter().enumerate() {
+        out.push(
+            GraphicItem::new(Primitive::Label {
+                at: at((k as f64, y0)),
+                text: name.clone(),
+            })
+            .class("category"),
+        );
+    }
+
     // A series for some variants that leaves the ranges the others set
     // is cut off there: a warning, so that its variant shows it whole.
     let outside = |p: &GraphicPoint| !within(p, (x0, x1), (y0, y1));
@@ -323,6 +468,10 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 .iter()
                 .filter(|(j, _)| j == i)
                 .any(|(_, s)| s.iter().flatten().any(outside)),
+            Points::Bars(..) | Points::Histogram(_) => rects
+                .iter()
+                .filter(|r| r.series == *i)
+                .any(|r| outside(&(r.x.0, r.y.0)) || outside(&(r.x.1, r.y.1))),
         };
         if leaves {
             out.problem(
@@ -340,6 +489,24 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let errorbar = Name::new(ERRORBAR).expect("an identifier");
     for (i, points) in found {
         let pieces = match points {
+            // Bars: rectangles inside their series, cut off at the plot's
+            // edges, so that `fill` and `hatch` on the series style them.
+            Points::Bars(..) | Points::Histogram(_) => {
+                for r in rects.iter().filter(|r| r.series == i) {
+                    let xs = (r.x.0.max(x0), r.x.1.min(x1));
+                    let ys = (r.y.0.max(y0), r.y.1.min(y1));
+                    if xs.0 >= xs.1 || ys.0 > ys.1 {
+                        continue;
+                    }
+                    out.push(
+                        GraphicItem::new(Primitive::Shape {
+                            geometry: Geometry::Rect(at((xs.0, ys.0)), at((xs.1, ys.1))),
+                        })
+                        .within(i),
+                    );
+                }
+                continue;
+            }
             // Measured points: those outside the plot are left out, and the
             // line breaks there rather than joining the points around them.
             Points::Data(points) => {
@@ -722,7 +889,7 @@ fn blank(row: &Value) -> bool {
 }
 
 /// A number from a value: a number, or a string that reads as one.
-fn number(value: &Value) -> Option<f64> {
+pub(crate) fn number(value: &Value) -> Option<f64> {
     match value {
         Value::Int(n) => Some(*n as f64),
         Value::Number(x) => Some(x.get()),
@@ -1809,6 +1976,153 @@ mod tests {
                 .any(|p| p.message.contains("errors are not numbers")),
             "{:?}",
             g.problems
+        );
+    }
+
+    /// A bar chart of categories: a rectangle per bar inside its series,
+    /// the categories' names below the x axis, no ticks of numbers there,
+    /// and a y range from zero that takes in the stacked tops.
+    #[test]
+    fn a_bar_chart_of_categories() {
+        let bars = |name: &str, rows: &[(&str, f64)], stack: bool| {
+            let mut data = vec![arr([s("source"), s(name)])];
+            data.extend(rows.iter().map(|(c, v)| arr([s(c), n(*v)])));
+            instance(
+                "series",
+                vec![
+                    ("data", arr(data)),
+                    ("x", s("source")),
+                    ("y", s(name)),
+                    ("kind", s("bar")),
+                    ("stack", Value::Bool(stack)),
+                ],
+            )
+        };
+        let p = plot(
+            vec![],
+            vec![
+                bars("a", &[("coal", 4.0), ("wind", 1.0)], true),
+                bars("b", &[("wind", 2.0), ("solar", 3.0)], true),
+            ],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        assert!(g.problems.is_empty(), "{:?}", g.problems);
+        let labels: Vec<_> = g
+            .items
+            .iter()
+            .filter_map(|i| match &i.primitive {
+                Primitive::Label { text, .. } => Some((text.as_str(), i.class.as_deref())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                ("coal", Some("category")),
+                ("wind", Some("category")),
+                ("solar", Some("category"))
+            ]
+        );
+        let rects: Vec<_> = g
+            .items
+            .iter()
+            .filter(|i| matches!(i.primitive, Primitive::Shape { .. }))
+            .map(|i| i.within)
+            .collect();
+        assert_eq!(rects, [Some(0), Some(0), Some(1), Some(1)]);
+        let axes: Vec<_> = g
+            .items
+            .iter()
+            .filter_map(|i| match &i.primitive {
+                Primitive::Axis { ticks, range, .. } => Some((ticks.len(), *range)),
+                _ => None,
+            })
+            .collect();
+        // No ticks along x; y from 0 past the stack of wind, 1 + 2.
+        assert_eq!(axes[0].0, 0);
+        assert_eq!(axes[1].1.0, 0.0);
+        assert!(axes[1].1.1 >= 4.0, "{axes:?}");
+    }
+
+    /// On an axis of categories every x is one by its name, whether or
+    /// not it reads as a number: grades `U`, `4`, `5`.
+    #[test]
+    fn grades_are_categories() {
+        let data = arr([
+            arr([s("grade"), s("n")]),
+            arr([s("U"), n(1.0)]),
+            arr([s("4"), n(5.0)]),
+            arr([s("5"), n(7.0)]),
+        ]);
+        let p = plot(
+            vec![],
+            vec![instance(
+                "series",
+                vec![
+                    ("data", data),
+                    ("x", s("grade")),
+                    ("y", s("n")),
+                    ("kind", s("bar")),
+                ],
+            )],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        assert!(g.problems.is_empty(), "{:?}", g.problems);
+        let shapes = g
+            .items
+            .iter()
+            .filter(|i| matches!(i.primitive, Primitive::Shape { .. }))
+            .count();
+        assert_eq!(shapes, 3);
+    }
+
+    /// A histogram series draws a rectangle per bin with its count, and a
+    /// bar series without data, or an `x` range on categories, is warned of.
+    #[test]
+    fn histograms_and_warnings() {
+        let values = arr([arr([s("t")]), arr([n(1.0)]), arr([n(1.5)]), arr([n(3.0)])]);
+        let p = plot(
+            vec![],
+            vec![instance(
+                "series",
+                vec![
+                    ("data", values),
+                    ("x", s("t")),
+                    ("kind", s("histogram")),
+                    ("bins", arr([n(0.0), n(2.0), n(4.0)])),
+                ],
+            )],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        assert!(g.problems.is_empty(), "{:?}", g.problems);
+        let rects = g
+            .items
+            .iter()
+            .filter(|i| matches!(i.primitive, Primitive::Shape { .. }))
+            .count();
+        assert_eq!(rects, 2);
+
+        let p = plot(
+            vec![("x", arr([n(0.0), n(3.0)]))],
+            vec![
+                instance("series", vec![("kind", s("bar"))]),
+                instance(
+                    "series",
+                    vec![("data", arr([arr([s("a"), n(1.0)])])), ("kind", s("bar"))],
+                ),
+            ],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        let messages: Vec<_> = g.problems.iter().map(|p| p.message.as_str()).collect();
+        assert!(
+            messages.iter().any(|m| m.contains("which it has none of")),
+            "{messages:?}"
+        );
+        assert!(
+            messages
+                .iter()
+                .any(|m| m.contains("x axis is of categories")),
+            "{messages:?}"
         );
     }
 
