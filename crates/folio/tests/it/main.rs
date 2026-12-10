@@ -51,6 +51,7 @@ mod grid;
 mod grid_overlay;
 mod hidden_footnotes;
 mod images;
+mod importers;
 mod inapplicable;
 mod incremental;
 mod layout;

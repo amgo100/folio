@@ -142,6 +142,19 @@ pub trait Component: Send + Sync {
         let _ = element;
         None
     }
+
+    /// The data in a file of one of the component's formats (SPEC §3.2),
+    /// named as [`Declarations::importers`] declares it, from the file's
+    /// bytes: plain values, such as an array of rows, which the core gives
+    /// the script that read it. Like every call of a component it is pure
+    /// (SPEC §3.5): the bytes are all it reads, and the core reads the
+    /// file, tracks it as an input of the build and keeps the result while
+    /// the file is unchanged. `None` for a format it does not read; a
+    /// component without importers keeps the default.
+    fn import(&self, format: &str, bytes: &[u8]) -> Option<Result<Value, crate::ImportError>> {
+        let _ = (format, bytes);
+        None
+    }
 }
 
 /// What identifies a component and what it supports.
@@ -263,6 +276,9 @@ pub struct Declarations {
     /// The elements that are scopes of inputs (SPEC §10.6), such as
     /// `#inputs`: the inputs inside an instance are named within it.
     pub input_scopes: EcoVec<Name>,
+    /// The component's asset importers (SPEC §3.2): the data formats it
+    /// reads, which scripts name in `read(path, format: ..)`.
+    pub importers: EcoVec<crate::ImporterDecl>,
 }
 
 impl Declarations {

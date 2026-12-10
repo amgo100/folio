@@ -1036,9 +1036,117 @@ fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     ))
 }
 
-/// `read(path)`: a file's text.
+/// `read(path)`: a file's text; `read(path, format: "name")` the data a
+/// component's importer reads in it, and `format: auto` the format the
+/// file's extension gives (SPEC §3.2).
 fn read(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    load_text(vm, args).map(|(text, ..)| Value::Str(text))
+    let format: Option<Value> = args.named("format")?;
+    let Some(format) = format else {
+        return load_text(vm, args).map(|(text, ..)| Value::Str(text));
+    };
+    import(vm, args, format)
+}
+
+/// `read(path, format: ..)`: the data a component's importer reads in a
+/// file (SPEC §3.2), found by the format's name or, with `auto`, by the
+/// file's extension; the importer is given the bytes after any byte order
+/// mark, and its result is kept while the file is unchanged
+/// ([`crate::importer::imported`]).
+fn import(vm: &mut Vm<'_>, args: &mut Args, format: Value) -> EvalResult<Value> {
+    use crate::importer::{self, Asked};
+    let path_arg = args.items.first().map(|a| a.value.clone());
+    let (bytes, span, file) = load(vm, args)?;
+    let path = match path_arg.map(EcoString::from_value) {
+        Some(Ok(text)) => vm.file.join(&text),
+        _ => None,
+    };
+    let extension = path
+        .as_ref()
+        .and_then(|p| {
+            p.as_str()
+                .rsplit_once('.')
+                .map(|(_, ext)| ext.to_lowercase())
+        })
+        .unwrap_or_default();
+    let asked_name;
+    let asked = match &format {
+        Value::Str(name) => {
+            asked_name = name.clone();
+            Asked::Name(asked_name.as_str())
+        }
+        Value::Auto => Asked::Extension(extension.as_str()),
+        other => bail!(
+            span,
+            "`format` is the name of a format or `auto`, not {}",
+            other.type_name()
+        ),
+    };
+    let Some(host) = crate::db::component_host(vm.db, vm.project).as_ref() else {
+        bail!(span, "no component in use reads data formats");
+    };
+    let components: Vec<&folio_component::Registered> = host.components().collect();
+    let (component, name) = importer::find(&components, asked).map_err(|message| {
+        Stop::from(EvalError::new(span, message).with_hint(
+            "`read(path)` gives a file's text; `json`, `toml`, `csv` and `yaml` read those formats",
+        ))
+    })?;
+    let data = path.clone().and_then(|p| data_file(vm.db, vm.project, p));
+    let label = path.as_ref().map_or("the file", |p| p.as_str()).to_owned();
+    let namespace = component.manifest.namespace();
+    let read = importer::import(vm.db, vm.project, data, component, &name, &bytes);
+    let value = match read {
+        Some(Ok(value)) => value,
+        Some(Err(err)) => {
+            return Err(DataError {
+                message: eco_format!(
+                    "cannot read `{label}` as `{namespace}.{name}`: {}",
+                    err.message
+                ),
+                range: err.range,
+                place: None,
+            }
+            .at(span, file));
+        }
+        None => bail!(
+            span,
+            "component `{}` declares the format `{name}` but reads nothing in it",
+            component.manifest.name
+        ),
+    };
+    if let Some(kind) = importer::unsupported(&value) {
+        bail!(
+            span,
+            "the importer `{namespace}.{name}` gave a {kind}, which scripts do not take from data"
+        );
+    }
+    let (count, depth) = importer::measure(&value);
+    if depth > MAX_NESTING {
+        bail!(span, "the data is nested more than {MAX_NESTING} deep");
+    }
+    vm.alloc(count.saturating_mul(ITEM), span)?;
+    Ok(from_data(&value))
+}
+
+/// A component's plain data as a script's value: numbers, strings,
+/// booleans, `none`, arrays and dictionaries, a keyword as its text.
+fn from_data(value: &folio_component::Value) -> Value {
+    use folio_component::Value as Plain;
+    match value {
+        Plain::Bool(b) => Value::Bool(*b),
+        Plain::Int(i) => Value::Int(*i),
+        Plain::Number(n) => Value::Float(n.get().into()),
+        Plain::Str(s) => Value::Str(s.clone()),
+        Plain::Keyword(k) => Value::Str(k.as_str().into()),
+        Plain::Array(items) => Value::Array(items.iter().map(from_data).collect()),
+        Plain::Dict(entries) => {
+            let mut dict = Dict::new();
+            for (key, item) in entries {
+                dict.insert(key.as_str().into(), from_data(item));
+            }
+            Value::Dict(dict)
+        }
+        _ => Value::None,
+    }
 }
 
 /// `json(path)`: the data in a JSON file.
