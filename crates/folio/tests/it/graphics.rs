@@ -744,3 +744,39 @@ fn template_primitives_are_checked() {
         ["a template does not draw `label` yet, so it is left out"]
     );
 }
+
+#[test]
+fn an_axis_styles_its_ticks_as_its_parts() {
+    let text = "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 2, 4), minor: (1, 3))\n]\n";
+    // The line and its ticks; minor ticks are hidden by default.
+    let plain = world("", text);
+    assert!(diagnostics(&plain).is_empty(), "{:?}", diagnostics(&plain));
+    let (shapes, runs) = drawn(&plain);
+    assert_eq!(shapes.len(), 2, "{shapes:?}");
+    assert_eq!(runs.len(), 3, "the three numbers");
+    // Shown, minor ticks are a mark of their own, shorter than the ticks.
+    let minor = world("axis > minor-tick { display: block; }", text);
+    let (shapes, runs) = drawn(&minor);
+    assert_eq!(shapes.len(), 3, "{shapes:?}");
+    assert_eq!(runs.len(), 3, "minor ticks have no numbers");
+    let reach = |d: &Drawn| {
+        let (lo, hi) = d.points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+            (lo.min(p.1), hi.max(p.1))
+        });
+        hi - lo
+    };
+    assert!(reach(&shapes[2]) < reach(&shapes[1]), "{shapes:?}");
+    // The ticks take their part's style; the axis keeps its own.
+    let red = world("axis > tick { stroke-color: #ff0000; }", text);
+    let (shapes, _) = drawn(&red);
+    assert!(!shapes[0].stroke.contains("255, g: 0, b: 0"), "{shapes:?}");
+    assert!(
+        shapes[1].stroke.contains("r: 255, g: 0, b: 0"),
+        "{shapes:?}"
+    );
+    // Ticks a rule hides draw no marks; their numbers stay.
+    let none = world("axis > tick { display: none; }", text);
+    let (shapes, runs) = drawn(&none);
+    assert_eq!(shapes.len(), 1, "{shapes:?}");
+    assert_eq!(runs.len(), 3);
+}
