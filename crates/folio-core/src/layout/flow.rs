@@ -4093,8 +4093,11 @@ fn strip_spaces<'p>(parts: impl Iterator<Item = &'p Part>, space: &mut Abs) -> E
 const MAX_DEFER: usize = 1000;
 
 /// Takes from `flow` the spaces and leading before its first leaf that
-/// stand before its first padding or border, or a float set there: those
-/// that would collapse with the spaces before the flow.
+/// stand outside what its first blocks show: the spaces before the first
+/// padding, border or float, which collapse through the boxes that open
+/// before them as the spaces before the flow would, and the leading there
+/// unless a box that opens before it shows (a background, a border, a
+/// `min-height` or ruled lines), whose top it stands inside.
 fn take_leading(flow: &mut Flow) -> Vec<Part> {
     let Some(first) = flow.items.first_mut() else {
         return Vec::new();
@@ -4102,13 +4105,33 @@ fn take_leading(flow: &mut Flow) -> Vec<Part> {
     let parts = &mut first.before.parts;
     let end = parts
         .iter()
-        .position(|p| matches!(p, Part::Solid(h) | Part::Float(_, h) if *h != Abs::zero()))
+        .position(|p| {
+            matches!(p, Part::Solid(h) if *h != Abs::zero()) || matches!(p, Part::Float(..))
+        })
         .unwrap_or(parts.len());
+    let shows = |b: &BlockBox| {
+        b.background.is_some()
+            || [
+                &b.border.top,
+                &b.border.right,
+                &b.border.bottom,
+                &b.border.left,
+            ]
+            .iter()
+            .any(|s| s.is_some())
+            || b.min_height > Abs::zero()
+            || b.rules.is_some()
+    };
+    let mut shown = false;
     let mut taken = Vec::new();
     let mut kept = EcoVec::new();
     for (i, part) in parts.iter().enumerate() {
+        if let Part::Open(b, _) = part {
+            shown |= shows(b);
+        }
         match part {
-            Part::Space(_) | Part::Lead(_) if i < end => taken.push(part.clone()),
+            Part::Space(_) if i < end => taken.push(part.clone()),
+            Part::Lead(_) if i < end && !shown => taken.push(part.clone()),
             _ => kept.push(part.clone()),
         }
     }

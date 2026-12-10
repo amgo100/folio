@@ -703,7 +703,7 @@ fn without_a_grid_a_sets_columns_start_level() {
     // of the body (15mm and 59mm), below the paragraph before the set.
     let before = runs
         .iter()
-        .filter(|(p, _)| p.y < first - Abs::pt(1.0))
+        .filter(|(p, t)| t.starts_with("Before") || p.x < Abs::mm(74.0) && p.y < first)
         .map(|(p, _)| p.y)
         .max_by(|a, b| a.to_pt().total_cmp(&b.to_pt()))
         .expect("the paragraph before the set");
@@ -721,12 +721,16 @@ fn without_a_grid_a_sets_columns_start_level() {
 
 /// The spaces before a paragraph that starts a padded block at the top of
 /// a set stay inside the block's padding, as they would without the
-/// container: only those that collapse with the spaces before the set
+/// container, and drop where the set starts a page, as they would at the
+/// page's top: only those that collapse with the spaces before the set
 /// leave the child flow (#876).
 #[test]
 fn a_padded_block_that_starts_a_set_keeps_its_first_paragraphs_space() {
-    let sheet = format!("{SHEET}paragraph {{ space-before: 9pt; }}\n.boxed {{ padding: 4pt; }}\n");
-    let first_line = |class: &str| {
+    let sheet = format!(
+        "{SHEET}paragraph {{ space-before: 9pt; }}\n.boxed {{ padding: 4pt; }}\n\
+         .page {{ break-before: page; }}\n"
+    );
+    let first_line = |class: &str, page: usize| {
         let main = document(3, class).replacen(
             "Paragraph 0:",
             "#cols.set(class: \"boxed\")[Paragraph 0:",
@@ -735,17 +739,20 @@ fn a_padded_block_that_starts_a_set_keeps_its_first_paragraphs_space() {
         let main = main.replacen("\n\nParagraph 1:", "]\n\nParagraph 1:", 1);
         let mut world = world(&main);
         world.set_source("main.fsty", &sheet).unwrap();
-        page_runs(&pages(&world).pages[0])
+        page_runs(&pages(&world).pages[page])
             .into_iter()
             .find(|(_, t)| t.starts_with("Paragraph 0"))
             .map(|(p, _)| p.y)
             .expect("the set's first line")
     };
-    let (plain, first) = (first_line("plain"), first_line("two"));
-    assert!(
-        (first - plain).to_pt().abs() < 0.01,
-        "the set's first line at {first:?}, without columns at {plain:?}"
-    );
+    for (class, page) in [("", 0), (" page", 1)] {
+        let plain = first_line(&format!("plain{class}"), page);
+        let first = first_line(&format!("two{class}"), page);
+        assert!(
+            (first - plain).to_pt().abs() < 0.01,
+            "{class}: the set's first line at {first:?}, without columns at {plain:?}"
+        );
+    }
 }
 
 /// Whether `fragment` or a group inside it draws text holding `needle`.
