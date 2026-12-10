@@ -106,36 +106,43 @@ function Export-Doc($doc, $name) {
   $doc.SaveAs2((Join-Path $Out "$name.pdf"), 17)  # wdFormatPDF
 }
 
+# Each file's work records its error and goes on, so that one failure
+# leaves the rest measured and drawing.json written.
+function Close-All() { foreach ($d in @($word.Documents)) { $d.Close(0) } }
+
+try {
 foreach ($name in "drawingml", "decorations") {
-  $path = Join-Path $here "docx\$name.docx"
   $info = [ordered]@{}
-  $doc = Open-Doc $path
-  Export-Doc $doc "$name-docx"
-  $info.pages = $doc.ComputeStatistics(2)
-  $info.shapes = Get-Shapes $doc
-  if ($name -eq "decorations") { $info.lines = Get-Lines $doc }
-  $copy = Join-Path $Out "$name.roundtrip.docx"
-  $doc.SaveAs2($copy, 16)  # wdFormatDocumentDefault
-  $doc.Close(0)
-  $doc = Open-Doc $copy
-  $info.roundtrip_shapes = Get-Shapes $doc
-  $doc.Close(0)
+  try {
+    $doc = Open-Doc (Join-Path $here "docx\$name.docx")
+    Export-Doc $doc "$name-docx"
+    $info.pages = $doc.ComputeStatistics(2)
+    $info.shapes = Get-Shapes $doc
+    if ($name -eq "decorations") { $info.lines = Get-Lines $doc }
+    $copy = Join-Path $Out "$name.roundtrip.docx"
+    $doc.SaveAs2($copy, 16)  # wdFormatDocumentDefault
+    $doc.Close(0)
+    $doc = Open-Doc $copy
+    $info.roundtrip_shapes = Get-Shapes $doc
+    $doc.Close(0)
+  } catch { $info.error = "$($_.Exception.Message)"; Close-All }
   $results.files["$name.docx"] = $info
 }
 
 # Word paginating differently from the layout the decorations were sized
 # for: each edit on a fresh copy of decorations.docx, then a PDF.
 $edits = [ordered]@{
-  # Three lines before the D1 block: the block and its decoration move down together.
+  # Three lines before the D1 block, which move it down.
   "insert-before" = { param($doc)
     foreach ($p in $doc.Paragraphs) {
       if ($p.Range.Text -match "^CASED1 ") {
-        foreach ($k in 3, 2, 1) { $p.Range.InsertParagraphBefore(); $p.Previous().Range.InsertBefore("INSERTED $k") }
+        # Each new paragraph lands directly before CASED1, below the last.
+        foreach ($k in 1, 2, 3) { $p.Range.InsertParagraphBefore(); $p.Previous().Range.InsertBefore("INSERTED $k") }
         break
       }
     }
   }
-  # The first line of the D1 block grows to three lines: the decoration does not.
+  # The first line of the D1 block grows to three lines, the block taller than its decoration.
   "lengthen" = { param($doc)
     foreach ($p in $doc.Paragraphs) {
       if ($p.Range.Text -match "^D1L1 ") {
@@ -145,8 +152,8 @@ $edits = [ordered]@{
       }
     }
   }
-  # Two filler lines fewer before the S1 block: six of its lines fit on the
-  # first page, but its second decoration stays with line 5.
+  # Two filler lines fewer before the S1 block, so that six of its lines
+  # fit on the first page, where its decorations were sized for four.
   "delete-before" = { param($doc)
     foreach ($tag in "S1F1", "S1F2") {
       foreach ($p in $doc.Paragraphs) { if ($p.Range.Text -match "^$tag ") { $p.Range.Delete() | Out-Null; break } }
@@ -155,13 +162,17 @@ $edits = [ordered]@{
 }
 $results.edits = [ordered]@{}
 foreach ($e in $edits.Keys) {
-  $doc = Open-Doc (Join-Path $here "docx\decorations.docx")
-  & $edits[$e] $doc
-  Export-Doc $doc "decorations-$e"
-  $results.edits[$e] = [ordered]@{ shapes = Get-Shapes $doc; lines = Get-Lines $doc }
-  $doc.Close(0)
+  try {
+    $doc = Open-Doc (Join-Path $here "docx\decorations.docx")
+    & $edits[$e] $doc
+    Export-Doc $doc "decorations-$e"
+    $results.edits[$e] = [ordered]@{ shapes = Get-Shapes $doc; lines = Get-Lines $doc }
+    $doc.Close(0)
+  } catch { $results.edits[$e] = [ordered]@{ error = "$($_.Exception.Message)" }; Close-All }
 }
-if ($word.Documents.Count -eq 0) { $word.Quit() }
+} finally {
+  if ($word.Documents.Count -eq 0) { $word.Quit() }
+}
 
 # --- PowerPoint -------------------------------------------------------------
 
@@ -219,9 +230,13 @@ try {
   $pres = $pp.Presentations.Open($copy, -1, 0, 0)
   $info.roundtrip_slides = Get-Deck $pres
   $pres.Close()
-} catch { $info.error = "$($_.Exception.Message)" }
+} catch {
+  $info.error = "$($_.Exception.Message)"
+  foreach ($p in @($pp.Presentations)) { $p.Close() }
+} finally {
+  if ($pp.Presentations.Count -eq 0) { $pp.Quit() }
+}
 $results.files["drawingml.pptx"] = $info
-if ($pp.Presentations.Count -eq 0) { $pp.Quit() }
 
 $results | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $Out "drawing.json")
 "wrote $Out"

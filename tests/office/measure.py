@@ -49,6 +49,8 @@ class Pdf:
     def _words(self) -> list[tuple[int, float, float, float, float, str]]:
         html = subprocess.run(["pdftotext", "-bbox", str(self.path), "-"], capture_output=True,
                               check=True).stdout.decode("utf-8", "replace")
+        m = re.search(r'<page width="([\d.]+)"', html)
+        self.page_width = float(m.group(1)) if m else 0.0
         out = []
         for page, chunk in enumerate(html.split("<page ")[1:], start=1):
             for m in re.finditer(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" '
@@ -56,11 +58,6 @@ class Pdf:
                 x0, y0, x1, y1 = (float(v) for v in m.groups()[:4])
                 out.append((page, x0, y0, x1, y1, unescape(m.group(5))))
         return out
-
-    def width(self) -> float:
-        info = subprocess.run(["pdfinfo", str(self.path)], capture_output=True,
-                              check=True).stdout.decode()
-        return float(re.search(r"Page size:\s+([\d.]+)", info).group(1))
 
     def render(self, page: int, box: tuple[float, float, float, float],
                dpi: int = DPI) -> "Image":
@@ -269,8 +266,8 @@ def line_end(pdf: Pdf, page: int, c: dict, ox: float, oy: float) -> dict:
     inked = [i for i, n in enumerate(cols) if n]
     if not inked:
         return {"found": False}
-    # The line itself, at the left of the area, which ends 18pt before the
-    # line's end point and so before any head.
+    # The line itself, at the left of the area, which starts 18pt before the
+    # line's end point, where only the line is drawn.
     lead = sorted(cols[inked[0] + 4:inked[0] + 40]) or [cols[inked[0]]]
     body = lead[len(lead) // 2]
     tip = inked[-1]
@@ -355,10 +352,13 @@ def decoration_checks(pdf: Pdf) -> list[dict]:
                 want_bottom = None
                 part["lines_cross_page"] = True
             height = (want_bottom if want_bottom is not None else PAGE_H) - want_top
-            y0 = max(0.0, want_top - 40)
-            band = (left - 40, y0, right - left + 80, min(height + 80, PAGE_H - y0 - 0.5))
+            # 20pt around, less than the space between two cases on a page.
+            y0 = max(0.0, want_top - 20)
+            band = (left - 20, y0, right - left + 40, min(height + 40, PAGE_H - y0 - 0.5))
             img = pdf.render(first[0], band, 300)
-            got = bbox(img, colour(g.DECO_FILL, 25))
+            # The fill, and the stripe that covers its left edge.
+            fill, stripe = colour(g.DECO_FILL, 25), colour(g.DECO_STRIPE, 60)
+            got = bbox(img, lambda r, gg, b: fill(r, gg, b) or stripe(r, gg, b))
             if got is None:
                 part["found"] = False
             else:
@@ -503,7 +503,7 @@ def run(path: Path, app: str, out: Path | None) -> None:
     if "PAGED0" in text:
         fixture, results = "decorations.docx", decoration_checks(pdf)
     else:
-        target = "pptx" if pdf.width() > 700 else "docx"
+        target = "pptx" if pdf.page_width > 700 else "docx"
         fixture, results = f"drawingml.{target}", panel_checks(pdf, target)
     report(results, f"{path.name}: {fixture}", app)
     if fixture != "decorations.docx":
