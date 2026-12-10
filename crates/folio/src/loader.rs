@@ -1370,6 +1370,59 @@ pub fn package_pins(world: &World) -> (Vec<PackagePin>, Vec<Diagnostic>) {
     (pins, problems)
 }
 
+/// The bindings of unqualified names that `folio components update`
+/// records in `folio.lock` (SPEC §3.6,
+/// [`folio_core::package::bindings`]).
+pub fn package_bindings(world: &World) -> Vec<NameBinding> {
+    folio_core::package::bindings(world.db(), world.project())
+}
+
+pub use folio_core::package::NameBinding;
+
+/// The bindings that `--bind NAME=COMPONENT` of `folio components update`
+/// asks for (SPEC §3.6): the element, the property or both named `name` of
+/// the component in use named `component`. Fails, saying why, when the
+/// project uses no such component or it has no such name.
+pub fn requested_bindings(
+    world: &World,
+    name: &str,
+    component: &str,
+) -> Result<Vec<NameBinding>, String> {
+    let Some(name) = folio_core::project::Name::new(name) else {
+        return Err(format!("`{name}` is not a name"));
+    };
+    let db = world.db();
+    let project = world.project();
+    let host = folio_core::db::component_host(db, project);
+    let Some(registered) = host
+        .iter()
+        .flat_map(|h| h.components())
+        .find(|c| c.name().as_str() == component)
+    else {
+        return Err(format!("the project uses no component `{component}`"));
+    };
+    let mut out = Vec::new();
+    for property in [false, true] {
+        let has = match property {
+            false => registered.element(name.as_str()).is_some(),
+            true => registered.property(name.as_str()).is_some(),
+        };
+        if has {
+            out.push(NameBinding {
+                property,
+                name: name.clone(),
+                component: registered.name().clone(),
+            });
+        }
+    }
+    if out.is_empty() {
+        return Err(format!(
+            "component `{component}` has no element or property `{name}`"
+        ));
+    }
+    Ok(out)
+}
+
 /// A package read from outside the project.
 struct OutsidePackage {
     /// Its root in the world: `@school/house`.

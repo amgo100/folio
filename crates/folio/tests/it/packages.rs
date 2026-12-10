@@ -560,17 +560,6 @@ fn a_package_may_not_take_the_project_s_namespace() {
     );
 }
 
-/// A package's formatting mode is not checked yet, which a warning says.
-#[test]
-fn a_package_s_formatting_has_no_effect_yet() {
-    let package = PACKAGE.replace("style = ", "formatting = \"strict\"\nstyle = ");
-    let world = world_with("", &[("house/folio-package.toml", &package)]);
-    assert_eq!(
-        diagnostics(&world),
-        ["package `formatting` has no effect yet: a package's formatting mode is not checked"]
-    );
-}
-
 /// The loader leaves out a package whose directory holds the project, and
 /// the project's own files under an outside package's root, with warnings.
 #[test]

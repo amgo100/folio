@@ -27,8 +27,8 @@
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Component, ComponentManifest, Declarations, Instance, InstanceTree, LintDiagnostic, LintReads,
-    LocaleString, Name, PropertyDecl, Registered, Registry, Target, Value as Plain,
+    Component, ComponentManifest, Declarations, Formatting, Instance, InstanceTree, LintDiagnostic,
+    LintReads, LocaleString, Name, PropertyDecl, Registered, Registry, Target, Value as Plain,
 };
 use folio_syntax::{DiagSpan, FileId};
 
@@ -36,8 +36,8 @@ use crate::db::{BuildMode, Db, FileKind, Project, data_file, report_read, source
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Array, Dict, Value};
 use crate::project::{
-    ComponentName, ComponentSource, PACKAGE_MANIFEST, PackageLint, PackageManifest, ProjectPath,
-    RelativePath,
+    ComponentName, ComponentSource, FormattingMode, PACKAGE_MANIFEST, PackageLint, PackageManifest,
+    ProjectPath, RelativePath,
 };
 
 /// A package in use: its manifest, its files' root and its component.
@@ -174,6 +174,8 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
             out.push(package);
         }
     }
+    check_formatting(db, project, &out);
+    check_bindings(db, project, &out);
     // Locks of components the project no longer declares.
     let manifest = project.manifest(db);
     for locked in &project.lockfile(db).components {
@@ -199,6 +201,149 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
     }
     out
 }
+
+/// Warns, in a strict project that does not allow local packages (SPEC
+/// §5.5), at each component in use declared [`Formatting::Local`]: a
+/// package at its declaration, a native component once per build.
+fn check_formatting(db: &dyn Db, project: Project, packages: &[Package]) {
+    let manifest = project.manifest(db);
+    let formatting = &manifest.formatting;
+    if formatting.mode.v != FormattingMode::Strict || formatting.allow_local_packages.v {
+        return;
+    }
+    let hint = "set `allow-local-packages = true` under `[formatting]` to allow it, or use a \
+                component declared strict";
+    let registry = project.components(db);
+    for component in registry
+        .components()
+        .filter(|c| manifest.components.is_enabled(c.name().as_str()))
+        .filter(|c| c.manifest.formatting == Formatting::Local)
+    {
+        let at = manifest
+            .components
+            .declared
+            .iter()
+            .find(|d| &d.name.v == component.name())
+            .map_or_else(DiagSpan::detached, |d| d.name.span);
+        diag::report(
+            db,
+            Diagnostic::warning(
+                at,
+                eco_format!(
+                    "component `{}` relies on local overrides, which this strict project does \
+                     not allow",
+                    component.name()
+                ),
+            )
+            .with_code(FORMATTING_CODE)
+            .with_hint(hint),
+        );
+    }
+    for package in packages
+        .iter()
+        .filter(|p| p.manifest.formatting.v == FormattingMode::Local)
+    {
+        let at = manifest
+            .components
+            .declared
+            .iter()
+            .find(|d| d.name.v == package.manifest.name.v)
+            .map_or(package.manifest.name.span, |d| d.name.span);
+        diag::report(
+            db,
+            Diagnostic::warning(
+                at,
+                eco_format!(
+                    "package `{}` is declared `local`: it relies on local overrides, which this \
+                     strict project does not allow",
+                    package.manifest.name.v
+                ),
+            )
+            .with_code(FORMATTING_CODE)
+            .with_related(package.manifest.formatting.span, "its formatting mode")
+            .with_hint(hint),
+        );
+    }
+}
+
+/// The code of the warning that a strict project uses a component that
+/// relies on local overrides (SPEC §5.5).
+pub const FORMATTING_CODE: &str = "component-formatting";
+
+/// Warns at each binding of `folio.lock` whose name another component in
+/// use now has too, as after an upgrade that added it (SPEC §3.6): the
+/// binding stays, so the name keeps its meaning, and the warning names the
+/// qualified forms the author can choose between. A binding to a component
+/// that no longer has the name is an error where the name is used.
+fn check_bindings(db: &dyn Db, project: Project, packages: &[Package]) {
+    let manifest = project.manifest(db);
+    let registry = project.components(db);
+    let components: Vec<&Registered> = registry
+        .components()
+        .filter(|c| manifest.components.is_enabled(c.name().as_str()))
+        .chain(packages.iter().map(|p| &p.registered))
+        .collect();
+    let bindings = &project.lockfile(db).bindings;
+    for (kind, list) in [
+        ("element", &bindings.elements),
+        ("property", &bindings.properties),
+    ] {
+        for binding in list {
+            let name = binding.name.v.as_str();
+            let has = |c: &&Registered| match kind {
+                "element" => c.element(name).is_some(),
+                _ => c.property(name).is_some(),
+            };
+            let Some(bound) = components
+                .iter()
+                .find(|c| c.name() == &binding.component.v && has(c))
+            else {
+                continue;
+            };
+            let others: Vec<&&Registered> = components
+                .iter()
+                .filter(|c| c.name() != bound.name() && has(c))
+                .collect();
+            if others.is_empty() {
+                continue;
+            }
+            let forms: Vec<String> = std::iter::once(bound)
+                .chain(others.iter().copied())
+                .map(|c| format!("`{}.{name}`", c.manifest.namespace()))
+                .collect();
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    binding.name.span,
+                    eco_format!(
+                        "the {kind} `{name}` is bound to component `{}`, and component{} {} \
+                         now {} one too",
+                        bound.name(),
+                        if others.len() == 1 { "" } else { "s" },
+                        others
+                            .iter()
+                            .map(|c| format!("`{}`", c.name()))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        if others.len() == 1 { "has" } else { "have" },
+                    ),
+                )
+                .with_code(BINDING_CODE)
+                .with_hint(eco_format!(
+                    "`{name}` keeps meaning `{}.{name}`; write {} where it is used to choose, or \
+                     bind it to another component with `folio components update --bind \
+                     {name}=<component>`",
+                    bound.manifest.namespace(),
+                    forms.join(" or ")
+                )),
+            );
+        }
+    }
+}
+
+/// The code of the warning that a name bound in `folio.lock` clashes with a
+/// name another component now has (SPEC §3.6).
+pub const BINDING_CODE: &str = "binding-clash";
 
 /// The code of the diagnostics about package pins (SPEC §3.6, §4.1): a
 /// package not locked in `folio.lock`, or changed since it was locked,
@@ -331,6 +476,104 @@ pub fn package_hash(db: &dyn Db, project: Project, root: ProjectPath) -> [u8; 32
     folio_fonts::FontHash::of(&buf).0
 }
 
+/// A binding that `folio components update` records in `folio.lock`
+/// (SPEC §3.6): an unqualified element or property name and the component
+/// it resolves to.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct NameBinding {
+    /// Whether the name is a property's, not an element's.
+    pub property: bool,
+    /// The unqualified name.
+    pub name: Name,
+    /// The component it is bound to.
+    pub component: ComponentName,
+}
+
+/// The bindings `folio components update` records (SPEC §3.6, D-1150-1):
+/// when the project declares a package, every unqualified element and
+/// property name of every component in use, first-party and packages,
+/// that exactly one of them has, bound to it; and every binding the
+/// lockfile has whose component still has the name, kept as it is, so a
+/// clash after an upgrade keeps the old meaning. A name that several
+/// components have and nothing binds is left unbound: the author writes it
+/// qualified, or binds it. A project that declares no package records
+/// nothing beyond the bindings it has.
+///
+/// The policy of which names are bound is this function alone, so that
+/// it can change without the command that writes them.
+pub fn bindings(db: &dyn Db, project: Project) -> Vec<NameBinding> {
+    let manifest = project.manifest(db);
+    let lockfile = project.lockfile(db);
+    let packages = packages(db, project);
+    let registry = project.components(db);
+    let components: Vec<&Registered> = registry
+        .components()
+        .filter(|c| manifest.components.is_enabled(c.name().as_str()))
+        .chain(packages.iter().map(|p| &p.registered))
+        .collect();
+    let mut out: Vec<NameBinding> = Vec::new();
+    for property in [false, true] {
+        let has = |c: &Registered, name: &str| match property {
+            false => c.element(name).is_some(),
+            true => c.property(name).is_some(),
+        };
+        let bound = match property {
+            false => &lockfile.bindings.elements,
+            true => &lockfile.bindings.properties,
+        };
+        // The bindings kept: their component is in use and has the name.
+        for binding in bound {
+            if components
+                .iter()
+                .any(|c| c.name() == &binding.component.v && has(c, binding.name.v.as_str()))
+            {
+                out.push(NameBinding {
+                    property,
+                    name: binding.name.v.clone(),
+                    component: binding.component.v.clone(),
+                });
+            }
+        }
+        if packages.is_empty() {
+            continue;
+        }
+        let mut names: Vec<&Name> = Vec::new();
+        for component in &components {
+            let declared: Vec<&Name> = match property {
+                false => component.elements().map(|e| &e.name).collect(),
+                true => component
+                    .declarations
+                    .properties
+                    .iter()
+                    .map(|p| &p.name)
+                    .collect(),
+            };
+            for name in declared {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        for name in names {
+            if out
+                .iter()
+                .any(|b| b.property == property && &b.name == name)
+            {
+                continue;
+            }
+            let mut having = components.iter().filter(|c| has(c, name.as_str()));
+            if let (Some(only), None) = (having.next(), having.next()) {
+                out.push(NameBinding {
+                    property,
+                    name: name.clone(),
+                    component: only.name().clone(),
+                });
+            }
+        }
+    }
+    out
+}
+
 /// What a file of a package that cannot be read counts as in its hash
 /// ([`package_hash`]), in place of its length and contents: a length no
 /// file has.
@@ -415,18 +658,6 @@ fn read_package(
             .with_hint("declare the package in `[components]` by the name its manifest gives"),
         );
         return None;
-    }
-
-    // A package's formatting mode is read, and not yet checked (SPEC §5.5).
-    if !manifest.formatting.span.is_detached() {
-        diag::report(
-            db,
-            Diagnostic::warning(
-                manifest.formatting.span,
-                "package `formatting` has no effect yet: a package's formatting mode is not \
-                 checked",
-            ),
-        );
     }
 
     // The elements: those of the entry file and the files it imports and
@@ -594,7 +825,11 @@ fn read_package(
             name.clone(),
             manifest.version.v.clone(),
             [Target::Pdf, Target::Docx, Target::Pptx, Target::Live],
-        ),
+        )
+        .with_formatting(match manifest.formatting.v {
+            FormattingMode::Local => Formatting::Local,
+            FormattingMode::Strict => Formatting::Strict,
+        }),
         declarations,
     };
     let mut registry = Registry::new();
