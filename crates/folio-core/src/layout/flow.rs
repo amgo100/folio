@@ -3369,6 +3369,7 @@ impl Builder<'_> {
         for fill in &builder.fills {
             flow.fill(fill);
         }
+        let lead = take_leading(&mut flow);
         let height = flow_height(&flow);
         let leaf = ContainerLeaf::new(
             index,
@@ -3383,12 +3384,13 @@ impl Builder<'_> {
         // The spaces and leading before the child flow's first leaf stand
         // before the leaf, inside the element's padding and border, where
         // they collapse with the spaces there as they would without the
-        // container: a region's top drops them, so that the first column
-        // starts level with the others (#876).
-        let lead = leading_parts(&leaf.flow);
+        // container, and drop at a page's top; the child flow starts
+        // without them, so its first column starts level with the others
+        // (#876).
         if !lead.is_empty() {
             self.pending.push(Event::Parts(lead));
         }
+
         let at = self.items.len();
         self.marks.extend(marks.into_iter().map(|(_, m)| (at, m)));
         self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
@@ -4090,22 +4092,28 @@ fn strip_spaces<'p>(parts: impl Iterator<Item = &'p Part>, space: &mut Abs) -> E
 /// comes in reach of every float.
 const MAX_DEFER: usize = 1000;
 
-/// The spaces and leading before the first leaf of `flow` that a region's
-/// top drops: those before the first padding or border, or float set
-/// there, that stands between them and the leaf.
-fn leading_parts(flow: &Flow) -> Vec<Part> {
-    let Some(first) = flow.items.first() else {
+/// Takes from `flow` the spaces and leading before its first leaf that
+/// stand before its first padding or border, or a float set there: those
+/// that would collapse with the spaces before the flow.
+fn take_leading(flow: &mut Flow) -> Vec<Part> {
+    let Some(first) = flow.items.first_mut() else {
         return Vec::new();
     };
-    let mut parts = Vec::new();
-    for part in &first.before.parts {
+    let parts = &mut first.before.parts;
+    let end = parts
+        .iter()
+        .position(|p| matches!(p, Part::Solid(h) | Part::Float(_, h) if *h != Abs::zero()))
+        .unwrap_or(parts.len());
+    let mut taken = Vec::new();
+    let mut kept = EcoVec::new();
+    for (i, part) in parts.iter().enumerate() {
         match part {
-            Part::Solid(h) | Part::Float(_, h) if *h != Abs::zero() => break,
-            Part::Space(s) | Part::Lead(s) if *s != Abs::zero() => parts.push(part.clone()),
-            _ => {}
+            Part::Space(_) | Part::Lead(_) if i < end => taken.push(part.clone()),
+            _ => kept.push(part.clone()),
         }
     }
-    parts
+    *parts = kept;
+    taken
 }
 
 /// Whether a float's content holds a layout container: such a float stays

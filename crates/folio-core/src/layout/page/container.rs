@@ -325,7 +325,6 @@ impl LayoutCx for Cx<'_> {
             note: false,
             places_notes: self.in_regions,
             outer_right: true,
-            container_region: true,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {

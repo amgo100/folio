@@ -76,11 +76,6 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// with `side: outer` stands (SPEC §7.7): every page of a one-sided
     /// document, and the right-hand pages of a two-sided one.
     pub(in crate::layout) outer_right: bool,
-    /// Whether it is a region of a layout container's child flow (SPEC
-    /// §3.3): its top drops the spaces before the flow's first leaf, as a
-    /// page's top does, rather than keep them as the document's first page
-    /// does, so that columns side by side start level.
-    pub(in crate::layout) container_region: bool,
 }
 
 /// How far a block reaches past the body on a page, into the margin
@@ -528,7 +523,6 @@ impl<'a> Run<'a> {
             note: false,
             places_notes: true,
             outer_right: self.page.outer_right,
-            container_region: false,
         }
     }
 
@@ -1841,10 +1835,7 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
 /// Breaks and assembles a page; returns it with the run it read and the
 /// leaf of the run after the last whose boundary after it was read.
 pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
-    let first = page.state == State::START
-        && page.queue.is_empty()
-        && page.floats.is_empty()
-        && !page.container_region;
+    let first = page.state == State::START && page.queue.is_empty() && page.floats.is_empty();
     let mut run = Run::new(page, page.flow, page.state.clone(), true);
     run.first = first;
     if page.note {

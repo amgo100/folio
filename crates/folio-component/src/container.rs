@@ -273,8 +273,9 @@ pub struct FlowPiece {
     /// The part, as a box as wide as the region and as tall as its
     /// content, or as the region where notes stand at its foot, with its
     /// baselines; the region's top drops the spaces and leading before its
-    /// first leaf, at the start of the flow too (the core sets those of the
-    /// flow's start before the container, outside its regions). The notes
+    /// first leaf, and the core sets those of the flow's start before the
+    /// container, outside its regions, so parts side by side start level.
+    /// The notes
     /// anchored in it, where the region has a footnote area, are set at its
     /// foot, each drawn inside the box of the paragraph that anchors it, as
     /// a page's are.

@@ -719,6 +719,35 @@ fn without_a_grid_a_sets_columns_start_level() {
     );
 }
 
+/// The spaces before a paragraph that starts a padded block at the top of
+/// a set stay inside the block's padding, as they would without the
+/// container: only those that collapse with the spaces before the set
+/// leave the child flow (#876).
+#[test]
+fn a_padded_block_that_starts_a_set_keeps_its_first_paragraphs_space() {
+    let sheet = format!("{SHEET}paragraph {{ space-before: 9pt; }}\n.boxed {{ padding: 4pt; }}\n");
+    let first_line = |class: &str| {
+        let main = document(3, class).replacen(
+            "Paragraph 0:",
+            "#cols.set(class: \"boxed\")[Paragraph 0:",
+            1,
+        );
+        let main = main.replacen("\n\nParagraph 1:", "]\n\nParagraph 1:", 1);
+        let mut world = world(&main);
+        world.set_source("main.fsty", &sheet).unwrap();
+        page_runs(&pages(&world).pages[0])
+            .into_iter()
+            .find(|(_, t)| t.starts_with("Paragraph 0"))
+            .map(|(p, _)| p.y)
+            .expect("the set's first line")
+    };
+    let (plain, first) = (first_line("plain"), first_line("two"));
+    assert!(
+        (first - plain).to_pt().abs() < 0.01,
+        "the set's first line at {first:?}, without columns at {plain:?}"
+    );
+}
+
 /// Whether `fragment` or a group inside it draws text holding `needle`.
 fn holds(fragment: &Fragment, needle: &str) -> bool {
     fragment.items.iter().any(|(_, item)| match item {
