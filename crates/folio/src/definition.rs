@@ -248,11 +248,14 @@ fn token_definitions(world: &World, token: &str) -> Vec<Target> {
 }
 
 /// The sources the project's builds read, in every version, less hidden
-/// ones.
+/// ones; every source but hidden ones while no build can say what it
+/// reads, such as when a query fails.
 fn files_read(world: &World) -> std::collections::BTreeSet<EcoString> {
     let mut read = std::collections::BTreeSet::new();
+    let mut known = false;
     for build in world.versioned_builds() {
         if let Ok((files, _)) = crate::sources_read(world, &build) {
+            known = true;
             read.extend(
                 files
                     .iter()
@@ -260,6 +263,14 @@ fn files_read(world: &World) -> std::collections::BTreeSet<EcoString> {
                     .filter(|p| !is_hidden(p)),
             );
         }
+    }
+    if !known {
+        read.extend(
+            world
+                .source_paths()
+                .map(|p| EcoString::from(p.as_str()))
+                .filter(|p| !is_hidden(p)),
+        );
     }
     read
 }
@@ -293,7 +304,7 @@ pub fn disk_path(world: &World, path: &str) -> EcoString {
     match declared {
         Some(dir) => {
             let rest = &path[package.root.as_str().len()..];
-            eco_format!("{dir}{rest}")
+            eco_format!("{}{rest}", dir.trim_end_matches('/'))
         }
         None => path.into(),
     }
