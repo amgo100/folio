@@ -318,6 +318,17 @@ impl Vm<'_> {
                     "ticks",
                     Value::Array(ticks.iter().map(|t| Value::Float((*t).into())).collect()),
                 ));
+                if !item.minor_ticks.is_empty() {
+                    fields.push((
+                        "minor",
+                        Value::Array(
+                            item.minor_ticks
+                                .iter()
+                                .map(|t| Value::Float((*t).into()))
+                                .collect(),
+                        ),
+                    ));
+                }
                 if let Some(title) = title {
                     let content =
                         self.axis_title(&title.quantity, title.unit.as_deref(), title.form, span)?;

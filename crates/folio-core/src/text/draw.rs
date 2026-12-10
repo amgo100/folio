@@ -193,6 +193,16 @@ pub enum DrawKind {
         range: DrawPoint,
         /// Its ticks: the value of each, and the paragraph of its number.
         ticks: EcoVec<(Scalar, Option<usize>)>,
+        /// The values of its minor ticks, which have no numbers.
+        minor: EcoVec<Scalar>,
+        /// How its ticks look: the style of its part `tick`; `None` where
+        /// that part shows nothing (`display: none`), so its ticks have
+        /// no marks, only their numbers.
+        tick: Option<Box<Look>>,
+        /// How its minor ticks look: the style of its part `minor-tick`;
+        /// `None` where it shows nothing, as it does by default, or the
+        /// axis has no minor ticks.
+        minor_tick: Option<Box<Look>>,
     },
 }
 
@@ -690,10 +700,37 @@ impl Collector<'_> {
                         (Scalar::new(v), paragraph)
                     })
                     .collect();
+                let minor: EcoVec<Scalar> = match element.field("minor") {
+                    Some(eval::Value::Array(values)) => values
+                        .as_slice()
+                        .iter()
+                        .filter_map(eval_number)
+                        .take(MAX_TICKS)
+                        .map(Scalar::new)
+                        .collect(),
+                    _ => EcoVec::new(),
+                };
+                // Each kind of tick in the style of its part (SPEC §9.1).
+                let part_look = |this: &mut Self, name: &str| {
+                    let part = node.part(name)?;
+                    if matches!(this.value(&part.style, "display"), Some(Value::None)) {
+                        return None;
+                    }
+                    Some(Box::new(this.look(element, &part.style, nth)))
+                };
+                let tick = part_look(self, crate::style::TICK_PART);
+                let minor_tick = if minor.is_empty() {
+                    None
+                } else {
+                    part_look(self, crate::style::MINOR_TICK_PART)
+                };
                 DrawKind::Axis {
                     points: ends,
                     range,
                     ticks,
+                    minor,
+                    tick,
+                    minor_tick,
                 }
             }
             _ => return None,

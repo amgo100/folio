@@ -122,12 +122,10 @@ pub enum ResolvedKind {
         from: Point,
         /// Its end.
         to: Point,
-        /// Its ticks, in order, each with its number's label. Their marks
-        /// are drawn only where the axis has a line
-        /// ([`ResolvedStyle::stroke`]).
+        /// Its ticks, in order: its ticks, each with its number's label,
+        /// then its minor ticks where they are shown (its part
+        /// `minor-tick`, hidden by default).
         ticks: EcoVec<ResolvedTick>,
-        /// How far a tick's mark reaches on each side of the axis.
-        tick_length: Abs,
     },
 }
 
@@ -153,6 +151,14 @@ pub struct ResolvedTick {
     pub at: Point,
     /// The value it marks.
     pub value: Scalar,
+    /// Whether it is a minor tick: shorter, without a number, in the
+    /// style of the axis's part `minor-tick` rather than `tick`.
+    pub minor: bool,
+    /// How far its mark reaches on each side of the axis.
+    pub length: Abs,
+    /// Its mark's line, solid: its part's line; `None` for no mark, where
+    /// its part has no line or shows nothing.
+    pub stroke: Option<ResolvedStroke>,
     /// Its number's label, as an index into [`ResolvedDrawing::labels`].
     pub label: Option<usize>,
 }

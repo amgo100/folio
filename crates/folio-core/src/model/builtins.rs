@@ -439,14 +439,17 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .build(),
         // An axis from its first point to its second, with ticks at the
         // values `ticks` lists, or every `step` across `range`, labelled
-        // with their values; `range` is the values at its ends, `0` to its
-        // length where it is not given.
+        // with their values, and unlabelled minor ticks at the values
+        // `minor` lists; `range` is the values at its ends, `0` to its
+        // length where it is not given. Its ticks are styled as its parts
+        // `tick` and `minor-tick`, minor ticks hidden by default.
         element("axis", Block, true)
             .fields([
                 points("points"),
                 optional("range", FieldType::Array(Box::new(FieldType::Number))),
                 optional("ticks", FieldType::Array(Box::new(FieldType::Number))),
                 optional("step", FieldType::Number),
+                optional("minor", FieldType::Array(Box::new(FieldType::Number))),
                 optional("label", FieldType::Content),
             ])
             .build(),

@@ -70,8 +70,8 @@ pub(crate) use self::tree::{
     Child, Restyler, content_elements, plain_view, styled_children, styled_with_steps,
 };
 pub use self::tree::{
-    MasterStyle, NOTE_PART, Styled, StyledNode, VECTOR_PART, cell_columns, font_declaration,
-    font_declarations, pre_pass, slide_masters, styles,
+    MINOR_TICK_PART, MasterStyle, NOTE_PART, Styled, StyledNode, TICK_PART, VECTOR_PART,
+    cell_columns, font_declaration, font_declarations, pre_pass, slide_masters, styles,
 };
 pub(crate) use self::value::number;
 pub use self::value::{Declared, coerce, compute};

@@ -172,6 +172,17 @@ pub struct StyledNode {
 /// vectors (see [`StyledNode`]).
 pub const VECTOR_PART: &str = "vector";
 
+/// The name of the part of an `axis` element that holds the style of its
+/// ticks (SPEC §9.1): matched as a part of the axis and inheriting from it,
+/// so that `axis > tick { stroke-color: .. }` or `plot tick { .. }` styles
+/// them. The text stage finds it with [`StyledNode::part`].
+pub const TICK_PART: &str = "tick";
+
+/// The name of the part of an `axis` element that holds the style of its
+/// minor ticks, as [`TICK_PART`] does its ticks; the base stylesheet hides
+/// them (`display: none`).
+pub const MINOR_TICK_PART: &str = "minor-tick";
+
 /// The name of the part of a `footnote` element that holds the style of
 /// its note (see [`StyledNode`]).
 pub const NOTE_PART: &str = "note";
@@ -184,6 +195,13 @@ impl StyledNode {
         self.children.iter().find(
             |child| matches!(&child.name, NodeName::Part(name) if name.as_str() == VECTOR_PART),
         )
+    }
+
+    /// The child part `name` of a node, such as an axis's [`TICK_PART`].
+    pub fn part(&self, name: &str) -> Option<&StyledNode> {
+        self.children
+            .iter()
+            .find(|child| matches!(&child.name, NodeName::Part(n) if n.as_str() == name))
     }
 
     /// The style of a `footnote` element's note: its part [`NOTE_PART`].
@@ -1110,6 +1128,18 @@ impl<'a> Walker<'a> {
             let owner = (span, location);
             children.push(self.vector_node(siblings, i, context, &style, &own, owner));
         }
+        // An axis's ticks, as its parts (SPEC §9.1).
+        if let Child::Element(element) = child
+            && element.name.namespace.is_none()
+            && element.name.name.as_str() == "axis"
+        {
+            let owner = (span, location);
+            let view = self.view(siblings, i, Role::Context, &self.cascade.needs);
+            let context = Some(ContextKey::new(self.db, view, context));
+            for part in [TICK_PART, MINOR_TICK_PART] {
+                children.push(self.virtual_part(part, context, &style, owner));
+            }
+        }
         if let Some(note) = note {
             children.push(StyledNode {
                 name: NodeName::Part(Name::new(NOTE_PART).expect("an identifier")),
@@ -1415,6 +1445,37 @@ impl<'a> Walker<'a> {
         local.extend(own.iter().cloned());
         StyledNode {
             name: NodeName::Part(Name::new(VECTOR_PART).expect("an identifier")),
+            span,
+            location,
+            style: self.compute(Some(style), &matched, &local),
+            children: EcoVec::new(),
+            template: None,
+            trailer: None,
+        }
+    }
+
+    /// A part of an element that no content field makes, such as an axis's
+    /// ticks: matched as the part `name` of the element whose view as
+    /// context is `context`, inheriting from its style `style`.
+    fn virtual_part(
+        &mut self,
+        name: &str,
+        context: Option<ContextKey<'a>>,
+        style: &ComputedStyle,
+        (span, location): (Span, Location),
+    ) -> StyledNode {
+        let mut view = super::rules::page_view();
+        let part = NodeName::Part(Name::new(name).expect("an identifier"));
+        view.subject.name = part.clone();
+        let key = MatchKey::new(self.db, self.build, view.clone(), context);
+        let matched = match_node(self.db, key).clone();
+        let local = if self.scoped.is_empty() {
+            EcoVec::new()
+        } else {
+            self.scoped_decls(&view)
+        };
+        StyledNode {
+            name: part,
             span,
             location,
             style: self.compute(Some(style), &matched, &local),
