@@ -34,6 +34,9 @@ pub const WORD_GROUP: &str = "http://schemas.microsoft.com/office/word/2010/word
 /// more than any page or slide.
 pub const MAX_COORDINATE: i64 = 2_000_000_000;
 
+/// The widest line, in EMU, that DrawingML takes (`ST_LineWidth`).
+pub const MAX_LINE_WIDTH: i64 = 20_116_800;
+
 /// A drawing as editable shapes (see the module docs).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Drawing {
@@ -397,6 +400,16 @@ pub fn coverage(drawing: &Drawing) -> Result<(), Uncovered> {
     fn far(p: Pt) -> bool {
         p.0.abs() > MAX_COORDINATE || p.1.abs() > MAX_COORDINATE
     }
+    /// Whether a box from `at`, `width` by `height`, has a size and lies
+    /// within the coordinates the writer takes.
+    fn boxed(at: Pt, width: i64, height: i64) -> bool {
+        let within = |a: i64, d: i64| a.checked_add(d).is_some_and(|b| b.abs() <= MAX_COORDINATE);
+        width >= 0 && height >= 0 && !far(at) && within(at.0, width) && within(at.1, height)
+    }
+    let out = |what: &str, provenance| Uncovered {
+        reason: format!("{what} too far outside the drawing"),
+        provenance,
+    };
     fn paths(paths: &[Path], provenance: ProvenanceId) -> Result<(), Uncovered> {
         for path in paths {
             if !matches!(path.segments.first(), Some(Segment::Move(_))) {
@@ -419,7 +432,10 @@ pub fn coverage(drawing: &Drawing) -> Result<(), Uncovered> {
         }
         Ok(())
     }
-    fn items(list: &[Item]) -> Result<(), Uncovered> {
+    fn items(
+        list: &[Item],
+        out: &dyn Fn(&str, ProvenanceId) -> Uncovered,
+    ) -> Result<(), Uncovered> {
         for item in list {
             match item {
                 Item::Shape(shape) => {
@@ -428,35 +444,34 @@ pub fn coverage(drawing: &Drawing) -> Result<(), Uncovered> {
                         Geometry::Preset {
                             at, width, height, ..
                         } => {
-                            if far(*at) || far((at.0 + width, at.1 + height)) {
-                                return Err(Uncovered {
-                                    reason: "a primitive too far outside the drawing".into(),
-                                    provenance: p,
-                                });
+                            if !boxed(*at, *width, *height) {
+                                return Err(out("a primitive", p));
                             }
                         }
                         Geometry::Line { from, to } => {
                             if far(*from) || far(*to) {
-                                return Err(Uncovered {
-                                    reason: "a primitive too far outside the drawing".into(),
-                                    provenance: p,
-                                });
+                                return Err(out("a primitive", p));
                             }
                         }
                         Geometry::Custom(custom) => paths(custom, p)?,
                     }
                     if let Some(line) = &shape.line {
+                        if !(0..=MAX_LINE_WIDTH).contains(&line.width)
+                            || line.dash.iter().any(|d| !(0..=MAX_COORDINATE).contains(d))
+                        {
+                            return Err(Uncovered {
+                                reason: "a line wider than Office draws".into(),
+                                provenance: p,
+                            });
+                        }
                         for end in line.head.iter().chain(&line.tail) {
                             paths(&end.drawn, p)?;
                         }
                     }
                 }
                 Item::Label(label) => {
-                    if far(label.at) {
-                        return Err(Uncovered {
-                            reason: "a label too far outside the drawing".into(),
-                            provenance: label.provenance,
-                        });
+                    if !boxed(label.at, label.width, label.height) {
+                        return Err(out("a label", label.provenance));
                     }
                     for piece in &label.pieces {
                         if let Piece::Math { math, .. } = piece
@@ -469,7 +484,7 @@ pub fn coverage(drawing: &Drawing) -> Result<(), Uncovered> {
                         }
                     }
                 }
-                Item::Group(group) => items(&group.items)?,
+                Item::Group(group) => items(&group.items, out)?,
                 Item::Unsupported { reason, provenance } => {
                     return Err(Uncovered {
                         reason: reason.clone(),
@@ -480,13 +495,17 @@ pub fn coverage(drawing: &Drawing) -> Result<(), Uncovered> {
         }
         Ok(())
     }
-    if drawing.width <= 0 || drawing.height <= 0 {
+    if drawing.width <= 0
+        || drawing.height <= 0
+        || drawing.width > MAX_COORDINATE
+        || drawing.height > MAX_COORDINATE
+    {
         return Err(Uncovered {
-            reason: "a drawing of no size".into(),
+            reason: "a drawing of no size or too large".into(),
             provenance: drawing.provenance,
         });
     }
-    items(&drawing.items)
+    items(&drawing.items, &out)
 }
 
 /// Whether a drawing holds a formula in a label: a slide writes it twice,
@@ -871,6 +890,7 @@ impl Writer<'_> {
             }
         }
         w.end(sp);
+        self.host.shape(&label.name, label.provenance);
     }
 }
 
@@ -1138,7 +1158,14 @@ fn write_line(
         // Dashes and gaps in thousandths of a percent of the line's width.
         let part = |emu: i64| (emu.max(0).saturating_mul(100_000) / width).max(1);
         w.start("a:custDash", &[]);
-        let mut parts = line.dash.iter().copied();
+        // An odd number of dashes and gaps repeats once more, as SVG and
+        // PDF repeat it, so that each dash is followed by its gap.
+        let repeated = if line.dash.len() % 2 == 1 {
+            line.dash.repeat(2)
+        } else {
+            line.dash.clone()
+        };
+        let mut parts = repeated.into_iter();
         while let Some(dash) = parts.next() {
             let space = parts.next().unwrap_or(dash);
             w.empty(
@@ -1248,5 +1275,36 @@ mod tests {
             ..drawing
         };
         assert_eq!(coverage(&far).unwrap_err().provenance, ProvenanceId(3));
+        let huge = Drawing {
+            items: vec![Item::Label(Label {
+                name: "label".into(),
+                at: (10, 10),
+                width: i64::MAX,
+                height: 10,
+                pieces: Vec::new(),
+                provenance: ProvenanceId(4),
+            })],
+            ..far
+        };
+        assert_eq!(coverage(&huge).unwrap_err().provenance, ProvenanceId(4));
+    }
+
+    #[test]
+    fn an_odd_dash_pattern_repeats_as_svg_repeats_it() {
+        let mut w = XmlWriter::new();
+        let odd = Line {
+            dash: vec![76_200, 25_400, 12_700],
+            ..line()
+        };
+        write_line(&mut w, &odd, None, None);
+        let xml = String::from_utf8(w.finish()).unwrap();
+        // 6, 2, 1 then 6, 2, 1 again: dash 6 gap 2, dash 1 gap 6, dash 2
+        // gap 1, in hundreds of percent of the 1pt width.
+        for (d, sp) in [(600_000, 200_000), (100_000, 600_000), (200_000, 100_000)] {
+            assert!(
+                xml.contains(&format!(r#"<a:ds d="{d}" sp="{sp}"/>"#)),
+                "{xml}"
+            );
+        }
     }
 }

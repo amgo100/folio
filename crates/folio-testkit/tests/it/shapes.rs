@@ -69,8 +69,9 @@ fn every_shape_and_label_is_logged_with_its_provenance() {
         })
         .collect();
     // The drawing, its group, the group's two shapes, the arrow, its head
-    // and tail drawn, the ground, its hatching, the path and its symbol;
-    // a slide with a formula writes them twice, once for each choice.
+    // and tail drawn, the ground, its hatching, the path, its symbol and
+    // the two labels; a slide with a formula writes them twice, once for
+    // each choice.
     let once: Vec<&(String, ProvenanceId)> = shapes.iter().take(shapes.len() / 2).collect();
     let names: Vec<&str> = once.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
@@ -87,6 +88,8 @@ fn every_shape_and_label_is_logged_with_its_provenance() {
             "shape.ground hatching",
             "path.trajectory",
             "path.trajectory symbol",
+            "label.title",
+            "arrow.velocity label",
         ]
     );
     assert!(once.contains(&&("arrow.velocity head".to_owned(), ProvenanceId(23))));

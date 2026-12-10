@@ -671,7 +671,9 @@ fn write_boxed_paragraph(
             }
             Inline::Mark(mark) => super::fields::write_mark(w, mark),
             Inline::Picture(picture) => parts.inline_picture(w, picture)?,
-            Inline::Drawing(drawing) => parts.inline_drawing(w, drawing)?,
+            // Word nests no text box in another, and a drawing's labels
+            // are text boxes: in a text box, a drawing is its picture.
+            Inline::Drawing(drawing) => parts.inline_picture(w, &drawing.fallback)?,
             // Word takes no footnote in a text box: the mark is its text.
             Inline::Note(mark) => {
                 write_run(w, &mark.text, &mark.format);

@@ -257,7 +257,7 @@ fn check_deck(
         // their labels' text, of what the variant shows.
         for shape in &slide.shapes {
             if let folio_ooxml::deck::Shape::Drawing { drawing, .. } = shape {
-                shown_drawing(drawing, &shown_id, found);
+                shown_drawing(drawing, &shown_id, true, found);
             }
         }
         // The text boxes, a display formula's and its fallback's, and the
@@ -319,10 +319,12 @@ fn check_deck(
 
 /// Adds to [`Found::drawn`] the description and the labels' text of a
 /// drawing written as shapes, where `shown` says the variant shows them:
-/// its runs, and its formulas as their Office Math runs and readings.
+/// its runs, and its formulas as their Office Math runs and, where the
+/// file writes them as a slide's fallback (`readings`), their readings.
 fn shown_drawing(
     drawing: &folio_ooxml::shapes::Drawing,
     shown: &dyn Fn(folio_ooxml::provenance::ProvenanceId) -> bool,
+    readings: bool,
     found: &mut Found<'_>,
 ) {
     use folio_ooxml::shapes::Piece;
@@ -341,7 +343,9 @@ fn shown_drawing(
                         found.drawn.push_str(&text);
                         found.drawn.push(GAP);
                     }
-                    found.drawn.push_str(fallback);
+                    if readings {
+                        found.drawn.push_str(fallback);
+                    }
                 }
                 _ => {}
             }
@@ -350,31 +354,27 @@ fn shown_drawing(
     }
 }
 
-/// Calls `f` on every drawing written as shapes in a Word document's
-/// blocks, in its tables' cells and its text boxes.
+/// Calls `f` on every drawing a Word document's blocks write as shapes:
+/// in its paragraphs and the cells of its tables that Word writes (not
+/// those a merge continues). A drawing in a text box is written as its
+/// picture, Word nesting no text box in another.
 fn docx_drawings(
     blocks: &[folio_ooxml::docx::Block],
     f: &mut dyn FnMut(&folio_ooxml::shapes::Drawing),
 ) {
-    use folio_ooxml::docx::{Block, Inline, drawing::Floated};
+    use folio_ooxml::docx::{Block, Inline, RowMerge};
     for block in blocks {
         match block {
             Block::Paragraph(paragraph) => {
                 for inline in &paragraph.content {
-                    match inline {
-                        Inline::Drawing(drawing) => f(&drawing.drawing),
-                        Inline::Anchored(anchored) => {
-                            if let Floated::TextBox(blocks) = &anchored.content {
-                                docx_drawings(blocks, f);
-                            }
-                        }
-                        _ => {}
+                    if let Inline::Drawing(drawing) = inline {
+                        f(&drawing.drawing);
                     }
                 }
             }
             Block::Table(table) => {
                 for row in &table.rows {
-                    for cell in &row.cells {
+                    for cell in row.cells.iter().filter(|c| c.merge != RowMerge::Continue) {
                         docx_drawings(&cell.content, f);
                     }
                 }
@@ -862,9 +862,12 @@ fn check_docx(
     }
     // Drawings written as shapes (SPEC §9.4): their labels' text, of what
     // the variant shows.
-    docx_drawings(&made.docx.body, &mut |drawing| {
-        shown_drawing(drawing, &shown_id, found)
-    });
+    let notes = made.docx.footnotes.iter().map(|note| &note.blocks[..]);
+    for blocks in std::iter::once(&made.docx.body[..]).chain(notes) {
+        docx_drawings(blocks, &mut |drawing| {
+            shown_drawing(drawing, &shown_id, false, found)
+        });
+    }
     // And the words a stylesheet's `content` gives the headers and
     // footers, which are no content: the variant shows them, as it does
     // the words of a template (SPEC §6.4). Their fields' results, page
