@@ -86,7 +86,8 @@ pub use folio_text::Cache;
 mod draw;
 
 pub use self::draw::{
-    DrawItem, DrawKind, DrawLabel, DrawPoint, HeadSpec, LabelAt, Look, TextDrawing,
+    BackdropItem, DrawItem, DrawKind, DrawLabel, DrawPoint, HeadSpec, LabelAt, Look, TextBackdrop,
+    TextDrawing,
 };
 
 /// The shaped paragraphs of a build, in document order: an element's body
@@ -118,6 +119,10 @@ pub struct Text {
     /// close: a space inside content that another measures, or a part's,
     /// comes before its element's.
     pub spaces: EcoVec<TextSpace>,
+    /// The backdrops of templated elements' blocks, by the location of
+    /// their elements (SPEC §5.3), which layout draws behind their
+    /// content.
+    pub backdrops: EcoVec<(Location, Arc<TextBackdrop>)>,
 }
 
 /// A block whose content `hidden` or `answer-space` left out (SPEC §6.3):
@@ -505,6 +510,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
         notes: collected.notes.clone(),
         continued: collected.continued.clone(),
         spaces: collected.spaces.clone(),
+        backdrops: collected.backdrops.clone(),
     })
 }
 
@@ -523,6 +529,10 @@ pub struct Collected {
     pub continued: EcoVec<Option<usize>>,
     /// The spaces, as [`Text::spaces`].
     pub spaces: EcoVec<TextSpace>,
+    /// The backdrops of templated elements' blocks, by the location of
+    /// their elements (SPEC §5.3), which layout draws behind their
+    /// content.
+    pub backdrops: EcoVec<(Location, Arc<TextBackdrop>)>,
 }
 
 /// A paragraph of a build, split into segments set in their fonts, before
@@ -594,6 +604,7 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
             .collect(),
         continued: collector.continued.into_iter().collect(),
         spaces: collector.measured.into_iter().collect(),
+        backdrops: collector.backdrops.into_iter().collect(),
     })
 }
 
@@ -639,6 +650,7 @@ fn collector<'a>(
         spaces,
         measuring: None,
         measured: Vec::new(),
+        backdrops: Vec::new(),
     }
 }
 
@@ -705,6 +717,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
         notes: EcoVec::new(),
         continued: EcoVec::new(),
         spaces: EcoVec::new(),
+        backdrops: EcoVec::new(),
     })
 }
 
@@ -780,6 +793,9 @@ struct Collector<'a> {
     measuring: Option<Location>,
     /// The spaces collected, as [`Text::spaces`].
     measured: Vec<TextSpace>,
+    /// The backdrops of the blocks of templated elements, by location
+    /// (SPEC §5.3).
+    backdrops: Vec<(Location, Arc<TextBackdrop>)>,
 }
 
 /// An element anchored in a paragraph whose content is blocks, and for a
@@ -956,6 +972,13 @@ impl Collector<'_> {
         }
         let owner = self.own(element);
         if let Some(expansion) = &node.template {
+            // A block a variant shows as a space draws no backdrop (SPEC
+            // §5.3, §6.3).
+            if let Some(backdrop) = &expansion.backdrop
+                && space.is_none()
+            {
+                self.backdrop(element, &node.style, backdrop);
+            }
             self.templated(element, node, expansion);
             self.trailer_unplaced(element, node);
             self.owner = owner;

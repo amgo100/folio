@@ -33,9 +33,10 @@ use crate::layout::flow::{Alone, set_alone};
 use crate::layout::paragraph::ObjectMetrics;
 use crate::pipeline::step_styled;
 use crate::span_map::source_ref;
+use crate::style::{BoxGeometry, BoxLen, BoxPoint};
 use crate::text::{
-    Collected, DrawItem, DrawKind, DrawLabel, HeadSpec, LabelAt, Look, Text, TextDrawing,
-    TextParagraph,
+    Collected, DrawItem, DrawKind, DrawLabel, HeadSpec, LabelAt, Look, Text, TextBackdrop,
+    TextDrawing, TextParagraph,
 };
 
 /// The drawings of a build's paragraphs laid out, by the location of their
@@ -97,6 +98,109 @@ pub(super) fn drawings(
         out.insert(location, laid);
     }
     Images(out)
+}
+
+/// What a block's backdrop draws in a box of `size`, its border box or a
+/// slice of it (SPEC §5.3): each point's ratios of the box and lengths
+/// resolved, `y` up from its foot, a circle's radius a ratio of the box's
+/// shorter side and an ellipse's radii of its width and height, drawn as a
+/// drawing's primitives are, with the box's top-left corner at `(0, 0)`.
+pub(in crate::layout) fn backdrop(
+    backdrop: &TextBackdrop,
+    size: folio_component::Size,
+) -> Vec<(Point, FragmentItem)> {
+    let (w, h) = (size.width.to_pt(), size.height.to_pt());
+    let len = |l: &BoxLen<Abs>, side: f64| l.ratio.get() * side + l.length.to_pt();
+    let point = |(x, y): &BoxPoint<Abs>| {
+        (
+            folio_component::Scalar::new(len(x, w)),
+            folio_component::Scalar::new(len(y, h)),
+        )
+    };
+    let points = |ps: &EcoVec<BoxPoint<Abs>>| ps.iter().map(point).collect::<EcoVec<_>>();
+    let zero = folio_component::Scalar::ZERO;
+    let items: EcoVec<DrawItem> = backdrop
+        .items
+        .iter()
+        .filter_map(|item| {
+            let kind = match &item.geometry {
+                BoxGeometry::Rect(a, b) => DrawKind::Shape {
+                    geometry: "rect".into(),
+                    points: EcoVec::from([point(a), point(b)]),
+                    radii: (zero, zero),
+                },
+                BoxGeometry::Circle(c, r) => {
+                    let r = folio_component::Scalar::new(len(r, w.min(h)));
+                    DrawKind::Shape {
+                        geometry: "circle".into(),
+                        points: EcoVec::from([point(c)]),
+                        radii: (r, r),
+                    }
+                }
+                BoxGeometry::Ellipse(c, rx, ry) => DrawKind::Shape {
+                    geometry: "ellipse".into(),
+                    points: EcoVec::from([point(c)]),
+                    radii: (
+                        folio_component::Scalar::new(len(rx, w)),
+                        folio_component::Scalar::new(len(ry, h)),
+                    ),
+                },
+                BoxGeometry::Polygon(ps) => DrawKind::Shape {
+                    geometry: "polygon".into(),
+                    points: points(ps),
+                    radii: (zero, zero),
+                },
+                BoxGeometry::Polyline(ps) => DrawKind::Shape {
+                    geometry: "polyline".into(),
+                    points: points(ps),
+                    radii: (zero, zero),
+                },
+                BoxGeometry::Path {
+                    points: ps,
+                    closed,
+                    smooth,
+                } => DrawKind::Path {
+                    points: points(ps),
+                    closed: *closed,
+                    smooth: *smooth,
+                },
+                BoxGeometry::Arrow(ps) => DrawKind::Arrow { points: points(ps) },
+                BoxGeometry::Group => return None,
+            };
+            Some(DrawItem {
+                kind,
+                look: item.look.clone(),
+                label: None,
+                span: item.span,
+                location: item.location,
+                element: item.element.clone(),
+                classes: item.classes.clone(),
+                groups: EcoVec::new(),
+                hidden: false,
+            })
+        })
+        .collect();
+    if items.is_empty() {
+        return Vec::new();
+    }
+    // A drawing of one point per unit, decoration of its element.
+    let drawing = TextDrawing {
+        unit: Abs::pt(1.0),
+        width: None,
+        height: None,
+        aspect: folio_component::Scalar::new(1.0),
+        items,
+        alt: None,
+        decorative: true,
+    };
+    let (resolved, _) = resolve(&drawing, &mut |_| None);
+    // The drawing's `(0, 0)` at the box's foot, on its left edge.
+    let origin = Point::new(-resolved.offset.x, size.height - resolved.offset.y);
+    let laid = lower_drawing(resolved);
+    laid.items
+        .into_iter()
+        .map(|(at, item)| (origin + at, item))
+        .collect()
 }
 
 /// The paragraphs of the labels of a build's drawings, by index: they are
@@ -308,6 +412,7 @@ pub(super) fn resolve(
         ));
         let empty = ResolvedDrawing {
             size: folio_component::Size::zero(),
+            offset: Point::zero(),
             items: EcoVec::new(),
             labels: EcoVec::new(),
             alt: drawing.alt.clone(),
@@ -408,6 +513,7 @@ pub(super) fn resolve(
     }
     let resolved = ResolvedDrawing {
         size: folio_component::Size::new(Abs::pt(bounds.width()), Abs::pt(bounds.height())),
+        offset: Point::new(Abs::pt(dx), Abs::pt(dy)),
         items: items.into_iter().collect(),
         labels: resolved_labels,
         alt: drawing.alt.clone(),

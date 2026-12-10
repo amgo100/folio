@@ -127,6 +127,7 @@ Applies to elements with render templates.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `template` | `auto` (the element's default render template), `none`, or a template's name | `auto` | no | yes |
+| `backdrop-break` | `slice`, `clone`: how a block broken across pages draws its template's backdrop | `slice` | no | partly: `slice` draws as `clone` |
 
 ## Extent
 

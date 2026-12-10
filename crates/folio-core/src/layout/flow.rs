@@ -3109,6 +3109,22 @@ impl Builder<'_> {
 
     fn block(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
         (self.check)();
+        // The block's backdrop, which its template drew (SPEC §5.3).
+        let found = block.part.is_none().then(|| {
+            self.text
+                .backdrops
+                .iter()
+                .find(|(location, _)| *location == block.location)
+        });
+        let boxed = match found.flatten() {
+            Some((_, backdrop)) if boxed.backdrop.as_ref() != Some(backdrop) => {
+                Arc::new(BlockBox {
+                    backdrop: Some(backdrop.clone()),
+                    ..(*boxed).clone()
+                })
+            }
+            _ => boxed,
+        };
         if let Some(float) = self.float(block, &boxed) {
             self.pending.push(Event::Float(self.anchored.len()));
             self.anchored.push(float);
@@ -4752,5 +4768,6 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         extend: Default::default(),
         grid_snap: Default::default(),
         grid_align: Default::default(),
+        backdrop: None,
     }
 }

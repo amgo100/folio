@@ -3437,6 +3437,7 @@ mod tests {
             extend: Default::default(),
             grid_snap: Default::default(),
             grid_align: Default::default(),
+            backdrop: None,
         });
         // A paragraph ends (space after 6pt), a section with padding 2pt
         // starts (space before 10pt), then its heading (space before 4pt).

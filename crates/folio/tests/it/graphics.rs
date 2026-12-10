@@ -822,3 +822,108 @@ fn template_labels() {
     }
     assert_eq!(artifact_runs(&pages.pages[0].fragment), 1);
 }
+
+/// A template's backdrop (SPEC §5.3, #1134): primitives drawn in the
+/// element's border box, behind its content, fitted to each slice.
+#[test]
+fn backdrops() {
+    const FRAME: &str = "render example { backdrop: shape(rect((0%, 0%), (100%, 100%)), class: \"frame\") \
+                         path((0%, 100% - 6pt), (30%, 100% - 6pt), class: \"tab\"); }\n\
+                         example > backdrop shape.frame { stroke: 1pt #ff0000; }\n\
+                         example { backdrop-break: clone; padding: 6pt; }\n";
+    let w = world(FRAME, EXAMPLE);
+    let found = diagnostics(&w);
+    assert!(found.is_empty(), "{found:?}");
+    let (shapes, runs) = drawn(&w);
+    let frames: Vec<&Drawn> = shapes
+        .iter()
+        .filter(|s| s.stroke.contains("r: 255, g: 0, b: 0"))
+        .collect();
+    assert_eq!(frames.len(), 1, "{shapes:?}");
+    // The frame spans the block's border box: as wide as the body, and as
+    // tall as the padded text it holds, which stays text.
+    let ((x0, x1), (y0, y1)) = span(&frames[0].points);
+    assert!(x1 - x0 > 300.0, "{:?}", frames[0].points);
+    let inside = runs
+        .iter()
+        .filter(|(x, y)| *x > x0 && *x < x1 && *y > y0 && *y < y1)
+        .count();
+    assert!(inside >= 1, "{runs:?} {:?}", frames[0].points);
+
+    // A block broken across pages draws its backdrop on each slice.
+    let long = format!(
+        "#element example(title: content = none) {{\n  kind: block\n  body: blocks\n}}\n\n\
+         #example[{}]\n",
+        "A line of the callout that runs on. ".repeat(400)
+    );
+    let w = world(FRAME, &long);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert!(pages.pages.len() >= 2);
+    for page in &pages.pages[..2] {
+        let mut shapes = Vec::new();
+        let mut runs = Vec::new();
+        walk(&page.fragment, Point::zero(), &mut shapes, &mut runs);
+        assert!(
+            shapes
+                .iter()
+                .any(|s| s.stroke.contains("r: 255, g: 0, b: 0")),
+            "{shapes:?}"
+        );
+    }
+
+    // `slice` is not implemented yet: drawn as `clone`, with a warning.
+    let sliced = FRAME.replace("backdrop-break: clone; ", "");
+    let w = world(&sliced, EXAMPLE);
+    let messages: Vec<String> = diagnostics(&w)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("`backdrop-break: slice` is not implemented yet")),
+        "{messages:?}"
+    );
+
+    // Word draws no backdrop yet, with a warning, and no picture of the
+    // element.
+    let w = world(FRAME, EXAMPLE);
+    let docx = folio::compile(&w, Target::Docx, None).unwrap();
+    assert!(
+        docx.diagnostics.iter().any(|d| d
+            .message
+            .starts_with("Word and PowerPoint draw no backdrop yet")),
+        "{:?}",
+        docx.diagnostics
+    );
+
+    // A backdrop draws primitives only, at points of its box.
+    for (part, expected) in [
+        ("\"x\"", "a backdrop holds graphic primitives only"),
+        ("field(title)", "a backdrop does not draw `field`"),
+        ("label((0%, 0%), \"x\")", "a backdrop does not draw `label`"),
+        (
+            "shape(rect((0, 0), (1, 1)))",
+            "a backdrop's coordinate is a ratio of its box",
+        ),
+        ("path((0%, 0%))", "`path` needs two points or more"),
+        (
+            "arrow((0%, 0%), (1%, 1%), label: \"x\")",
+            "a backdrop takes no `label`",
+        ),
+    ] {
+        let w = world(
+            &format!("render example {{ backdrop: {part}; }}\n"),
+            EXAMPLE,
+        );
+        let errors: Vec<String> = diagnostics(&w)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| d.message.to_string())
+            .collect();
+        assert!(
+            errors.iter().any(|e| e.starts_with(expected)),
+            "{part}: {errors:?}"
+        );
+    }
+}
