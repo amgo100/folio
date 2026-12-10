@@ -883,6 +883,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 fonts,
                 lines.maths.clone(),
                 db.layout_cache(),
+                &containers,
                 width,
                 &mut || db.unwind_if_revision_cancelled(),
             )
@@ -2195,6 +2196,7 @@ fn build_pages(
                 fonts,
                 lines.maths.clone(),
                 layout_cache,
+                input.containers,
                 size.width,
                 &mut *check,
             );

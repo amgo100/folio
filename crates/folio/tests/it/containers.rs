@@ -1536,6 +1536,86 @@ fn a_body_in_columns_sets_each_pages_running_marks() {
     assert!(distinct.len() > 2, "{heads:?}");
 }
 
+/// A world with the column container `columns` (#1122).
+fn world_of(main: &str, columns: &Columns) -> World {
+    let mut registry = Registry::new();
+    registry.register(columns.clone()).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fsty", SHEET).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+}
+
+/// A column set in an `auto` table track is as wide as its container
+/// measures it: two columns of its content and the gap between them, not
+/// one (SPEC §3.3, §7.4, #1122). A layout after an edit elsewhere measures
+/// nothing again.
+#[test]
+fn a_set_in_an_auto_track_is_as_wide_as_its_container_measures_it() {
+    let table = |class: &str| {
+        format!(
+            "#grid(column-tracks: (auto, 1fr))[\n\
+             #cell[#cols.set(class: \"{class}\")[Short words.]]\n\
+             #cell[Beside it.]\n]\n\n"
+        )
+    };
+    let after = |text: &str| format!("A paragraph after the table, {text}.\n");
+    let plain = Columns::new(false);
+    let one = world_of(&(table("none") + &after("first")), &plain);
+    let one = x_of(&pages(&one).pages[0], "Beside").expect("the second cell");
+    let columns = Columns::new(false);
+    let mut world = world_of(&(table("two") + &after("first")), &columns);
+    let two = x_of(&pages(&world).pages[0], "Beside").expect("the second cell");
+    assert!(columns.measured() > 0, "the container measured nothing");
+    // One more column of the words and the 12pt gap between them.
+    assert!(two - one > Abs::pt(30.0), "{one:?} → {two:?}");
+    let short = all_text(&pages(&world));
+    assert!(short.contains("Short words."), "{short}");
+    assert!(overflows(&diagnostics(&world)).is_empty());
+
+    let measured = columns.measured();
+    world
+        .set_source("main.fol", &(table("two") + &after("then edited")))
+        .unwrap();
+    let edited = pages(&world);
+    assert!(all_text(&edited).contains("then edited"));
+    assert_eq!(
+        x_of(&edited.pages[0], "Beside"),
+        Some(two),
+        "the cell moved after an edit outside the table"
+    );
+    assert_eq!(columns.measured(), measured, "the set was measured again");
+}
+
+fn all_text(pages: &Pages) -> String {
+    pages.pages.iter().map(page_text).collect()
+}
+
+/// A cell that opens a column set itself is measured by its container as
+/// a set nested in a cell is (#1122).
+#[test]
+fn a_cell_that_opens_a_set_is_as_wide_as_its_container_measures_it() {
+    let table = |class: &str| {
+        format!(
+            "#grid(column-tracks: (auto, 1fr))[\n\
+             #cell(class: \"{class}\")[Short words.]\n\
+             #cell[Beside it.]\n]\n"
+        )
+    };
+    let one = world_of(&table("none"), &Columns::new(false));
+    let one = x_of(&pages(&one).pages[0], "Beside").expect("the second cell");
+    let columns = Columns::new(false);
+    let world = world_of(&table("two"), &columns);
+    let two = x_of(&pages(&world).pages[0], "Beside").expect("the second cell");
+    assert!(columns.measured() > 0, "the container measured nothing");
+    assert!(two - one > Abs::pt(30.0), "{one:?} → {two:?}");
+    assert!(all_text(&pages(&world)).contains("Short words."));
+    assert!(overflows(&diagnostics(&world)).is_empty());
+}
+
 /// The world of a set with sections: paragraphs, then `= Section` with
 /// `head` as its heading markup and more paragraphs, and `inner` in the
 /// middle of that section, the style adding `.wide` spanning and `.box`
