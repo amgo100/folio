@@ -10,6 +10,7 @@ use ecow::{EcoVec, eco_format};
 use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
+use super::super::container::ContainerRead;
 use super::super::flow::{
     Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, KEEP, Leaf, Note, ParagraphInfo,
     Part, UNBREAKABLE, Walk,
@@ -206,7 +207,7 @@ pub(in crate::layout) struct Placed {
     pub(in crate::layout) container: Option<Laid>,
     /// Whether it is a layout container that nothing of fits in the space
     /// left on the page: it moves to the next page.
-    blocked: bool,
+    pub(super) blocked: Option<ContainerRead>,
     /// How far it moves down after the boundary before it, to stand on
     /// the page's baseline grid (SPEC §7.3).
     pub(in crate::layout) shift: Abs,
@@ -269,7 +270,7 @@ impl Placed {
         if let Some(piece) = &self.piece {
             return piece.to - piece.from;
         }
-        if self.blocked {
+        if self.blocked.is_some() {
             return Abs::inf();
         }
         if let Some(laid) = &self.container {
@@ -298,6 +299,11 @@ pub(in crate::layout) struct Run<'a> {
     /// [`Regions::reserve`](super::Regions::reserve) reserves space for.
     main: bool,
     pub(in crate::layout) leaves: Vec<Placed>,
+    /// The layout container leaves laid out on the page and then laid
+    /// out again ([`Run::relay`]), each with what its earlier layout read
+    /// of its child flow, `None` for all of it: the page depends on them
+    /// too, so the page cache compares them (#1195).
+    pub(super) dropped: Vec<(usize, Option<ContainerRead>)>,
     /// The next leaf of the flow to read.
     next: usize,
     /// How many of the first leaves are the header bands of a grid set
@@ -369,6 +375,7 @@ impl<'a> Run<'a> {
             flow,
             main,
             leaves: Vec::new(),
+            dropped: Vec::new(),
             next: state.item,
             fixed: 0,
             room: page.region.height,
@@ -447,7 +454,10 @@ impl<'a> Run<'a> {
                 None,
                 None,
             )
+            .ok()
             .filter(|laid| laid.resume.is_none())
+            // Its room is the height of the whole child flow.
+            .map(|laid| Laid { read: None, ..laid })
             .unwrap_or_else(|| lay_whole(leaf, page.caches, width));
             self.leaves.push(Placed {
                 before,
@@ -457,7 +467,7 @@ impl<'a> Run<'a> {
                 rebroken: false,
                 piece: None,
                 container: Some(laid),
-                blocked: false,
+                blocked: None,
                 shift: Abs::zero(),
             });
             return;
@@ -503,7 +513,10 @@ impl<'a> Run<'a> {
             grid,
             page.note_grid,
         );
-        let blocked = laid.is_none();
+        let (laid, blocked) = match laid {
+            Ok(laid) => (Some(laid), None),
+            Err(read) => (None, Some(read)),
+        };
         if let Some(resume) = laid.as_ref().and_then(|l| l.resume.clone()) {
             self.broken = Some((self.leaves.len(), resume));
             self.next = self.flow.items.len();
@@ -720,7 +733,7 @@ impl<'a> Run<'a> {
                 object: None,
                 rebroken: false,
                 container: None,
-                blocked: false,
+                blocked: None,
                 shift: Abs::zero(),
                 piece: Some(Piece {
                     band: band.clone(),
@@ -820,7 +833,7 @@ impl<'a> Run<'a> {
         if !self.main
             || self.page.grid.is_none()
             || self.leaves.len() != k + 1
-            || self.leaves[k].container.is_none() && !self.leaves[k].blocked
+            || self.leaves[k].container.is_none() && self.leaves[k].blocked.is_none()
             || (top - self.container_top).to_pt().abs() <= EPSILON
         {
             return;
@@ -845,6 +858,16 @@ impl<'a> Run<'a> {
     pub(super) fn relay(&mut self, k: usize, room: Abs) {
         let before = self.leaves[k].before.clone();
         let item = self.leaves[k].item;
+        for leaf in &self.leaves[k..] {
+            match &leaf.container {
+                Some(laid) => self.dropped.push((leaf.item, laid.read)),
+                None => {
+                    if let Some(read) = leaf.blocked {
+                        self.dropped.push((leaf.item, Some(read)));
+                    }
+                }
+            }
+        }
         self.leaves.truncate(k);
         self.broken = None;
         self.next = item + 1;
@@ -980,7 +1003,7 @@ impl<'a> Run<'a> {
                 rebroken: false,
                 piece: None,
                 container: None,
-                blocked: false,
+                blocked: None,
                 shift: Abs::zero(),
             },
         );
@@ -1026,7 +1049,7 @@ impl<'a> Run<'a> {
             rebroken: false,
             piece: None,
             container: None,
-            blocked: false,
+            blocked: None,
             shift: Abs::zero(),
         };
         match &item.leaf {
@@ -1099,7 +1122,7 @@ impl<'a> Run<'a> {
                         rebroken,
                         piece: None,
                         container: None,
-                        blocked: false,
+                        blocked: None,
                         shift: Abs::zero(),
                     });
                 }
@@ -1251,7 +1274,7 @@ impl<'a> Run<'a> {
                 rebroken: true,
                 piece: None,
                 container: None,
-                blocked: false,
+                blocked: None,
                 shift: Abs::zero(),
             })
             .collect();

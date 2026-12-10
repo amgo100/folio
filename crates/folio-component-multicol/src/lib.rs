@@ -7,15 +7,16 @@
 //!   element whose `columns` is a number opens a column set at its position,
 //!   which may start mid-page below single-column material, and the set
 //!   ends at the element's end;
-//! - `column-gap` (a length, initially `1em`): the space between columns;
+//! - `column-gap` (`normal | length`, initially `normal`, which is `1em`):
+//!   the space between columns;
 //! - `column-rule` (a border, as `0.4pt solid $rule` writes it, initially
 //!   `none`): a line drawn in the middle of each gap between two columns
 //!   that hold content, as decoration (an artifact in PDF);
 //! - `column-fill` (`balance | auto`, initially `balance`): `balance`
 //!   balances the columns of a set where it ends, `auto` fills them in
 //!   order;
-//! - `column-span` (`none | all`, initially `none`): declared, for spanning
-//!   blocks (#1126);
+//! - `column-span` (`none | all`, initially `none`): `all` sets a block
+//!   across the columns of its set, splitting the set into segments;
 //! - `footnote-columns` (`page | per-column`, initially `page`): with
 //!   `per-column`, the notes anchored in a column are set at the foot of
 //!   that column rather than at the foot of the page;
@@ -31,7 +32,12 @@
 //! records where the child flow continues and the column it continues in.
 //! Where the set ends in a region, it is balanced: a binary search finds
 //! the shortest columns that hold the rest, and of the layouts tried within
-//! a line of the shortest the cheapest wins.
+//! a line of the shortest the cheapest wins. A block with `column-span:
+//! all` ends the columns of a segment, found by looking ahead at the
+//! blocks of the flow ([`LayoutCx::peek`]); the segment above it is
+//! balanced ([`LayoutCx::flow_into_before`]), the block is set across the
+//! set's width ([`LayoutCx::flow_block`]), and a new segment opens below
+//! it. The state it resumes from records the segment and the column.
 //!
 //! The component depends only on `folio-component` (SPEC §2.2), and is
 //! versioned with the compiler.
@@ -40,7 +46,7 @@
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Abs, ChildFlow, Color, Component, ComponentManifest, ComponentName, ContainerDecl,
+    Abs, BlockPeek, ChildFlow, Color, Component, ComponentManifest, ComponentName, ContainerDecl,
     ContainerResult, ContainerState, Dash, Declarations, Em, FlowPosition, Fragment, FragmentItem,
     LayoutContainer, LayoutCx, LineCap, Name, Path, Point, PropertyDecl, PropertyType, Regions,
     Shape, Size, Stroke, Target, Value,
@@ -93,10 +99,13 @@ pub fn properties() -> EcoVec<PropertyDecl> {
             PropertyType::AnyOf(EcoVec::from([PropertyType::Auto, PropertyType::Int])),
             Value::Auto,
         ),
+        // CSS's `normal`, 1em, as a keyword: a computed `1em` is a length
+        // in points, which would differ from the initial value on every
+        // block, so that every block would seem to set it (#1197).
         PropertyDecl::new(
             name("column-gap"),
-            PropertyType::Length,
-            Value::Em(Em::new(1.0)),
+            PropertyType::AnyOf(EcoVec::from([keywords(&["normal"]), PropertyType::Length])),
+            keyword("normal"),
         ),
         PropertyDecl::new(name("column-rule"), rule_type(), Value::None),
         PropertyDecl::new(
@@ -251,56 +260,191 @@ impl LayoutContainer for ColumnSet {
             width,
             rtl,
         };
-        let at = resume.and_then(|r| r.positions.first().cloned());
-        let Some(mut filled) = fill(
-            cx,
-            flow,
-            at.clone(),
-            geometry,
-            regions.size.height,
-            regions.must_progress,
-        ) else {
-            return ContainerResult::NoFit;
-        };
-        // A set that ends in the region is balanced, unless it is filled in
-        // order.
         let auto = matches!(cx.value(flow, "column-fill"), Some(Value::Auto));
-        if filled.next.is_none() && !auto && geometry.count > 1 {
-            let weight = match cx.value(flow, "balance-weight") {
-                Some(Value::Int(n)) => n as f64,
-                Some(Value::Number(n)) => n.get(),
-                _ => 1.0,
-            };
-            let line = Line {
-                estimate: line_height(cx, flow),
-                leading: leading(cx, flow),
-            };
-            filled = balance(
-                cx,
-                flow,
-                at,
-                geometry,
-                regions,
-                filled,
-                line,
-                weight.max(0.0),
-            );
+        let weight = match cx.value(flow, "balance-weight") {
+            Some(Value::Int(n)) => n as f64,
+            Some(Value::Number(n)) => n.get(),
+            _ => 1.0,
         }
+        .max(0.0);
+        let line = Line {
+            estimate: line_height(cx, flow),
+            leading: leading(cx, flow),
+        };
         let font_size = font_size(cx, flow);
         let rule = cx
             .value(flow, "column-rule")
             .and_then(|value| stroke(&value, font_size));
-        let fragment = filled.finish(flow, geometry, rule);
-        match filled.next {
-            // A set breaks where its last column is full, so it continues
-            // in the first column of the next region.
-            Some(next) => ContainerResult::Break {
-                fragment,
-                resume: ContainerState::new(EcoVec::from([next]), EcoVec::from([0])),
-            },
-            None => ContainerResult::Done(fragment),
+        let mut at = resume.and_then(|r| r.positions.first().cloned());
+        let mut segment = resume.and_then(|r| r.data.first().copied()).unwrap_or(0);
+        let mut set = Fragment::new(Size::new(width, Abs::zero())).with_location(flow.location);
+        let mut y = Abs::zero();
+        // Whether anything is placed in the region yet: the first part of
+        // a fresh region must take something.
+        let mut any = false;
+        let resume_at = |at: Option<FlowPosition>, segment: i64| {
+            ContainerState::new(at.into_iter().collect(), EcoVec::from([segment, 0]))
+        };
+        let step = regions.baseline_grid.filter(|s| *s > Abs::zero());
+        loop {
+            // On a baseline grid, each part after the first starts a whole
+            // number of grid lines below the set's top, where the core sets
+            // its lines on the grid as it stands from the set's top.
+            if let Some(step) = step
+                && any
+            {
+                y = step * (y.to_pt() / step.to_pt() - 1e-9).ceil().max(0.0);
+            }
+            let room = (regions.size.height - y).max(Abs::zero());
+            let force = regions.must_progress && !any;
+            // At, or inside, a block that spans the columns: across them.
+            if let Some(block) = cx.peek(flow, at.as_ref()).filter(spans) {
+                let piece = cx.flow_block(flow, at.as_ref(), Size::new(width, room), force);
+                // A block that spans the columns is not broken below what
+                // the region holds already: where it does not fit whole, it
+                // moves to the next region, as an unbreakable block does.
+                // Only at a region's top does it break.
+                let broken = piece.next.is_some()
+                    && cx
+                        .peek(flow, piece.next.as_ref())
+                        .is_some_and(|b| spans(&b) && !b.here);
+                if piece.empty || (any && block.here && broken) {
+                    // It does not fit below what the region holds: the set
+                    // breaks before it, as before an unbreakable block.
+                    if !any {
+                        return ContainerResult::NoFit;
+                    }
+                    break_set(&mut set, y);
+                    return ContainerResult::Break {
+                        fragment: set,
+                        resume: resume_at(at, segment),
+                    };
+                }
+                // As a group, the part the core laid out, so that the core
+                // finds its lines, floats and notes in the set.
+                if !any {
+                    set.first_baseline = y + piece.fragment.first_baseline;
+                }
+                set.last_baseline = y + piece.fragment.last_baseline;
+                let height = piece.fragment.size.height;
+                set.push_fragment(Point::new(Abs::zero(), y), piece.fragment);
+                any = true;
+                y += height;
+                at = piece.next;
+                if at.is_none() {
+                    break;
+                }
+                // Broken inside it, it continues in the next region.
+                if cx
+                    .peek(flow, at.as_ref())
+                    .is_some_and(|b| spans(&b) && !b.here)
+                {
+                    break_set(&mut set, y);
+                    return ContainerResult::Break {
+                        fragment: set,
+                        resume: resume_at(at, segment),
+                    };
+                }
+                segment += 1;
+                continue;
+            }
+            // A segment of columns, up to the next block that spans them or
+            // the end of the flow.
+            let run = Run {
+                flow,
+                geometry,
+                before: next_span(cx, flow, at.as_ref()),
+            };
+            let Some(mut filled) = fill(cx, &run, at.clone(), room, force) else {
+                if !any {
+                    return ContainerResult::NoFit;
+                }
+                break_set(&mut set, y);
+                return ContainerResult::Break {
+                    fragment: set,
+                    resume: resume_at(at, segment),
+                };
+            };
+            // A segment that ends in the region is balanced: always above a
+            // block that spans the columns, and at the set's end unless the
+            // set is filled in order.
+            if filled.ended && geometry.count > 1 && (run.before.is_some() || !auto) {
+                // The segment starts on a grid line from the set's top, so the
+                // grid stands from its top as from the set's.
+                let grid = step.map(|step| (step, regions.grid_offset));
+                filled = balance(cx, &run, at.clone(), grid, filled, line, weight);
+            }
+            let part = filled.finish(flow, geometry, rule.clone());
+            if filled.columns > 0 {
+                place(&mut set, &part, y, !any);
+                any = true;
+            }
+            y += part.size.height;
+            at = filled.next.clone();
+            if !filled.ended {
+                // The last column is full: the set continues in the first
+                // column of the next region.
+                break_set(&mut set, y);
+                return ContainerResult::Break {
+                    fragment: set,
+                    resume: resume_at(at, segment),
+                };
+            }
+            if at.is_none() {
+                break;
+            }
         }
+        set.size.height = y;
+        ContainerResult::Done(set)
     }
+}
+
+/// Whether a block spans the columns of its set: `column-span: all`.
+fn spans(block: &BlockPeek) -> bool {
+    matches!(block.value("column-span"), Some(Value::Keyword(k)) if k.as_str() == "all")
+}
+
+/// Where the next block that spans the columns starts, from `at`, by what
+/// the core tells of the blocks ahead (D-1126-1 = B).
+fn next_span(
+    cx: &mut dyn LayoutCx,
+    flow: &ChildFlow,
+    at: Option<&FlowPosition>,
+) -> Option<FlowPosition> {
+    let mut at = at.cloned();
+    loop {
+        let block = cx.peek(flow, at.as_ref())?;
+        if spans(&block) {
+            return Some(block.start);
+        }
+        at = Some(block.end);
+    }
+}
+
+/// Adds `part`, a segment or a block that spans the columns, to the set's
+/// box `y` below its top; its first baseline the set's where it is the
+/// first part, and its last baseline the set's.
+fn place(set: &mut Fragment, part: &Fragment, y: Abs, first: bool) {
+    if first {
+        set.first_baseline = y + part.first_baseline;
+    }
+    set.last_baseline = y + part.last_baseline;
+    for (pos, item) in part.items.iter() {
+        set.push(Point::new(pos.x, pos.y + y), item.clone());
+    }
+}
+
+/// The set's box as a region's part ends `y` below its top.
+fn break_set(set: &mut Fragment, y: Abs) {
+    set.size.height = y;
+}
+
+/// A segment of a set's columns: the flow, the columns' geometry, and the
+/// block that spans the columns below the segment, which ends its columns.
+struct Run<'a> {
+    flow: &'a ChildFlow,
+    geometry: Geometry,
+    before: Option<FlowPosition>,
 }
 
 /// The columns of a set in one region.
@@ -320,6 +464,9 @@ struct Filled {
     last_line: Abs,
     /// Where the child flow continues, or `None` where it ends.
     next: Option<FlowPosition>,
+    /// Whether the segment ends in the region: the flow ends, or the block
+    /// that spans the columns below it comes next.
+    ended: bool,
 }
 
 impl Filled {
@@ -370,23 +517,19 @@ const EXTRA_CANDIDATES: usize = 4;
 #[allow(clippy::too_many_arguments)]
 fn balance(
     cx: &mut dyn LayoutCx,
-    flow: &ChildFlow,
+    run: &Run<'_>,
     at: Option<FlowPosition>,
-    geometry: Geometry,
-    regions: &Regions,
+    grid: Option<(Abs, Abs)>,
     full: Filled,
     line: Line,
     weight: f64,
 ) -> Filled {
-    let step = regions.baseline_grid.filter(|s| *s > Abs::zero());
-    // Heights as whole grid lines from the region's top, or as whole
+    let geometry = run.geometry;
+    let step = grid.map(|(step, _)| step);
+    // Heights as whole grid lines from the segment's top, or as whole
     // hundredths of a point.
     let unit = step.unwrap_or(Abs::pt(0.01));
-    let offset = if step.is_some() {
-        regions.grid_offset
-    } else {
-        Abs::zero()
-    };
+    let offset = grid.map_or(Abs::zero(), |(_, offset)| offset);
     let to_units = |h: Abs| ((h - offset).to_pt() / unit.to_pt()).ceil().max(0.0) as i64;
     let height = |k: i64| offset + unit * k as f64;
     let full_height = full.fragment.size.height;
@@ -404,8 +547,8 @@ fn balance(
     while high - low > resolution && tries < MAX_TRIES {
         tries += 1;
         let mid = low + (high - low) / 2;
-        match fill(cx, flow, at.clone(), geometry, height(mid), false) {
-            Some(filled) if filled.next.is_none() => {
+        match fill(cx, run, at.clone(), height(mid), false) {
+            Some(filled) if filled.ended => {
                 high = to_units(filled.fragment.size.height).min(mid);
                 candidates.push(filled);
             }
@@ -453,8 +596,8 @@ fn balance(
                 continue;
             }
             tried.push(units);
-            if let Some(filled) = fill(cx, flow, at.clone(), geometry, height(units), false)
-                && filled.next.is_none()
+            if let Some(filled) = fill(cx, run, at.clone(), height(units), false)
+                && filled.ended
             {
                 candidates.push(filled);
             }
@@ -500,17 +643,18 @@ fn break_cost(candidate: &Filled) -> f64 {
     candidate.cost
 }
 
-/// Fills the columns of `geometry` in order, each `height` tall, from
-/// `at`, the first taking at least a line or a block with `force`: `None`
-/// when not even the first column takes anything.
+/// Fills the columns of a segment in order, each `height` tall at most,
+/// from `at` up to the block that spans the columns below the segment,
+/// the first taking at least a line or a block with `force`: `None` when
+/// not even the first column takes anything.
 fn fill(
     cx: &mut dyn LayoutCx,
-    flow: &ChildFlow,
+    run: &Run<'_>,
     mut at: Option<FlowPosition>,
-    geometry: Geometry,
     height: Abs,
     force: bool,
 ) -> Option<Filled> {
+    let (flow, geometry) = (run.flow, run.geometry);
     let mut fragment =
         Fragment::new(Size::new(geometry.width, Abs::zero())).with_location(flow.location);
     let mut tallest = Abs::zero();
@@ -520,7 +664,10 @@ fn fill(
     let mut columns = 0;
     let size = Size::new(geometry.column, height);
     for i in 0..geometry.count {
-        let piece = cx.flow_into(flow, at.as_ref(), size, force && i == 0);
+        let piece = match &run.before {
+            Some(before) => cx.flow_into_before(flow, at.as_ref(), before, size, force && i == 0),
+            None => cx.flow_into(flow, at.as_ref(), size, force && i == 0),
+        };
         if piece.empty {
             // A flow with nothing left in it ends here; one whose next
             // line or block does not fit continues in the next region.
@@ -548,10 +695,11 @@ fn fill(
         fragment.push_fragment(Point::new(geometry.x(i), Abs::zero()), piece.fragment);
         columns += 1;
         at = piece.next;
-        if at.is_none() {
+        if at.is_none() || at_span(cx, run, at.as_ref()) {
             break;
         }
     }
+    let ended = at.is_none() || at_span(cx, run, at.as_ref());
     fragment.size.height = tallest;
     if columns == 0 {
         fragment.first_baseline = Abs::zero();
@@ -564,7 +712,15 @@ fn fill(
         cost,
         last_line,
         next: at,
+        ended,
     })
+}
+
+/// Whether the flow continues at `at` at the start of the block that spans
+/// the columns below the segment, rather than inside the segment:
+/// positions are opaque, so the core tells (D-1126-1 = B).
+fn at_span(cx: &mut dyn LayoutCx, run: &Run<'_>, at: Option<&FlowPosition>) -> bool {
+    run.before.is_some() && cx.peek(run.flow, at).is_some_and(|b| b.here && spans(&b))
 }
 
 /// The computed length of `property`, with a font-relative length taken

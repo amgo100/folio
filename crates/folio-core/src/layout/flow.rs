@@ -793,7 +793,15 @@ impl Leaf {
             Self::Empty => 0u8.hash(&mut hasher),
             Self::Box(object) => object.hash(&mut hasher),
             Self::Band(band) => band.hash.hash(&mut hasher),
-            Self::Container(leaf) => leaf.hash.hash(&mut hasher),
+            // Its own data, not its child flow, which a page of it reads
+            // only in part (#1195).
+            Self::Container(leaf) => {
+                leaf.index.hash(&mut hasher);
+                leaf.location.hash(&mut hasher);
+                leaf.span.hash(&mut hasher);
+                leaf.width.hash(&mut hasher);
+                leaf.body.hash(&mut hasher);
+            }
         }
         hasher.finish()
     }

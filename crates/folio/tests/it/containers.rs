@@ -1846,3 +1846,139 @@ fn the_pages_list_the_paragraphs_a_set_sets() {
             .all(|p| p.contained.is_empty())
     );
 }
+
+/// The pointer of the body of `page`, which the page cache shares between
+/// builds where it keeps the page.
+fn body_of(page: &Page) -> *const (Point, folio::FragmentItem) {
+    let body = page
+        .fragment
+        .items
+        .iter()
+        .find_map(|(_, item)| match item {
+            folio::FragmentItem::Group(body) => Some(body),
+            _ => None,
+        })
+        .expect("a page holds its body");
+    assert!(!body.items.is_empty(), "an empty page");
+    body.items.as_ptr()
+}
+
+/// An edit late in a long column set lays out again only the pages from
+/// the one it is on: the pages before it are found in the page cache by
+/// the part of the child flow their layout read (#1195). The pages match
+/// a fresh build's.
+#[test]
+fn an_edit_late_in_a_set_keeps_the_pages_before_it() {
+    for (sheet, source, late) in [
+        // A body set in columns by its page master (#1120).
+        (
+            format!("{SHEET}page {{ cols.count: 2; }}\n"),
+            document(30, "plain"),
+            27,
+        ),
+        // A long set in the body.
+        (SHEET.to_string(), document(40, "two"), 37),
+    ] {
+        let make = |text: &str| {
+            let mut world = world(text);
+            world.set_source("main.fsty", &sheet).unwrap();
+            world
+        };
+        let mut world = make(&source);
+        let before = pages(&world);
+        assert!(before.pages.len() >= 5, "{} pages", before.pages.len());
+        // A capital made small in a late paragraph: its lines change.
+        let at = source.find(&format!("Paragraph {late}:")).unwrap();
+        world.edit_source("main.fol", at..at + 1, "p").unwrap();
+        let after = pages(&world);
+        let page = after
+            .pages
+            .iter()
+            .position(|p| page_text(p).contains(&source[at + 1..at + 14]))
+            .expect("the edited paragraph");
+        assert!(page >= 3, "the edit is on page {page}");
+        for i in 0..page.min(before.pages.len()) {
+            assert_eq!(
+                body_of(&before.pages[i]),
+                body_of(&after.pages[i]),
+                "page {i} was laid out again for an edit on page {page}"
+            );
+        }
+        let mut text = source.clone();
+        text.replace_range(at..at + 1, "p");
+        assert_eq!(after.hashes, pages(&make(&text)).hashes);
+    }
+}
+
+/// Edits a container's look-ahead sees far ahead of a page, such as a
+/// late block that comes to span the set, give what a fresh build gives,
+/// though the pages before them read only what the look-ahead tells of
+/// that block (#1195).
+#[test]
+fn an_edit_the_look_ahead_sees_late_in_a_set_matches_a_fresh_build() {
+    let sheet = format!("{SHEET}.wide {{ cols.span: true; }}\n");
+    let source = document(40, "two");
+    let make = |text: &str| {
+        let mut world = world(text);
+        world.set_source("main.fsty", &sheet).unwrap();
+        world
+    };
+    let mut world = make(&source);
+    let _ = pages(&world);
+    let mut text = source.clone();
+    let late = text.find("Paragraph 33:").unwrap();
+    for (at, from, to) in [
+        // The paragraph becomes a spanning block, then a plain one again.
+        (late, "", "#cols.set(class: \"wide\")[Spanning. "),
+        (late, "#cols.set(class: \"wide\")[Spanning. ", ""),
+    ] {
+        world
+            .edit_source("main.fol", at..at + from.len(), to)
+            .unwrap();
+        text.replace_range(at..at + from.len(), to);
+        if to.starts_with("#cols") {
+            // Close the block at the end of the paragraph.
+            let end = text[at..].find("\n\n").unwrap() + at;
+            world.edit_source("main.fol", end..end, "]").unwrap();
+            text.insert(end, ']');
+        } else {
+            let end = text[at..].find("]\n\n").unwrap() + at;
+            world.edit_source("main.fol", end..end + 1, "").unwrap();
+            text.remove(end);
+        }
+        let fresh = make(&text);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {to:?}");
+        let all: String = pages(&world).pages.iter().map(page_text).collect();
+        assert_eq!(all.contains("Spanning."), to.starts_with("#cols"));
+    }
+}
+
+/// Edits to the notes of a set whose page lays it out again in less room
+/// for them give what a fresh build gives: the page depends on what its
+/// first layout of the set read too (#1195).
+#[test]
+fn edits_to_the_notes_of_a_set_laid_out_again_match_a_fresh_build() {
+    let mut text = document(16, "two");
+    for p in 0..16 {
+        let at = format!("Paragraph {p}:");
+        text = text.replace(
+            &at,
+            &format!("Paragraph {p}#footnote[Note {p}. {}]:", prose(p, 60)),
+        );
+    }
+    let mut world = world(&text);
+    let _ = pages(&world);
+    for (p, words) in (0..16).map(|p| (p, if p % 2 == 0 { 4 } else { 110 })) {
+        let start = text.find(&format!("Note {p}. ")).unwrap() + format!("Note {p}. ").len();
+        let end = text[start..].find(']').unwrap() + start;
+        let new = prose(p + words, words);
+        world.edit_source("main.fol", start..end, &new).unwrap();
+        text.replace_range(start..end, &new);
+        let fresh = self::world(&text);
+        assert_eq!(
+            pages(&world).hashes,
+            pages(&fresh).hashes,
+            "after note {p} became {words} words"
+        );
+    }
+}

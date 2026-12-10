@@ -12,7 +12,7 @@ use folio_syntax::Span;
 
 use std::sync::Arc;
 
-use super::super::container::{ContainerLeaf, Containers};
+use super::super::container::{ContainerLeaf, ContainerRead, Containers};
 use super::super::flow::{Caches, Float, Flow, Leaf, Note};
 use super::super::master::BaselineGrid;
 use super::PageLine;
@@ -66,13 +66,17 @@ pub(in crate::layout) struct Laid {
     /// flow, its line and the path into a band's cell, in the order the
     /// container's fragment holds them (`Page::lines`).
     pub(in crate::layout) lines: EcoVec<PageLine>,
+    /// The part of the child flow its layout read, which the page cache
+    /// compares (#1195); `None` where it read the whole flow.
+    pub(in crate::layout) read: Option<ContainerRead>,
 }
 
 /// Lays out `leaf` from `resume` (its start when `None`) in a region
 /// `width` wide with `room` left in it and fresh regions `full` high after
 /// it; `must` for a fresh region, which the container must place something
-/// in. `None` where nothing fits in a region that is not fresh: the leaf
-/// moves to the next. A container that places nothing in a fresh region,
+/// in. `Err` where nothing fits in a region that is not fresh, with what
+/// the container read of its child flow to find that: the leaf moves to
+/// the next. A container that places nothing in a fresh region,
 /// or breaks without moving on, is a conformance failure: the core lays its
 /// flow out itself from there, so that layout always ends (SPEC §3.3).
 /// With `grid`, the page's baseline grid as it stands from the region's
@@ -97,7 +101,7 @@ pub(in crate::layout) fn lay_container(
     limits: Limits,
     grid: Option<BaselineGrid>,
     note_grid: Option<Abs>,
-) -> Option<Laid> {
+) -> Result<Laid, ContainerRead> {
     let len = leaf.flow.items.len();
     let from = resume
         .and_then(|s| earliest(s, &leaf.flow))
@@ -125,7 +129,24 @@ pub(in crate::layout) fn lay_container(
         Some(&last) if unread(laid.resume.as_ref()) => State::end(last + 1),
         _ => to,
     };
-    Some(Laid { from, to, ..laid })
+    // A part that ends the flow depends on where the flow ends, and one
+    // whose notes go to the page on the notes of the leaves from where it
+    // starts to where it ends (SPEC §7.8).
+    let read = laid.read.map(|mut read| {
+        if laid.resume.is_none() || to.item >= len {
+            read.end = true;
+        }
+        if laid.page_notes {
+            read.touch(from.item.min(len), (to.item + 1).min(len));
+        }
+        read
+    });
+    Ok(Laid {
+        from,
+        to,
+        read,
+        ..laid
+    })
 }
 
 /// [`lay_container`], without where its part starts and ends.
@@ -143,7 +164,7 @@ fn lay_from(
     limits: Limits,
     grid: Option<BaselineGrid>,
     note_grid: Option<Abs>,
-) -> Option<Laid> {
+) -> Result<Laid, ContainerRead> {
     let containers = caches.containers;
     let mut cx = Cx {
         leaf,
@@ -161,18 +182,25 @@ fn lay_from(
         note_grid,
         pieces: Vec::new(),
         nested: Vec::new(),
+        read: ContainerRead::NONE,
     };
+    // Where the container stood, with the floats waiting there, which a
+    // position names by their anchors.
+    for position in resume.iter().flat_map(|s| s.positions.iter()) {
+        let (state, waiting) = decode_with(position, &leaf.flow);
+        cx.touch_state(&state, &waiting);
+    }
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
     let room = room.max(Abs::zero());
     let size = Size::new(width, room);
     if let Some(state) = resume.filter(|s| s.data.as_slice() == [FALLBACK]) {
         let from = state.positions.first();
-        return Some(fallback(cx, &flow, from, size));
+        return Ok(fallback(cx, &flow, from, size));
     }
     let Some(container) = containers.get(leaf.index) else {
         // A container its component does not give: laid out as one column.
         let from = resume.and_then(|s| earliest(s, &leaf.flow));
-        return Some(fallback(cx, &flow, from.as_ref(), size));
+        return Ok(fallback(cx, &flow, from.as_ref(), size));
     };
     let regions = match grid {
         Some(grid) => Regions::new(size, full, must).with_grid(grid.step, grid.offset),
@@ -201,8 +229,8 @@ fn lay_from(
         _ => None,
     };
     match laid {
-        Some((fragment, resume)) => Some(cx.finish(fragment, resume)),
-        None if !must => None,
+        Some((fragment, resume)) => Ok(cx.finish(fragment, resume)),
+        None if !must => Err(cx.read),
         None => {
             // Nothing placed, or no progress, in a fresh region: the core
             // continues from the earliest place the container stood at,
@@ -222,7 +250,7 @@ fn lay_from(
                 columns: false,
                 ..cx
             };
-            Some(fallback(cx, &flow, from.as_ref(), size))
+            Ok(fallback(cx, &flow, from.as_ref(), size))
         }
     }
 }
@@ -248,11 +276,13 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         note_grid: None,
         pieces: Vec::new(),
         nested: Vec::new(),
+        read: ContainerRead::NONE,
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
     let size = Size::new(width, Abs::inf());
     let mut laid = fallback(cx, &flow, None, size);
     laid.resume = None;
+    laid.read = None;
     laid
 }
 
@@ -340,6 +370,8 @@ struct Cx<'a> {
     /// What the containers nested in the child flow placed so far, as
     /// [`Laid::nested`] holds it.
     nested: Vec<(EcoVec<usize>, EcoVec<usize>)>,
+    /// The part of the child flow read so far (#1195).
+    read: ContainerRead,
 }
 
 /// What a part of a child flow holds, from its top: the baselines of its
@@ -389,11 +421,56 @@ impl Cx<'_> {
             from: State::START,
             to: State::end(len),
             page_notes: !self.in_regions,
+            read: Some(self.read),
         }
     }
 }
 
 impl Cx<'_> {
+    /// Reads where `state` stands and the anchors of the floats `waiting`
+    /// there.
+    fn touch_state(&mut self, state: &State, waiting: &[Waiting]) {
+        let len = self.leaf.flow.items.len();
+        self.touch_item(state.item);
+        for w in waiting {
+            match float_index(&self.leaf.flow, &w.float) {
+                Some((item, _)) => self.touch_item(item),
+                None => self.read.end = true,
+            }
+        }
+        if state.item >= len {
+            self.read.end = true;
+        }
+    }
+
+    /// Reads leaf `item`, or the flow's end past its last.
+    fn touch_item(&mut self, item: usize) {
+        if item < self.leaf.flow.items.len() {
+            self.read.touch(item, item + 1);
+        } else {
+            self.read.end = true;
+        }
+    }
+
+    /// Reads which block a container sees leaf `item` is in, and where it
+    /// ends, as the look-ahead tells: the blocks from that block's start,
+    /// or from the flow's start before the first, to the next block's
+    /// start, or the flow's length after the last.
+    fn touch_block(&mut self, item: usize) {
+        let blocks = &self.leaf.blocks;
+        let i = self.block_of(item);
+        let lo = i.map_or(0, |i| blocks[i].0);
+        match blocks.get(i.map_or(0, |i| i + 1)) {
+            Some((next, ..)) => self.read.touch_peek(lo, next + 1),
+            // The last block, which ends at the flow's end: a block that
+            // came to start after it would end it.
+            None => {
+                self.read.touch_peek(lo, self.leaf.flow.items.len() + 1);
+                self.read.len = true;
+            }
+        }
+    }
+
     /// The block of the child flow a container sees that leaf `item` is
     /// in: its index in [`ContainerLeaf::blocks`], if any.
     fn block_of(&self, item: usize) -> Option<usize> {
@@ -423,6 +500,7 @@ impl Cx<'_> {
         let leaf = self.leaf;
         let flow = &leaf.flow;
         let (state, waiting) = from.map_or((State::START, Vec::new()), |p| decode_with(p, flow));
+        self.touch_state(&state, &waiting);
         if state.item >= flow.items.len() && waiting.is_empty() {
             return FlowPiece::new(
                 Fragment::new(Size::new(size.width, Abs::zero())),
@@ -450,6 +528,7 @@ impl Cx<'_> {
         // `width` wide in it: a region as much wider as the column is than
         // the content box makes its blocks and lines the column's width.
         let width = (size.width + (leaf.body - leaf.width)).max(Abs::zero());
+        let first = laid_state.item;
         let page = PageRequest {
             flow,
             caches: self.caches,
@@ -475,7 +554,16 @@ impl Cx<'_> {
             column_breaks: self.columns,
             until,
         };
-        let (out, _, _) = layout_page(&page);
+        let (out, run, read) = layout_page(&page);
+        // The leaves the region's layout read, with the boundary after the
+        // last where it read that (as the page cache records a page).
+        match run.leaves.get(read) {
+            Some(leaf) => self.read.touch(first.min(leaf.item), leaf.item + 1),
+            None => {
+                self.read.touch(first, flow.items.len());
+                self.read.end = true;
+            }
+        }
         if out.overflow.is_some() && !force {
             // Nothing fits: the flow continues where it stood.
             return FlowPiece::new(
@@ -603,6 +691,7 @@ impl LayoutCx for Cx<'_> {
     ) -> FlowPiece {
         let len = self.leaf.flow.items.len();
         let item = from.map_or(0, |p| decode(p, len).item);
+        self.touch_block(item);
         let until = self.block_of(item).map_or(len, |i| self.block_end(i));
         self.region(from, size, force, Some(until))
     }
@@ -612,8 +701,10 @@ impl LayoutCx for Cx<'_> {
         let state = from.map_or(State::START, |p| decode(p, leaf.flow.items.len()));
         // The block `from` stands at the start of or inside.
         if state.item >= leaf.flow.items.len() {
+            self.read.len = true;
             return None;
         }
+        self.touch_block(state.item);
         let starts = state.line == 0 && state.band.is_empty() && state.container.is_none();
         let i = self.block_of(state.item).unwrap_or(0);
         let here = leaf.blocks.get(i).is_some_and(|b| b.0 == state.item) && starts;
