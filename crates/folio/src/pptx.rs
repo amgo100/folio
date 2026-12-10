@@ -712,6 +712,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 &slides,
                 cx.stepped.iter().chain(&footer_text),
             ),
+            pictures: std::mem::take(&mut cx.render.pictures),
         },
         provenance: cx.provenance,
         groups,
@@ -1352,6 +1353,7 @@ fn split(
             body_frame,
             pictures,
             shapes,
+            behind,
             notes,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
@@ -1373,6 +1375,7 @@ fn split(
             if k == 0 {
                 slide.pictures = pictures.clone();
                 slide.shapes = shapes.clone();
+                slide.behind = behind.clone();
                 slide.body_frame = body_frame;
             }
             if !paragraphs.is_empty() {
@@ -1960,6 +1963,98 @@ enum FreeKind {
     /// §5.3): grouped shapes, the element's box with its body's text and
     /// the header's box above it.
     Group(Box<Grouped>),
+    /// The backdrop of an element whose text is in a placeholder or text
+    /// box (SPEC §5.3, §11.3): a group of shapes behind the placeholders,
+    /// at the element's laid-out box.
+    Backdrop(Box<Backdrop>),
+}
+
+/// An element's backdrop, with the provenance of what it draws, which the
+/// walk names before layout sizes it.
+struct Backdrop {
+    drawn: std::sync::Arc<folio_core::text::TextBackdrop>,
+    /// The element's name, which names the group.
+    name: String,
+    /// The element's own provenance.
+    id: ProvenanceId,
+    /// The provenance of each primitive, by its node and instance.
+    ids: HashMap<(Span, Location), ProvenanceId>,
+}
+
+impl Backdrop {
+    /// Its shapes in a box of `size`, as layout fits it to the element's
+    /// box: `None` where it draws nothing, an error where it holds what the
+    /// shapes writer cannot write, which [`Backdrop::picture`] draws.
+    fn shapes(
+        &self,
+        size: folio_component::Size,
+    ) -> Option<Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback>> {
+        let (resolved, origin) = folio_core::layout::resolve_backdrop(&self.drawn, size)?;
+        let fallback = self.id;
+        let mut id = |span: Span, location: Location| {
+            self.ids.get(&(span, location)).copied().unwrap_or(fallback)
+        };
+        let mut label = |_: &folio_core::layout::resolved::ResolvedLabel| None;
+        let drawing = crate::office_shapes::drawing(
+            &resolved,
+            size,
+            origin,
+            &format!("{} backdrop", self.name),
+            self.id,
+            &mut crate::office_shapes::Names {
+                id: &mut id,
+                label: &mut label,
+            },
+        );
+        Some(match folio_ooxml::shapes::coverage(&drawing) {
+            Ok(()) => Ok(Box::new(drawing)),
+            Err(uncovered) => Err(folio_ooxml::shapes::Fallback {
+                element: self.name.clone(),
+                uncovered,
+            }),
+        })
+    }
+
+    /// A picture of it alone in a box of `size`, at `frame`.
+    fn picture(
+        &self,
+        size: folio_component::Size,
+        frame: Frame,
+        render: &mut Render<'_>,
+    ) -> Option<Shape> {
+        let mut fragment = Fragment::new(size);
+        fragment
+            .items
+            .extend(folio_core::layout::backdrop_items(&self.drawn, size));
+        let image = render.export(&fragment, "")?;
+        Some(Shape::Picture {
+            frame,
+            picture: DeckPicture {
+                image,
+                width: frame.width,
+                height: frame.height,
+                alt: String::new(),
+                provenance: self.id,
+            },
+        })
+    }
+
+    /// Its shapes, or where it cannot be shapes its picture, reported, at
+    /// `frame` for a box of `size`.
+    fn placed(
+        &self,
+        size: folio_component::Size,
+        frame: Frame,
+        render: &mut Render<'_>,
+    ) -> Option<Shape> {
+        match self.shapes(size)? {
+            Ok(drawing) => Some(Shape::Drawing { frame, drawing }),
+            Err(fallback) => {
+                render.pictures.push(fallback);
+                self.picture(size, frame, render)
+            }
+        }
+    }
 }
 
 /// What [`FreeKind::Group`] holds.
@@ -1970,6 +2065,8 @@ struct Grouped {
     header: (TextBody, Look),
     /// The body's text and the element's look.
     body: (TextBody, Look),
+    /// The element's backdrop, behind its panels.
+    backdrop: Option<Backdrop>,
 }
 
 /// How a block's box looks: its background, borders and padding, in EMU.
@@ -2599,6 +2696,18 @@ impl<'a> Cx<'a> {
             }
             return;
         }
+        // Any other element's backdrop: shapes behind the placeholder or
+        // text box that holds its text (SPEC §11.3).
+        if block.part.is_none()
+            && self.owners.is_some()
+            && self.hiding == 0
+            && let Some(backdrop) = self.backdrop(block)
+        {
+            free.push(Free {
+                location: block.location,
+                kind: FreeKind::Backdrop(Box::new(backdrop)),
+            });
+        }
         let element = block.element.name.as_str();
         let item = block.part.is_none()
             && lists
@@ -2779,6 +2888,26 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// An element's backdrop, with the provenance of what it draws.
+    fn backdrop(&mut self, block: &TextBlock) -> Option<Backdrop> {
+        let drawn = block.backdrop.clone()?;
+        let id = self.id(block.span, block.location);
+        let ids = drawn
+            .items
+            .iter()
+            .map(|item| {
+                let key = (item.span, item.location);
+                (key, self.id(item.span, item.location))
+            })
+            .collect();
+        Some(Backdrop {
+            drawn,
+            name: block.element.name.to_string(),
+            id,
+            ids,
+        })
+    }
+
     /// The header of an element's block that its template gives a header
     /// and a body, which goes to PowerPoint as grouped shapes; `None`
     /// where it has no header, the header is the slide's title, or the
@@ -2873,6 +3002,7 @@ impl<'a> Cx<'a> {
             name: block.element.name.to_string(),
             header: (head, header_look),
             body: (body, body_look),
+            backdrop: self.backdrop(block),
         }))
     }
 
@@ -3900,6 +4030,14 @@ fn place(
             (frame, *count == 1, fragment)
         });
         match item.kind {
+            // A backdrop only where layout set its element on the slide.
+            FreeKind::Backdrop(backdrop) => {
+                if let Some((frame, _, fragment)) = laid
+                    && let Some(shape) = backdrop.placed(fragment.size, frame, render)
+                {
+                    slide.behind.push(shape);
+                }
+            }
             FreeKind::Picture(picture) => {
                 let frame = match laid {
                     Some((frame, true, _)) => frame,
@@ -3937,7 +4075,28 @@ fn place(
                     name,
                     header: (head, head_look),
                     body: (body, body_look),
+                    backdrop,
                 } = *grouped;
+                // Behind its panels; where it cannot be shapes, its
+                // picture behind the placeholders.
+                let size = boxes.get(&location).map(|(_, _, fragment)| fragment.size);
+                let backdrop = match backdrop.zip(size) {
+                    Some((b, size)) => match b.shapes(size) {
+                        Some(Ok(drawing)) => Some(drawing),
+                        Some(Err(fallback)) => {
+                            render.pictures.push(fallback);
+                            let frame = boxes.get(&location).map(|(o, s, _)| frame_of(*o, *s));
+                            if let Some(picture) =
+                                frame.and_then(|frame| b.picture(size, frame, render))
+                            {
+                                slide.behind.push(picture);
+                            }
+                            None
+                        }
+                        None => None,
+                    },
+                    None => None,
+                };
                 // The element's whole box, which it shares with nothing it
                 // holds. The header's box is the first box of the element's
                 // own that layout sets inside it (the header is set first);
@@ -3990,6 +4149,7 @@ fn place(
                     name,
                     panels: vec![outer, top],
                     lines,
+                    backdrop,
                 });
             }
             FreeKind::Laid {
@@ -4123,6 +4283,9 @@ struct Render<'a> {
     outlines: folio_render::Outlines,
     /// The boxes exported as pictures ([`Made::exported`]).
     exported: Vec<Fragment>,
+    /// The backdrops written as pictures where they could not be shapes,
+    /// for the export report.
+    pictures: Vec<folio_ooxml::shapes::Fallback>,
 }
 
 #[cfg(test)]
@@ -4144,6 +4307,7 @@ impl<'a> Render<'a> {
             svg: OnceCell::new(),
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
+            pictures: Vec::new(),
         }
     }
 
@@ -4415,9 +4579,14 @@ mod samples {
                         }
                     }
                 }
-                Shape::Group { panels, .. } => {
+                Shape::Group {
+                    panels, backdrop, ..
+                } => {
                     for panel in panels {
                         body(&mut panel.body, offset);
+                    }
+                    if let Some(drawing) = backdrop {
+                        drawing.provenances_mut(&mut |provenance| id(provenance, offset));
                     }
                 }
                 Shape::Drawing { drawing, .. } => {
@@ -4442,7 +4611,7 @@ mod samples {
         for (picture, _) in &mut slide.pictures {
             id(&mut picture.provenance, offset);
         }
-        for s in &mut slide.shapes {
+        for s in slide.shapes.iter_mut().chain(&mut slide.behind) {
             shape(s, offset);
         }
     }

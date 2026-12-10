@@ -84,7 +84,9 @@ impl<'a> Cx<'a> {
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         super::numbering::enter(self, block);
+        let start = self.drafts.len();
         self.block_inner(block);
+        super::backdrop::note(self, block, start);
         super::numbering::leave(self, block);
         // The body's walk ends with its root, before any furniture's.
         if self.enclosing.len() == 1 {
@@ -1433,7 +1435,7 @@ pub(super) fn finish(
     Vec<folio_ooxml::docx::ParagraphStyle>,
     Vec<folio_ooxml::docx::TableStyle>,
 ) {
-    let drafts = std::mem::take(&mut cx.drafts);
+    let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
     let made = cx.styles.make(&cx.defaults);
     let mut wanted = HashSet::new();
@@ -1450,21 +1452,29 @@ pub(super) fn finish(
     // The boxes of display formulas on the baseline grid, whose height
     // their paragraphs take there ([`super::grid`]).
     wanted.extend(cx.grid.displays());
-    let pages =
-        match wanted.is_empty() && !spaces && floats.list.is_empty() && floats.kept.is_empty() {
-            true => None,
-            false => {
-                // The last layout pass of the page-number fixpoint, which lays
-                // the build out for measurement and reports nothing (SPEC
-                // §2.3).
-                let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
-                let pass = cx.build.pass_of(cx.db, settled);
-                folio_core::layout::pages(cx.db, pass).as_ref()
-            }
-        };
+    let pages = match wanted.is_empty()
+        && !spaces
+        && floats.list.is_empty()
+        && floats.kept.is_empty()
+        && cx.backdrops.is_empty()
+    {
+        true => None,
+        false => {
+            // The last layout pass of the page-number fixpoint, which lays
+            // the build out for measurement and reports nothing (SPEC
+            // §2.3).
+            let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+            let pass = cx.build.pass_of(cx.db, settled);
+            folio_core::layout::pages(cx.db, pass).as_ref()
+        }
+    };
     let boxes = pages
         .map(|p| drawing::boxes(p, &wanted))
         .unwrap_or_default();
+    // Backdrops behind their elements' text (SPEC §5.3).
+    if let Some(pages) = pages {
+        super::backdrop::anchor(cx, &mut drafts, pages, &floats.paragraphs);
+    }
     let mut blocks = Vec::with_capacity(drafts.len());
     // The page break of a space of no height, which is not written: the
     // next paragraph or table starts the page instead.

@@ -117,6 +117,7 @@ A Word or PowerPoint file cannot say everything a stylesheet says. `--report exp
 - properties Office cannot express, which the file leaves out, such as a baseline grid;
 - formatting written directly on the text rather than through a style, with why: a content override, a property Word styles cannot hold, or an element with no `export-name`;
 - for Word, where each style landed: defined by Folio, or reused from the Word template that `docx-template` on `doc` names, and what it sets or where your stylesheets differ from the template;
+- drawings asked for as editable shapes, such as a template's backdrop, that are pictures instead, with why;
 - the fonts the file uses, which recipients need installed.
 
 ```text

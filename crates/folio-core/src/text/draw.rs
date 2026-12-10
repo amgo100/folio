@@ -478,8 +478,7 @@ impl Collector<'_> {
     /// Records the backdrop of `element`'s block (SPEC §5.3): each
     /// primitive with its look resolved from the style its template's
     /// expansion gave it. Warns, once per build, that `backdrop-break:
-    /// slice` draws as `clone` (#1212), and that Word and PowerPoint draw no
-    /// backdrop yet (#1144).
+    /// slice` draws as `clone` (#1212).
     pub(super) fn backdrop(
         &mut self,
         element: &Element,
@@ -540,22 +539,6 @@ impl Collector<'_> {
                      pages draws its whole backdrop on each page, as `clone` does",
                 )
                 .with_hint("set `backdrop-break: clone` to say so; slicing is #1212"),
-            );
-        }
-        if matches!(
-            self.build.target(self.db),
-            folio_component::Target::Docx | folio_component::Target::Pptx
-        ) && self.reported.insert("backdrop-office".into())
-        {
-            diag::report(
-                self.db,
-                Diagnostic::warning(
-                    element.span,
-                    "Word and PowerPoint draw no backdrop yet, so this element's backdrop is \
-                     left out there, unless the element is written as a picture; its text is \
-                     written as it is",
-                )
-                .with_hint("backdrops in Office files are #1144"),
             );
         }
         // The element's own block, which the caller has just opened.

@@ -111,8 +111,8 @@ pub use self::master::{
     Region, Rules, Sides,
 };
 use self::math::maths;
-pub use self::math::resolved;
 pub use self::math::{Display, LaidMath, Maths, Number};
+pub use self::math::{backdrop as backdrop_items, resolve_backdrop, resolved};
 pub use self::page::{
     FILL, FirstPages, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages, Regions,
     SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages, pages,

@@ -449,6 +449,9 @@ pub enum Shape {
         panels: Vec<Panel>,
         /// The lines of borders that are not a panel's whole outline.
         lines: Vec<Line>,
+        /// The element's backdrop (SPEC §5.3), behind its panels, at the
+        /// group's frame; [`crate::shapes::coverage`] accepts it.
+        backdrop: Option<Box<crate::shapes::Drawing>>,
     },
 }
 
@@ -519,6 +522,9 @@ pub struct DeckSlide {
     pub pictures: Vec<(DeckPicture, Frame)>,
     /// Its other shapes, back to front, above the placeholders.
     pub shapes: Vec<Shape>,
+    /// Shapes behind its placeholders, back to front: the backdrops of
+    /// elements whose text is in a placeholder (SPEC §5.3, §11.3).
+    pub behind: Vec<Shape>,
     /// Its speaker notes.
     pub notes: Option<TextBody>,
 }
@@ -533,6 +539,7 @@ impl DeckSlide {
             body_frame: None,
             pictures: Vec::new(),
             shapes: Vec::new(),
+            behind: Vec::new(),
             notes: None,
         }
     }
@@ -572,6 +579,9 @@ pub struct Deck {
     /// The families the text uses, with the faces embedded for them
     /// (SPEC §2.5; [`crate::fonts`]).
     pub fonts: Vec<crate::fonts::OfficeFont>,
+    /// The drawings written as pictures where shapes were asked for, for
+    /// the export report.
+    pub pictures: Vec<crate::shapes::Fallback>,
 }
 
 /// A piece of the master's footer.
@@ -612,6 +622,7 @@ impl Default for Deck {
             footer: Vec::new(),
             template: None,
             fonts: Vec::new(),
+            pictures: Vec::new(),
         }
     }
 }
@@ -1005,6 +1016,34 @@ impl Log<'_> {
         // A picture counts as a paragraph of its own, so it is never joined
         // to the text of another shape.
         self.paragraph += 1;
+    }
+}
+
+/// What a [`Shape::Group`] holds, for its writer.
+struct GroupShapes<'a> {
+    panels: &'a [Panel],
+    lines: &'a [Line],
+    backdrop: Option<&'a crate::shapes::Drawing>,
+}
+
+/// How many ids a shape takes beside its own: a group's panels and lines
+/// and its backdrop's shapes, a drawing's shapes.
+fn shape_ids(shape: &Shape) -> usize {
+    match shape {
+        Shape::Group {
+            panels,
+            lines,
+            backdrop,
+            ..
+        } => {
+            panels.len()
+                + lines.len()
+                + backdrop
+                    .as_deref()
+                    .map_or(0, |b| crate::shapes::id_count(b) + 1)
+        }
+        Shape::Drawing { drawing, .. } => crate::shapes::id_count(drawing),
+        _ => 0,
     }
 }
 
@@ -1500,6 +1539,13 @@ impl Deck {
         let mut media = Media::new("/ppt/media");
         let mut log = ProvenanceLog::new();
         let mut report = ExportReport::new();
+        for fallback in &self.pictures {
+            report.picture(
+                &fallback.element,
+                &fallback.uncovered.reason,
+                Some(fallback.uncovered.provenance),
+            );
+        }
         let mut slide_rels = Vec::new();
         for (i, slide) in self.slides.iter().enumerate() {
             let name = format!("/ppt/slides/slide{}.xml", i + 1);
@@ -1917,6 +1963,12 @@ impl Deck {
             id += 1;
             id - 1
         };
+        // Backdrops behind the placeholders that hold their text.
+        for shape in &slide.behind {
+            let shape_id = next_id();
+            let ids: Vec<u32> = (0..shape_ids(shape)).map(|_| next_id()).collect();
+            self.write_shape(&mut w, shape_id, &ids, shape, cx)?;
+        }
         if let Some(title) = &slide.title {
             if layout.frame(&PlaceholderKind::Title).is_some() {
                 let shape_id = next_id();
@@ -2006,15 +2058,7 @@ impl Deck {
         }
         for shape in &slide.shapes {
             let shape_id = next_id();
-            let ids: Vec<u32> = match shape {
-                Shape::Group { panels, lines, .. } => {
-                    (0..panels.len() + lines.len()).map(|_| next_id()).collect()
-                }
-                Shape::Drawing { drawing, .. } => (0..crate::shapes::id_count(drawing))
-                    .map(|_| next_id())
-                    .collect(),
-                _ => Vec::new(),
-            };
+            let ids: Vec<u32> = (0..shape_ids(shape)).map(|_| next_id()).collect();
             self.write_shape(&mut w, shape_id, &ids, shape, cx)?;
         }
         // The footer's text and the slide's number, each in its
@@ -2203,10 +2247,17 @@ impl Deck {
                 name,
                 panels,
                 lines,
+                backdrop,
             } => {
-                let math = panels.iter().any(|p| p.body.has_math());
+                let math = panels.iter().any(|p| p.body.has_math())
+                    || backdrop.as_deref().is_some_and(crate::shapes::has_math);
                 self.alternate(w, math, &mut |w, fallback| {
-                    self.write_group(w, id, ids, *frame, name, panels, lines, cx, fallback);
+                    let group = GroupShapes {
+                        panels,
+                        lines,
+                        backdrop: backdrop.as_deref(),
+                    };
+                    self.write_group(w, id, ids, *frame, name, group, cx, fallback);
                 });
             }
             Shape::Drawing { frame, drawing } => {
@@ -2314,7 +2365,7 @@ impl Deck {
     }
 
     /// A group of panels and lines, whose child coordinates are the
-    /// slide's.
+    /// slide's, with the element's backdrop behind them.
     #[allow(clippy::too_many_arguments)]
     fn write_group(
         &self,
@@ -2323,11 +2374,15 @@ impl Deck {
         ids: &[u32],
         frame: Frame,
         name: &str,
-        panels: &[Panel],
-        lines: &[Line],
+        group: GroupShapes<'_>,
         cx: &mut SlideCx<'_>,
         fallback: bool,
     ) {
+        let GroupShapes {
+            panels,
+            lines,
+            backdrop,
+        } = group;
         w.start("p:grpSp", &[]);
         w.start("p:nvGrpSpPr", &[]);
         w.empty("p:cNvPr", &[("id", &id.to_string()), ("name", name)]);
@@ -2344,6 +2399,25 @@ impl Deck {
         w.empty("a:chExt", &[("cx", &cx_), ("cy", &cy_)]);
         w.end("a:xfrm");
         w.end("p:grpSpPr");
+        // The backdrop first, behind the panels, in ids of its own.
+        let taken = backdrop.map_or(0, |b| crate::shapes::id_count(b) + 1);
+        let (own, ids) = ids.split_at(taken.min(ids.len()));
+        if let Some(drawing) = backdrop
+            && let Some((&group_id, rest)) = own.split_first()
+        {
+            let placed = crate::shapes::Placed {
+                x: frame.x,
+                y: frame.y,
+                width: frame.width,
+                height: frame.height,
+            };
+            let mut host = DeckHost {
+                language: &self.language,
+                ids: rest.iter(),
+                log: &mut cx.log,
+            };
+            crate::shapes::write_slide_group(w, drawing, placed, group_id, &mut host, fallback);
+        }
         let mut ids = ids.iter();
         for panel in panels {
             let id = ids.next().copied().unwrap_or(id);

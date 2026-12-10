@@ -1,0 +1,266 @@
+//! Block decorations in Word (SPEC §5.3, §11.2): an element's backdrop as
+//! a group of shapes behind its text, which stays paragraphs or the
+//! one-cell table of a header and a body.
+//!
+//! Each slice of the element's box that Folio's layout sets on a page is a
+//! group of its own, sized as layout sets the slice and holding what the
+//! backdrop draws in it (`backdrop-break: clone`, §5.3), anchored behind
+//! the text (`behindDoc`, no wrap) at the slice's first paragraph: the
+//! element's first, or the first of its paragraphs that starts on the
+//! slice's page; around a one-cell table, in its cell.
+//!
+//! Where it stands down the page is the one choice that #1142's probes in
+//! Word decide ([`ANCHORING`]): from its paragraph, so that it moves with
+//! its text where Word sets the paragraph elsewhere (the first slice up by
+//! the element's top border and padding, a later one from the top of the
+//! first paragraph that starts on its page); or every slice on its page as
+//! layout sets it, which holds only where Word paginates as Folio does. Either way Word neither
+//! grows nor shrinks a group, so a block that Word sets taller or shorter
+//! than Folio's layout does keeps a backdrop of Folio's size.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use folio_component::{Abs, Fragment, FragmentItem, Location, Point, Size};
+use folio_core::text::TextBlock;
+use folio_ooxml::content::{EMU_PER_PT, Picture};
+use folio_ooxml::docx::Inline;
+use folio_ooxml::docx::drawing::{
+    Anchored, Distance, Floated, InlineDrawing, Position, Relative, Wrap,
+};
+
+use super::Cx;
+use super::body::{Draft, Item};
+
+/// How a slice's group is placed down the page.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Anchoring {
+    /// Each slice from the top of the paragraph it is anchored at, the
+    /// first less the element's top border and padding.
+    Paragraph,
+    /// Every slice on its page, where layout sets it.
+    #[allow(
+        dead_code,
+        reason = "the other choice of the switch, for #1142's probes"
+    )]
+    Page,
+}
+
+/// The choice #1142's Word probe confirms or turns: whether Word keeps a
+/// group placed from its paragraph on that paragraph when it paginates
+/// otherwise than Folio. Until it reports, the SPEC's choice.
+const ANCHORING: Anchoring = Anchoring::Paragraph;
+
+/// An element with a backdrop the walk wrote, with the drafts it made.
+#[derive(Debug)]
+pub(super) struct Decorated<'a> {
+    pub(super) block: &'a TextBlock,
+    pub(super) drafts: Range<usize>,
+}
+
+/// Notes an element written from `start` on with a backdrop, where Word
+/// can anchor one: in the body's flow, not in a float's or a note's text
+/// box, nor a table's cell, where Word anchors no drawing of its own.
+pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize) {
+    if block.part.is_some()
+        || block.backdrop.is_none()
+        || block.float
+        || cx.render.floats.open > 0
+        || cx.note_style
+        || cx.enclosing.iter().any(|b| {
+            super::notes::is_margin_note(b)
+                || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
+        })
+    {
+        return;
+    }
+    let end = cx.drafts.len();
+    if end > start {
+        cx.backdrops.push(Decorated {
+            block,
+            drafts: start..end,
+        });
+    }
+}
+
+/// The slices of each wanted element's box, in page order: each its page,
+/// where its top-left corner stands on the page, and its size. A box's
+/// outermost fragment on a page is its slice there.
+fn slices(
+    pages: &folio_core::layout::Pages,
+    wanted: &[Location],
+) -> HashMap<Location, Vec<(usize, Point, Size)>> {
+    fn walk(
+        fragment: &Fragment,
+        at: Point,
+        page: usize,
+        wanted: &[Location],
+        out: &mut HashMap<Location, Vec<(usize, Point, Size)>>,
+    ) {
+        if fragment.artifact {
+            return;
+        }
+        let location = fragment.location();
+        if wanted.contains(&location) {
+            let slices = out.entry(location).or_default();
+            if !slices.iter().any(|(p, _, _)| *p == page) {
+                slices.push((page, at, fragment.size));
+            }
+            return;
+        }
+        for (offset, item) in &fragment.items {
+            if let FragmentItem::Group(group) = item {
+                walk(group, at + *offset, page, wanted, out);
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    for (index, page) in pages.pages.iter().enumerate() {
+        walk(&page.fragment, Point::zero(), index, wanted, &mut out);
+    }
+    out
+}
+
+/// EMU of a length in points.
+fn emu(length: Abs) -> i64 {
+    (length.to_pt() * EMU_PER_PT as f64).round() as i64
+}
+
+/// Anchors each noted element's backdrop at its drafts, as the module
+/// docs say; `paragraphs` is the paragraph of the text stage each draft
+/// of the body was made from.
+pub(super) fn anchor(
+    cx: &mut Cx<'_>,
+    drafts: &mut [Draft],
+    pages: &folio_core::layout::Pages,
+    paragraphs: &HashMap<usize, usize>,
+) {
+    let decorated = std::mem::take(&mut cx.backdrops);
+    let wanted: Vec<Location> = decorated.iter().map(|d| d.block.location).collect();
+    let all = slices(pages, &wanted);
+    for Decorated {
+        block,
+        drafts: range,
+    } in decorated
+    {
+        let Some(drawn) = block.backdrop.clone() else {
+            continue;
+        };
+        let Some(laid) = all.get(&block.location) else {
+            continue;
+        };
+        // Around a one-cell table, the first draft marks the table and
+        // the next is its cell's first paragraph.
+        let in_cell = drafts
+            .get(range.start)
+            .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
+        let boxed = folio_core::layout::BlockBox::of(
+            &block.style,
+            cx.props,
+            block.span,
+            Abs::zero(),
+            Abs::zero(),
+        );
+        let thickness =
+            |s: &Option<folio_component::Stroke>| s.as_ref().map_or(Abs::zero(), |s| s.thickness);
+        let inset_top = thickness(&boxed.border.top) + boxed.padding.top;
+        let inset_left = thickness(&boxed.border.left) + boxed.padding.left;
+        let id = cx.id(block.span, block.location);
+        let name = format!("{} backdrop", block.element.name);
+        for (k, &(page, at, size)) in laid.iter().enumerate() {
+            // The draft the slice's group is anchored at.
+            let draft = match k {
+                0 => (range.start..range.end)
+                    .find(|&d| !matches!(drafts[d].items.as_slice(), [Item::Table(_)])),
+                _ => range.clone().find(|d| {
+                    paragraphs.get(d).is_some_and(|p| {
+                        pages.pages[page]
+                            .lines
+                            .iter()
+                            .any(|l| l.paragraph == *p && l.line == 0)
+                    })
+                }),
+            };
+            let Some(draft) = draft else { continue };
+            let Some((resolved, origin)) = folio_core::layout::resolve_backdrop(&drawn, size)
+            else {
+                continue;
+            };
+            let ids: HashMap<(folio_syntax::Span, Location), _> = drawn
+                .items
+                .iter()
+                .map(|item| ((item.span, item.location), cx.id(item.span, item.location)))
+                .collect();
+            let mut provenance = |span, location| ids.get(&(span, location)).copied().unwrap_or(id);
+            let mut label = |_: &folio_core::layout::resolved::ResolvedLabel| None;
+            let shapes = crate::office_shapes::drawing(
+                &resolved,
+                size,
+                origin,
+                &name,
+                id,
+                &mut crate::office_shapes::Names {
+                    id: &mut provenance,
+                    label: &mut label,
+                },
+            );
+            // Its picture, the fallback of applications that do not read
+            // Word's groups, and its whole where it cannot be shapes.
+            let mut alone = Fragment::new(size);
+            alone
+                .items
+                .extend(folio_core::layout::backdrop_items(&drawn, size));
+            let Some(image) = cx.render.svg_of(&alone, Some("")) else {
+                continue;
+            };
+            let picture = Picture {
+                image,
+                width: emu(size.width),
+                height: emu(size.height),
+                alt: String::new(),
+                provenance: id,
+            };
+            let content = match folio_ooxml::shapes::coverage(&shapes) {
+                Ok(()) => Floated::Drawing(Box::new(InlineDrawing {
+                    drawing: shapes,
+                    fallback: picture,
+                })),
+                Err(uncovered) => {
+                    cx.pictures.push(folio_ooxml::shapes::Fallback {
+                        element: block.element.name.to_string(),
+                        uncovered,
+                    });
+                    Floated::Picture(picture)
+                }
+            };
+            let horizontal = match in_cell {
+                true => Position::Offset(Relative::Column, -emu(inset_left)),
+                false => Position::Offset(Relative::Page, emu(at.x)),
+            };
+            // A later slice starts at the page's top with no border or
+            // padding of its own, where its first paragraph starts, unless
+            // a paragraph goes on from the page before above it.
+            let vertical = match (ANCHORING, k) {
+                (Anchoring::Paragraph, 0) => Position::Offset(Relative::Paragraph, -emu(inset_top)),
+                (Anchoring::Paragraph, _) => Position::Offset(Relative::Paragraph, 0),
+                (Anchoring::Page, _) => Position::Offset(Relative::Page, emu(at.y)),
+            };
+            let anchored = Anchored {
+                content,
+                width: emu(size.width),
+                height: emu(size.height),
+                horizontal,
+                vertical,
+                wrap: Wrap::Behind,
+                distance: Distance::default(),
+                name: name.clone(),
+                alt: String::new(),
+                overlap: true,
+                provenance: id,
+            };
+            drafts[draft]
+                .items
+                .insert(0, Item::Inline(Inline::Anchored(Box::new(anchored))));
+        }
+    }
+}

@@ -885,17 +885,26 @@ fn backdrops() {
         "{messages:?}"
     );
 
-    // Word draws no backdrop yet, with a warning, and no picture of the
-    // element.
+    // Word draws it as a group of shapes behind the element's text, its
+    // picture the fallback (#1144).
     let w = world(FRAME, EXAMPLE);
     let docx = folio::compile(&w, Target::Docx, None).unwrap();
     assert!(
-        docx.diagnostics.iter().any(|d| d
-            .message
-            .starts_with("Word and PowerPoint draw no backdrop yet")),
+        docx.diagnostics
+            .iter()
+            .all(|d| d.severity != Severity::Error),
         "{:?}",
         docx.diagnostics
     );
+    let bytes = docx.output.expect("a DOCX file");
+    let document = zip_part(&bytes, "word/document.xml");
+    assert!(document.contains("<wpg:wgp>"), "{document}");
+    assert!(document.contains(r#"behindDoc="1""#), "{document}");
+    assert!(
+        document.contains(r#"name="example backdrop""#),
+        "{document}"
+    );
+    assert!(document.contains(r#"name="shape.frame""#), "{document}");
 
     // A leading minus negates a relative length, and a primitive reaching
     // too far around its box is left out with a warning, the others kept.
@@ -964,4 +973,14 @@ fn backdrops() {
             "{part}: {errors:?}"
         );
     }
+}
+
+/// The text of a part of a zip package.
+fn zip_part(bytes: &[u8], name: &str) -> String {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut file = archive.by_name(name).unwrap();
+    let mut text = String::new();
+    file.read_to_string(&mut text).unwrap();
+    text
 }

@@ -27,3 +27,6 @@ render callout {
 }
 callout > backdrop shape.frame { stroke: 0.8pt $accent; fill: $accent-tint; }
 callout > backdrop shape.tab { stroke: none; fill: $accent; }
+
+// In PowerPoint, each callout starts a slide.
+@target pptx { doc { slide-break: callout; } }
