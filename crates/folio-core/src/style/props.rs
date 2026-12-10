@@ -278,8 +278,7 @@ impl Properties {
 /// and text wrap (§7.7). The properties of animation and slides (§10, §11.3) are read
 /// by no target yet: they are reported too, once per build and property
 /// ([`by_group`]); drawings read those of graphics (§9.2). Export properties are not: they change
-/// only Office files, whose writers read them, but for `export-as:
-/// native`, which no writer does yet (§9.4). Nor is `width`: images read
+/// only Office files, whose writers read them. Nor is `width`: images read
 /// it, and the text stage warns of it on the elements that do not
 /// ([`crate::text`]).
 pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Option<&'static str> {
@@ -311,8 +310,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         "wrap-shape" => "text that wraps around a figure's outline",
         "wrap-sides" => "text on both sides of a figure",
         "wrap-align" => "figures level with their anchor's line",
-        // SPEC §9.4: `native` is reserved; Office files get pictures.
-        "export-as" => "editable Office shapes in place of pictures",
         _ => return by_group(property),
     })
 }
@@ -748,6 +745,16 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     let mut prop =
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
     prop("template", Any, Value::Auto, Layout);
+    // SPEC §5.3: how a block broken across pages draws its template's
+    // backdrop: `slice` (not implemented yet: drawn as `clone`, #1212) or
+    // `clone`, the whole backdrop fitted to each slice. Paint only: a
+    // backdrop changes no size and no break.
+    prop(
+        "backdrop-break",
+        kw(&["slice", "clone"]),
+        Value::Keyword(n("slice")),
+        Paint,
+    );
 
     // SPEC §7.1: the horizontal span a block is laid out in, the body or
     // the body with the margin column on one side or both. Blocks and
@@ -1207,9 +1214,10 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Paint,
     );
-    // SPEC §9.4: drawings and templates of graphic primitives go to Office
-    // files as pictures; `native`, editable shapes, is reserved until a
-    // component's target mapping supplies them, and warns.
+    // SPEC §9.4: drawings, generated graphics and templates' inline
+    // drawings go to Office files as pictures, or with `native` as
+    // editable shapes, a drawing the shapes writer cannot express as its
+    // picture with an export-report entry.
     prop(
         "export-as",
         kw(&["image", "native"]),

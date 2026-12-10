@@ -1710,3 +1710,33 @@ fn step_rules_restyle_quantities_and_formulas() {
         "{math}"
     );
 }
+
+#[test]
+fn a_slide_body_in_one_column_set_takes_powerpoints_columns() {
+    // A column set on a slide (SPEC §13.2, #120): `numCol` on the body's
+    // text where the set holds all of it; one column, with a warning,
+    // where it holds only part of it.
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
+    let world = world(
+        &format!("{MASTER}\n.two {{ columns: 2; column-gap: 10mm; }}"),
+        &format!(
+            "{element}== Whole\n\n#notes(class: \"two\")[\nOne paragraph.\n\nAnother.\n]\n\n\
+             == Part\n\nAn introduction.\n\n#notes(class: \"two\")[\nOne.\n\nTwo.\n]\n"
+        ),
+    );
+    let (parts, messages) = compile(&world);
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    // 10mm, in twentieths of a point (567), in EMU.
+    assert!(
+        first.contains(r#"<a:bodyPr numCol="2" spcCol="360045">"#),
+        "{first}"
+    );
+    let second = part(&parts, "ppt/slides/slide2.xml");
+    assert!(!second.contains("numCol"), "{second}");
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("PowerPoint sets this slide's body in one column")),
+        "{messages:?}"
+    );
+}

@@ -683,6 +683,242 @@ fn a_column_break_starts_the_next_column() {
     assert!(warnings(&diagnostics(&world)).is_empty());
 }
 
+/// Where each glyph run of a page starts, where it ends, and its text.
+fn line_ends(page: &Page) -> Vec<(Point, Abs, String)> {
+    fn walk(fragment: &Fragment, at: Point, out: &mut Vec<(Point, Abs, String)>) {
+        for (pos, item) in &fragment.items {
+            let p = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                folio::FragmentItem::Group(group) => walk(group, p, out),
+                folio::FragmentItem::Text(run) => {
+                    let width = run
+                        .glyphs
+                        .iter()
+                        .map(|g| g.x_advance.at(run.size))
+                        .fold(Abs::zero(), |a, b| a + b);
+                    out.push((p, p.x + width, run.text.to_string()));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&page.fragment, Point::zero(), &mut out);
+    out
+}
+
+/// A set of two balanced columns, a block across them, and the rest of
+/// the set below it in columns again (SPEC §13.2, #1126).
+fn spanned(before: usize, after: usize) -> String {
+    spanned_with(before, after, 30)
+}
+
+/// [`spanned`], with a banner of `words` words after its first sentence.
+fn spanned_with(before: usize, after: usize, words: usize) -> String {
+    let mut out = format!(
+        "{ELEMENT}#element banner() {{\n  kind: block\n  body: blocks\n}}\n\n\
+         Before the set.\n\n#set(class: \"two\")[\n"
+    );
+    for p in 0..before {
+        out.push_str(&format!("Above {p}: {}\n\n", prose(p + 1, 40)));
+    }
+    out.push_str("#banner(class: \"wide\")[The banner spans both columns. ");
+    out.push_str(&prose(50, words));
+    out.push_str(" The banner ends.]\n\n");
+    for p in 0..after {
+        out.push_str(&format!("Below {p}: {}\n\n", prose(p + 20, 40)));
+    }
+    out.push_str("]\n\nAfter the set.\n");
+    out
+}
+
+const SPAN_SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                          margin-inner: 15mm; margin-outer: 15mm; }\n\
+                          doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+                          .two { columns: 2; column-gap: 12pt; column-rule: 0.4pt solid; }\n\
+                          .wide { column-span: all; }\n";
+
+#[test]
+fn a_spanning_block_splits_a_set_into_segments() {
+    let world = world_with(&spanned(3, 3), SPAN_SHEET);
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    let left = x_of(page, "Before the set.").unwrap();
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let runs = page_runs(page);
+    let y = |needle: &str| runs.iter().find(|(_, t)| t.contains(needle)).unwrap().0.y;
+    // The banner starts at the body's left and runs past its middle.
+    assert_eq!(x_of(page, "The banner spans"), Some(left));
+    let ends = line_ends(page);
+    assert!(
+        ends.iter()
+            .any(|(at, end, t)| t.contains("The banner spans") && at.x == left && *end > half),
+        "the banner's first line runs past the body's middle"
+    );
+    // Above it, the segment is balanced in two columns; below it, the rest
+    // is in two columns again.
+    let banner = y("The banner spans");
+    let above: Vec<_> = runs
+        .iter()
+        .filter(|(p, _)| p.y < banner && p.y > y("Before"))
+        .collect();
+    assert!(above.iter().any(|(p, _)| p.x < half) && above.iter().any(|(p, _)| p.x > half));
+    assert!(y("Above 0") < banner && banner < y("Below 0"));
+    assert!(runs.iter().any(|(p, _)| p.y > banner && p.x > half));
+    // The rules stand beside each segment, not across the banner.
+    for (_, top, foot) in page_rules(page) {
+        assert!(
+            foot <= banner - Abs::pt(5.0) || top >= banner,
+            "{top:?}..{foot:?} {banner:?}"
+        );
+    }
+    assert!(
+        warnings(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+}
+
+#[test]
+fn a_spanning_block_that_does_not_fit_starts_the_next_page() {
+    // A banner of some ten full-width lines after a segment that leaves
+    // less room than that on its page: it moves to the next page whole,
+    // as an unbreakable block would, rather than break.
+    for before in 8..14 {
+        let world = world_with(&spanned_with(before, 2, 140), SPAN_SHEET);
+        let pages = pages(&world);
+        let text: Vec<String> = pages.pages.iter().map(page_text).collect();
+        let starts = text
+            .iter()
+            .position(|t| t.contains("The banner spans"))
+            .unwrap();
+        let ends = text
+            .iter()
+            .position(|t| t.contains("The banner ends."))
+            .unwrap();
+        assert_eq!(starts, ends, "{before}: the banner broke across pages");
+        // Every paragraph once, in order.
+        let all = text.concat();
+        let mut at = 0;
+        for needle in (0..before)
+            .map(|p| format!("Above {p}:"))
+            .chain(["The banner spans".to_string()])
+            .chain((0..2).map(|p| format!("Below {p}:")))
+        {
+            let found = all[at..]
+                .find(&needle)
+                .unwrap_or_else(|| panic!("{needle}"));
+            at += found + needle.len();
+        }
+        assert!(
+            warnings(&diagnostics(&world)).is_empty(),
+            "{:?}",
+            warnings(&diagnostics(&world))
+        );
+    }
+}
+
+#[test]
+fn incremental_layout_of_a_spanned_set_matches_a_fresh_build() {
+    let source = spanned(8, 6);
+    let mut world = world_with(&source, SPAN_SHEET);
+    let mut text = source.clone();
+    for (from, to) in [
+        (
+            "Above 2:",
+            "Above two, a good deal longer than it was before:",
+        ),
+        ("The banner spans", "The banner, edited, spans"),
+        ("Below 4:", "B4:"),
+    ] {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let fresh = world_with(&text, SPAN_SHEET);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+}
+
+/// The done-criterion of #1126: a two-column set whose content is in
+/// sections, where a spanning heading, which opens a section of its own,
+/// and a spanning block in the middle of a section are set across the
+/// columns, with the columns above each balanced and the set going on in
+/// columns below (#1197). A figure is a float, which the look-ahead does
+/// not see: spanning floats are #1127's.
+#[test]
+fn a_spanning_heading_and_block_inside_sections_span_the_columns() {
+    let mut main = format!("{ELEMENT}Before the set.\n\n#set(class: \"two\")[\n= Notes\n\n");
+    for p in 0..3 {
+        main.push_str(&format!("Para {p}: {}\n\n", prose(p, 40)));
+    }
+    main.push_str("#heading(level: 2, class: \"wide\")[A heading across the columns]\n\n");
+    for p in 3..6 {
+        main.push_str(&format!("Para {p}: {}\n\n", prose(p, 40)));
+    }
+    main.push_str(
+        "#set(class: \"wide\")[A block across the columns, a sentence long enough to \
+         need more than one column's width.]\n\n",
+    );
+    for p in 6..9 {
+        main.push_str(&format!("Para {p}: {}\n\n", prose(p, 40)));
+    }
+    main.push_str("]\n\nAfter the set.\n");
+    let world = world_with(&main, SPAN_SHEET);
+    let pages = pages(&world);
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    let left = Abs::mm(15.0);
+    for needle in ["A heading across the columns", "A block across the columns"] {
+        let (page, at) = find(&pages, needle);
+        // It starts at the body's left and runs past its middle.
+        let ends = line_ends(&pages.pages[page]);
+        let line = ends.iter().find(|(_, _, t)| t.contains(needle)).unwrap();
+        assert!(
+            (line.0.x - left).to_pt().abs() < 0.5,
+            "{needle} at {:?}",
+            line.0.x
+        );
+        assert!(line.1 > half, "{needle} ends at {:?}", line.1);
+        // Columns above it and below it on its page.
+        // Columns above it, unless it moved whole to the top of its page.
+        let runs = page_runs(&pages.pages[page]);
+        let tops_page = runs.iter().all(|(p, _)| p.y >= at.y);
+        assert!(
+            tops_page || runs.iter().any(|(p, _)| p.y < at.y && p.x > half),
+            "{needle}: no second column above"
+        );
+        assert!(
+            runs.iter()
+                .any(|(p, _)| p.y > at.y + Abs::pt(30.0) && p.x > half),
+            "{needle}: no second column below"
+        );
+    }
+    let all: String = pages.pages.iter().map(page_text).collect();
+    for p in 0..9 {
+        assert_eq!(all.matches(&format!("Para {p}:")).count(), 1, "{p}");
+    }
+    assert!(
+        warnings(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+}
+
+/// The page and position of the first run that holds `needle`.
+fn find(pages: &Pages, needle: &str) -> (usize, Point) {
+    for (i, page) in pages.pages.iter().enumerate() {
+        if let Some((p, _)) = page_runs(page)
+            .into_iter()
+            .find(|(_, t)| t.contains(needle))
+        {
+            return (i, p);
+        }
+    }
+    panic!("no {needle:?}");
+}
+
 /// A glossary of `entries` terms, set wholly in columns by its page.
 fn glossary(entries: usize) -> String {
     let mut out = String::from("= Glossary\n\n");
@@ -829,4 +1065,234 @@ fn a_named_master_changes_the_column_count_where_it_starts() {
         "{:?}",
         warnings(&diagnostics(&world))
     );
+}
+
+const FLOAT_SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                           margin-inner: 15mm; margin-outer: 50mm; \
+                           margin-column: outer, width 30mm, gap 5mm; }\n\
+                           doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+                           .two { columns: 2; column-gap: 12pt; }\n\
+                           figure.box { min-height: 30mm; border: 0.5pt; }\n\
+                           figure.top { placement: top; }\n\
+                           figure.page-area { float-area: page; }\n\
+                           sidenote { note-max-raise: 0pt; }\n\
+                           .wide { extend: outer; }\n";
+
+/// Two-column notes of six short paragraphs with a figure of `class`
+/// anchored before the fifth, a footnote and a sidenote (#1127).
+fn floated(class: &str, set: &str) -> String {
+    let mut out = format!(
+        "{ELEMENT}Before the set. {}\n\n#set(class: \"{set}\")[\n",
+        prose(0, 30)
+    );
+    for p in 0..6 {
+        if p == 4 {
+            out.push_str(&format!(
+                "#figure(class: \"{class}\")[][Caption of the figure]\n\n"
+            ));
+        }
+        let mark = match p {
+            1 => "#footnote[A footnote of the set.]",
+            3 => "#sidenote[A remark in the margin.]",
+            _ => "",
+        };
+        out.push_str(&format!("Paragraph {p}{mark}: {}\n\n", prose(p + 1, 25)));
+    }
+    out.push_str("]\n\nAfter the set.\n");
+    out
+}
+
+/// A body 83mm wide on the first, right-hand page: the middle of the body,
+/// and where the margin column starts.
+fn middle() -> Abs {
+    Abs::mm(15.0) + Abs::mm(83.0) / 2.0
+}
+
+/// A figure anchored in a set's column floats to the top of that column,
+/// at the column's width, through the set's float areas (D-1121-1, #1127),
+/// and the balanced set counts it toward its column's height.
+#[test]
+fn a_column_figure_floats_to_the_top_of_its_column() {
+    let world = world_with(&floated("box top", "two"), FLOAT_SHEET);
+    let pages = pages(&world);
+    let (page, caption) = find(&pages, "Caption of the figure");
+    let (set_page, _) = find(&pages, "Paragraph 0");
+    let (_, before) = find(&pages, "Before the set.");
+    assert_eq!(page, set_page);
+    assert!(caption.y > before.y, "{caption:?} {before:?}");
+    // The caption is narrower than a column: it ends before the middle or
+    // starts after it.
+    let ends = line_ends(&pages.pages[page]);
+    let line = ends
+        .iter()
+        .find(|(_, _, t)| t.contains("Caption of the figure"))
+        .unwrap();
+    assert!(
+        line.1 <= middle() || line.0.x >= middle() - Abs::pt(6.0),
+        "{line:?}"
+    );
+    // Above every line of its column.
+    let right = line.0.x >= middle() - Abs::pt(6.0);
+    let column: Vec<_> = page_runs(&pages.pages[page])
+        .into_iter()
+        .filter(|(p, t)| {
+            (p.x >= middle() - Abs::pt(6.0)) == right
+                && p.y > before.y + Abs::pt(1.0)
+                && t.chars().count() > 3
+                && !t.contains("Caption")
+                && !t.contains("After")
+                && p.x < Abs::mm(98.0)
+        })
+        .map(|(p, _)| p.y)
+        .collect();
+    assert!(
+        column.iter().all(|&y| y > caption.y),
+        "{column:?} {caption:?}"
+    );
+    let all: String = pages.pages.iter().map(page_text).collect();
+    for p in 0..6 {
+        assert_eq!(all.matches(&format!("Paragraph {p}")).count(), 1, "{p}");
+    }
+    assert!(
+        warnings(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+}
+
+/// A figure with `float-area: page` runs across the body at the top of the
+/// page its anchor is on, above the set's text there, and the set is laid
+/// out in the room below it (D-1121-1, #1127).
+#[test]
+fn a_page_area_figure_runs_across_the_body_above_the_set() {
+    let world = world_with(&floated("box top page-area", "two"), FLOAT_SHEET);
+    let pages = pages(&world);
+    let (page, caption) = find(&pages, "Caption of the figure");
+    // Above everything else on its page, the set's text included.
+    let runs = page_runs(&pages.pages[page]);
+    assert!(
+        runs.iter()
+            .filter(|(p, t)| !t.contains("Caption") && p.x < Abs::mm(98.0))
+            .all(|(p, _)| p.y > caption.y),
+        "{caption:?}"
+    );
+    // Across the body: the caption is centred on the body, not a column.
+    let ends = line_ends(&pages.pages[page]);
+    let line = ends
+        .iter()
+        .find(|(_, _, t)| t.contains("Caption of the figure"))
+        .unwrap();
+    assert!(line.0.x < middle() && line.1 > middle(), "{line:?}");
+    let all: String = pages.pages.iter().map(page_text).collect();
+    for p in 0..6 {
+        assert_eq!(all.matches(&format!("Paragraph {p}")).count(), 1, "{p}");
+    }
+}
+
+/// A set's footnote goes to the page's foot, or under its column with
+/// `footnote-columns: per-column`, and a sidenote anchored in a column
+/// stands in the margin column level with its anchor line (§7.6, #1127).
+#[test]
+fn a_sets_footnote_and_sidenote_go_where_section_13_2_says() {
+    for per_column in [false, true] {
+        let sheet = if per_column {
+            format!("{FLOAT_SHEET}.two {{ footnote-columns: per-column; }}\n")
+        } else {
+            FLOAT_SHEET.to_string()
+        };
+        let world = world_with(&floated("box", "two"), &sheet);
+        let pages = pages(&world);
+        let (page, note) = find(&pages, "A footnote of the set.");
+        let runs = page_runs(&pages.pages[page]);
+        let after = runs.iter().find(|(_, t)| t.contains("After the set."));
+        if per_column {
+            // Under its column, inside the set: above the text after it.
+            if let Some((after, _)) = after {
+                assert!(note.y < after.y, "{note:?} {after:?}");
+            }
+            assert!(note.x < middle(), "{note:?}");
+        } else {
+            // At the page's foot, below everything else in the body.
+            let lowest = runs
+                .iter()
+                .filter(|(p, t)| !t.contains("A footnote") && p.x < Abs::mm(98.0))
+                .map(|(p, _)| p.y)
+                .reduce(Abs::max)
+                .unwrap();
+            assert!(note.y >= lowest, "{note:?} {lowest:?}");
+        }
+        let (page, remark) = find(&pages, "A remark");
+        let (anchor_page, anchor) = find(&pages, "Paragraph 3");
+        assert_eq!(page, anchor_page);
+        assert!(remark.x > Abs::mm(98.0), "{remark:?}");
+        assert!(
+            (remark.y - anchor.y).to_pt().abs() < 0.01,
+            "{remark:?} {anchor:?}"
+        );
+        assert!(
+            warnings(&diagnostics(&world)).is_empty(),
+            "{:?}",
+            warnings(&diagnostics(&world))
+        );
+    }
+}
+
+/// A set takes the extent of its element: with `extend: outer` its columns
+/// run across the body and the margin column, its paragraphs are broken at
+/// the wider columns, and margin notes keep out of it (§7.1, §7.6, #1127).
+#[test]
+fn an_extended_set_spans_the_margin_column() {
+    let world = world_with(&floated("box", "two wide"), FLOAT_SHEET);
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    // The second column starts halfway across the body and the margin
+    // column together: past the middle of the body alone.
+    let wide_middle = Abs::mm(15.0) + (Abs::mm(83.0) + Abs::mm(35.0)) / 2.0;
+    let runs = page_runs(page);
+    assert!(
+        runs.iter()
+            .any(|(p, t)| t.starts_with("Paragraph") && (p.x - wide_middle).to_pt().abs() < 8.0),
+        "{:?}",
+        runs.iter()
+            .map(|(p, t)| (p.x.to_pt(), t.chars().take(10).collect::<String>()))
+            .collect::<Vec<_>>()
+    );
+    // The sidenote anchored in it is not set beside it: it moves below
+    // the set, with a `note-displaced` detail (§7.6).
+    let (_, remark) = find(&pages, "A remark");
+    assert!(remark.x > Abs::mm(98.0), "{remark:?}");
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .any(|d| d.code.as_deref() == Some("note-displaced")),
+        "{:?}",
+        warnings(&diagnostics(&world))
+    );
+}
+
+#[test]
+fn incremental_layout_of_a_set_with_floats_and_notes_matches_a_fresh_build() {
+    for class in ["box top", "box top page-area"] {
+        let source = floated(class, "two");
+        let mut world = world_with(&source, FLOAT_SHEET);
+        let mut text = source.clone();
+        for (from, to) in [
+            ("Paragraph 2:", "Paragraph two, longer than it was:"),
+            ("Caption of the figure", "Caption of the figure, edited"),
+            ("A remark in the margin.", "A remark."),
+        ] {
+            let start = text.find(from).unwrap();
+            world
+                .edit_source("main.fol", start..start + from.len(), to)
+                .unwrap();
+            text.replace_range(start..start + from.len(), to);
+            let fresh = world_with(&text, FLOAT_SHEET);
+            assert_eq!(
+                pages(&world).hashes,
+                pages(&fresh).hashes,
+                "{class}: after {from:?}"
+            );
+            assert_eq!(pdf(&world), pdf(&fresh), "{class}: after {from:?}");
+        }
+    }
 }

@@ -13,6 +13,7 @@ ecow.workspace = true
 folio.workspace = true
 folio-component.workspace = true
 folio-fonts.workspace = true
+folio-math.workspace = true
 folio-ooxml.workspace = true
 folio-preview.workspace = true
 folio-render.workspace = true

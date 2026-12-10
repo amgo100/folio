@@ -46,7 +46,7 @@ pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, Restart};
 pub use numbering::{
     AbstractList, Instance, Level, NumFormat, NumRef, Numbering, Suffix, paragraphs_mut,
 };
-pub use sections::{HeaderFooter, PageSetup, Section, SectionStart};
+pub use sections::{Columns, HeaderFooter, PageSetup, Section, SectionStart};
 pub use styles::{
     Align, Border, BuiltinStyle, Color, Defaults, FontRef, FrameSide, ParagraphBorders,
     ParagraphFormat, ParagraphStyle, RunFormat, VertAlign,
@@ -106,6 +106,9 @@ pub struct Docx {
     /// What the caller left out because Word cannot express it, for the
     /// export report.
     pub omitted: Vec<Omitted>,
+    /// The drawings written as pictures where shapes were asked for, for
+    /// the export report.
+    pub pictures: Vec<crate::shapes::Fallback>,
     /// The Word template the document is written on (SPEC §11.2,
     /// `docx-template`), if any.
     pub template: Option<DocxTemplate>,
@@ -161,6 +164,7 @@ impl Default for Docx {
             metadata: Metadata::default(),
             direct: Vec::new(),
             omitted: Vec::new(),
+            pictures: Vec::new(),
             template: None,
             fonts: Vec::new(),
             footnotes: Vec::new(),
@@ -306,6 +310,13 @@ impl Docx {
         for omitted in &self.omitted {
             report.unsupported(&omitted.property, &omitted.element, omitted.at);
         }
+        for fallback in &self.pictures {
+            report.picture(
+                &fallback.element,
+                &fallback.uncovered.reason,
+                Some(fallback.uncovered.provenance),
+            );
+        }
         crate::fonts::add_docx(&mut pkg, document, &self.fonts)?;
         crate::fonts::report(&self.fonts, &mut report);
         report.font(self.theme.font(FontSlot::Minor), false);
@@ -374,6 +385,11 @@ impl Docx {
                 },
             },
         )?;
+        // A last section that ends a set of columns holds an empty
+        // paragraph, a twentieth of a point tall ([`Docx::kept_sections`]).
+        if sections.len() > 1 && sections[sections.len() - 1].from >= self.body.len() {
+            body::write_empty_paragraph(&mut w);
+        }
         dotx::write_section(&mut w, sections, sections.len() - 1, &refs, &furniture);
         w.end("w:body");
         w.end("w:document");
@@ -401,8 +417,20 @@ impl Docx {
                     from: 0,
                     ..section.clone()
                 }),
-                // At the end of the body, a section holds nothing.
-                Some(_) if section.from >= blocks => {}
+                // At the end of the body, a section holds nothing, but
+                // for one that ends a set of columns there, so that Word
+                // balances them (SPEC §13.2): it holds an empty paragraph.
+                Some(last) if section.from >= blocks => {
+                    if section.start == SectionStart::Continuous
+                        && last.columns.is_some()
+                        && last.from < blocks
+                    {
+                        kept.push(Section {
+                            from: blocks,
+                            ..section.clone()
+                        });
+                    }
+                }
                 // The section before it holds nothing: it takes its place.
                 Some(last) if section.from <= last.from => {
                     let first = last.from == 0;

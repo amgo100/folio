@@ -147,6 +147,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         grouping: false,
         under: Rgb(0xFF, 0xFF, 0xFF),
         owners: None,
+        columns: None,
+        owner_columns: Vec::new(),
+        set_span: None,
         away: Vec::new(),
         pieces: Vec::new(),
         stepped: Vec::new(),
@@ -479,12 +482,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             cx.skip = slide.title.iter().chain(&with_images).copied().collect();
             cx.pictures = with_images.iter().copied().collect();
             cx.owners = Some(Vec::new());
+            cx.owner_columns.clear();
+            cx.set_span = None;
             cx.away.clear();
             for location in &slide.blocks {
                 if let Some(block) = cx.blocks.get(location).copied() {
                     cx.block(block, &body_master, &fonts, 0, &mut body, &mut free, true);
                 }
             }
+            body.columns = cx.body_columns();
             let owners = cx.owners.take().unwrap_or_default();
             if !body.is_empty() {
                 out.body = Some(body);
@@ -588,6 +594,30 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .unwrap_or_default()
         }
     };
+    // The drawings written as shapes, as the same layout pass resolved
+    // them (SPEC §9.4).
+    let natives: Vec<Location> = deck_slides
+        .iter()
+        .flat_map(|made| made.free.iter())
+        .filter(|f| matches!(f.kind, FreeKind::Native(_)))
+        .map(|f| f.location)
+        .collect();
+    let drawings: Drawings = match natives.is_empty() {
+        true => Drawings::new(),
+        false => {
+            let settled = folio_core::pipeline::settle(db, build).clone();
+            let pass = build.pass_of(db, settled);
+            folio_core::layout::lines(db, pass)
+                .as_ref()
+                .map(|lines| {
+                    natives
+                        .iter()
+                        .filter_map(|l| Some((*l, lines.maths.drawing(*l)?.clone())))
+                        .collect()
+                })
+                .unwrap_or_default()
+        }
+    };
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
     let measured = Measured { extents: &extents };
@@ -621,7 +651,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     lifted = Some(below);
                 }
             }
-            place(&mut out, free, body_frame, &boxes, scale, &mut cx.render);
+            place(
+                &mut out,
+                free,
+                body_frame,
+                &boxes,
+                &drawings,
+                scale,
+                &mut cx.render,
+            );
             steps.push((out, owners, elsewhere));
         }
         if let Some(lifted) = lifted {
@@ -706,6 +744,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 &slides,
                 cx.stepped.iter().chain(&footer_text),
             ),
+            pictures: std::mem::take(&mut cx.render.pictures),
         },
         provenance: cx.provenance,
         groups,
@@ -1346,12 +1385,14 @@ fn split(
             body_frame,
             pictures,
             shapes,
+            behind,
             notes,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
         let mut bodies: Vec<Vec<Paragraph>> = (0..tops.len()).map(|_| Vec::new()).collect();
         let mut part = 0;
+        let columns = body.as_ref().and_then(|b| b.columns);
         let paragraphs = body.map(|b| b.paragraphs).unwrap_or_default();
         for (i, paragraph) in paragraphs.into_iter().enumerate() {
             if let Some(owner) = owners.get(i) {
@@ -1366,12 +1407,14 @@ fn split(
             if k == 0 {
                 slide.pictures = pictures.clone();
                 slide.shapes = shapes.clone();
+                slide.behind = behind.clone();
                 slide.body_frame = body_frame;
             }
             if !paragraphs.is_empty() {
                 slide.body = Some(TextBody {
                     paragraphs,
                     shrink: None,
+                    columns,
                 });
             }
             if heights[k] > room(k) {
@@ -1808,6 +1851,14 @@ struct Cx<'a> {
     /// While the slide's body is written, the block each of its paragraphs
     /// is the content of, whose box measures it (SPEC §11.3).
     owners: Option<Vec<Location>>,
+    /// The columns of the column set or spanning block the blocks being
+    /// written stand in (SPEC §13.2), `None` for one column.
+    columns: Option<folio_ooxml::docx::Columns>,
+    /// While the slide's body is written, the columns each of its
+    /// paragraphs stands in, beside [`Cx::owners`].
+    owner_columns: Vec<Option<folio_ooxml::docx::Columns>>,
+    /// The span of the first column set of the slide's body.
+    set_span: Option<Span>,
     /// While the slide's body is written, the blocks a step leaves out or
     /// hides without a place in the body: their boxes are not its text's.
     away: Vec<Location>,
@@ -1944,6 +1995,128 @@ enum FreeKind {
     /// §5.3): grouped shapes, the element's box with its body's text and
     /// the header's box above it.
     Group(Box<Grouped>),
+    /// The backdrop of an element whose text is in a placeholder or text
+    /// box (SPEC §5.3, §11.3): a group of shapes behind the placeholders,
+    /// at the element's laid-out box.
+    Backdrop(Box<Backdrop>),
+    /// A drawing with `export-as: native` (SPEC §9.4): a group of shapes
+    /// at its laid-out box, or its picture where they cannot express it.
+    Native(Box<Native>),
+}
+
+/// A drawing written as editable shapes, with what the walk knows of it
+/// before layout resolves it.
+struct Native {
+    /// Its element's name, which names the group.
+    name: String,
+    /// Its description.
+    alt: String,
+    /// Its own provenance.
+    id: ProvenanceId,
+    /// The provenance of each primitive, by its node and instance.
+    ids: HashMap<(Span, Location), ProvenanceId>,
+    /// Its labels' text as runs and formulas, by paragraph; `None` for one
+    /// the shapes writer cannot write.
+    labels: HashMap<usize, Option<Vec<folio_ooxml::shapes::Piece>>>,
+}
+
+impl Native {
+    /// Its shapes, as layout resolved it.
+    fn shapes(
+        &self,
+        resolved: &folio_core::layout::resolved::ResolvedDrawing,
+    ) -> Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback> {
+        crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels)
+            .map(Box::new)
+    }
+}
+
+/// An element's backdrop, with the provenance of what it draws, which the
+/// walk names before layout sizes it.
+struct Backdrop {
+    drawn: std::sync::Arc<folio_core::text::TextBackdrop>,
+    /// The element's name, which names the group.
+    name: String,
+    /// The element's own provenance.
+    id: ProvenanceId,
+    /// The provenance of each primitive, by its node and instance.
+    ids: HashMap<(Span, Location), ProvenanceId>,
+}
+
+impl Backdrop {
+    /// Its shapes in a box of `size`, as layout fits it to the element's
+    /// box: `None` where it draws nothing, an error where it holds what the
+    /// shapes writer cannot write, which [`Backdrop::picture`] draws.
+    fn shapes(
+        &self,
+        size: folio_component::Size,
+    ) -> Option<Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback>> {
+        let (resolved, origin) = folio_core::layout::resolve_backdrop(&self.drawn, size)?;
+        let fallback = self.id;
+        let mut id = |span: Span, location: Location| {
+            self.ids.get(&(span, location)).copied().unwrap_or(fallback)
+        };
+        let mut label = |_: &folio_core::layout::resolved::ResolvedLabel| None;
+        let drawing = crate::office_shapes::drawing(
+            &resolved,
+            size,
+            origin,
+            &format!("{} backdrop", self.name),
+            self.id,
+            &mut crate::office_shapes::Names {
+                id: &mut id,
+                label: &mut label,
+            },
+        );
+        Some(match folio_ooxml::shapes::coverage(&drawing) {
+            Ok(()) => Ok(Box::new(drawing)),
+            Err(uncovered) => Err(folio_ooxml::shapes::Fallback {
+                element: self.name.clone(),
+                uncovered,
+            }),
+        })
+    }
+
+    /// A picture of it alone in a box of `size`, at `frame`.
+    fn picture(
+        &self,
+        size: folio_component::Size,
+        frame: Frame,
+        render: &mut Render<'_>,
+    ) -> Option<Shape> {
+        let mut fragment = Fragment::new(size);
+        fragment
+            .items
+            .extend(folio_core::layout::backdrop_items(&self.drawn, size));
+        let image = render.export(&fragment, "")?;
+        Some(Shape::Picture {
+            frame,
+            picture: DeckPicture {
+                image,
+                width: frame.width,
+                height: frame.height,
+                alt: String::new(),
+                provenance: self.id,
+            },
+        })
+    }
+
+    /// Its shapes, or where it cannot be shapes its picture, reported, at
+    /// `frame` for a box of `size`.
+    fn placed(
+        &self,
+        size: folio_component::Size,
+        frame: Frame,
+        render: &mut Render<'_>,
+    ) -> Option<Shape> {
+        match self.shapes(size)? {
+            Ok(drawing) => Some(Shape::Drawing { frame, drawing }),
+            Err(fallback) => {
+                render.pictures.push(fallback);
+                self.picture(size, frame, render)
+            }
+        }
+    }
 }
 
 /// What [`FreeKind::Group`] holds.
@@ -1954,6 +2127,8 @@ struct Grouped {
     header: (TextBody, Look),
     /// The body's text and the element's look.
     body: (TextBody, Look),
+    /// The element's backdrop, behind its panels.
+    backdrop: Option<Backdrop>,
 }
 
 /// How a block's box looks: its background, borders and padding, in EMU.
@@ -2398,9 +2573,29 @@ impl<'a> Cx<'a> {
         if hides {
             self.hiding += 1;
         }
+        // A column set of the slide's body, or a block that spans one
+        // (SPEC §13.2): PowerPoint sets a text body in columns, all of it
+        // or none.
+        let columns = self.columns;
+        if self.owners.is_some() && !self.grouping {
+            if let Some(own) = crate::docx::columns_of(self.props, &block.style) {
+                if columns.is_none() {
+                    self.columns = Some(own);
+                    self.set_span.get_or_insert(block.span);
+                }
+            } else if columns.is_some()
+                && matches!(
+                    crate::docx::multicol(self.props, &block.style, "column-span"),
+                    Some(Value::Keyword(k)) if k.as_str() == "all"
+                )
+            {
+                self.columns = None;
+            }
+        }
         self.enclosing.push(block.location);
         self.block_inner(block, base, fonts, depth, body, free, lists);
         self.enclosing.pop();
+        self.columns = columns;
         if hides {
             self.hiding -= 1;
         }
@@ -2562,6 +2757,18 @@ impl<'a> Cx<'a> {
                 );
             }
             return;
+        }
+        // Any other element's backdrop: shapes behind the placeholder or
+        // text box that holds its text (SPEC §11.3).
+        if block.part.is_none()
+            && self.owners.is_some()
+            && self.hiding == 0
+            && let Some(backdrop) = self.backdrop(block)
+        {
+            free.push(Free {
+                location: block.location,
+                kind: FreeKind::Backdrop(Box::new(backdrop)),
+            });
         }
         let element = block.element.name.as_str();
         let item = block.part.is_none()
@@ -2739,8 +2946,120 @@ impl<'a> Cx<'a> {
         };
         TextBody {
             paragraphs,
-            shrink: None,
+            ..TextBody::default()
         }
+    }
+
+    /// A drawing with `export-as: native`: the provenance of its
+    /// primitives and its labels' text, which layout places.
+    fn native(
+        &mut self,
+        object: &folio_core::text::TextObject,
+        drawing: &folio_core::text::TextDrawing,
+        id: ProvenanceId,
+        alt: String,
+        fonts: &ThemeFonts,
+    ) -> Native {
+        let mut ids = HashMap::new();
+        let mut paragraphs = Vec::new();
+        for item in &drawing.items {
+            let key = (item.span, item.location);
+            ids.insert(key, self.id(item.span, item.location));
+            paragraphs.extend(item.label.as_ref().map(|l| l.paragraph));
+            if let folio_core::text::DrawKind::Axis { ticks, .. } = &item.kind {
+                paragraphs.extend(ticks.iter().filter_map(|(_, p)| *p));
+            }
+        }
+        let labels = paragraphs
+            .into_iter()
+            .map(|p| (p, self.label_pieces(p, fonts)))
+            .collect();
+        Native {
+            name: object.element.name.to_string(),
+            alt,
+            id,
+            ids,
+            labels,
+        }
+    }
+
+    /// A label's paragraph as the shapes writer's runs and formulas, each
+    /// in its look; `None` for one that holds what a text box cannot, such
+    /// as an image.
+    fn label_pieces(
+        &mut self,
+        index: usize,
+        fonts: &ThemeFonts,
+    ) -> Option<Vec<folio_ooxml::shapes::Piece>> {
+        use folio_ooxml::shapes::{Look, Piece};
+        let paragraph = self.collected.paragraphs.get(index)?;
+        let full = run_style(self.props, &paragraph.style);
+        let mut placed = Vec::new();
+        // The formulas the paragraph that holds the drawing has collected
+        // so far stay its own.
+        let outer = std::mem::take(&mut self.inline_math);
+        let runs = self.runs(paragraph, &TextStyle::default(), fonts, None, &mut placed);
+        let math = std::mem::replace(&mut self.inline_math, outer);
+        if !placed.is_empty() {
+            return None;
+        }
+        let look = |style: &TextStyle| {
+            let font = style.font.as_ref().or(full.font.as_ref());
+            Look {
+                font: fonts.family(font).unwrap_or_else(|| fonts.minor.clone()),
+                size: style.size.or(full.size).unwrap_or(1800),
+                color: match style.color.or(full.color) {
+                    Some(Color::Rgb(rgb)) => rgb,
+                    _ => Rgb(0, 0, 0),
+                },
+                bold: style.bold.or(full.bold).unwrap_or(false),
+                italic: style.italic.or(full.italic).unwrap_or(false),
+            }
+        };
+        let mut pieces = Vec::new();
+        let mut formulas = math.into_iter().peekable();
+        for (i, run) in runs.iter().enumerate() {
+            while let Some(m) = formulas.next_if(|m| m.at <= i) {
+                pieces.push(Piece::Math {
+                    look: look(&m.style),
+                    math: m.math,
+                    fallback: m.fallback,
+                });
+            }
+            pieces.push(Piece::Run {
+                text: run.text.clone(),
+                look: look(&run.style),
+                provenance: run.provenance,
+            });
+        }
+        for m in formulas {
+            pieces.push(Piece::Math {
+                look: look(&m.style),
+                math: m.math,
+                fallback: m.fallback,
+            });
+        }
+        Some(pieces)
+    }
+
+    /// An element's backdrop, with the provenance of what it draws.
+    fn backdrop(&mut self, block: &TextBlock) -> Option<Backdrop> {
+        let drawn = block.backdrop.clone()?;
+        let id = self.id(block.span, block.location);
+        let ids = drawn
+            .items
+            .iter()
+            .map(|item| {
+                let key = (item.span, item.location);
+                (key, self.id(item.span, item.location))
+            })
+            .collect();
+        Some(Backdrop {
+            drawn,
+            name: block.element.name.to_string(),
+            id,
+            ids,
+        })
     }
 
     /// The header of an element's block that its template gives a header
@@ -2837,6 +3156,7 @@ impl<'a> Cx<'a> {
             name: block.element.name.to_string(),
             header: (head, header_look),
             body: (body, body_look),
+            backdrop: self.backdrop(block),
         }))
     }
 
@@ -3006,7 +3326,34 @@ impl<'a> Cx<'a> {
         body.paragraphs.push(paragraph);
         if let Some(owners) = &mut self.owners {
             owners.push(owner);
+            self.owner_columns.push(self.columns);
         }
+    }
+
+    /// The columns of a slide's body (SPEC §13.2): those of the column set
+    /// all its paragraphs stand in, else one, with a warning where a set
+    /// holds only some of them.
+    fn body_columns(&mut self) -> Option<folio_ooxml::deck::TextColumns> {
+        let columns = std::mem::take(&mut self.owner_columns);
+        let span = self.set_span.take();
+        let first = *columns.first()?;
+        if columns.iter().all(|c| *c == first) {
+            return first.map(|c| folio_ooxml::deck::TextColumns {
+                count: c.count,
+                // Twentieths of a point to EMU.
+                space: i64::from(c.space) * 635,
+            });
+        }
+        if let Some(span) = span.filter(|_| columns.iter().any(Option::is_some)) {
+            self.warn_once(
+                "pptx-columns",
+                span,
+                "PowerPoint sets this slide's body in one column, as a column set holds only \
+                 part of it: it sets a text body in columns whole or not at all"
+                    .into(),
+            );
+        }
+        None
     }
 
     /// The number of an enum item: its marker's number, where it is one.
@@ -3284,16 +3631,24 @@ impl<'a> Cx<'a> {
                                 barrier,
                             );
                         } else if let Some(drawing) = &object.drawing {
-                            // A picture of the drawing as layout sets it
+                            // A picture of the drawing as layout sets it,
+                            // or with `export-as: native` its shapes
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
-                            free.push(Free {
-                                location: object.location,
-                                kind: FreeKind::Laid {
-                                    alt: drawing.alt.as_deref().unwrap_or("").to_owned(),
+                            let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
+                            let kind = match drawing.native {
+                                true => FreeKind::Native(Box::new(
+                                    self.native(object, drawing, provenance, alt, fonts),
+                                )),
+                                false => FreeKind::Laid {
+                                    alt,
                                     provenance,
                                     math: None,
                                 },
+                            };
+                            free.push(Free {
+                                location: object.location,
+                                kind,
                             });
                         }
                     }
@@ -3776,6 +4131,23 @@ fn boxes(
     (out, extents)
 }
 
+/// Where the innermost fragment of `location` inside `fragment` stands
+/// from `at`, and its size; `None` where none inside it is of it.
+fn innermost(
+    fragment: &Fragment,
+    location: Location,
+    at: folio_component::Point,
+) -> Option<(folio_component::Point, folio_component::Size)> {
+    let inner = fragment.items.iter().find_map(|(offset, item)| match item {
+        FragmentItem::Group(group) => innermost(group, location, at + *offset),
+        _ => None,
+    });
+    inner.or_else(|| (fragment.location() == location).then_some((at, fragment.size)))
+}
+
+/// The drawings written as shapes, as layout resolved them, by location.
+type Drawings = HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>>;
+
 fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Frame {
     Frame {
         x: emu(origin.x),
@@ -3794,9 +4166,23 @@ fn place(
     free: Vec<Free>,
     body: Frame,
     boxes: &Boxes,
+    drawings: &Drawings,
     scale: (f64, f64),
     render: &mut Render<'_>,
 ) {
+    // Backdrops stand behind their elements' boxes, sharing them with
+    // nothing, only where layout set the element on the slide.
+    let (backdrops, free): (Vec<Free>, Vec<Free>) = free
+        .into_iter()
+        .partition(|f| matches!(f.kind, FreeKind::Backdrop(_)));
+    for item in backdrops {
+        if let FreeKind::Backdrop(backdrop) = item.kind
+            && let Some((origin, size, fragment)) = boxes.get(&item.location)
+            && let Some(shape) = backdrop.placed(fragment.size, frame_of(*origin, *size), render)
+        {
+            slide.behind.push(shape);
+        }
+    }
     if free.is_empty() {
         return;
     }
@@ -3836,7 +4222,50 @@ fn place(
             *seen += 1;
             (frame, *count == 1, fragment)
         });
-        match item.kind {
+        // A native drawing as its shapes where layout resolved it and they
+        // express it; else, reported, as its picture.
+        let kind = match item.kind {
+            FreeKind::Native(native) => {
+                // The drawing's own box: the innermost of its location, as
+                // its block may share it, measured in the whole box, scaled
+                // as the block's is.
+                let own = boxes.get(&location).map(|(origin, size, fragment)| {
+                    let frame = frame_of(*origin, *size);
+                    let (at, size) = innermost(fragment, location, folio_component::Point::zero())
+                        .unwrap_or((folio_component::Point::zero(), fragment.size));
+                    Frame {
+                        x: frame.x + emu(at.x * scale.0),
+                        y: frame.y + emu(at.y * scale.1),
+                        width: emu(size.width * scale.0),
+                        height: emu(size.height * scale.1),
+                    }
+                });
+                match (own, drawings.get(&location).map(|d| native.shapes(d))) {
+                    (Some(frame), Some(Ok(drawing))) => {
+                        slide.shapes.push(Shape::Drawing { frame, drawing });
+                        continue;
+                    }
+                    // No box of its own and nothing to say for it: nothing.
+                    (None, _) if native.alt.is_empty() => continue,
+                    (_, outcome) => {
+                        if let Some(Err(fallback)) = outcome {
+                            render.pictures.push(fallback);
+                        }
+                        FreeKind::Laid {
+                            alt: native.alt,
+                            provenance: native.id,
+                            math: None,
+                        }
+                    }
+                }
+            }
+            kind => kind,
+        };
+        match kind {
+            // Placed above, before the rest.
+            FreeKind::Backdrop(_) => {}
+            // Made a picture above where not shapes.
+            FreeKind::Native(_) => {}
             FreeKind::Picture(picture) => {
                 let frame = match laid {
                     Some((frame, true, _)) => frame,
@@ -3874,7 +4303,28 @@ fn place(
                     name,
                     header: (head, head_look),
                     body: (body, body_look),
+                    backdrop,
                 } = *grouped;
+                // Behind its panels; where it cannot be shapes, its
+                // picture behind the placeholders.
+                let size = boxes.get(&location).map(|(_, _, fragment)| fragment.size);
+                let backdrop = match backdrop.zip(size) {
+                    Some((b, size)) => match b.shapes(size) {
+                        Some(Ok(drawing)) => Some(drawing),
+                        Some(Err(fallback)) => {
+                            render.pictures.push(fallback);
+                            let frame = boxes.get(&location).map(|(o, s, _)| frame_of(*o, *s));
+                            if let Some(picture) =
+                                frame.and_then(|frame| b.picture(size, frame, render))
+                            {
+                                slide.behind.push(picture);
+                            }
+                            None
+                        }
+                        None => None,
+                    },
+                    None => None,
+                };
                 // The element's whole box, which it shares with nothing it
                 // holds. The header's box is the first box of the element's
                 // own that layout sets inside it (the header is set first);
@@ -3927,6 +4377,7 @@ fn place(
                     name,
                     panels: vec![outer, top],
                     lines,
+                    backdrop,
                 });
             }
             FreeKind::Laid {
@@ -3963,7 +4414,7 @@ fn place(
                                     },
                                     provenance,
                                 }])],
-                                shrink: None,
+                                ..TextBody::default()
                             },
                         },
                     ),
@@ -4060,6 +4511,9 @@ struct Render<'a> {
     outlines: folio_render::Outlines,
     /// The boxes exported as pictures ([`Made::exported`]).
     exported: Vec<Fragment>,
+    /// The backdrops written as pictures where they could not be shapes,
+    /// for the export report.
+    pictures: Vec<folio_ooxml::shapes::Fallback>,
 }
 
 #[cfg(test)]
@@ -4081,6 +4535,7 @@ impl<'a> Render<'a> {
             svg: OnceCell::new(),
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
+            pictures: Vec::new(),
         }
     }
 
@@ -4352,10 +4807,18 @@ mod samples {
                         }
                     }
                 }
-                Shape::Group { panels, .. } => {
+                Shape::Group {
+                    panels, backdrop, ..
+                } => {
                     for panel in panels {
                         body(&mut panel.body, offset);
                     }
+                    if let Some(drawing) = backdrop {
+                        drawing.provenances_mut(&mut |provenance| id(provenance, offset));
+                    }
+                }
+                Shape::Drawing { drawing, .. } => {
+                    drawing.provenances_mut(&mut |provenance| id(provenance, offset));
                 }
                 Shape::Math {
                     body: text,
@@ -4376,7 +4839,7 @@ mod samples {
         for (picture, _) in &mut slide.pictures {
             id(&mut picture.provenance, offset);
         }
-        for s in &mut slide.shapes {
+        for s in slide.shapes.iter_mut().chain(&mut slide.behind) {
             shape(s, offset);
         }
     }

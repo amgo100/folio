@@ -12,7 +12,7 @@ use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{
     Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame, Layout,
     LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Shape, Shrink, Table,
-    TableCell, TextBody, TextStyle,
+    TableCell, TextBody, TextColumns, TextStyle,
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::{Emitted, ProvenanceId};
@@ -46,6 +46,7 @@ fn body(paragraphs: &[&str], id: u32) -> TextBody {
             .map(|text| Paragraph::new(vec![run(text, id)]))
             .collect(),
         shrink: None,
+        columns: None,
     }
 }
 
@@ -206,6 +207,7 @@ fn deck() -> Deck {
                 font_scale: 92_500,
                 line_reduction: 10_000,
             }),
+            columns: None,
         },
     });
     // A slide of a layout with no body: its body goes in a text box.
@@ -237,6 +239,7 @@ fn deck() -> Deck {
         footer: Vec::new(),
         template: None,
         fonts: Vec::new(),
+        pictures: Vec::new(),
     }
 }
 
@@ -408,6 +411,32 @@ fn deck_package() {
             .count(),
         2
     );
+}
+
+#[test]
+fn a_body_in_columns_takes_num_col() {
+    // A column set on a slide (SPEC §13.2): PowerPoint's columns on the
+    // body's text, with the gap between them.
+    let mut deck = deck();
+    let body = deck.slides[0]
+        .body
+        .as_mut()
+        .expect("the first slide has a body");
+    body.columns = Some(TextColumns {
+        count: 2,
+        space: 457_200,
+    });
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    let slide = part(&entries, "ppt/slides/slide1.xml");
+    well_formed("ppt/slides/slide1.xml", slide.as_bytes());
+    assert!(
+        slide.contains(r#"<a:bodyPr numCol="2" spcCol="457200">"#),
+        "{slide}"
+    );
+    // The other slides' bodies keep one column.
+    let second = part(&entries, "ppt/slides/slide2.xml");
+    assert!(!second.contains("numCol"), "{second}");
 }
 
 #[test]
@@ -807,6 +836,7 @@ fn a_group_of_panels_and_lines() {
                 outline,
             },
         ],
+        backdrop: None,
     });
     let written = deck.write(&ZipOptions::default()).unwrap();
     let entries = entries(&written.bytes);

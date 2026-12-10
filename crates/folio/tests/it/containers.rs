@@ -1723,3 +1723,438 @@ fn incremental_layout_of_a_set_with_sections_matches_a_fresh_build() {
         assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
     }
 }
+
+/// A page reference to a heading late in a column set nested in another,
+/// both breaking across pages, gives the page that sets the heading, not
+/// the first page of the nested set: page references are found by the
+/// locations the pages' fragments name (#1185).
+#[test]
+fn a_page_reference_into_a_nested_set_gives_the_page_that_sets_it() {
+    let mut inner = String::new();
+    for p in 0..36 {
+        if p == 30 {
+            inner.push_str("= The late heading <late>\n\n");
+        }
+        inner.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 50)));
+    }
+    let main = format!(
+        "#cols.set(class: \"two\")[\nOuter words. {}\n\n#cols.set(class: \"two\")[\n{inner}]\n]\n\n\
+         The heading is on page REF #ref(<late>, form: \"page\") END.\n",
+        prose(3, 30)
+    );
+    let world = world(&main);
+    let pages = pages(&world);
+    let texts: Vec<String> = pages.pages.iter().map(page_text).collect();
+    let on = texts
+        .iter()
+        .position(|t| t.contains("The late heading"))
+        .expect("the heading is set");
+    assert!(on > 0, "the nested set breaks before the heading");
+    let all = texts.concat();
+    let start = all.find("REF").expect("the reference") + 3;
+    let end = all[start..].find("END").unwrap() + start;
+    let number: String = all[start..end]
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    assert_eq!(number, (on + 1).to_string(), "{}", &all[start..end]);
+}
+
+/// `break-before: column` inside a grid's cell in a set ends the column
+/// there: in the middle of a row that may break, the row breaks there, and
+/// at the start of a cell, the row starts the next column (#1185).
+#[test]
+fn a_column_break_inside_a_cell_ends_the_column() {
+    let sheet =
+        format!("{SHEET}.brk {{ break-before: column; }}\n.rows {{ row-breakable: true; }}\n");
+    let make = |cell: &str| {
+        // A set that goes on past its first page, which is not balanced.
+        let rest: String = (0..30)
+            .map(|p| format!("Paragraph {p}: {}\n\n", prose(p + 1, 60)))
+            .collect();
+        let main = format!(
+            "#cols.set(class: \"two\")[\nFirst words.\n\n\
+             #grid(class: \"rows\", column-tracks: (1fr, 1fr))[\n{cell}\n#cell[Beside.]\n]\n\n{rest}]\n"
+        );
+        let mut world = world(&main);
+        world.set_source("main.fsty", &sheet).unwrap();
+        world
+    };
+    // In the middle of a cell.
+    let world = make("#cell[Before the break.\n\n#cols.set(class: \"brk\")[Broken off.]]");
+    let pages = pages(&world);
+    let (page, broken) = find(&pages, "Broken off.");
+    let (_, first) = find(&pages, "First words.");
+    assert_eq!(page, 0);
+    assert!(broken.x > Abs::mm(74.0), "{broken:?}");
+    assert!(
+        (broken.y - first.y).to_pt().abs() < 0.01,
+        "{broken:?} {first:?}"
+    );
+    let (_, before) = find(&pages, "Before the break.");
+    assert!(before.x < Abs::mm(74.0), "{before:?}");
+    // At the start of a later row's cell.
+    let world = make(
+        "#cell[The first row.]\n#cell[Its other cell.]\n\
+         #cell[#cols.set(class: \"brk\")[Broken off.] More of it.]",
+    );
+    let laid = self::pages(&world);
+    let (_, broken) = find(&laid, "Broken off.");
+    let (_, row) = find(&laid, "The first row.");
+    assert!(row.x < Abs::mm(74.0), "{row:?}");
+    assert!(broken.x > Abs::mm(74.0), "{broken:?}");
+    // A row that may not break makes no break inside it, and says so.
+    let mut world = make("#cell[Before the break.\n\n#cols.set(class: \"brk\")[Broken off.]]");
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.brk {{ break-before: column; }}\n"),
+        )
+        .unwrap();
+    let laid = self::pages(&world);
+    let (_, broken) = find(&laid, "Broken off.");
+    assert!(broken.x < Abs::mm(74.0), "{broken:?}");
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .any(|d| d.message.contains("asks for a column break inside a row")),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
+/// The pages list the paragraphs a set's child flow sets, whose lines they
+/// number as the set's columns break them, so that the DOCX writer does not
+/// read those numbers as the build's lines' (#1185).
+#[test]
+fn the_pages_list_the_paragraphs_a_set_sets() {
+    let world = world(&document(6, "two"));
+    let pages = pages(&world);
+    let first = &pages.pages[0];
+    assert!(!first.contained.is_empty());
+    // The paragraph before the set is the body's.
+    let body = first.lines.first().expect("a line").paragraph;
+    assert!(!first.contained.contains(&body), "{:?}", first.contained);
+    for p in &first.contained {
+        assert!(first.lines.iter().any(|l| l.paragraph == *p), "{p}");
+    }
+    let plain = self::world(&document(6, "plain"));
+    assert!(
+        self::pages(&plain)
+            .pages
+            .iter()
+            .all(|p| p.contained.is_empty())
+    );
+}
+
+/// The pointer of the body of `page`, which the page cache shares between
+/// builds where it keeps the page.
+fn body_of(page: &Page) -> *const (Point, folio::FragmentItem) {
+    let body = page
+        .fragment
+        .items
+        .iter()
+        .find_map(|(_, item)| match item {
+            folio::FragmentItem::Group(body) => Some(body),
+            _ => None,
+        })
+        .expect("a page holds its body");
+    assert!(!body.items.is_empty(), "an empty page");
+    body.items.as_ptr()
+}
+
+/// An edit late in a long column set lays out again only the pages from
+/// the one it is on: the pages before it are found in the page cache by
+/// the part of the child flow their layout read (#1195). The pages match
+/// a fresh build's.
+#[test]
+fn an_edit_late_in_a_set_keeps_the_pages_before_it() {
+    for (sheet, source, late) in [
+        // A body set in columns by its page master (#1120).
+        (
+            format!("{SHEET}page {{ cols.count: 2; }}\n"),
+            document(30, "plain"),
+            27,
+        ),
+        // A long set in the body.
+        (SHEET.to_string(), document(40, "two"), 37),
+    ] {
+        let make = |text: &str| {
+            let mut world = world(text);
+            world.set_source("main.fsty", &sheet).unwrap();
+            world
+        };
+        let mut world = make(&source);
+        let before = pages(&world);
+        assert!(before.pages.len() >= 5, "{} pages", before.pages.len());
+        // A capital made small in a late paragraph: its lines change.
+        let at = source.find(&format!("Paragraph {late}:")).unwrap();
+        world.edit_source("main.fol", at..at + 1, "p").unwrap();
+        let after = pages(&world);
+        let page = after
+            .pages
+            .iter()
+            .position(|p| page_text(p).contains(&source[at + 1..at + 14]))
+            .expect("the edited paragraph");
+        assert!(page >= 3, "the edit is on page {page}");
+        for i in 0..page.min(before.pages.len()) {
+            assert_eq!(
+                body_of(&before.pages[i]),
+                body_of(&after.pages[i]),
+                "page {i} was laid out again for an edit on page {page}"
+            );
+        }
+        let mut text = source.clone();
+        text.replace_range(at..at + 1, "p");
+        assert_eq!(after.hashes, pages(&make(&text)).hashes);
+    }
+}
+
+/// Edits a container's look-ahead sees far ahead of a page, such as a
+/// late block that comes to span the set, give what a fresh build gives,
+/// though the pages before them read only what the look-ahead tells of
+/// that block (#1195).
+#[test]
+fn an_edit_the_look_ahead_sees_late_in_a_set_matches_a_fresh_build() {
+    let sheet = format!("{SHEET}.wide {{ cols.span: true; }}\n");
+    let source = document(40, "two");
+    let make = |text: &str| {
+        let mut world = world(text);
+        world.set_source("main.fsty", &sheet).unwrap();
+        world
+    };
+    let mut world = make(&source);
+    let _ = pages(&world);
+    let mut text = source.clone();
+    let late = text.find("Paragraph 33:").unwrap();
+    for (at, from, to) in [
+        // The paragraph becomes a spanning block, then a plain one again.
+        (late, "", "#cols.set(class: \"wide\")[Spanning. "),
+        (late, "#cols.set(class: \"wide\")[Spanning. ", ""),
+    ] {
+        world
+            .edit_source("main.fol", at..at + from.len(), to)
+            .unwrap();
+        text.replace_range(at..at + from.len(), to);
+        if to.starts_with("#cols") {
+            // Close the block at the end of the paragraph.
+            let end = text[at..].find("\n\n").unwrap() + at;
+            world.edit_source("main.fol", end..end, "]").unwrap();
+            text.insert(end, ']');
+        } else {
+            let end = text[at..].find("]\n\n").unwrap() + at;
+            world.edit_source("main.fol", end..end + 1, "").unwrap();
+            text.remove(end);
+        }
+        let fresh = make(&text);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {to:?}");
+        let all: String = pages(&world).pages.iter().map(page_text).collect();
+        assert_eq!(all.contains("Spanning."), to.starts_with("#cols"));
+    }
+}
+
+/// Edits to the notes of a set whose page lays it out again in less room
+/// for them give what a fresh build gives: the page depends on what its
+/// first layout of the set read too (#1195).
+#[test]
+fn edits_to_the_notes_of_a_set_laid_out_again_match_a_fresh_build() {
+    let mut text = document(16, "two");
+    for p in 0..16 {
+        let at = format!("Paragraph {p}:");
+        text = text.replace(
+            &at,
+            &format!("Paragraph {p}#footnote[Note {p}. {}]:", prose(p, 60)),
+        );
+    }
+    let mut world = world(&text);
+    let _ = pages(&world);
+    for (p, words) in (0..16).map(|p| (p, if p % 2 == 0 { 4 } else { 110 })) {
+        let start = text.find(&format!("Note {p}. ")).unwrap() + format!("Note {p}. ").len();
+        let end = text[start..].find(']').unwrap() + start;
+        let new = prose(p + words, words);
+        world.edit_source("main.fol", start..end, &new).unwrap();
+        text.replace_range(start..end, &new);
+        let fresh = self::world(&text);
+        assert_eq!(
+            pages(&world).hashes,
+            pages(&fresh).hashes,
+            "after note {p} became {words} words"
+        );
+    }
+}
+
+/// A section that declares none of the container's properties is seen
+/// through though one of them has an initial value in `em`, which
+/// computes to a length on every block, at the section's own font size
+/// too; one that declares it is a block of its own (#1204).
+#[test]
+fn a_section_is_seen_through_unless_it_declares_a_containers_property() {
+    let wide = format!("#cols.set(class: \"wide\")[Spanning: {}]", prose(7, 40));
+    // How many characters the first line of the block holds, with the
+    // block spanning the set or not.
+    let first_line = |rules: &str, span: bool| {
+        let (mut world, _) = section_world("= Section", &wide);
+        world
+            .set_source(
+                "main.fsty",
+                &format!("{SHEET}.wide {{ cols.span: {span}; }}\n{rules}\n"),
+            )
+            .unwrap();
+        let pages = pages(&world);
+        let (page, _) = find(&pages, "Spanning:");
+        let line = page_runs(&pages.pages[page])
+            .into_iter()
+            .find(|(_, t)| t.contains("Spanning:"))
+            .unwrap();
+        line.1.chars().count()
+    };
+    // Spanning, its lines are about twice as long as in a column.
+    let spans = |rules: &str| first_line(rules, true) > first_line(rules, false) * 3 / 2;
+    assert!(spans(""), "a section that declares nothing");
+    assert!(
+        spans("section { font-size: 14pt; }"),
+        "at its own font size"
+    );
+    assert!(
+        !spans("section { cols.indent: 2em; }"),
+        "a section that declares it"
+    );
+}
+
+/// A test component whose container sets a `cols.set` in two columns of
+/// unequal widths, a third and the rest, through the frozen interface:
+/// each call of `flow_into` takes the size of its own column (SPEC §3.3,
+/// #1123).
+mod unequal {
+    use ecow::EcoVec;
+    use folio_component::{
+        Abs, ChildFlow, Component, ComponentManifest, ComponentName, ContainerDecl,
+        ContainerResult, ContainerState, Declarations, Fragment, LayoutContainer, LayoutCx, Name,
+        Point, PropertyDecl, PropertyType, Regions, Size, Target, Value,
+    };
+
+    /// The gap between the columns.
+    pub(super) const GAP: Abs = Abs::pt(12.0);
+
+    #[derive(Debug, Default)]
+    pub(super) struct Unequal;
+
+    impl Component for Unequal {
+        fn manifest(&self) -> ComponentManifest {
+            ComponentManifest::new(
+                ComponentName::new("uneq").unwrap(),
+                semver::Version::new(0, 0, 0),
+                [Target::Pdf],
+            )
+        }
+
+        fn declarations(&self) -> Declarations {
+            let mut declarations = Declarations::new();
+            declarations.properties = EcoVec::from([PropertyDecl::new(
+                Name::new("on").unwrap(),
+                PropertyType::Bool,
+                Value::Bool(false),
+            )]);
+            declarations.containers = EcoVec::from([ContainerDecl::new(
+                Name::new("columns").unwrap(),
+                Name::new("on").unwrap(),
+            )]);
+            declarations
+        }
+
+        fn layout_container(&self, name: &str) -> Option<&dyn LayoutContainer> {
+            (name == "columns").then_some(self as &dyn LayoutContainer)
+        }
+    }
+
+    impl LayoutContainer for Unequal {
+        fn layout(
+            &self,
+            flow: &ChildFlow,
+            regions: &Regions,
+            resume: Option<&ContainerState>,
+            cx: &mut dyn LayoutCx,
+        ) -> ContainerResult {
+            let width = regions.size.width;
+            let first = (width - GAP) / 3.0;
+            let widths = [first, width - GAP - first];
+            let mut at = resume.and_then(|s| s.positions.first().cloned());
+            let mut fragment =
+                Fragment::new(Size::new(width, Abs::zero())).with_location(flow.location);
+            let mut x = Abs::zero();
+            for (i, w) in widths.into_iter().enumerate() {
+                let force = regions.must_progress && i == 0;
+                let piece =
+                    cx.flow_into(flow, at.as_ref(), Size::new(w, regions.size.height), force);
+                if piece.empty {
+                    if fragment.items.is_empty() {
+                        return ContainerResult::NoFit;
+                    }
+                    break;
+                }
+                fragment.size.height = fragment.size.height.max(piece.fragment.size.height);
+                fragment.push_fragment(Point::new(x, Abs::zero()), piece.fragment);
+                x += w + GAP;
+                at = piece.next;
+                if at.is_none() {
+                    return ContainerResult::Done(fragment);
+                }
+            }
+            match at {
+                Some(next) => ContainerResult::Break {
+                    fragment,
+                    resume: ContainerState::new(EcoVec::from([next]), EcoVec::new()),
+                },
+                None => ContainerResult::Done(fragment),
+            }
+        }
+    }
+}
+
+/// Columns of unequal widths need nothing more of the interface than a
+/// size per region: the narrow first column and the wide second each hold
+/// lines broken at their own width (SPEC §3.3, #1123).
+#[test]
+fn a_container_sets_columns_of_unequal_widths() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                    compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
+                    [components]\ncols = { version = \"0.0.0\" }\nuneq = { version = \"0.0.0\" }\n";
+    let mut registry = Registry::new();
+    registry.register(Columns::new(false)).unwrap();
+    registry.register(unequal::Unequal).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(manifest, None)
+        .unwrap();
+    world
+        .set_source("main.fsty", &format!("{SHEET}.uneq {{ uneq.on: true; }}\n"))
+        .unwrap();
+    world.set_source("main.fol", &document(30, "uneq")).unwrap();
+    let pages = pages(&world);
+    assert!(pages.pages.len() > 1, "the set breaks across pages");
+    // The body is 118mm wide from 15mm: the first column a third of it less
+    // the gap, the second the rest.
+    let body = Abs::mm(118.0);
+    let left = Abs::mm(15.0);
+    let first = (body - unequal::GAP) / 3.0;
+    let second_x = left + first + unequal::GAP;
+    let runs = page_runs(&pages.pages[1]);
+    let at = |x: Abs| {
+        runs.iter()
+            .filter(|(p, _)| (p.x - x).to_pt().abs() < 0.5)
+            .map(|(_, t)| t.chars().count())
+            .max()
+            .unwrap_or(0)
+    };
+    let (narrow, wide) = (at(left), at(second_x));
+    assert!(narrow > 0 && wide > 0, "{runs:?}");
+    // The wide column's lines are about twice as long.
+    assert!(wide > narrow * 3 / 2, "{narrow} {wide}");
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{:?}",
+        diagnostics(&world)
+    );
+}

@@ -338,6 +338,11 @@ pub struct Page {
     pub fragment: Fragment,
     /// The lines on the page, in order.
     pub lines: EcoVec<LineRef>,
+    /// The paragraphs of `lines` that a layout container's child flow sets
+    /// (SPEC §3.3), in order, once each: their lines are numbered as the
+    /// container's regions break them, not as [`lines`](super::lines)
+    /// breaks them at the body's width.
+    pub contained: EcoVec<usize>,
     /// Its master (SPEC §7.1).
     pub master: PageMaster,
     /// The baselines of the body's lines of text, from the page's top, in
@@ -540,9 +545,11 @@ struct PageOut {
     /// The `wrap` floats anchored on the page that fit beside none of its
     /// text and wait for the top of the next (SPEC §7.7).
     wrap_moved: EcoVec<Span>,
-    /// For each layout container the page sets, its leaf counted from the
-    /// page's first, and the leaves of its child flow it sets there.
-    inner: EcoVec<(usize, EcoVec<usize>)>,
+    /// For each layout container the page sets, the path to it, its leaf
+    /// counted from the page's first and, for one nested in another's
+    /// child flow, its leaves of the child flows it is nested in, and the
+    /// leaves of its child flow it sets there (#1185).
+    inner: EcoVec<(EcoVec<usize>, EcoVec<usize>)>,
     /// The floats the page leaves waiting for the next, in order (SPEC
     /// §7.5).
     floats: EcoVec<Waiting>,
@@ -579,6 +586,9 @@ struct PageOut {
     /// cover, from the top of the body: no margin note stands there
     /// (SPEC §7.6).
     keepouts: EcoVec<assemble::Keepout>,
+    /// The slices of blocks broken across pages that cut their backdrops
+    /// at their breaks, drawn once every page is laid out (SPEC §5.3).
+    slices: EcoVec<assemble::Slice>,
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
@@ -1191,6 +1201,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 out.push(Page {
                     fragment,
                     lines: EcoVec::new(),
+                    contained: EcoVec::new(),
                     master,
                     baselines: EcoVec::new(),
                 });
@@ -2294,6 +2305,9 @@ fn build_pages(
         keyed.finish()
     };
     let mut pages = EcoVec::new();
+    // The slices of broken blocks whose backdrops wait for every page,
+    // by the page they are on (SPEC §5.3).
+    let mut sliced: Vec<(usize, EcoVec<assemble::Slice>)> = Vec::new();
     let mut hashes = EcoVec::new();
     let mut layout = LayoutPart {
         state: State::START,
@@ -2415,6 +2429,7 @@ fn build_pages(
             pages.push(Page {
                 fragment,
                 lines: EcoVec::new(),
+                contained: EcoVec::new(),
                 master: page_master,
                 baselines: EcoVec::new(),
             });
@@ -2510,7 +2525,10 @@ fn build_pages(
             .collect();
         // And those of the leaves of a layout container's child flow it
         // sets, each once, at the first page that sets it (#1120).
-        for (k, children) in &out.inner {
+        for (path, children) in &out.inner {
+            let [k] = path.as_slice() else {
+                continue;
+            };
             let item = state.item + k;
             let Some(super::flow::Leaf::Container(leaf)) = flow.items.get(item).map(|i| &i.leaf)
             else {
@@ -2688,6 +2706,22 @@ fn build_pages(
             }
         }
         hashes.push(keyed(hash));
+        let mut contained: Vec<usize> = Vec::new();
+        for (k, _, cell) in &out.lines {
+            let item = state.item + k;
+            if cell.is_some()
+                && matches!(
+                    flow.items.get(item).map(|i| &i.leaf),
+                    Some(super::flow::Leaf::Container(_))
+                )
+                && let Some(p) = cell
+                    .as_ref()
+                    .and_then(|path| cell_origin(&flow.cells, item, path))
+                && !contained.contains(&p)
+            {
+                contained.push(p);
+            }
+        }
         let lines = out
             .lines
             .iter()
@@ -2725,6 +2759,7 @@ fn build_pages(
         pages.push(Page {
             fragment,
             lines,
+            contained: contained.into_iter().collect(),
             baselines: out
                 .baselines
                 .iter()
@@ -2732,6 +2767,9 @@ fn build_pages(
                 .collect(),
             master: page_master,
         });
+        if !out.slices.is_empty() {
+            sliced.push((pages.len() - 1, out.slices.clone()));
+        }
         *state = State {
             item: state.item + out.next.item,
             ..out.next.clone()
@@ -2829,10 +2867,13 @@ fn build_pages(
         pages.push(Page {
             fragment,
             lines: EcoVec::new(),
+            contained: EcoVec::new(),
             master: page_master,
             baselines: EcoVec::new(),
         });
     }
+    // The backdrops of blocks broken across pages, cut at their breaks.
+    slice_backdrops(&mut pages, &mut hashes, &sliced);
     // A run cut short by `last` is not followed: the full run of the same
     // build comes after it.
     if last.is_none() {
@@ -2866,6 +2907,112 @@ fn build_pages(
         unextended,
     };
     (pages, complete, placements)
+}
+
+/// Draws the backdrops of the blocks broken across pages that cut them at
+/// their breaks (`backdrop-break: slice`, SPEC §5.3): each block's backdrop
+/// is fitted to the box its slices make when set one above another, in
+/// page order, each slice as wide as itself, and each slice draws the part
+/// between its breaks, cut at the break lines only; the first slice draws
+/// what lies above the box, and the last what lies below it. Each page's
+/// hash takes in what it draws. A block whose last slice a run cut short
+/// by `last` does not reach is fitted to the slices the run made, so the
+/// preview may draw such a page again once the full run lays out the rest.
+fn slice_backdrops(
+    pages: &mut EcoVec<Page>,
+    hashes: &mut EcoVec<u64>,
+    sliced: &[(usize, EcoVec<assemble::Slice>)],
+) {
+    if sliced.is_empty() {
+        return;
+    }
+    // Each block's slices, in page order: their pages and heights.
+    let mut blocks: HashMap<Location, Vec<Abs>> = HashMap::new();
+    for (_, slices) in sliced {
+        for slice in slices {
+            blocks
+                .entry(slice.location)
+                .or_default()
+                .push(slice.size.height);
+        }
+    }
+    let mut seen: HashMap<Location, usize> = HashMap::new();
+    for (page, slices) in sliced {
+        let (Some(page_out), Some(hash)) = (
+            pages.make_mut().get_mut(*page),
+            hashes.make_mut().get_mut(*page),
+        ) else {
+            continue;
+        };
+        let mut mixed = Fx::default();
+        mixed.write_u64(*hash);
+        for slice in slices {
+            let heights = &blocks[&slice.location];
+            let k = seen.entry(slice.location).or_default();
+            let offset = heights[..*k].iter().fold(Abs::zero(), |a, b| a + *b);
+            let total = heights.iter().fold(Abs::zero(), |a, b| a + *b);
+            *k += 1;
+            let items = super::math::backdrop_slice(
+                &slice.backdrop,
+                Size::new(slice.size.width, total),
+                offset,
+                slice.size.height,
+                slice.starts,
+                slice.ends,
+            );
+            if items.is_empty() {
+                continue;
+            }
+            let mut drawn = Fragment::new(slice.size);
+            for (at, item) in &items {
+                drawn.push(*at, item.clone());
+            }
+            let found = insert_into(&mut page_out.fragment, slice, items);
+            debug_assert!(found, "the slice of {:?} is on its page", slice.location);
+            if found {
+                mixed.write_u64(content_hash(&drawn));
+            }
+        }
+        *hash = mixed.finish();
+    }
+}
+
+/// Inserts `items` into the outermost fragment of `fragment`'s tree that is
+/// the box of `slice`'s block, as tall and wide as the slice, at the
+/// slice's index; whether it found it.
+fn insert_into(
+    fragment: &mut Fragment,
+    slice: &assemble::Slice,
+    items: Vec<(Point, FragmentItem)>,
+) -> bool {
+    if fragment.location() == slice.location && fragment.size == slice.size {
+        let at = slice.index.min(fragment.items.len());
+        let mut all: Vec<(Point, FragmentItem)> = fragment.items.iter().cloned().collect();
+        all.splice(at..at, items);
+        fragment.items = all.into_iter().collect();
+        return true;
+    }
+    let mut items = Some(items);
+    for (_, item) in fragment.items.make_mut() {
+        if let FragmentItem::Group(group) = item
+            && let Some(taken) = items.take()
+        {
+            if contains(group, slice) {
+                return insert_into(group, slice, taken);
+            }
+            items = Some(taken);
+        }
+    }
+    false
+}
+
+/// Whether `fragment`'s tree holds the box of `slice`'s block.
+fn contains(fragment: &Fragment, slice: &assemble::Slice) -> bool {
+    (fragment.location() == slice.location && fragment.size == slice.size)
+        || fragment.items.iter().any(|(_, item)| match item {
+            FragmentItem::Group(group) => contains(group, slice),
+            _ => false,
+        })
 }
 
 /// Draws the marker of a margin note moved on (SPEC §7.6), pointing to
@@ -2963,7 +3110,7 @@ fn view_of(number: usize, carried: &[Mark], set: &[Mark]) -> PageView {
 fn place(
     flow: &Flow,
     items: std::ops::Range<usize>,
-    inner: &[(usize, EcoVec<usize>)],
+    inner: &[(EcoVec<usize>, EcoVec<usize>)],
     seen: &mut (HashSet<usize>, HashSet<Location>),
     into: &mut (HashSet<usize>, HashSet<Location>),
 ) {
@@ -3018,6 +3165,75 @@ fn place(
             _ => {}
         }
     }
+    /// The leaves of the child flow of the container at `path` that the
+    /// page sets.
+    fn set_of<'i>(
+        inner: &'i [(EcoVec<usize>, EcoVec<usize>)],
+        path: &[usize],
+    ) -> Option<&'i [usize]> {
+        inner
+            .iter()
+            .find(|(p, _)| p.as_slice() == path)
+            .map(|(_, set)| set.as_slice())
+    }
+    /// The paragraphs of the child flow of container `leaf`, at `path`,
+    /// from `source`, that the page sets: of a container nested in it,
+    /// only those of the parts it sets, as for the outermost (#1185).
+    fn contained(
+        leaf: &super::container::ContainerLeaf,
+        source: &super::flow::CellSource,
+        path: &[usize],
+        inner: &[(EcoVec<usize>, EcoVec<usize>)],
+        out: &mut Vec<usize>,
+    ) {
+        for &c in set_of(inner, path).unwrap_or(&[]) {
+            if let Some(Origin::Paragraph(p)) = source.origins.get(c) {
+                out.push(*p);
+            }
+            let at = source.cells.partition_point(|(i, _)| *i < c);
+            let Some((_, nested)) = source.cells.get(at).filter(|(i, _)| *i == c) else {
+                continue;
+            };
+            let mut deeper = path.to_vec();
+            deeper.push(c);
+            match (leaf.flow.items.get(c).map(|i| &i.leaf), nested.as_slice()) {
+                (Some(super::flow::Leaf::Container(child)), [source])
+                    if set_of(inner, &deeper).is_some() =>
+                {
+                    contained(child, source, &deeper, inner, out);
+                }
+                _ => cells(nested, out),
+            }
+        }
+    }
+    /// The block instances of the child flow of container `leaf`, at
+    /// `path`, that the page sets, as [`contained`] gives its paragraphs.
+    fn contained_blocks(
+        leaf: &super::container::ContainerLeaf,
+        path: &[usize],
+        inner: &[(EcoVec<usize>, EcoVec<usize>)],
+        seen: &mut (HashSet<usize>, HashSet<Location>),
+        into: &mut (HashSet<usize>, HashSet<Location>),
+    ) {
+        for &c in set_of(inner, path).unwrap_or(&[]) {
+            let Some(child) = leaf.flow.items.get(c) else {
+                continue;
+            };
+            for (_, location) in &child.stack {
+                if seen.1.insert(*location) {
+                    into.1.insert(*location);
+                }
+            }
+            let mut deeper = path.to_vec();
+            deeper.push(c);
+            match &child.leaf {
+                super::flow::Leaf::Container(nested) if set_of(inner, &deeper).is_some() => {
+                    contained_blocks(nested, &deeper, inner, seen, into);
+                }
+                other => blocks(other, seen, into),
+            }
+        }
+    }
     let mut paragraphs = Vec::new();
     let first = items.start;
     for k in items {
@@ -3031,19 +3247,8 @@ fn place(
             match (&flow.items[k].leaf, sources.as_slice()) {
                 // A layout container's child flow, of which the page sets
                 // the leaves `inner` names.
-                (super::flow::Leaf::Container(_), [source]) => {
-                    let set = inner.iter().find(|(i, _)| *i == k - first);
-                    for &c in set.map(|(_, set)| set.as_slice()).unwrap_or(&[]) {
-                        if let Some(Origin::Paragraph(p)) = source.origins.get(c) {
-                            paragraphs.push(*p);
-                        }
-                        let at = source.cells.partition_point(|(i, _)| *i < c);
-                        if let Some((i, nested)) = source.cells.get(at)
-                            && *i == c
-                        {
-                            cells(nested, &mut paragraphs);
-                        }
-                    }
+                (super::flow::Leaf::Container(leaf), [source]) => {
+                    contained(leaf, source, &[k - first], inner, &mut paragraphs);
                 }
                 _ => cells(sources, &mut paragraphs),
             }
@@ -3054,20 +3259,9 @@ fn place(
                 into.1.insert(*location);
             }
         }
-        let set = inner
-            .iter()
-            .find(|(i, _)| *i == k - first)
-            .map(|(_, set)| set);
-        match (&item.leaf, set) {
-            (super::flow::Leaf::Container(leaf), Some(set)) => {
-                for child in set.iter().filter_map(|&c| leaf.flow.items.get(c)) {
-                    for (_, location) in &child.stack {
-                        if seen.1.insert(*location) {
-                            into.1.insert(*location);
-                        }
-                    }
-                    blocks(&child.leaf, seen, into);
-                }
+        match &item.leaf {
+            super::flow::Leaf::Container(leaf) if set_of(inner, &[k - first]).is_some() => {
+                contained_blocks(leaf, &[k - first], inner, seen, into);
             }
             _ => blocks(&item.leaf, seen, into),
         }
@@ -3437,6 +3631,7 @@ mod tests {
             extend: Default::default(),
             grid_snap: Default::default(),
             grid_align: Default::default(),
+            backdrop: None,
         });
         // A paragraph ends (space after 6pt), a section with padding 2pt
         // starts (space before 10pt), then its heading (space before 4pt).

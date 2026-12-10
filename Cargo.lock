@@ -669,6 +669,7 @@ dependencies = [
  "folio-component-plot",
  "folio-component-timer",
  "folio-core",
+ "folio-draw",
  "folio-fonts",
  "folio-math",
  "folio-ooxml",
@@ -722,6 +723,7 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "folio-testkit",
  "semver",
 ]
 
@@ -733,6 +735,7 @@ dependencies = [
  "folio",
  "folio-component",
  "folio-pdf",
+ "folio-testkit",
  "semver",
 ]
 
@@ -743,6 +746,7 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "folio-testkit",
  "proptest",
  "semver",
 ]
@@ -754,6 +758,8 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "folio-testkit",
+ "libm",
  "semver",
 ]
 
@@ -764,6 +770,7 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "folio-testkit",
  "semver",
 ]
 
@@ -962,6 +969,7 @@ dependencies = [
  "folio",
  "folio-component",
  "folio-fonts",
+ "folio-math",
  "folio-ooxml",
  "folio-preview",
  "folio-render",

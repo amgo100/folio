@@ -67,6 +67,7 @@ mod furniture;
 mod geom;
 mod graphic;
 mod image;
+mod importer;
 mod instance;
 mod lint;
 mod mapping;
@@ -102,6 +103,7 @@ pub use self::graphic::{
     GraphicPoint, GraphicProblem, LabelPiece, LabelText, Primitive,
 };
 pub use self::image::{Image, ImageFormat, Orientation};
+pub use self::importer::{ImportError, ImporterDecl, RESERVED_FORMATS};
 pub use self::instance::{Instance, InstanceTree, Part};
 pub use self::lint::{LintDiagnostic, Related, Severity};
 pub use self::mapping::{

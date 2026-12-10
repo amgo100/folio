@@ -28,13 +28,13 @@
 //! until components map it.
 
 use ecow::EcoString;
-use folio_component::{Abs, Value};
+use folio_component::{Abs, Name, QualifiedName, Value};
 use folio_core::layout::PageMaster;
 use folio_core::style::{ComputedStyle, MasterStyle, Styled};
 use folio_core::text::TextBlock;
 use folio_ooxml::docx::{
-    Block, BuiltinStyle, Field, Inline, PageSetup, Paragraph, ParagraphFormat, ParagraphStyle, Run,
-    RunFormat, Section, SectionStart,
+    Block, BuiltinStyle, Columns, Field, Inline, PageSetup, Paragraph, ParagraphFormat,
+    ParagraphStyle, Run, RunFormat, Section, SectionStart,
 };
 use folio_ooxml::provenance::ProvenanceId;
 
@@ -87,10 +87,12 @@ pub(super) struct Tracker<'a> {
     styled: &'a Styled,
     /// The named masters of the blocks being written, outermost first.
     stack: Vec<EcoString>,
-    /// From the draft at each index on: the master (`None` for the
-    /// document's own), and whether a section starts there on an odd or
-    /// even page.
-    changes: Vec<(usize, Option<EcoString>, Option<SectionStart>)>,
+    /// The column sets and spanning blocks being written, outermost
+    /// first: each the columns of the blocks inside it (`None` for one
+    /// column) and the width outside it, which it gives back.
+    sets: Vec<(Option<Columns>, Abs)>,
+    /// Where the master, the columns or the start of a section change.
+    changes: Vec<Change>,
     /// The blocks that may set running marks, with the draft of their
     /// first paragraph of text.
     marks: Vec<(&'a TextBlock, usize)>,
@@ -104,6 +106,7 @@ impl<'a> Tracker<'a> {
         Self {
             styled,
             stack: Vec::new(),
+            sets: Vec::new(),
             changes: Vec::new(),
             marks: Vec::new(),
             block_of: Vec::new(),
@@ -111,22 +114,117 @@ impl<'a> Tracker<'a> {
     }
 }
 
+/// From the draft at `from` on: the master (`None` for the document's
+/// own), whether a section starts there on an odd or even page, and the
+/// columns of a column set or spanning block (`None` for the master's
+/// own).
+#[derive(Debug, Clone)]
+struct Change {
+    from: usize,
+    master: Option<EcoString>,
+    start: Option<SectionStart>,
+    set: Option<Option<Columns>>,
+}
+
 /// Makes the page of the master the blocks being written are on the one
-/// their content is measured by: its width between the margins.
+/// their content is measured by: its width between the margins, or a
+/// column's where its page sets the body in columns.
 fn use_master(cx: &mut Cx<'_>) {
     let styled = cx.sections.styled;
     let name = cx.sections.stack.last().map(EcoString::as_str);
     let style = styled.master(name, false, false);
     let master = PageMaster::of(&style.page, &styled.properties);
     cx.page = setup(&master, style, styled);
-    cx.width = master.body.size.width;
+    let columns = page_columns(styled, name);
+    cx.width = column_width(master.body.size.width, columns);
     super::grid::master(cx, master.grid.map(|g| g.step));
+}
+
+/// The width the blocks of the body are measured by on the document's own
+/// master: its body's, or a column's where it sets the body in columns.
+pub(super) fn body_width(styled: &Styled) -> Abs {
+    let master = PageMaster::of(&styled.master(None, false, false).page, &styled.properties);
+    column_width(master.body.size.width, page_columns(styled, None))
+}
+
+/// The computed value of the multicol component's property `name` in
+/// `style` (SPEC §13.2).
+pub(crate) fn multicol<'s>(
+    props: &folio_core::style::Properties,
+    style: &'s ComputedStyle,
+    name: &str,
+) -> Option<&'s Value> {
+    let qualified =
+        QualifiedName::qualified(Name::new(folio_component_multicol::NAME)?, Name::new(name)?);
+    style.value(props, props.find(&qualified)?)
+}
+
+/// The columns a block or page of `style` sets its content in (SPEC
+/// §13.2): `None` for one column. The gap `normal` is the style's font
+/// size.
+pub(crate) fn columns_of(
+    props: &folio_core::style::Properties,
+    style: &ComputedStyle,
+) -> Option<Columns> {
+    let count = match multicol(props, style, "columns")? {
+        Value::Int(n) => (*n).clamp(1, 32) as u32,
+        _ => return None,
+    };
+    if count < 2 {
+        return None;
+    }
+    let gap = match multicol(props, style, "column-gap") {
+        Some(Value::Length(gap)) => *gap,
+        _ => match style.value(props, props.builtin("font-size")) {
+            Some(Value::Length(size)) => *size,
+            _ => Abs::pt(10.0),
+        },
+    };
+    let separator = !matches!(
+        multicol(props, style, "column-rule"),
+        None | Some(Value::None)
+    );
+    Some(Columns {
+        count,
+        space: twips(gap.max(Abs::zero())),
+        separator,
+    })
+}
+
+/// The columns the page of master `name` sets the body in (#1128).
+fn page_columns(styled: &Styled, name: Option<&str>) -> Option<Columns> {
+    columns_of(&styled.properties, &styled.master(name, false, false).page)
+}
+
+/// The width of one of `columns` across `width`.
+fn column_width(width: Abs, columns: Option<Columns>) -> Abs {
+    match columns {
+        Some(c) => {
+            let gaps = Abs::pt(f64::from(c.space) / 20.0) * f64::from(c.count - 1);
+            ((width - gaps) / f64::from(c.count)).max(Abs::zero())
+        }
+        None => width,
+    }
+}
+
+/// The columns the blocks being written now are in: the innermost set's
+/// or spanning block's, else the master's page's.
+fn current_columns(cx: &Cx<'_>) -> Option<Columns> {
+    match cx.sections.sets.last() {
+        Some((columns, _)) => *columns,
+        None => page_columns(
+            cx.sections.styled,
+            cx.sections.stack.last().map(EcoString::as_str),
+        ),
+    }
 }
 
 /// What [`enter`] did, for [`leave`].
 pub(super) struct Entered {
     named: bool,
     from: usize,
+    /// Whether it opened a column set or a spanning block.
+    set: bool,
 }
 
 /// Notes a block that starts: the master it asks for, a page it starts
@@ -135,38 +233,130 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
     let props = cx.props;
     let from = cx.drafts.len();
     let mut named = false;
+    let mut start = None;
     match block.style.value(props, props.builtin("break-before")) {
         Some(Value::Call(name, args)) if name.as_str() == "page" => {
             if let Some(Value::Keyword(master)) = args.first() {
                 cx.sections.stack.push(master.as_str().into());
                 named = true;
-                let master = cx.sections.stack.last().cloned();
-                cx.sections.changes.push((from, master, None));
                 use_master(cx);
             }
         }
         Some(Value::Keyword(k)) if matches!(k.as_str(), "odd-page" | "even-page") => {
-            let start = match k.as_str() {
+            start = Some(match k.as_str() {
                 "odd-page" => SectionStart::OddPage,
                 _ => SectionStart::EvenPage,
-            };
-            let master = cx.sections.stack.last().cloned();
-            cx.sections.changes.push((from, master, Some(start)));
+            });
         }
         _ => {}
     }
-    Entered { named, from }
+    let set = !cx.note_style && cx.cell.1 == 0 && enter_set(cx, block);
+    if named || start.is_some() || set {
+        let master = cx.sections.stack.last().cloned();
+        let columns = cx.sections.sets.last().map(|(c, _)| *c);
+        cx.sections.changes.push(Change {
+            from,
+            master,
+            start,
+            set: columns,
+        });
+    }
+    Entered { named, from, set }
+}
+
+/// Opens the column set of a block whose `columns` asks for two or more,
+/// or the one column of a block that spans the columns it stands in
+/// (`column-span: all`), as a continuous section of its own (SPEC §13.2);
+/// whether it opened one. Word nests no sections, so a set in a set
+/// keeps the outer set's columns, and what Word cannot express is listed
+/// in the export report.
+fn enter_set(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
+    let props = cx.props;
+    let around = current_columns(cx);
+    let own = columns_of(props, &block.style);
+    let spans = matches!(
+        multicol(props, &block.style, "column-span"),
+        Some(Value::Keyword(k)) if k.as_str() == "all"
+    );
+    let element = block.element.to_string();
+    let at = Some(cx.id(block.span, block.location));
+    let omit_at = |cx: &mut Cx<'_>, property: &str| {
+        cx.omitted.push(folio_ooxml::docx::Omitted {
+            property: property.to_owned(),
+            element: element.clone(),
+            at,
+        });
+    };
+    if let Some(columns) = own {
+        if around.is_some() {
+            omit_at(cx, "columns");
+            return false;
+        }
+        // `auto` fills the columns in order, which Word does only where
+        // the section after the set starts a page.
+        if matches!(
+            multicol(props, &block.style, "column-fill"),
+            Some(Value::Auto)
+        ) || matches!(
+            multicol(props, &block.style, "column-fill"),
+            Some(Value::Keyword(k)) if k.as_str() == "auto"
+        ) {
+            omit_at(cx, "column-fill");
+        }
+        if matches!(
+            multicol(props, &block.style, "footnote-columns"),
+            Some(Value::Keyword(k)) if k.as_str() == "per-column"
+        ) {
+            omit_at(cx, "footnote-columns");
+        }
+        let outer = cx.width;
+        cx.sections.sets.push((Some(columns), outer));
+        cx.width = column_width(outer, Some(columns));
+        return true;
+    }
+    if spans && around.is_some() {
+        // Across the set: as wide as the set's own blocks are together.
+        let outer = cx.width;
+        let across = match cx.sections.sets.last() {
+            Some((_, width)) => *width,
+            None => {
+                let styled = cx.sections.styled;
+                let name = cx.sections.stack.last().map(EcoString::as_str);
+                PageMaster::of(&styled.master(name, false, false).page, props)
+                    .body
+                    .size
+                    .width
+            }
+        };
+        cx.sections.sets.push((None, outer));
+        cx.width = across;
+        return true;
+    }
+    false
 }
 
 /// Notes a block that ends: the master after it, and the drafts of a
 /// block that may set a running mark.
 pub(super) fn leave<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, entered: Entered) {
     let to = cx.drafts.len();
+    if entered.set
+        && let Some((_, outer)) = cx.sections.sets.pop()
+    {
+        cx.width = outer;
+    }
     if entered.named {
         cx.sections.stack.pop();
-        let master = cx.sections.stack.last().cloned();
-        cx.sections.changes.push((to, master, None));
         use_master(cx);
+    }
+    if entered.named || entered.set {
+        let master = cx.sections.stack.last().cloned();
+        let set = cx.sections.sets.last().map(|(c, _)| *c);
+        cx.sections.changes.push(Change {
+            from: to,
+            master,
+            start: None,
+            set,
+        });
     }
     if !cx.note_style && block.part.is_none() && sets_mark(cx, block) {
         // Its first paragraph of text, as the core takes a mark's text
@@ -230,10 +420,12 @@ pub(super) struct Made {
 }
 
 /// One section before its headers and footers: the draft it starts at,
-/// its master and how it starts.
+/// its master, its columns where a set or spanning block gives them, and
+/// how it starts.
 struct Plan {
     from: usize,
     master: Option<EcoString>,
+    set: Option<Option<Columns>>,
     start: SectionStart,
 }
 
@@ -241,10 +433,35 @@ struct Plan {
 /// footers, and lists what Word cannot express.
 pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
     let props = &*styled.properties;
-    let plans = plans(&cx.sections.changes);
+    let mut plans = plans(&cx.sections.changes);
+    // A document that ends in columns ends with an empty continuous
+    // section, so that Word balances them (SPEC §13.2), in place of the
+    // sections after its last draft, which hold nothing.
+    let end = cx.drafts.len();
+    if plans.len() > 1 && plans.iter().any(|p| p.from >= end) && plans[0].from < end {
+        plans.retain(|p| p.from < end);
+    }
+    if let Some(last) = plans.last().filter(|p| p.from < end) {
+        let columns = last
+            .set
+            .unwrap_or_else(|| page_columns(styled, last.master.as_deref()));
+        if columns.is_some() {
+            plans.push(Plan {
+                from: end,
+                master: last.master.clone(),
+                set: Some(None),
+                start: SectionStart::Continuous,
+            });
+        }
+    }
     // Each section but the first starts a page, which the baseline grid's
-    // padding starts anew from.
-    let starts = plans.iter().skip(1).map(|p| p.from).collect();
+    // padding starts anew from, unless it only changes the columns.
+    let starts = plans
+        .iter()
+        .skip(1)
+        .filter(|p| p.start != SectionStart::Continuous)
+        .map(|p| p.from)
+        .collect();
     super::grid::starts(cx, starts);
     let refs = cx.refs.clone();
 
@@ -308,6 +525,7 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
             start: plan.start,
             title_page,
             grid: master.grid.map(|g| twips(g.step).clamp(20, 31_680)),
+            columns: plan.set.unwrap_or_else(|| page_columns(styled, name)),
             ..Section::default()
         };
         // The cached result of a page number: an odd page's for odd pages
@@ -382,39 +600,61 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
 }
 
 /// The sections of the drafts: one from the first draft, and another
-/// wherever the master changes or a page is asked for. Consecutive
-/// blocks of one master share a section.
-fn plans(changes: &[(usize, Option<EcoString>, Option<SectionStart>)]) -> Vec<Plan> {
-    let mut plans = vec![Plan {
-        from: 0,
-        master: None,
-        start: SectionStart::NextPage,
-    }];
-    for (from, master, start) in changes {
-        let last = plans.last_mut().expect("there is a first section");
-        if last.from == *from {
+/// wherever the master or the columns change or a page is asked for.
+/// Consecutive blocks of one master and columns share a section. A
+/// section starts on the next page where its master changes, and below
+/// the one before where only its columns do (SPEC §13.2).
+fn plans(changes: &[Change]) -> Vec<Plan> {
+    // Each plan with the start asked of it, if any.
+    let mut plans: Vec<(Plan, Option<SectionStart>)> = vec![(
+        Plan {
+            from: 0,
+            master: None,
+            set: None,
+            start: SectionStart::NextPage,
+        },
+        None,
+    )];
+    for change in changes {
+        let (last, asked) = plans.last_mut().expect("there is a first section");
+        if last.from == change.from {
             // No draft is on the section before: it is this one.
-            last.master = master.clone();
-            if let Some(start) = start {
-                last.start = *start;
+            last.master = change.master.clone();
+            last.set = change.set;
+            if change.start.is_some() {
+                *asked = change.start;
             }
-            // A section that only continues the one before it is not one.
-            let n = plans.len();
-            if n > 1
-                && plans[n - 1].start == SectionStart::NextPage
-                && plans[n - 2].master == plans[n - 1].master
-            {
-                plans.pop();
-            }
-        } else if *master != last.master || start.is_some() {
-            plans.push(Plan {
-                from: *from,
-                master: master.clone(),
-                start: start.unwrap_or_default(),
-            });
+        } else if change.master != last.master || change.set != last.set || change.start.is_some() {
+            plans.push((
+                Plan {
+                    from: change.from,
+                    master: change.master.clone(),
+                    set: change.set,
+                    start: SectionStart::NextPage,
+                },
+                change.start,
+            ));
+        }
+        // A section that only continues the one before it is not one.
+        let n = plans.len();
+        if n > 1
+            && plans[n - 1].1.is_none()
+            && plans[n - 2].0.master == plans[n - 1].0.master
+            && plans[n - 2].0.set == plans[n - 1].0.set
+        {
+            plans.pop();
         }
     }
-    plans
+    let mut out: Vec<Plan> = Vec::with_capacity(plans.len());
+    for (mut plan, asked) in plans {
+        plan.start = match (asked, out.last()) {
+            (Some(start), _) => start,
+            (None, Some(before)) if before.master == plan.master => SectionStart::Continuous,
+            _ => SectionStart::NextPage,
+        };
+        out.push(plan);
+    }
+    out
 }
 
 /// Gives the made sections their first blocks in the body, from the
