@@ -42,6 +42,12 @@
 //! (`workspace/executeCommand`, with the action's argument), which checks
 //! the move and applies the edit with `workspace/applyEdit`.
 //!
+//! Renaming a label (`textDocument/prepareRename`, `textDocument/rename`)
+//! edits its definition, every reference and every id selector, in the
+//! content files and stylesheets, the overrides sheet among them, through
+//! [`folio::rename`]; a name the project already uses is refused
+//! (D-1154-1).
+//!
 //! Positions in the preview are those of the files on disk: in a buffer
 //! with unsaved changes the same place may be elsewhere.
 //!

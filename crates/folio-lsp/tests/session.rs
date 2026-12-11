@@ -59,6 +59,8 @@ struct Client {
     server: Option<JoinHandle<Result<(), folio_lsp::Error>>>,
     /// The server's events, except the world's.
     events: Receiver<Event>,
+    /// The capabilities the server answered `initialize` with.
+    capabilities: Value,
     /// Notifications the server sent, in order.
     notifications: Vec<Notification>,
     /// `window/showDocument` requests the server sent, in order.
@@ -120,6 +122,7 @@ impl Client {
             connection,
             server: Some(server),
             events,
+            capabilities: Value::Null,
             notifications: Vec::new(),
             shown: Vec::new(),
             applied: Vec::new(),
@@ -145,6 +148,7 @@ impl Client {
         let result = response.response_result.unwrap();
         assert_eq!(result["capabilities"]["positionEncoding"], "utf-16");
         assert_eq!(result["serverInfo"]["name"], "folio");
+        client.capabilities = result["capabilities"].clone();
         client.notify("initialized", json!({}));
         client
     }
@@ -371,6 +375,9 @@ fn diagnostics_follow_typing() {
     );
     client.settle();
     assert_eq!(client.diagnostics(&main), Some(Vec::new()));
+
+    // A client that does not prepare renames is offered rename alone.
+    assert_eq!(client.capabilities["renameProvider"], true);
 
     // Requests other than shutdown are not supported yet.
     let response = client.request("textDocument/hover", json!({}));
@@ -1002,6 +1009,114 @@ fn every_version_is_checked() {
     assert_eq!(
         found[0]["range"]["start"],
         json!({ "line": 2, "character": 21 })
+    );
+    client.shut_down();
+}
+
+/// Renaming a label (SPEC §12.3): `textDocument/prepareRename` answers the
+/// label's name at the cursor, on its definition, a reference or an id
+/// selector, and `textDocument/rename` edits its definition, every
+/// reference and every id selector, in the editor's unsaved buffer, the
+/// files on disk and the overrides sheet; a name the project already uses
+/// is refused (D-1154-1).
+#[test]
+fn a_label_is_renamed_across_content_and_stylesheets() {
+    let manifest = format!(
+        "{}styles = [\"styles/main.fsty\"]\n\n[formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n",
+        manifest(folio::VERSION)
+    );
+    let main = "#figure[A] <fig:a>\n\n#include \"part.fol\"\n";
+    let dir = project(&manifest, main);
+    fs::write(
+        dir.path().join("part.fol"),
+        "See @fig:a, on #ref(<fig:a>, form: \"page\").\n\n#figure[B] <fig:b>\n",
+    )
+    .unwrap();
+    fs::create_dir_all(dir.path().join("styles")).unwrap();
+    fs::write(
+        dir.path().join("styles/main.fsty"),
+        "figure { width: 50%; }\n#{fig:a} strong { font-weight: 700; }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("styles/overrides.fsty"),
+        "#{fig:a} {\n  width: 40%;\n}\n",
+    )
+    .unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let part_uri = uri(&dir.path().join("part.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/main.fsty"));
+    let overrides_uri = uri(&dir.path().join("styles/overrides.fsty"));
+    let mut client = Client::start_capable(
+        dir.path(),
+        json!({}),
+        json!({ "rename": { "prepareSupport": true } }),
+        |_| {},
+    );
+    client.settle();
+    let capabilities = &client.capabilities;
+    assert_eq!(capabilities["renameProvider"]["prepareProvider"], true);
+
+    // The editor's buffer, unsaved, moves the label down a line.
+    client.open(&main_uri, main);
+    client.settle();
+    client.change(&main_uri, 2, [0, 0, 0, 0], "\n");
+    client.settle();
+
+    let place = |uri: &str, line: u32, character: u32| {
+        json!({
+            "textDocument": { "uri": uri },
+            "position": { "line": line, "character": character },
+        })
+    };
+    let range = |line: u32, start: u32, end: u32| {
+        json!({
+            "start": { "line": line, "character": start },
+            "end": { "line": line, "character": end },
+        })
+    };
+    // On the definition in the buffer, a reference and an id selector.
+    for (at, expected) in [
+        (place(&main_uri, 1, 12), range(1, 12, 17)),
+        (place(&part_uri, 0, 4), range(0, 5, 10)),
+        (place(&overrides_uri, 0, 0), range(0, 2, 7)),
+    ] {
+        let response = client.request("textDocument/prepareRename", at);
+        let answer = response.response_result.expect("a label");
+        assert_eq!(answer, json!({ "range": expected, "placeholder": "fig:a" }));
+    }
+    // Elsewhere there is nothing to rename.
+    let response = client.request("textDocument/prepareRename", place(&part_uri, 0, 1));
+    let error = response.response_result.expect_err("no label");
+    assert_eq!(error.message, "there is no label here to rename");
+
+    let mut rename = place(&part_uri, 0, 6);
+    rename["newName"] = json!("fig:ball");
+    let response = client.request("textDocument/rename", rename.clone());
+    let edit = response.response_result.expect("an edit");
+    let changes = &edit["changes"];
+    let named = |line: u32, start: u32, end: u32| json!({ "range": range(line, start, end), "newText": "fig:ball" });
+    assert_eq!(changes[&main_uri], json!([named(1, 12, 17)]));
+    assert_eq!(
+        changes[&part_uri],
+        json!([named(0, 5, 10), named(0, 21, 26)])
+    );
+    assert_eq!(changes[&sheet_uri], json!([named(1, 2, 7)]));
+    assert_eq!(changes[&overrides_uri], json!([named(0, 2, 7)]));
+    assert_eq!(changes.as_object().unwrap().len(), 4);
+
+    // A name in use, or no label, is refused, and says why.
+    rename["newName"] = json!("fig:b");
+    let response = client.request("textDocument/rename", rename.clone());
+    let error = response.response_result.expect_err("refused");
+    assert!(error.message.contains("already used"), "{}", error.message);
+    rename["newName"] = json!("fig.ball");
+    let response = client.request("textDocument/rename", rename);
+    let error = response.response_result.expect_err("refused");
+    assert!(
+        error.message.contains("is not a label"),
+        "{}",
+        error.message
     );
     client.shut_down();
 }

@@ -12,7 +12,10 @@ What it does:
   `"folio.preview.openIn": "editor"`, in VS Code's Simple Browser;
 - moving the cursor in a `.fol` file scrolls the preview to that place and
   marks it (turn off with `"folio.preview.followCursor": false`);
-- clicking on a page of the preview selects the source it comes from.
+- clicking on a page of the preview selects the source it comes from;
+- **Rename Symbol** (F2) on a label, a reference to it (`@fig:ball`) or an
+  id selector (`#{fig:ball}`) renames it in every content file and
+  stylesheet of the project.
 
 The preview shows the files as saved: save, or turn on Auto Save, to see an
 edit. In a file with unsaved changes the cursor and clicks may land a little
