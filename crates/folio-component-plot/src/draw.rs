@@ -297,7 +297,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         (-0.5, categories.len() as f64 - 0.5)
     };
     // Functions are sampled over the x range to find the y range.
-    let mut sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = Vec::new();
+    let mut sampled: Vec<(usize, Refined)> = Vec::new();
     let mut domains: Vec<(f64, f64)> = Vec::new();
     for (i, points) in &found {
         if let Points::Function(domain) = points {
@@ -310,15 +310,28 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                      `data`",
                 );
             }
-            sampled.push((*i, first));
+            sampled.push((*i, Refined::plain(first)));
             domains.push((a, b));
         }
     }
+    // Each function's first samples, which set how far its line may run
+    // towards a pole and still shape the range (`steady`), and from which
+    // it is refined again where the range then shrinks.
+    let firsts = sampled.clone();
+    let caps: Vec<(usize, f64)> = firsts
+        .iter()
+        .map(|(i, f)| (*i, pole_cap(&f.samples)))
+        .collect();
+    let cap = |i: &usize| {
+        caps.iter()
+            .find(|(j, _)| j == i)
+            .map_or(f64::INFINITY, |c| c.1)
+    };
     // The y values of what stands within the x range, of the series that
-    // shape the range.
+    // shape the range; of a function, those that do not run to a pole.
     let in_x = |p: &&GraphicPoint| p.0 >= x0 && p.0 <= x1;
     let datum_in_x = |d: &&Datum| d.p.0 >= x0 && d.p.0 <= x1;
-    let y_values = |sampled: &[(usize, Vec<Option<GraphicPoint>>)]| -> Vec<f64> {
+    let y_values = |sampled: &[(usize, Refined)]| -> Vec<f64> {
         found
             .iter()
             .filter(|(i, _)| shaping(i))
@@ -335,7 +348,12 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 sampled
                     .iter()
                     .filter(|(i, _)| shaping(i))
-                    .flat_map(|(_, s)| s.iter().flatten().filter(in_x).map(|p| p.1)),
+                    .flat_map(|(i, s)| {
+                        steady(s, cap(i))
+                            .into_iter()
+                            .filter(|p| in_x(&p))
+                            .map(|p| p.1)
+                    }),
             )
             .collect()
     };
@@ -343,35 +361,43 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     // drawn in, as the x range and the y range of their first samples give
     // it, so that the y range then takes in the peaks between those
     // samples too. A larger final y range only makes the refinement finer
-    // than it needs to be.
+    // than it needs to be; a smaller one, where samples near a pole are
+    // left out of it, has the functions refined again in its frame.
     let provisional = range(&y, y_values(&sampled));
-    let view = View {
+    let view_of = |(lo, hi): (f64, f64)| View {
         x: (x0, x1 + (x1 - x0) * OVERHANG),
         shown: (x0, x1),
-        y: (
-            provisional.0,
-            provisional.1 + (provisional.1 - provisional.0) * OVERHANG,
-        ),
+        y: (lo, hi + (hi - lo) * OVERHANG),
         // Only a range the plot gives is a bound: an automatic one grows
         // to what the samples find.
         y_min: y.min,
         y_max: y.max,
     };
+    let view = view_of(provisional);
     // The series that shape the ranges first; then the others, which are
     // cut off at the ranges those set, so no more of them shows.
-    let mut sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = sampled
+    let mut sampled: Vec<(usize, Refined)> = sampled
         .into_iter()
         .zip(&domains)
         .map(|((i, first), domain)| {
             let first = if shaping(&i) {
-                refine(cx, i, first, *domain, &view)
+                refine(cx, i, first.samples, *domain, &view)
             } else {
                 first
             };
             (i, first)
         })
         .collect();
-    let (y0, y1) = range(&y, y_values(&sampled));
+    let (mut y0, mut y1) = range(&y, y_values(&sampled));
+    if y1 - y0 < provisional.1 - provisional.0 {
+        let view = view_of((y0, y1));
+        for (((i, samples), (_, first)), domain) in sampled.iter_mut().zip(&firsts).zip(&domains) {
+            if shaping(i) {
+                *samples = refine(cx, *i, first.samples.clone(), *domain, &view);
+            }
+        }
+        (y0, y1) = range(&y, y_values(&sampled));
+    }
     let cut = View {
         y: (y0, y1 + (y1 - y0) * OVERHANG),
         y_min: Some(y0),
@@ -380,7 +406,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     };
     for ((i, samples), domain) in sampled.iter_mut().zip(&domains) {
         if !shaping(i) {
-            *samples = refine(cx, *i, std::mem::take(samples), *domain, &cut);
+            *samples = refine(cx, *i, std::mem::take(samples).samples, *domain, &cut);
         }
     }
 
@@ -468,7 +494,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             Points::Function(_) => sampled
                 .iter()
                 .filter(|(j, _)| j == i)
-                .any(|(_, s)| s.iter().flatten().any(outside)),
+                .any(|(_, s)| s.samples.iter().flatten().any(outside)),
             Points::Bars(..) | Points::Histogram(_) => rects
                 .iter()
                 .filter(|r| r.series == *i)
@@ -596,7 +622,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 let refined = sampled
                     .iter()
                     .find(|(j, _)| *j == i)
-                    .map(|(_, s)| s.as_slice())
+                    .map(|(_, s)| s.samples.as_slice())
                     .unwrap_or_default();
                 pieces(refined, (x0, x1), (y0, y1))
             }
@@ -1211,6 +1237,75 @@ fn uniform(cx: &mut dyn GraphicCx, at: usize, a: f64, b: f64) -> Vec<Option<Grap
         .collect()
 }
 
+/// How many times the typical size of a function's values its line may
+/// reach on its way to a pole and still shape the automatic y range.
+const POLE_REACH: f64 = 10.0;
+
+/// The size beyond which a function's samples on their way to a break in
+/// its line do not shape the automatic y range: [`POLE_REACH`] times the
+/// median size of its first samples, which are evenly spread, so that a
+/// pole does not stretch the axis until the rest of the curve hugs it
+/// (`1/x` across 0). Infinite for a function with no first sample.
+fn pole_cap(first: &[Option<GraphicPoint>]) -> f64 {
+    let mut sizes: Vec<f64> = first.iter().flatten().map(|p| p.1.abs()).collect();
+    if sizes.is_empty() {
+        return f64::INFINITY;
+    }
+    sizes.sort_by(f64::total_cmp);
+    sizes[sizes.len() / 2] * POLE_REACH
+}
+
+/// The samples of a function that shape the automatic y range: all but
+/// those that run to a pole. On each side of a break in the line (a jump,
+/// or a point where the function is undefined) or of an interval that
+/// refinement left unsettled (as a pole leaves it: its samples never stop
+/// straying from their chord), the samples whose size grows towards it run
+/// to it, and those of them larger than `cap` are left out. A step, whose sides are flat, and a curve that settles
+/// at an end of its domain, such as a square root, keep all their samples;
+/// so does a function that grows fast with no break, such as `exp(x)`.
+fn steady(refined: &Refined, cap: f64) -> Vec<GraphicPoint> {
+    let samples = &refined.samples;
+    let mut out_of_range = vec![false; samples.len()];
+    let size = |k: usize| samples[k].map(|p| p.1.abs());
+    // The gaps the curve may run to a pole across: a break, or an interval
+    // that has not settled. Each is the last sample before it and the first
+    // after it.
+    let mut gaps: Vec<(isize, isize)> = Vec::new();
+    for (b, sample) in samples.iter().enumerate() {
+        let b = b as isize;
+        if sample.is_none() {
+            gaps.push((b - 1, b + 1));
+        } else if refined.unsettled.get(b as usize).copied().unwrap_or(false) {
+            gaps.push((b, b + 1));
+        }
+    }
+    for (left, right) in gaps {
+        // Outwards from the gap on each side, while the size falls.
+        for (start, step) in [(left, -1_isize), (right, 1)] {
+            let mut k = start;
+            let mut last: Option<f64> = None;
+            while let Some(here) = usize::try_from(k)
+                .ok()
+                .and_then(|k| (k < samples.len()).then(|| size(k)).flatten())
+            {
+                if last.is_some_and(|l| here >= l) {
+                    break;
+                }
+                if here > cap {
+                    out_of_range[k as usize] = true;
+                }
+                last = Some(here);
+                k += step;
+            }
+        }
+    }
+    samples
+        .iter()
+        .zip(out_of_range)
+        .filter_map(|(p, out)| if out { None } else { *p })
+        .collect()
+}
+
 /// The part of a plot a function is refined for.
 #[derive(Clone, Copy)]
 struct View {
@@ -1301,10 +1396,10 @@ fn refine(
     first: Vec<Option<GraphicPoint>>,
     (a, b): (f64, f64),
     view: &View,
-) -> Vec<Option<GraphicPoint>> {
+) -> Refined {
     // A plot whose values are too large to draw takes no more samples.
     if !view.drawable() {
-        return first;
+        return Refined::plain(first);
     }
     // An interval not yet tested: the first ones, which the bound always
     // covers, and those that hold an end of the line, whose search ranks
@@ -1404,8 +1499,13 @@ fn refine(
         })
         .collect();
     let mut out = Vec::with_capacity(nodes.len());
+    let mut unsettled = Vec::with_capacity(nodes.len());
     for (k, node) in nodes.iter().enumerate() {
         out.push(node.y.map(|y| (node.x, y)));
+        // An interval still open after the last level, or when the samples
+        // ran out, has not settled: the function still strays there, as it
+        // does on its way to a pole.
+        unsettled.push(node.open.is_some() && node.y.is_some());
         // Two steps either side of one sample, one up and one down, are a
         // spike narrower than the last level, not two jumps: it is drawn.
         let spike =
@@ -1414,9 +1514,29 @@ fn refine(
         let after = jumps.get(k + 1).copied().flatten();
         if jumps[k].is_some() && !spike(before, jumps[k]) && !spike(jumps[k], after) {
             out.push(None);
+            unsettled.push(false);
         }
     }
-    out
+    Refined {
+        samples: out,
+        unsettled,
+    }
+}
+
+/// A function's samples after refinement, and for each whether the
+/// interval from it to the next has not settled ([`refine`]).
+#[derive(Debug, Clone, Default)]
+struct Refined {
+    samples: Vec<Option<GraphicPoint>>,
+    unsettled: Vec<bool>,
+}
+
+impl Refined {
+    /// Samples that were not refined: every interval settled.
+    fn plain(samples: Vec<Option<GraphicPoint>>) -> Self {
+        let unsettled = vec![false; samples.len()];
+        Self { samples, unsettled }
+    }
 }
 
 /// A sample of a function being refined.
@@ -1811,6 +1931,69 @@ mod tests {
         assert!(pieces[0].iter().all(|p| p.0 < 0.0 && p.1 < 0.0));
         assert!(pieces[1].iter().all(|p| p.0 > 0.0 && p.1 > 0.0));
         assert!(cx.1 <= FIRST_SAMPLES + 1 + MAX_REFINED);
+    }
+
+    /// The y range of an axis, from the plot's second axis.
+    fn y_range(g: &Graphic) -> (f64, f64) {
+        g.items
+            .iter()
+            .filter_map(|i| match &i.primitive {
+                Primitive::Axis { range, .. } => Some(*range),
+                _ => None,
+            })
+            .nth(1)
+            .unwrap()
+    }
+
+    /// A pole does not stretch an automatic y range until the rest of the
+    /// curve hugs the axes: `1/x` across 0 keeps its arms readable, while
+    /// a function that grows fast with no break, `exp(x)`, keeps its whole
+    /// range, and so does a pole at an end of the domain no further than
+    /// the curve's own size allows.
+    #[test]
+    fn a_pole_leaves_the_range_readable() {
+        let p = |x: (f64, f64)| {
+            plot(
+                vec![("x", arr([n(x.0), n(x.1)]))],
+                vec![instance("series", vec![])],
+            )
+        };
+        let g = draw(&p((-1.0, 1.1)), &mut Funcs(vec![|x| 1.0 / x], 0));
+        let (lo, hi) = y_range(&g);
+        assert!(lo >= -50.0 && hi <= 50.0, "{lo} {hi}");
+        assert!(lo <= -5.0 && hi >= 5.0, "{lo} {hi}");
+        // Both arms are drawn, reaching the plot's edges.
+        assert_eq!(lines(&g).len(), 2);
+
+        // `exp(x)` on 0..10 grows to 22026 with no pole: its whole range.
+        fn exp(x: f64) -> f64 {
+            // e^x as (e^(x/16))^16, the inner power by its series.
+            let y = x / 16.0;
+            let (mut term, mut sum) = (1.0, 1.0);
+            for k in 1..30 {
+                term *= y / f64::from(k);
+                sum += term;
+            }
+            let mut out = sum;
+            for _ in 0..4 {
+                out *= out;
+            }
+            out
+        }
+        let g = draw(&p((0.0, 10.0)), &mut Funcs(vec![exp], 0));
+        assert!(y_range(&g).1 >= 22026.0, "{:?}", y_range(&g));
+
+        // A tall, narrow peak settles, so it keeps its top: 1 against a
+        // median value of about 0.02.
+        let g = draw(
+            &p((0.0, 1.0)),
+            &mut Funcs(vec![|x| 1.0 / (1.0 + 2500.0 * (x - 0.5) * (x - 0.5))], 0),
+        );
+        assert!(y_range(&g).1 >= 1.0, "{:?}", y_range(&g));
+
+        // `1/x` from 0: a pole at the end of the domain, capped too.
+        let g = draw(&p((0.0, 1.0)), &mut Funcs(vec![|x| 1.0 / x], 0));
+        assert!(y_range(&g).1 <= 100.0, "{:?}", y_range(&g));
     }
 
     /// A jump between two values inside the plot breaks the line rather
