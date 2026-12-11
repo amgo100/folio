@@ -701,6 +701,7 @@ fn paragraph_style(style: &ComputedStyle, props: &Properties) -> ParagraphStyle 
 }
 
 use self::master::length;
+pub(crate) use self::master::padding as padding_of;
 
 /// The codes of the layout diagnostics (SPEC §7.9,
 /// `docs/diagnostics-json.md`).

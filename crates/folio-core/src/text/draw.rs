@@ -186,6 +186,53 @@ pub struct DrawItem {
     /// nothing and has no label, but keeps its place in the drawing's size
     /// (SPEC §6.3).
     pub hidden: bool,
+    /// The legend it stands in and its entry there, where a group with
+    /// `legend: true` holds it (SPEC §9.3): layout sets it in the legend's
+    /// block, not at its own geometry.
+    pub legend: Option<LegendSlot>,
+}
+
+/// A primitive's place in a legend.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct LegendSlot {
+    /// The legend.
+    pub legend: Arc<DrawLegend>,
+    /// Its entry, counted from 0 in the legend's order: the legend's
+    /// child that holds it.
+    pub entry: usize,
+}
+
+/// A legend (SPEC §9.3): a group with `legend: true`, whose entries layout
+/// sets as a block in a corner of the drawing.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct DrawLegend {
+    /// The group's element.
+    pub span: Span,
+    /// The group's instance.
+    pub location: Location,
+    /// The groups that hold it, outermost first.
+    pub groups: EcoVec<Location>,
+    /// How its frame looks: the group's own line and fill.
+    pub frame: Look,
+    /// Its padding, inside the frame: the group's `padding`.
+    pub padding: crate::layout::Sides<Abs>,
+    /// The corner it stands in: `legend-position`, `None` for `auto`.
+    pub position: Option<LegendCorner>,
+    /// Whether a variant hides it.
+    pub hidden: bool,
+}
+
+/// A corner of a drawing, as `legend-position` names it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum LegendCorner {
+    /// The top-left corner.
+    TopLeft,
+    /// The top-right corner.
+    TopRight,
+    /// The bottom-left corner.
+    BottomLeft,
+    /// The bottom-right corner.
+    BottomRight,
 }
 
 /// A point of a drawing, in its units.
@@ -255,7 +302,8 @@ pub struct DrawLabel {
     pub paragraph: usize,
     /// Where along its primitive it stands: `label-position`.
     pub position: LabelAt,
-    /// The side it prefers: `label-side`, `None` for `auto`.
+    /// The side it prefers: the property `label-side`, else its
+    /// primitive's field `label-side`; `None` for `auto`.
     pub side: Option<Side>,
     /// How far it stands from its anchor: `label-gap`.
     pub gap: Abs,
@@ -720,6 +768,7 @@ impl Collector<'_> {
                     let mut inner_kids = StyledChildren::new(node);
                     let mut inner_groups = groups.clone();
                     inner_groups.push(node.location);
+                    let start = out.len();
                     self.draw_children(
                         inner,
                         &mut inner_kids,
@@ -731,12 +780,67 @@ impl Collector<'_> {
                         &inner_groups,
                         None,
                     );
+                    if matches!(child.field("legend"), Some(eval::Value::Bool(true))) {
+                        self.legend(child, node, hidden, groups, &mut out[start..]);
+                    }
                 }
                 continue;
             }
             if let Some(item) = self.draw_item(child, node, index, hidden, groups) {
                 out.push(item);
             }
+        }
+    }
+
+    /// Makes the primitives a group with `legend: true` holds the entries
+    /// of its legend (SPEC §9.3): each child of the group is an entry,
+    /// the primitives of a child group together. Those already in a
+    /// legend inside it stay in that one.
+    fn legend(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        hidden: bool,
+        groups: &EcoVec<Location>,
+        items: &mut [DrawItem],
+    ) {
+        let style = &node.style;
+        let position = match self.value(style, "legend-position") {
+            Some(Value::Keyword(k)) => match k.as_str() {
+                "top-left" => Some(LegendCorner::TopLeft),
+                "top-right" => Some(LegendCorner::TopRight),
+                "bottom-left" => Some(LegendCorner::BottomLeft),
+                "bottom-right" => Some(LegendCorner::BottomRight),
+                _ => None,
+            },
+            _ => None,
+        };
+        let legend = Arc::new(DrawLegend {
+            span: element.span,
+            location: node.location,
+            groups: groups.clone(),
+            frame: self.look(element, style, None),
+            padding: crate::layout::padding_of(self.value(style, "padding")),
+            position,
+            hidden: hidden || self.left_out(node.location),
+        });
+        // An entry is the legend's child that holds a primitive: the group
+        // just inside the legend, or the primitive itself.
+        let depth = groups.len() + 1;
+        let mut entries: Vec<Location> = Vec::new();
+        for item in items.iter_mut().filter(|item| item.legend.is_none()) {
+            let key = item.groups.get(depth).copied().unwrap_or(item.location);
+            let entry = match entries.iter().position(|e| *e == key) {
+                Some(entry) => entry,
+                None => {
+                    entries.push(key);
+                    entries.len() - 1
+                }
+            };
+            item.legend = Some(LegendSlot {
+                legend: legend.clone(),
+                entry,
+            });
         }
     }
 
@@ -918,6 +1022,7 @@ impl Collector<'_> {
             classes,
             groups: groups.clone(),
             hidden,
+            legend: None,
         })
     }
 
@@ -1016,9 +1121,13 @@ impl Collector<'_> {
             Some(Value::Ratio(r)) => LabelAt::Along(Scalar::new(r.get().clamp(0.0, 1.0))),
             _ => LabelAt::Auto,
         };
+        // A `label-side` a rule sets wins over the primitive's own field.
         let side = match self.value(&style, "label-side") {
             Some(Value::Keyword(k)) => Side::from_name(k.as_str()),
-            _ => None,
+            _ => match element.field("label-side") {
+                Some(eval::Value::Str(s)) => Side::from_name(s.as_str()),
+                _ => None,
+            },
         };
         let gap = self.length(&style, "label-gap");
         Some(DrawLabel {

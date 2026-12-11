@@ -404,6 +404,9 @@ impl Vm<'_> {
                     body.extend(self.primitive(inner, namespace, span, depth + 1)?);
                 }
                 fields.push(("body", Value::Content(body)));
+                if item.legend {
+                    fields.push(("legend", Value::Bool(true)));
+                }
                 "group"
             }
             _ => return Ok(Content::new()),
@@ -416,6 +419,21 @@ impl Vm<'_> {
                 "a group of primitives takes no label, so this one is left out; label one of \
                  the primitives it holds",
             ));
+        }
+        // Only a group is a legend.
+        if item.legend && name != "group" {
+            self.warn(EvalError::warning(
+                span,
+                eco_format!(
+                    "only a group of primitives is a legend, so this `{name}` is drawn as one \
+                     primitive"
+                ),
+            ));
+        }
+        if let Some(side) = item.side
+            && name != "group"
+        {
+            fields.push(("label-side", Value::Str(side.name().into())));
         }
         // Minor ticks are an axis's alone.
         if !item.minor_ticks.is_empty() && name != "axis" {
