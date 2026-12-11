@@ -1257,13 +1257,24 @@ fn pole_cap(first: &[Option<GraphicPoint>]) -> Option<(f64, f64)> {
         values.get(values.len() / 2).copied()
     };
     let center = median(first.iter().flatten().map(|p| p.1).collect())?;
-    let spread = median(
-        first
+    let distances: Vec<f64> = first
+        .iter()
+        .flatten()
+        .map(|p| (p.1 - center).abs())
+        .collect();
+    // Where most samples lie at the median (a curve flat but for an arm),
+    // the smallest distance any other lies from it.
+    let spread = median(distances.clone())?;
+    let spread = if spread > 0.0 {
+        spread
+    } else {
+        distances
             .iter()
-            .flatten()
-            .map(|p| (p.1 - center).abs())
-            .collect(),
-    )?;
+            .copied()
+            .filter(|d| *d > 0.0)
+            .fold(f64::INFINITY, f64::min)
+    };
+    let spread = if spread.is_finite() { spread } else { 0.0 };
     Some((center, spread * POLE_REACH))
 }
 
@@ -1291,14 +1302,22 @@ fn steady(refined: &Refined, spread: Option<(f64, f64)>) -> Vec<GraphicPoint> {
             .ok()
             .and_then(|k| samples.get(k).copied().flatten())
     };
-    // The gaps: the last sample before each and the first after it.
+    // The gaps: the last sample before each and the first after it. A
+    // break straight after an unsettled interval is that interval's gap.
+    let unsettled = |k: usize| refined.unsettled.get(k).copied().unwrap_or(false);
+    let next_defined = |k: usize| {
+        (k + 1..samples.len())
+            .find(|&j| samples[j].is_some())
+            .map_or(samples.len() as isize, |j| j as isize)
+    };
     let mut gaps: Vec<(isize, isize)> = Vec::new();
     for (b, sample) in samples.iter().enumerate() {
-        let b = b as isize;
         if sample.is_none() {
-            gaps.push((b - 1, b + 1));
-        } else if refined.unsettled.get(b as usize).copied().unwrap_or(false) {
-            gaps.push((b, b + 1));
+            if b == 0 || !unsettled(b - 1) {
+                gaps.push((b as isize - 1, next_defined(b)));
+            }
+        } else if unsettled(b) {
+            gaps.push((b as isize, next_defined(b)));
         }
     }
     for (left, right) in gaps {
@@ -2079,7 +2098,15 @@ mod tests {
         // shrinks and the function is refined again.
         let mut cx = Funcs(vec![|x| 1.0 / x], 0);
         let _ = draw(&p((-1.0, 1.1)), &mut cx);
-        assert!(cx.1 <= 2 * (FIRST_SAMPLES + 1 + MAX_REFINED), "{}", cx.1);
+        assert!(cx.1 <= FIRST_SAMPLES + 1 + 2 * MAX_REFINED, "{}", cx.1);
+
+        // A curve flat but for an arm that runs to a pole: the arm shows.
+        let g = draw(
+            &p((0.0, 1.0)),
+            &mut Funcs(vec![|x| if x < 0.7 { 0.0 } else { 1.0 / (x - 0.7) }], 0),
+        );
+        let hi = y_range(&g).1;
+        assert!((10.0..=200.0).contains(&hi), "{hi}");
 
         // `1/x` from 0: a pole at the end of the domain, capped too.
         let g = draw(&p((0.0, 1.0)), &mut Funcs(vec![|x| 1.0 / x], 0));
