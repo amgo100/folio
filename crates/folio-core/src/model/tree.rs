@@ -701,52 +701,31 @@ fn place_value(value: &mut Value, level: i64, nested: &mut Vec<Nested>, unplaced
     }
 }
 
-/// Adds to `nested` each section in the written section `element`, directly
-/// or in an element of it that is no section, whose heading is of its level
-/// or a higher one.
+/// Adds to `nested` each section among the blocks of the written section
+/// `element` whose heading is of its level or a higher one: one that a
+/// heading of its level would have closed. A heading inside another
+/// element of it stays in that element, as it would anywhere (SPEC §4.2).
 fn check_nested(element: &Element, nested: &mut Vec<Nested>) {
-    let (Some(Value::Int(level)), Some(body)) = (element.field("level"), element.field(BODY))
+    let (Some(Value::Int(level)), Some(Value::Content(content))) =
+        (element.field("level"), element.field(BODY))
     else {
         return;
     };
-    check_within(body, *level, nested);
-}
-
-/// [`check_nested`] for a value in a section of `level`.
-fn check_within(value: &Value, level: i64, nested: &mut Vec<Nested>) {
-    match value {
-        Value::Content(content) => {
-            for node in content.nodes() {
-                let Node::Element(child) = node else { continue };
-                if !is_section(child) {
-                    for (_, field) in child.fields.iter() {
-                        check_within(field, level, nested);
-                    }
-                    continue;
-                }
-                if let (Some(heading), Some(Value::Int(inner))) =
-                    (starts_with_heading(child), child.field("level"))
-                    && *inner <= level
-                {
-                    nested.push(Nested {
-                        span: heading.span,
-                        level: *inner,
-                        within: level,
-                    });
-                }
-            }
+    for node in content.nodes() {
+        let Node::Element(child) = node else { continue };
+        if !is_section(child) {
+            continue;
         }
-        Value::Array(items) => {
-            for item in items.iter() {
-                check_within(item, level, nested);
-            }
+        if let (Some(heading), Some(Value::Int(inner))) =
+            (starts_with_heading(child), child.field("level"))
+            && inner <= level
+        {
+            nested.push(Nested {
+                span: heading.span,
+                level: *inner,
+                within: *level,
+            });
         }
-        Value::Dict(dict) => {
-            for (_, item) in dict.iter() {
-                check_within(item, level, nested);
-            }
-        }
-        _ => {}
     }
 }
 
