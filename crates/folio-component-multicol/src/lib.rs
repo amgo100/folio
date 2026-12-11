@@ -16,7 +16,9 @@
 //!   balances the columns of a set where it ends, `auto` fills them in
 //!   order;
 //! - `column-span` (`none | all`, initially `none`): `all` sets a block
-//!   across the columns of its set, splitting the set into segments;
+//!   across the columns of its set, splitting the set into segments; a
+//!   float takes no `column-span`, and one that spans the columns is
+//!   written with `float-area: page` (D-1127-1 = C);
 //! - `footnote-columns` (`page | per-column`, initially `page`): with
 //!   `per-column`, the notes anchored in a column are set at the foot of
 //!   that column rather than at the foot of the page;
@@ -113,10 +115,16 @@ pub fn properties() -> EcoVec<PropertyDecl> {
             PropertyType::AnyOf(EcoVec::from([keywords(&["balance"]), PropertyType::Auto])),
             keyword("balance"),
         ),
+        // A float is placed by the core, not in the set's columns: one that
+        // spans them stands at the top or foot of the page (D-1127-1 = C).
         PropertyDecl::new(
             name("column-span"),
             PropertyType::AnyOf(EcoVec::from([PropertyType::None, keywords(&["all"])])),
             Value::None,
+        )
+        .with_float_hint(
+            "a float that spans a set's columns, such as a figure, runs across the body at \
+             the top or foot of the page: give it `float-area: page`",
         ),
         PropertyDecl::new(
             name("footnote-columns"),
