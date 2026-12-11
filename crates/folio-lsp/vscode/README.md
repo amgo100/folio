@@ -16,6 +16,11 @@ What it does:
 - **Rename Symbol** (F2) on a label, a reference to it (`@fig:ball`) or an
   id selector (`#{fig:ball}`) renames it in every content file and
   stylesheet of the project;
+- **completion** while you type, or with Ctrl+Space: element names after
+  `#`, an element's fields inside its call, labels after `@`; in a
+  stylesheet, element and part names in selectors, property names in a
+  rule, and a property's keywords and the project's `$tokens` after its
+  `:`;
 - **Go to Definition** (F12) on an element's call (`#callout`) or an
   element name in a selector (`callout { .. }`) opens its `#element`
   declaration, in the project or a package; on a built-in element, or one

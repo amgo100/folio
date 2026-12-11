@@ -48,6 +48,12 @@
 //! [`folio::rename`]; a name the project already uses is refused
 //! (D-1154-1).
 //!
+//! Completion (`textDocument/completion`) offers, by what the text before
+//! the cursor shows, element names after `#`, an element's fields in its
+//! call, labels after `@`, and in stylesheets element and part names,
+//! property names, keywords and tokens, through [`folio::complete`]
+//! (D-1152-1).
+//!
 //! Go-to-definition (`textDocument/definition`) goes from an element's call
 //! or a selector's element name to its `#element` declaration, from a
 //! label's reference to the label and from a token's use to its

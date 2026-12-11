@@ -92,6 +92,10 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
             },
         )),
         definition_provider: Some(lsp::OneOf::Left(true)),
+        completion_provider: Some(lsp::CompletionOptions {
+            trigger_characters: Some(["#", "@", ".", "$", "{", "("].map(String::from).to_vec()),
+            ..lsp::CompletionOptions::default()
+        }),
         // Rename options only for a client that prepares renames.
         rename_provider: Some(if prepares_renames {
             lsp::OneOf::Right(lsp::RenameOptions {
@@ -460,6 +464,11 @@ impl Server<'_> {
             self.send(response);
             return;
         }
+        if request.method == req::Completion::METHOD {
+            let response = self.completion(request);
+            self.send(response);
+            return;
+        }
         if request.method == req::GotoDefinition::METHOD {
             let response = self.definition(request);
             self.send(response);
@@ -817,6 +826,44 @@ impl Server<'_> {
         // Outside the project, nothing is defined.
         let locations = found.unwrap_or_default();
         Response::new_ok(id, lsp::GotoDefinitionResponse::Array(locations))
+    }
+
+    /// Answers `textDocument/completion` (SPEC §12.3): after `#` element
+    /// names, inside an element's call its fields, after `@` labels; in a
+    /// stylesheet element and part names where a selector stands, property
+    /// names in a rule's block and, after a property's `:`, its keywords and
+    /// the project's tokens ([`folio::complete`]). An empty list elsewhere.
+    fn completion(&self, request: Request) -> Response {
+        let id = request.id.clone();
+        let params = match request.extract::<lsp::CompletionParams>(req::Completion::METHOD) {
+            Ok((_, params)) => params,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        let place = &params.text_document_position;
+        let items = self
+            .place(&place.text_document.uri, place.position)
+            .ok()
+            .and_then(|(path, byte)| {
+                let world = self.project.as_ref()?.world.as_ref()?;
+                let found = folio::complete::complete(world, &path, byte)?;
+                let source = world.source(&path)?;
+                let range = LineIndex::new(source.text()).range(found.range, self.encoding);
+                Some(
+                    found
+                        .items
+                        .into_iter()
+                        .map(|item| completion_item(item, range))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .unwrap_or_default();
+        Response::new_ok(
+            id,
+            lsp::CompletionResponse::List(lsp::CompletionList {
+                is_incomplete: false,
+                items,
+            }),
+        )
     }
 
     /// Where a definition is, as the client opens it.
@@ -1850,6 +1897,32 @@ impl Server<'_> {
             published.insert(path, uri);
         }
         self.published = published;
+    }
+}
+
+/// A completion's item as the protocol has it, replacing `range`.
+fn completion_item(item: folio::complete::Item, range: lsp::Range) -> lsp::CompletionItem {
+    use folio::complete::ItemKind as K;
+    let kind = match item.kind {
+        K::Element => lsp::CompletionItemKind::CLASS,
+        K::Field => lsp::CompletionItemKind::FIELD,
+        K::Label => lsp::CompletionItemKind::REFERENCE,
+        K::Part => lsp::CompletionItemKind::STRUCT,
+        K::Property => lsp::CompletionItemKind::PROPERTY,
+        K::Keyword => lsp::CompletionItemKind::ENUM_MEMBER,
+        K::Token => lsp::CompletionItemKind::CONSTANT,
+        _ => lsp::CompletionItemKind::TEXT,
+    };
+    lsp::CompletionItem {
+        label: item.label.to_string(),
+        kind: Some(kind),
+        detail: Some(item.detail.to_string()),
+        filter_text: Some(item.label.to_string()),
+        text_edit: Some(lsp::CompletionTextEdit::Edit(lsp::TextEdit::new(
+            range,
+            item.insert.to_string(),
+        ))),
+        ..lsp::CompletionItem::default()
     }
 }
 

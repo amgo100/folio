@@ -152,7 +152,7 @@ pub fn schema_text(world: &World, name: &str) -> Option<String> {
 }
 
 /// A field type as a declaration writes it.
-fn type_text(ty: &FieldType) -> String {
+pub(crate) fn type_text(ty: &FieldType) -> String {
     match ty {
         FieldType::Content => "content".into(),
         FieldType::Str => "str".into(),
@@ -250,7 +250,7 @@ fn token_definitions(world: &World, token: &str) -> Vec<Target> {
 /// The sources the project's builds read, in every version, less hidden
 /// ones; every source but hidden ones while no build can say what it
 /// reads, such as when a query fails.
-fn files_read(world: &World) -> std::collections::BTreeSet<EcoString> {
+pub(crate) fn files_read(world: &World) -> std::collections::BTreeSet<EcoString> {
     let mut read = std::collections::BTreeSet::new();
     let mut known = false;
     for build in world.versioned_builds() {
@@ -459,4 +459,46 @@ fn declaration(
         }
     }
     None
+}
+
+/// The element a name written as `ns.name` or `name` resolves to,
+/// qualified as evaluation qualifies it: a project's or component's
+/// element in its namespace, a built-in one unqualified. `None` where the
+/// name is no element, or an ambiguous one.
+pub(crate) fn resolve_element(
+    world: &World,
+    namespace: Option<&str>,
+    name: &str,
+) -> Option<QualifiedName> {
+    let db = world.db();
+    let project = world.project();
+    let host = folio_core::db::component_host(db, project).as_ref()?;
+    let qualified = |ns: &str| {
+        Some(QualifiedName::qualified(
+            folio_component::Name::new(ns)?,
+            folio_component::Name::new(name)?,
+        ))
+    };
+    match namespace {
+        Some(ns) => {
+            host.components()
+                .find(|c| c.manifest.namespace().as_str() == ns)?
+                .element(name)?;
+            qualified(ns)
+        }
+        None => {
+            let own = host.components().find(|c| {
+                c.name().as_str() == folio_core::eval::PROJECT && c.element(name).is_some()
+            });
+            if own.is_some() {
+                return qualified(folio_core::eval::PROJECT);
+            }
+            let unqualified = QualifiedName::new(name)?;
+            if folio_core::model::schema(db, project, &unqualified).is_some() {
+                return Some(unqualified);
+            }
+            let resolved = host.element(&unqualified).ok()?;
+            qualified(resolved.component.manifest.namespace().as_str())
+        }
+    }
 }
