@@ -1,0 +1,1396 @@
+== [Content_Types].xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default ContentType="image/jpeg" Extension="jpeg"/>
+  <Default ContentType="image/png" Extension="png"/>
+  <Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/>
+  <Default ContentType="image/svg+xml" Extension="svg"/>
+  <Default ContentType="application/xml" Extension="xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" PartName="/word/document.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-package.core-properties+xml" PartName="/docProps/core.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml" PartName="/word/numbering.xml"/>
+</Types>
+== _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="word/document.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+  <Relationship Id="rId2" Target="docProps/core.xml" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>
+</Relationships>
+== word/document.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Title"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Circular motion: key ideas</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Circular motion</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">An object moving in a circle at a steady speed is accelerating, because the direction of its velocity changes all the time.</w:t>
+      </w:r>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblStyle w:val="callout"/>
+        <w:tblW w:type="dxa" w:w="6690"/>
+        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="6690"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6690"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal3"/>
+            </w:pPr>
+            <w:r>
+              <mc:AlternateContent>
+                <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
+                  <w:drawing>
+                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                      <wp:simplePos x="0" y="0"/>
+                      <wp:positionH relativeFrom="column">
+                        <wp:posOffset>-101600</wp:posOffset>
+                      </wp:positionH>
+                      <wp:positionV relativeFrom="paragraph">
+                        <wp:posOffset>-114300</wp:posOffset>
+                      </wp:positionV>
+                      <wp:extent cx="4248000" cy="2260613"/>
+                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                      <wp:wrapNone/>
+                      <wp:docPr descr="" id="1" name="callout backdrop"/>
+                      <wp:cNvGraphicFramePr/>
+                      <a:graphic>
+                        <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
+                          <wpg:wgp>
+                            <wpg:cNvGrpSpPr/>
+                            <wpg:grpSpPr>
+                              <a:xfrm>
+                                <a:off x="0" y="0"/>
+                                <a:ext cx="4248000" cy="2260613"/>
+                                <a:chOff x="0" y="0"/>
+                                <a:chExt cx="4248000" cy="2260613"/>
+                              </a:xfrm>
+                            </wpg:grpSpPr>
+                            <wps:wsp>
+                              <wps:cNvPr id="2" name="shape.frame"/>
+                              <wps:cNvSpPr/>
+                              <wps:spPr>
+                                <a:xfrm>
+                                  <a:off x="0" y="76200"/>
+                                  <a:ext cx="4248000" cy="2184413"/>
+                                </a:xfrm>
+                                <a:custGeom>
+                                  <a:avLst/>
+                                  <a:gdLst/>
+                                  <a:ahLst/>
+                                  <a:cxnLst/>
+                                  <a:rect b="b" l="0" r="r" t="0"/>
+                                  <a:pathLst>
+                                    <a:path h="2184413" w="4248000">
+                                      <a:moveTo>
+                                        <a:pt x="50800" y="2184413"/>
+                                      </a:moveTo>
+                                      <a:lnTo>
+                                        <a:pt x="4197200" y="2184413"/>
+                                      </a:lnTo>
+                                      <a:lnTo>
+                                        <a:pt x="4248000" y="2133613"/>
+                                      </a:lnTo>
+                                      <a:lnTo>
+                                        <a:pt x="4248000" y="50800"/>
+                                      </a:lnTo>
+                                      <a:lnTo>
+                                        <a:pt x="4197200" y="0"/>
+                                      </a:lnTo>
+                                      <a:lnTo>
+                                        <a:pt x="50800" y="0"/>
+                                      </a:lnTo>
+                                      <a:lnTo>
+                                        <a:pt x="0" y="50800"/>
+                                      </a:lnTo>
+                                      <a:lnTo>
+                                        <a:pt x="0" y="2133613"/>
+                                      </a:lnTo>
+                                      <a:close/>
+                                    </a:path>
+                                  </a:pathLst>
+                                </a:custGeom>
+                                <a:solidFill>
+                                  <a:srgbClr val="E8EEF7"/>
+                                </a:solidFill>
+                                <a:ln cap="flat" w="10160">
+                                  <a:solidFill>
+                                    <a:srgbClr val="1F5FA8"/>
+                                  </a:solidFill>
+                                  <a:prstDash val="solid"/>
+                                  <a:miter lim="800000"/>
+                                </a:ln>
+                              </wps:spPr>
+                              <wps:bodyPr/>
+                            </wps:wsp>
+                            <wps:wsp>
+                              <wps:cNvPr id="3" name="shape.tab"/>
+                              <wps:cNvSpPr/>
+                              <wps:spPr>
+                                <a:xfrm>
+                                  <a:off x="50800" y="-50800"/>
+                                  <a:ext cx="1512200" cy="88900"/>
+                                </a:xfrm>
+                                <a:custGeom>
+                                  <a:avLst/>
+                                  <a:gdLst/>
+                                  <a:ahLst/>
+                                  <a:cxnLst/>
+                                  <a:rect b="b" l="0" r="r" t="0"/>
+                                  <a:pathLst>
+                                    <a:path h="88900" stroke="0" w="1512200">
+                                      <a:moveTo>
+                                        <a:pt x="0" y="88900"/>
+                                      </a:moveTo>
+                                      <a:lnTo>
+                                        <a:pt x="1436000" y="88900"/>
+                                      </a:lnTo>
+                                      <a:lnTo>
+                                        <a:pt x="1512200" y="0"/>
+                                      </a:lnTo>
+                                      <a:lnTo>
+                                        <a:pt x="0" y="0"/>
+                                      </a:lnTo>
+                                      <a:close/>
+                                    </a:path>
+                                  </a:pathLst>
+                                </a:custGeom>
+                                <a:solidFill>
+                                  <a:srgbClr val="1F5FA8"/>
+                                </a:solidFill>
+                                <a:ln>
+                                  <a:noFill/>
+                                </a:ln>
+                              </wps:spPr>
+                              <wps:bodyPr/>
+                            </wps:wsp>
+                          </wpg:wgp>
+                        </a:graphicData>
+                      </a:graphic>
+                    </wp:anchor>
+                  </w:drawing>
+                </mc:Choice>
+                <mc:Fallback>
+                  <w:drawing>
+                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658241" simplePos="0">
+                      <wp:simplePos x="0" y="0"/>
+                      <wp:positionH relativeFrom="column">
+                        <wp:posOffset>-101600</wp:posOffset>
+                      </wp:positionH>
+                      <wp:positionV relativeFrom="paragraph">
+                        <wp:posOffset>-114300</wp:posOffset>
+                      </wp:positionV>
+                      <wp:extent cx="4248000" cy="2260613"/>
+                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                      <wp:wrapNone/>
+                      <wp:docPr descr="" id="1" name="callout backdrop"/>
+                      <wp:cNvGraphicFramePr/>
+                      <a:graphic>
+                        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                          <pic:pic>
+                            <pic:nvPicPr>
+                              <pic:cNvPr descr="" id="1" name="callout backdrop"/>
+                              <pic:cNvPicPr/>
+                            </pic:nvPicPr>
+                            <pic:blipFill>
+                              <a:blip r:embed="rId5">
+                                <a:extLst>
+                                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId6"/>
+                                  </a:ext>
+                                </a:extLst>
+                              </a:blip>
+                              <a:stretch>
+                                <a:fillRect/>
+                              </a:stretch>
+                            </pic:blipFill>
+                            <pic:spPr>
+                              <a:xfrm>
+                                <a:off x="0" y="0"/>
+                                <a:ext cx="4248000" cy="2260613"/>
+                              </a:xfrm>
+                              <a:prstGeom prst="rect">
+                                <a:avLst/>
+                              </a:prstGeom>
+                            </pic:spPr>
+                          </pic:pic>
+                        </a:graphicData>
+                      </a:graphic>
+                    </wp:anchor>
+                  </w:drawing>
+                </mc:Fallback>
+              </mc:AlternateContent>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">Remember</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6690"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">The resultant force on an object in uniform circular motion points to the centre of the circle. It does not do work on the object, so its speed stays the same.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:pPr>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="1"/>
+              </w:numPr>
+              <w:ind w:hanging="360" w:left="360"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">The centripetal acceleration is </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">a</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">=</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:sSup>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:e>
+                    <m:sup>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                    </m:sup>
+                  </m:sSup>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal4"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="1"/>
+              </w:numPr>
+              <w:ind w:hanging="360" w:left="360"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">The resultant force is </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">F</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">=</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:sSup>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:e>
+                    <m:sup>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                    </m:sup>
+                  </m:sSup>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal5"/>
+              <w:numPr>
+                <w:ilvl w:val="0"/>
+                <w:numId w:val="1"/>
+              </w:numPr>
+              <w:ind w:hanging="360" w:left="360"/>
+            </w:pPr>
+            <w:r>
+              <w:t xml:space="preserve">The angular speed is </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">ω</m:t>
+              </m:r>
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">=</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">v</m:t>
+                  </m:r>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">.</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal6"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">The same reasoning applies to a satellite in a circular orbit, where gravity provides the centripetal force.</w:t>
+      </w:r>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblStyle w:val="callout"/>
+        <w:tblW w:type="dxa" w:w="6690"/>
+        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="6690"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6690"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal3"/>
+            </w:pPr>
+            <w:r>
+              <w:drawing>
+                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658244" simplePos="0">
+                  <wp:simplePos x="0" y="0"/>
+                  <wp:positionH relativeFrom="column">
+                    <wp:posOffset>-101600</wp:posOffset>
+                  </wp:positionH>
+                  <wp:positionV relativeFrom="paragraph">
+                    <wp:posOffset>-114300</wp:posOffset>
+                  </wp:positionV>
+                  <wp:extent cx="4248000" cy="1422108"/>
+                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                  <wp:wrapNone/>
+                  <wp:docPr descr="" id="4" name="callout backdrop cut"/>
+                  <wp:cNvGraphicFramePr/>
+                  <a:graphic>
+                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                      <pic:pic>
+                        <pic:nvPicPr>
+                          <pic:cNvPr descr="" id="4" name="callout backdrop cut"/>
+                          <pic:cNvPicPr/>
+                        </pic:nvPicPr>
+                        <pic:blipFill>
+                          <a:blip r:embed="rId7">
+                            <a:extLst>
+                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                              </a:ext>
+                            </a:extLst>
+                          </a:blip>
+                          <a:stretch>
+                            <a:fillRect/>
+                          </a:stretch>
+                        </pic:blipFill>
+                        <pic:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="0"/>
+                            <a:ext cx="4248000" cy="1422108"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                        </pic:spPr>
+                      </pic:pic>
+                    </a:graphicData>
+                  </a:graphic>
+                </wp:anchor>
+              </w:drawing>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">Worked reasoning</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6690"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Step </w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">1</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:sSup>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:e>
+                    <m:sup>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                    </m:sup>
+                  </m:sSup>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:r>
+              <w:drawing>
+                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658245" simplePos="0">
+                  <wp:simplePos x="0" y="0"/>
+                  <wp:positionH relativeFrom="column">
+                    <wp:posOffset>-101600</wp:posOffset>
+                  </wp:positionH>
+                  <wp:positionV relativeFrom="paragraph">
+                    <wp:posOffset>0</wp:posOffset>
+                  </wp:positionV>
+                  <wp:extent cx="4248000" cy="6408445"/>
+                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                  <wp:wrapNone/>
+                  <wp:docPr descr="" id="5" name="callout backdrop cut"/>
+                  <wp:cNvGraphicFramePr/>
+                  <a:graphic>
+                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                      <pic:pic>
+                        <pic:nvPicPr>
+                          <pic:cNvPr descr="" id="5" name="callout backdrop cut"/>
+                          <pic:cNvPicPr/>
+                        </pic:nvPicPr>
+                        <pic:blipFill>
+                          <a:blip r:embed="rId9">
+                            <a:extLst>
+                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
+                              </a:ext>
+                            </a:extLst>
+                          </a:blip>
+                          <a:stretch>
+                            <a:fillRect/>
+                          </a:stretch>
+                        </pic:blipFill>
+                        <pic:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="0"/>
+                            <a:ext cx="4248000" cy="6408445"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                        </pic:spPr>
+                      </pic:pic>
+                    </a:graphicData>
+                  </a:graphic>
+                </wp:anchor>
+              </w:drawing>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">Step </w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">2</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:sSup>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:e>
+                    <m:sup>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                    </m:sup>
+                  </m:sSup>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Step </w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">3</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:sSup>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:e>
+                    <m:sup>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                    </m:sup>
+                  </m:sSup>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Step </w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">4</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:sSup>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:e>
+                    <m:sup>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                    </m:sup>
+                  </m:sSup>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Step </w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">5</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:sSup>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:e>
+                    <m:sup>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                    </m:sup>
+                  </m:sSup>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Step </w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">6</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:sSup>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:e>
+                    <m:sup>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                    </m:sup>
+                  </m:sSup>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">Step </w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">7</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:sSup>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:e>
+                    <m:sup>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                    </m:sup>
+                  </m:sSup>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</w:t>
+            </w:r>
+          </w:p>
+          <w:p>
+            <w:r>
+              <w:drawing>
+                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658246" simplePos="0">
+                  <wp:simplePos x="0" y="0"/>
+                  <wp:positionH relativeFrom="column">
+                    <wp:posOffset>-101600</wp:posOffset>
+                  </wp:positionH>
+                  <wp:positionV relativeFrom="paragraph">
+                    <wp:posOffset>0</wp:posOffset>
+                  </wp:positionV>
+                  <wp:extent cx="4248000" cy="1022566"/>
+                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                  <wp:wrapNone/>
+                  <wp:docPr descr="" id="6" name="callout backdrop cut"/>
+                  <wp:cNvGraphicFramePr/>
+                  <a:graphic>
+                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                      <pic:pic>
+                        <pic:nvPicPr>
+                          <pic:cNvPr descr="" id="6" name="callout backdrop cut"/>
+                          <pic:cNvPicPr/>
+                        </pic:nvPicPr>
+                        <pic:blipFill>
+                          <a:blip r:embed="rId11">
+                            <a:extLst>
+                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId12"/>
+                              </a:ext>
+                            </a:extLst>
+                          </a:blip>
+                          <a:stretch>
+                            <a:fillRect/>
+                          </a:stretch>
+                        </pic:blipFill>
+                        <pic:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="0"/>
+                            <a:ext cx="4248000" cy="1022566"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                        </pic:spPr>
+                      </pic:pic>
+                    </a:graphicData>
+                  </a:graphic>
+                </wp:anchor>
+              </w:drawing>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">Step </w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">8</w:t>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </w:t>
+            </w:r>
+            <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+              <m:r>
+                <w:rPr>
+                  <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                </w:rPr>
+                <m:t xml:space="preserve">m</m:t>
+              </m:r>
+              <m:f>
+                <m:num>
+                  <m:sSup>
+                    <m:e>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:e>
+                    <m:sup>
+                      <m:r>
+                        <w:rPr>
+                          <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                        </w:rPr>
+                        <m:t xml:space="preserve">2</m:t>
+                      </m:r>
+                    </m:sup>
+                  </m:sSup>
+                </m:num>
+                <m:den>
+                  <m:r>
+                    <w:rPr>
+                      <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                    </w:rPr>
+                    <m:t xml:space="preserve">r</m:t>
+                  </m:r>
+                </m:den>
+              </m:f>
+            </m:oMath>
+            <w:r>
+              <w:t xml:space="preserve">. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p/>
+    <w:sectPr>
+      <w:pgSz w:h="11906" w:w="8391"/>
+      <w:pgMar w:bottom="850" w:footer="305" w:gutter="0" w:header="305" w:left="850" w:right="850" w:top="850"/>
+    </w:sectPr>
+  </w:body>
+</w:document>
+== word/_rels/document.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
+  <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
+  <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="numbering.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"/>
+  <Relationship Id="rId5" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId9" Target="media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId10" Target="media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId11" Target="media/image4.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId12" Target="media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Circular motion: key ideas</dc:title>
+  <dc:subject>Year 12 physics</dc:subject>
+</cp:coreProperties>
+== word/styles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
+        <w:sz w:val="20"/>
+        <w:szCs w:val="20"/>
+        <w:lang w:val="en-GB"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr>
+        <w:jc w:val="both"/>
+      </w:pPr>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="60" w:before="100"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
+    <w:name w:val="Default Paragraph Font"/>
+    <w:uiPriority w:val="1"/>
+    <w:semiHidden/>
+    <w:unhideWhenUsed/>
+  </w:style>
+  <w:style w:styleId="Title" w:type="paragraph">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="320" w:before="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="32"/>
+      <w:szCs w:val="32"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading1" w:type="paragraph">
+    <w:name w:val="heading 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+      <w:spacing w:after="100" w:before="160"/>
+      <w:outlineLvl w:val="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:sz w:val="26"/>
+      <w:szCs w:val="26"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal2" w:type="paragraph">
+    <w:name w:val="Normal 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="200"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal3" w:type="paragraph">
+    <w:name w:val="Normal 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="40" w:before="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:color w:val="1F5FA8"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal4"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="40"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal5" w:type="paragraph">
+    <w:name w:val="Normal 5"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal5"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="100" w:before="40"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal6" w:type="paragraph">
+    <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="200" w:before="160"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:default="1" w:styleId="FolioTable" w:type="table">
+    <w:name w:val="Folio Table"/>
+    <w:uiPriority w:val="59"/>
+    <w:tblPr>
+      <w:tblBorders>
+        <w:top w:color="000000" w:space="0" w:sz="6" w:val="single"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:color="000000" w:space="0" w:sz="6" w:val="single"/>
+        <w:right w:val="nil"/>
+        <w:insideH w:val="nil"/>
+        <w:insideV w:val="nil"/>
+      </w:tblBorders>
+      <w:tblCellMar>
+        <w:top w:type="dxa" w:w="50"/>
+        <w:left w:type="dxa" w:w="100"/>
+        <w:bottom w:type="dxa" w:w="50"/>
+        <w:right w:type="dxa" w:w="100"/>
+      </w:tblCellMar>
+    </w:tblPr>
+    <w:tblStylePr w:type="firstRow">
+      <w:tcPr>
+        <w:tcBorders>
+          <w:bottom w:color="000000" w:space="0" w:sz="3" w:val="single"/>
+        </w:tcBorders>
+      </w:tcPr>
+    </w:tblStylePr>
+  </w:style>
+  <w:style w:styleId="callout" w:type="table">
+    <w:name w:val="callout"/>
+    <w:uiPriority w:val="59"/>
+    <w:tblPr>
+      <w:tblBorders>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
+        <w:insideH w:val="nil"/>
+        <w:insideV w:val="nil"/>
+      </w:tblBorders>
+      <w:tblCellMar>
+        <w:top w:type="dxa" w:w="180"/>
+        <w:left w:type="dxa" w:w="160"/>
+        <w:bottom w:type="dxa" w:w="120"/>
+        <w:right w:type="dxa" w:w="160"/>
+      </w:tblCellMar>
+    </w:tblPr>
+  </w:style>
+</w:styles>
+== word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:defaultTabStop w:val="720"/>
+  <w:autoHyphenation/>
+  <w:defaultTableStyle w:val="FolioTable"/>
+  <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:compat>
+    <w:doNotExpandShiftReturn/>
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
+  </w:compat>
+</w:settings>
+== word/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Folio">
+  <a:themeElements>
+    <a:clrScheme name="Folio">
+      <a:dk1>
+        <a:srgbClr val="000000"/>
+      </a:dk1>
+      <a:lt1>
+        <a:srgbClr val="FFFFFF"/>
+      </a:lt1>
+      <a:dk2>
+        <a:srgbClr val="44546A"/>
+      </a:dk2>
+      <a:lt2>
+        <a:srgbClr val="E7E6E6"/>
+      </a:lt2>
+      <a:accent1>
+        <a:srgbClr val="4472C4"/>
+      </a:accent1>
+      <a:accent2>
+        <a:srgbClr val="ED7D31"/>
+      </a:accent2>
+      <a:accent3>
+        <a:srgbClr val="A5A5A5"/>
+      </a:accent3>
+      <a:accent4>
+        <a:srgbClr val="FFC000"/>
+      </a:accent4>
+      <a:accent5>
+        <a:srgbClr val="5B9BD5"/>
+      </a:accent5>
+      <a:accent6>
+        <a:srgbClr val="70AD47"/>
+      </a:accent6>
+      <a:hlink>
+        <a:srgbClr val="0563C1"/>
+      </a:hlink>
+      <a:folHlink>
+        <a:srgbClr val="954F72"/>
+      </a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Folio">
+      <a:majorFont>
+        <a:latin typeface="Source Serif 4"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:majorFont>
+      <a:minorFont>
+        <a:latin typeface="Source Serif 4"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Folio">
+      <a:fillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="12700">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="19050">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>
+== word/numbering.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:abstractNum w:abstractNumId="0">
+    <w:multiLevelType w:val="multilevel"/>
+    <w:name w:val="Bulleted list"/>
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="bullet"/>
+      <w:lvlText w:val="•"/>
+      <w:lvlJc w:val="left"/>
+    </w:lvl>
+  </w:abstractNum>
+  <w:num w:numId="1">
+    <w:abstractNumId w:val="0"/>
+  </w:num>
+</w:numbering>
+== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+6439 bytes, sha256 6ec7471bd1a90a7f53319adea9e2f8e8efe33b8c8fc16574a6f3c3f5da95e3e0
+== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+544 bytes, sha256 c8b1989484f29696f3471e46ab7131a6a657b25b4ed290286c43dd54302a3ce9
+== word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+4130 bytes, sha256 981300556d8fd6bf859f0d8293f6fe84f1451bdf6335c5c2c45493d6a53a2a85
+== word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+724 bytes, sha256 ef5b58560bb9d1763863f6511f687f73ee4ebe1eb3d093d486b819c040c8fc4e
+== word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+16330 bytes, sha256 dce4364891591f135880924c2c363365b7563f2dfbeb5b7ec7a4811641716c03
+== word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+388 bytes, sha256 5ed5adac0d28f4985515904a5ded1d343710acc638bc6c551936b66bb2e5846b
+== word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+2990 bytes, sha256 79986822357dd4c83d3f2b071513edcb45f91feecef3f1c229dcae6674ba8d24
+== word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+725 bytes, sha256 f620fae54ac17c563df5f5bb7465e8b2f647e9fca23bb7fb42c8b71118547296

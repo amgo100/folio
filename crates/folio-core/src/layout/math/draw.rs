@@ -18,8 +18,9 @@ use folio_draw::{
 pub mod resolved;
 
 use self::resolved::{
-    Provenance, ResolvedDrawing, ResolvedGeometry, ResolvedHatch, ResolvedHead, ResolvedItem,
-    ResolvedKind, ResolvedLabel, ResolvedStroke, ResolvedStyle, ResolvedSymbol, ResolvedTick,
+    MarkRole, Provenance, ResolvedDrawing, ResolvedGeometry, ResolvedHatch, ResolvedHead,
+    ResolvedItem, ResolvedKind, ResolvedLabel, ResolvedStroke, ResolvedStyle, ResolvedSymbol,
+    ResolvedTick,
 };
 
 use std::sync::Arc;
@@ -100,18 +101,19 @@ pub(super) fn drawings(
     Images(out)
 }
 
-/// What a block's backdrop draws in a box of `size`, its border box or a
-/// slice of it (SPEC §5.3): each point's ratios of the box and lengths
+/// A block's backdrop resolved in a box of `size`, its border box or a
+/// slice of it (SPEC §5.3), and where the resolved drawing's origin (the
+/// start of its baseline) lies from the box's top-left corner; `None` for
+/// one that draws nothing: each point's ratios of the box and lengths
 /// resolved, `y` up from its foot, a circle's radius a ratio of the box's
 /// shorter side and an ellipse's radii of its width and height (a negative
 /// radius drawn as none, and a primitive reaching so far around the box
 /// that the drawing would be more than `MAX_SIDE` across left out), drawn
-/// as a
-/// drawing's primitives are, with the box's top-left corner at `(0, 0)`.
-pub(in crate::layout) fn backdrop(
+/// as a drawing's primitives are.
+pub fn resolve_backdrop(
     backdrop: &TextBackdrop,
     size: folio_component::Size,
-) -> Vec<(Point, FragmentItem)> {
+) -> Option<(ResolvedDrawing, Point)> {
     let (w, h) = (size.width.to_pt(), size.height.to_pt());
     let len = |l: &BoxLen<Abs>, side: f64| l.ratio.get() * side + l.length.to_pt();
     let point = |(x, y): &BoxPoint<Abs>| {
@@ -206,7 +208,7 @@ pub(in crate::layout) fn backdrop(
         })
         .collect();
     if items.is_empty() {
-        return Vec::new();
+        return None;
     }
     // A drawing of one point per unit, decoration of its element.
     let drawing = TextDrawing {
@@ -217,10 +219,25 @@ pub(in crate::layout) fn backdrop(
         items,
         alt: None,
         decorative: true,
+        native: false,
     };
     let (resolved, _) = resolve(&drawing, &mut |_| None);
     // The drawing's `(0, 0)` at the box's foot, on its left edge.
     let origin = Point::new(-resolved.offset.x, size.height - resolved.offset.y);
+    Some((resolved, origin))
+}
+
+/// What a block's backdrop draws in a box of `size`, as
+/// [`resolve_backdrop`] resolves it, from the box's top-left corner: what
+/// layout draws behind the block, and the picture an Office writer places
+/// where it cannot write the backdrop as shapes.
+pub fn backdrop(
+    backdrop: &TextBackdrop,
+    size: folio_component::Size,
+) -> Vec<(Point, FragmentItem)> {
+    let Some((resolved, origin)) = resolve_backdrop(backdrop, size) else {
+        return Vec::new();
+    };
     let laid = lower_drawing(resolved);
     laid.items
         .into_iter()
@@ -237,7 +254,7 @@ pub(in crate::layout) fn backdrop(
 /// cut at the box's sides, so the first slice draws what lies above the
 /// box and the last what lies below it. Positioned from the slice's
 /// top-left corner.
-pub(in crate::layout) fn backdrop_slice(
+pub fn backdrop_slice(
     backdrop: &TextBackdrop,
     stacked: folio_component::Size,
     offset: Abs,
@@ -247,7 +264,7 @@ pub(in crate::layout) fn backdrop_slice(
 ) -> Vec<(Point, FragmentItem)> {
     // A stack too tall to draw as one drawing with room around its box
     // draws each slice whole, as `clone` does.
-    if stacked.height.to_pt() > MAX_SIDE - 800.0 {
+    if stacked.height.to_pt() > MAX_BACKDROP_STACK {
         return self::backdrop(backdrop, folio_component::Size::new(stacked.width, height));
     }
     let top = (!starts).then_some(0.0);
@@ -457,6 +474,11 @@ struct Pending {
 /// page reaches the writers.
 const MAX_SIDE: f64 = 14_400.0;
 
+/// The tallest stack of a block's slices, in points, to which `slice`
+/// fits its backdrop (SPEC §5.3): one taller draws each slice whole, as
+/// `clone` does, as a drawing with room around its box would be too large.
+pub const MAX_BACKDROP_STACK: f64 = MAX_SIDE - 800.0;
+
 /// How far a tick's mark reaches on each side of its axis, in points.
 const TICK: f64 = 2.0;
 
@@ -471,6 +493,19 @@ fn lay_out(
 ) -> (LaidImage, Vec<Diagnostic>) {
     let (resolved, problems) = resolve(drawing, label);
     (lower_drawing(resolved), problems)
+}
+
+/// What a resolved drawing draws, from the top-left corner of its box: its
+/// fragments as the targets that draw fragments place them, for a writer
+/// that needs its picture without the page it stands on, such as the
+/// fallback of Office shapes (SPEC §9.4).
+pub fn drawing_items(resolved: &ResolvedDrawing) -> Vec<(Point, FragmentItem)> {
+    let shift = Point::new(Abs::zero(), resolved.size.height);
+    lower_drawing(resolved.clone())
+        .items
+        .into_iter()
+        .map(|(at, item)| (at + shift, item))
+        .collect()
 }
 
 /// A drawing's fragments, from the drawing resolved: each visible
@@ -510,8 +545,8 @@ fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
 struct Worked {
     kind: Kind,
     style: ResolvedStyle,
-    /// Its marks, each with whether labels avoid it.
-    marks: Vec<(Mark, bool)>,
+    /// Its marks, each with whether labels avoid it and what it draws.
+    marks: Vec<(Mark, bool, MarkRole)>,
 }
 
 /// What a primitive is, with its geometry on the page.
@@ -573,8 +608,8 @@ pub(super) fn resolve(
             .flat_map(|(_, w)| w.marks.iter())
     };
     let obstacles: Vec<(folio_draw::Point, folio_draw::Point, f64)> = visible()
-        .filter(|(_, avoid)| *avoid)
-        .flat_map(|(mark, _)| mark.obstacles())
+        .filter(|(_, avoid, _)| *avoid)
+        .flat_map(|(mark, _, _)| mark.obstacles())
         .collect();
     let requests: Vec<LabelRequest> = labels.iter().map(|l| l.request.clone()).collect();
     let placed = folio_draw::place_labels(&requests, &obstacles);
@@ -586,7 +621,7 @@ pub(super) fn resolve(
         .zip(&worked)
         .filter(|(item, _)| item.hidden)
         .flat_map(|(_, w)| w.marks.iter());
-    for (mark, _) in visible().chain(hidden) {
+    for (mark, _, _) in visible().chain(hidden) {
         if let Some(r) = mark.bounds() {
             grow(r);
         }
@@ -678,18 +713,19 @@ pub(super) fn resolve(
                     tick_length: Abs::pt(TICK),
                 },
             };
-            let marks = if item.hidden {
-                EcoVec::new()
+            let (marks, roles) = if item.hidden {
+                (EcoVec::new(), EcoVec::new())
             } else {
                 w.marks
                     .iter()
-                    .filter_map(|(mark, _)| lower(mark, dx, dy))
-                    .collect()
+                    .filter_map(|(mark, _, role)| Some((lower(mark, dx, dy)?, *role)))
+                    .unzip()
             };
             ResolvedItem {
                 kind,
                 style: w.style,
                 marks,
+                roles,
                 label: None,
                 groups: item.groups.clone(),
                 provenance: Provenance {
@@ -927,8 +963,8 @@ fn draw_item(
             .map(|p| frame.point(p.x, p.y))
             .collect::<Vec<_>>()
     };
-    let mut marks: Vec<(Mark, bool)> = Vec::new();
-    let mut push = |mark: Mark, avoid: bool| marks.push((mark, avoid));
+    let mut marks: Vec<(Mark, bool, MarkRole)> = Vec::new();
+    let mut push = |role: MarkRole, mark: Mark, avoid: bool| marks.push((mark, avoid, role));
     // The outline the label is placed along, and its own anchor rule.
     let (outline, kind_side, default_at, kind): (BezPath, Option<Side>, f64, Kind) =
         match &item.kind {
@@ -967,6 +1003,7 @@ fn draw_item(
                 if closed && let Some(fill) = look.fill {
                     style.fill = Some(fill);
                     push(
+                        MarkRole::Fill,
                         Mark {
                             path: outline.clone(),
                             fill: Some(rgba(fill)),
@@ -987,6 +1024,7 @@ fn draw_item(
                                 width: Abs::pt(width),
                             });
                             push(
+                                MarkRole::Hatch,
                                 Mark {
                                     path: lines,
                                     fill: None,
@@ -1024,6 +1062,7 @@ fn draw_item(
                 if *closed && let Some(fill) = look.fill {
                     style.fill = Some(fill);
                     push(
+                        MarkRole::Fill,
                         Mark {
                             path: outline.clone(),
                             fill: Some(rgba(fill)),
@@ -1119,6 +1158,7 @@ fn draw_item(
                     }
                     if let Some(line) = &line {
                         push(
+                            MarkRole::Ticks,
                             Mark {
                                 path: tick_path,
                                 fill: None,
@@ -1227,7 +1267,7 @@ fn stroke_with_heads(
     look: &Look,
     arrow: bool,
     style: &mut ResolvedStyle,
-    push: &mut dyn FnMut(Mark, bool),
+    push: &mut dyn FnMut(MarkRole, Mark, bool),
 ) {
     let Some(line) = line else {
         return;
@@ -1259,6 +1299,7 @@ fn stroke_with_heads(
         head(look.tail, false),
     );
     push(
+        MarkRole::Line,
         Mark {
             path,
             fill: None,
@@ -1266,8 +1307,13 @@ fn stroke_with_heads(
         },
         true,
     );
-    for mark in heads {
-        push(mark, true);
+    // `arrow_heads` gives the head's mark, then the tail's, of those drawn.
+    let ends = [
+        head(look.head, arrow).map(|_| MarkRole::Head),
+        head(look.tail, false).map(|_| MarkRole::Tail),
+    ];
+    for (mark, role) in heads.into_iter().zip(ends.into_iter().flatten()) {
+        push(role, mark, true);
     }
 }
 
@@ -1278,7 +1324,7 @@ fn symbols(
     look: &Look,
     line: Option<&Line>,
     style: &mut ResolvedStyle,
-    push: &mut dyn FnMut(Mark, bool),
+    push: &mut dyn FnMut(MarkRole, Mark, bool),
 ) {
     let Some(kind) = look.symbol else {
         return;
@@ -1313,7 +1359,7 @@ fn symbols(
                 line: Some(Line::solid(color, line.map_or(0.6, |l| l.width))),
             }
         };
-        push(mark, true);
+        push(MarkRole::Symbol, mark, true);
     }
 }
 
@@ -1442,6 +1488,7 @@ mod tests {
             })]),
             alt: Some("a force".into()),
             decorative: false,
+            native: false,
         };
         let (resolved, problems) = resolve(&drawing, &mut |_| None);
         assert!(problems.is_empty());
@@ -1459,6 +1506,7 @@ mod tests {
         );
         // Its marks are what the fragments draw: the line and the head.
         assert_eq!(item.marks.len(), 2);
+        assert_eq!(item.roles.as_slice(), [MarkRole::Line, MarkRole::Head]);
         let laid = lower_drawing(resolved.clone());
         assert_eq!(laid.items.len(), 2);
         assert_eq!(laid.metrics.width, resolved.size.width);
@@ -1504,6 +1552,7 @@ mod tests {
             ]),
             alt: None,
             decorative: false,
+            native: false,
         };
         let (resolved, _) = resolve(&drawing, &mut |_| None);
         assert!(resolved.items[1].hidden);
@@ -1538,6 +1587,7 @@ mod tests {
             ]),
             alt: None,
             decorative: false,
+            native: false,
         };
         let (laid, problems) = lay_out(&drawing, &mut |_| None);
         assert!(problems.is_empty());
@@ -1569,6 +1619,7 @@ mod tests {
             ]),
             alt: None,
             decorative: false,
+            native: false,
         };
         // 4 units across, 25pt each; the circle reaches 25pt above and
         // below its centre, so the path's 2 units take the other 75pt.
@@ -1597,6 +1648,7 @@ mod tests {
             })]),
             alt: None,
             decorative: false,
+            native: false,
         };
         let frame = frame(&drawing);
         assert!((frame.unit_x - 25.0).abs() < 1e-9);

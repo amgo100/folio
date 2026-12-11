@@ -60,6 +60,13 @@ enum ItemEntry {
         based_on: Option<String>,
         differences: Vec<String>,
     },
+    /// A drawing asked for as shapes and written as its picture.
+    Picture {
+        element: String,
+        reason: String,
+        count: u32,
+        location: Option<Location>,
+    },
     /// A font the file uses.
     Font { family: String, embedded: bool },
 }
@@ -170,6 +177,17 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
             based_on: own_base(based_on, id).map(str::to_owned),
             differences: differences.clone(),
         },
+        ReportItem::Picture {
+            element,
+            reason,
+            count,
+            ..
+        } => ItemEntry::Picture {
+            element: element.clone(),
+            reason: reason.clone(),
+            count: *count,
+            location: location(world, item),
+        },
         ReportItem::Font {
             family, embedded, ..
         } => ItemEntry::Font {
@@ -247,6 +265,16 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             }
             line
         }
+        ReportItem::Picture {
+            element,
+            reason,
+            count,
+            ..
+        } => format!(
+            "{}a picture, not shapes: {element}, for {reason}{}",
+            at(),
+            times(*count)
+        ),
         ReportItem::Font {
             family, embedded, ..
         } => match embedded {

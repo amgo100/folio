@@ -7,6 +7,8 @@ styles = ["styles/callouts.fsty"]
 
 # A callout drawn as a backdrop around its text (SPEC §5.3, #1134): a tab
 # above its heading and a frame with cut corners, behind a paragraph and a
-# list that stay text, and on each page of a callout broken across pages.
+# list that stay text, and on each page of a callout broken across pages;
+# in Word, a group of shapes behind the callout's text, and in PowerPoint
+# behind its panels, one callout a slide (#1144).
 [variants.notes]
-targets = ["pdf"]
+targets = ["pdf", "docx", "pptx"]

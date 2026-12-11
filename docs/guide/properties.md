@@ -251,7 +251,7 @@ Applies to any element, for Office files.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `export-name` | `none`, or the name of a Word or PowerPoint style | `none` | no | ignored |
-| `export-as` | `image` (a picture: SVG with a PNG fallback), `native` (reserved: warns, and exports a picture) | `image` | no | `native` warns |
+| `export-as` | `image` (a picture: SVG with a PNG fallback), `native` (editable Office shapes; a drawing they cannot express is its picture, listed in the export report) | `image` | no | yes |
 | `docx-template` | On `doc`: `none`, or the path of a Word template (`.dotx`), relative to the stylesheet and inside the project. A DOCX build is written on it: the template's styles of the document's style names are reused, and its theme, page setup and headers apply where the stylesheets set none ([SPEC §11.2](../SPEC.md#112-docx)). A variant can name another, or `none` | `none` | no | yes |
 | `docx-note` | On a note (`footnote`, `sidenote`, `marginfigure`): `text-box` (a text box in the margin beside its anchor's line) or `footnote` (a Word footnote; a margin figure's caption and picture in the note) in DOCX ([SPEC §11.2](../SPEC.md#112-docx)). The base stylesheet gives footnotes `footnote`; a class gives some notes the other | `text-box` | no | yes |
 | `docx-*`, `pptx-*` | Any value: any name that starts with `docx-` or `pptx-` is a property | `none` | no | ignored |
@@ -284,7 +284,7 @@ The multicol component sets an element's content in columns. Its properties appl
 | `multicol.column-gap` | The space between two columns: `normal` (1em) or a length | `normal` | no | yes |
 | `multicol.column-rule` | A line in the middle of each gap between two columns that hold text, written as a border: `none`, or a width, a style (`solid`, `dashed`, `dotted`) and a colour, each optional | `none` | no | yes |
 | `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |
-| `multicol.column-span` | `none`, or `all` for a block that spans every column of its set, such as a heading: the columns above it are balanced, and the set goes on in columns below it | `none` | no | yes, but not for figures yet |
+| `multicol.column-span` | `none`, or `all` for a block that spans every column of its set, such as a heading: the columns above it are balanced, and the set goes on in columns below it | `none` | no | yes; a figure takes `float-area: page` instead, and `column-span` on one is warned of |
 | `multicol.footnote-columns` | `page` (a set's footnotes at the foot of the page) or `per-column` (each at the foot of its column) | `page` | no | yes |
 | `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks, as the cost of one line of difference between the columns, where a widow or an orphan costs 150; at `1` a column a line taller is preferred to an awkward break | `1` | no | yes |
 

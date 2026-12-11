@@ -1,0 +1,117 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 2 page(s)
+page 1 419.53 × 595.28, 34 line(s)
+  box (56.69, 56.69) 306.14 × 481.89 main.fol:1:2 baselines 23.52..451.65
+    box (0.00, 0.00) 306.14 × 454.84 main.fol:1:2 baselines 23.52..451.65
+      box (0.00, 0.00) 306.14 × 32.28 main.fol:1:2 baselines 23.52..23.52 keep penalty 10000
+        text (0.00, 23.52) NewCM10-Bold 17.60 w 77.70 7 glyph(s) "Columns"
+      box (0.00, 49.88) 306.14 × 22.74 main.fol:8:1 baselines 15.97..15.97
+        text (0.00, 15.97) NewCM10-Regular 11.00 w 74.23 16 glyph(s) "Before the sets."
+      box (0.00, 78.12) 306.14 × 376.72 main.fol:10:2 baselines 15.97..373.53
+        box (0.00, 3.58) 306.14 × 373.14 main.fol:10:2 baselines 12.40..369.95
+          box (0.00, 0.00) 147.40 × 373.14 baselines 12.40..369.95
+            box (0.00, 0.00) 147.40 × 373.14 baselines 12.40..369.95
+              box (0.00, 0.00) 147.40 × 373.14 baselines 12.40..369.95
+                box (0.00, 0.00) 147.40 × 87.37 main.fol:11:1 baselines 12.40..80.61
+                  text (0.00, 12.40) NewCM10-Regular 11.00 w 147.40 28 glyph(s) "Paragraph 0 of the set, long"
+                  text (0.00, 35.13) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 57.87) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 80.61) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+                box (0.00, 92.87) 147.40 × 90.95 main.fol:13:1 baselines 15.97..84.18
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 147.40 28 glyph(s) "Paragraph 1 of the set, long"
+                  text (0.00, 38.71) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 61.45) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 84.18) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+                box (0.00, 189.32) 147.40 × 90.95 main.fol:15:1 baselines 15.97..84.18
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 147.40 28 glyph(s) "Paragraph 2 of the set, long"
+                  text (0.00, 38.71) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 61.45) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 84.18) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+                box (0.00, 285.77) 147.40 × 87.37 main.fol:17:1 baselines 15.97..84.18
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 147.40 28 glyph(s) "Paragraph 3 of the set, long"
+                  text (0.00, 38.71) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 61.45) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 84.18) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+          box (158.74, 0.00) 147.40 × 373.14 baselines 12.40..369.95
+            box (0.00, 0.00) 147.40 × 373.14 baselines 12.40..369.95
+              box (0.00, 0.00) 147.40 × 373.14 baselines 12.40..369.95
+                box (0.00, 0.00) 147.40 × 87.37 main.fol:19:1 baselines 12.40..80.61
+                  text (0.00, 12.40) NewCM10-Regular 11.00 w 147.40 28 glyph(s) "Paragraph 4 of the set, long"
+                  text (0.00, 35.13) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 57.87) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 80.61) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+                box (0.00, 92.87) 147.40 × 90.95 main.fol:21:1 baselines 15.97..84.18
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 147.40 28 glyph(s) "Paragraph 5 of the set, long"
+                  text (0.00, 38.71) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 61.45) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 84.18) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+                box (0.00, 189.32) 147.40 × 90.95 main.fol:23:1 baselines 15.97..84.18
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 147.40 28 glyph(s) "Paragraph 6 of the set, long"
+                  text (0.00, 38.71) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 61.45) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 84.18) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+                box (0.00, 285.77) 147.40 × 87.37 main.fol:25:1 baselines 15.97..84.18
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 147.40 28 glyph(s) "Paragraph 7 of the set, long"
+                  text (0.00, 38.71) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 61.45) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 84.18) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+          shape (0.00, 0.00) M(153.07, 0.00) L(153.07, 373.14) stroke #000000ff 0.40 Butt Miter main.fol:10:2
+page 2 419.53 × 595.28, 21 line(s)
+  box (56.69, 56.69) 306.14 × 481.89 main.fol:1:2 baselines 12.40..338.59
+    box (0.00, 0.00) 306.14 × 341.78 main.fol:1:2 baselines 12.40..338.59
+      box (0.00, 0.00) 306.14 × 208.48 main.fol:10:2 baselines 12.40..205.29
+        box (0.00, 0.00) 306.14 × 208.48 main.fol:10:2 baselines 12.40..205.29
+          box (0.00, 0.00) 147.40 × 180.25 baselines 12.40..177.06
+            box (0.00, 0.00) 147.40 × 180.25 baselines 12.40..177.06
+              box (0.00, 0.00) 147.40 × 180.25 baselines 12.40..177.06
+                box (0.00, 0.00) 147.40 × 87.37 main.fol:27:1 baselines 12.40..80.61
+                  text (0.00, 12.40) NewCM10-Regular 11.00 w 147.40 28 glyph(s) "Paragraph 8 of the set, long"
+                  text (0.00, 35.13) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 57.87) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 80.61) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+                box (0.00, 92.87) 147.40 × 87.37 main.fol:29:1 baselines 15.97..84.18
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 147.40 28 glyph(s) "Paragraph 9 of the set, long"
+                  text (0.00, 38.71) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 61.45) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 84.18) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+          box (158.74, 0.00) 147.40 × 208.48 baselines 12.40..205.29
+            box (0.00, 0.00) 147.40 × 208.48 baselines 12.40..205.29
+              box (0.00, 0.00) 147.40 × 208.48 baselines 12.40..205.29
+                box (0.00, 0.00) 147.40 × 87.37 main.fol:31:1 baselines 12.40..80.61
+                  text (0.00, 12.40) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "Paragraph 10 of the set, long"
+                  text (0.00, 35.13) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 57.87) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 80.61) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+                box (0.00, 92.87) 147.40 × 90.95 main.fol:33:1 baselines 15.97..84.18
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "Paragraph 11 of the set, long"
+                  text (0.00, 38.71) NewCM10-Regular 11.00 w 147.40 29 glyph(s) "enough to take a few lines of"
+                  text (0.00, 61.45) NewCM10-Regular 11.00 w 147.40 26 glyph(s) "a narrow column on a small"
+                  text (0.00, 84.18) NewCM10-Regular 11.00 w 25.06 5 glyph(s) "page."
+                box (0.00, 189.32) 147.40 × 19.16 main.fol:35:1 baselines 15.97..15.97
+                  text (0.00, 15.97) NewCM10-Regular 11.00 w 88.91 18 glyph(s) "A note at the end."
+                  text (88.91, 13.28) NewCM10-Regular 7.70 w 3.85 1 glyph(s) "1"
+          shape (0.00, 0.00) M(153.07, 0.00) L(153.07, 208.48) stroke #000000ff 0.40 Butt Miter main.fol:10:2
+        box (0.00, 467.96) 306.14 × 13.93 main.fol:35:20 baselines 11.37..11.37
+          box (0.00, 0.00) 306.14 × 13.93 main.fol:35:29 baselines 11.37..11.37
+            text (0.00, 8.68) NewCM10-Regular 7.70 w 7.70 2 glyph(s) "1\u{a0}"
+            text (7.70, 11.37) NewCM10-Regular 8.80 w 91.19 24 glyph(s) "At the foot of the page."
+      box (0.00, 213.98) 306.14 × 22.74 main.fol:38:1 baselines 15.97..15.97
+        text (0.00, 15.97) NewCM10-Regular 11.00 w 83.66 17 glyph(s) "Between the sets."
+      box (0.00, 242.22) 306.14 × 74.90 main.fol:40:2 baselines 15.97..38.71
+        box (0.00, 3.58) 306.14 × 71.32 main.fol:40:2 baselines 12.40..35.13
+          box (0.00, 0.00) 94.71 × 71.32 baselines 12.40..35.13
+            box (0.00, 0.00) 94.71 × 71.32 baselines 12.40..35.13
+              box (0.00, 0.00) 94.71 × 38.32 baselines 12.40..35.13
+                box (0.00, 0.00) 94.71 × 38.32 main.fol:41:1 baselines 12.40..35.13
+                  text (0.00, 12.40) NewCM10-Regular 11.00 w 22.62 4 glyph(s) "One."
+                  text (22.62, 9.70) NewCM10-Regular 7.70 w 3.85 1 glyph(s) "2"
+                  text (26.47, 12.40) NewCM10-Regular 11.00 w 68.25 12 glyph(s) " Two. Three."
+                  box (0.00, 57.39) 94.71 × 13.93 main.fol:41:6 baselines 11.37..11.37
+                    box (0.00, 0.00) 94.71 × 13.93 main.fol:41:15 baselines 11.37..11.37
+                      text (0.00, 8.68) NewCM10-Regular 7.70 w 7.70 2 glyph(s) "2\u{a0}"
+                      text (7.70, 11.37) NewCM10-Regular 8.80 w 69.26 17 glyph(s) "Under its column."
+                  text (0.00, 35.13) NewCM10-Regular 11.00 w 74.31 16 glyph(s) "Four. Five. Six."
+              shape (0.00, 54.39) M(0.00, 0.00) L(31.57, 0.00) stroke #000000ff 0.50 Butt Miter
+      box (0.00, 322.62) 306.14 × 19.16 main.fol:44:1 baselines 15.97..15.97
+        text (0.00, 15.97) NewCM10-Regular 11.00 w 68.49 14 glyph(s) "After the sets."
+    shape (0.00, 464.96) M(0.00, 0.00) L(102.05, 0.00) stroke #000000ff 0.50 Butt Miter

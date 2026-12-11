@@ -14,6 +14,7 @@ from the scripts in `scripts/`.
 | `crates/folio-testkit/benches/compile.rs` | The instruction-count benchmarks of the regression gate. |
 | `crates/folio/tests/determinism/digests.txt` | The SHA-256 digests of the corpus outputs (SPEC §2.4). |
 | `crates/folio-text/tests/golden/` | Shaped paragraphs, golden files of the shaping stage. |
+| `crates/folio-component-*/tests/golden/` | Each first-party component's own golden files (#118): `<sample>-<variant>.pdf.txt`, the pages of the sample its conformance suite builds (`tests/it/suite.rs`), checked by `tests/it/golden.rs`. |
 | `crates/folio-syntax/tests/corpus/` | The parser's own corpus of `.fol` and `.fsty` files (round trips and incremental reparsing). |
 | `fuzz/` | The `cargo fuzz` targets (nightly Rust), a workspace of its own; `fuzz/regressions/<target>/` keeps inputs that once failed. |
 | `tests/golden/ooxml/` | OOXML golden files: `<name>.<docx or pptx>.txt`, the normalised text of each Office output of the corpus and of `folio-ooxml`'s minimal packages (below, Office checks). |
@@ -177,6 +178,13 @@ dev-dependencies (the file imports `std`, `ecow`, `folio` and
 cargo test -p folio-component-exam --test it suite::   # the exam runs the suite
 cargo test -p folio-component --test it suite::        # the suite itself, on a toy host
 ```
+
+All five first-party components run it (`exam`, `plot`, `multicol`,
+`timer`, `inputs`, each in `tests/it/suite.rs`), so `scripts/check.sh`
+runs it through their integration tests, and each also checks the pages
+of its sample against golden files of its own (`tests/it/golden.rs`,
+`tests/golden/`), which `scripts/bless.sh` rewrites. The components'
+golden tests use `folio-testkit` as a dev-dependency.
 
 The suite checks declarations, determinism, totality and incremental
 behaviour (the module documentation of `folio_component::conformance`

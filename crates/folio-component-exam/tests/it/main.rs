@@ -5,5 +5,6 @@
 
 mod conformance;
 mod dependency_direction;
+mod golden;
 mod paper;
 mod suite;

@@ -1,0 +1,11 @@
+// A glossary in three short column sets, one per topic, on A5 (#121).
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
+       margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4"; font-size: 9pt; leading: 2pt; }
+heading { space-before: 6pt; space-after: 3pt; }
+.set { columns: 3; column-gap: 4mm; column-rule: 0.4pt #8a8a8a; }
+gloss { space-before: 2pt; space-after: 8pt; }
+// A term keeps with its description, as the base stylesheet does not yet
+// (proposed as a follow-up of #121): without it a term's label may stand
+// alone at a column's foot at no cost, whatever the weight.
+terms-item > term { keep-with-next: true; }
