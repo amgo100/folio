@@ -882,13 +882,14 @@ pub(crate) fn is_block(element: &Element) -> bool {
 }
 
 /// Whether the document model made an element to hold content: a
-/// paragraph, a list or a section (SPEC §4.2).
+/// paragraph, a list or a section made from a heading, not one written
+/// with `#section[..]` (SPEC §4.2).
 fn made(element: &Element) -> bool {
     element.name.namespace.is_none()
-        && matches!(
+        && (matches!(
             element.name.name.as_str(),
-            "paragraph" | "list" | "enum" | "terms" | "section"
-        )
+            "paragraph" | "list" | "enum" | "terms"
+        ) || crate::model::is_made_section(element))
 }
 
 /// Whether fields hold no content but spaces, breaks and scoped rules.

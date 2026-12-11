@@ -2833,9 +2833,9 @@ impl Builder<'_> {
     }
 
     /// The running mark `block` sets (SPEC §7.8): where its `running-mark`
-    /// is `true`, or `auto` on a heading or a section (whose first
-    /// paragraph is its heading), the text of its first paragraph, with its
-    /// marker. A footnote's note sets none.
+    /// is `true`, or `auto` on a heading or a section whose first block is
+    /// its heading, the text of its first paragraph, with its marker. A
+    /// footnote's note sets none.
     fn mark(&self, block: &TextBlock) -> Option<Mark> {
         if self.in_note || block.part.is_some() {
             return None;
@@ -2847,7 +2847,13 @@ impl Builder<'_> {
             Some(Value::Bool(sets)) => *sets,
             _ => {
                 block.element.namespace.is_none()
-                    && matches!(block.element.name.as_str(), "heading" | "section")
+                    && match block.element.name.as_str() {
+                        "heading" => true,
+                        // A section whose first block is its heading; a
+                        // written one without a heading sets none (§4.2).
+                        "section" => opens_with_heading(block),
+                        _ => false,
+                    }
             }
         };
         if !sets {
@@ -4801,4 +4807,14 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         grid_align: Default::default(),
         backdrop: None,
     }
+}
+
+/// Whether a block's first child is a heading: a section made from one, or
+/// written with one at its start (SPEC §4.2, §7.8).
+pub(crate) fn opens_with_heading(block: &TextBlock) -> bool {
+    matches!(
+        block.children.first(),
+        Some(TextFlow::Block(b)) if b.element.namespace.is_none()
+            && b.element.name.as_str() == "heading"
+    )
 }

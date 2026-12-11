@@ -387,7 +387,17 @@ fn sets_mark(cx: &Cx<'_>, block: &TextBlock) -> bool {
         Some(Value::Bool(sets)) => *sets,
         _ => {
             block.element.namespace.is_none()
-                && matches!(block.element.name.as_str(), "heading" | "section")
+                && match block.element.name.as_str() {
+                    "heading" => true,
+                    // A section whose first block is its heading (§4.2).
+                    "section" => matches!(
+                        block.children.first(),
+                        Some(folio_core::text::TextFlow::Block(b))
+                            if b.element.namespace.is_none()
+                                && b.element.name.as_str() == "heading"
+                    ),
+                    _ => false,
+                }
         }
     }
 }

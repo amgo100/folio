@@ -1545,9 +1545,10 @@ impl Collector<'_> {
     /// previous owner.
     fn own(&mut self, element: &Element) -> Span {
         let previous = self.owner;
-        let made = ["paragraph", "list", "enum", "terms", "section"]
+        let made = ["paragraph", "list", "enum", "terms"]
             .iter()
-            .any(|name| is_builtin(&element.name, name));
+            .any(|name| is_builtin(&element.name, name))
+            || crate::model::is_made_section(element);
         if !made && !element.span.is_detached() {
             self.owner = element.span;
         }

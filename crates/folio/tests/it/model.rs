@@ -814,4 +814,27 @@ doc
         .filter(|m| m.starts_with("a heading of level 1 inside a section of level 2"))
         .collect();
     assert_eq!(warned.len(), 1, "{:?}", compiled.diagnostics);
+
+    // A written section without a heading directly in another is one
+    // level deeper than it, and is no heading to warn of; a written section
+    // keeps its fields inside another, which does not adopt it.
+    assert_eq!(
+        tree(
+            "= A\n#section[intro\n\n#section[more]]\n\n\
+             #section(class: \"box\")[#section(class: \"two-col\")[=== Notes\nn]]\n"
+        ),
+        "\
+doc
+  section(level: 1)
+    heading(level: 1, body: [\"A\"])
+    section(level: 2)
+      paragraph(body: [\"intro\"])
+      section(level: 3)
+        paragraph(body: [\"more\"])
+    section(class: (\"box\",), level: 2)
+      section(class: (\"two-col\",), level: 3)
+        heading(level: 3, body: [\"Notes\"])
+        paragraph(body: [\"n\"])
+"
+    );
 }
