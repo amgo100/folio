@@ -39,6 +39,7 @@ mod docx_template;
 mod docx_templates;
 mod elements;
 mod eval;
+mod explain;
 mod export_report;
 mod extents;
 mod floats;

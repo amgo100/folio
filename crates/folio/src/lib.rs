@@ -31,6 +31,7 @@
 
 pub mod diag;
 mod docx;
+pub mod explain;
 mod grid;
 pub mod leaks;
 pub mod loader;

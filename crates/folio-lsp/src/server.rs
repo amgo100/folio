@@ -42,6 +42,10 @@ const REVEAL: &str = "folio/reveal";
 /// whole project or of one file (SPEC §5.4, §12.3).
 const OVERRIDES: &str = "folio/overrides";
 
+/// The request that answers why each computed property of the element at
+/// a position has its value, in a build (SPEC §5.1, §12.3).
+const STYLES: &str = "folio/styles";
+
 /// Runs the server on a connection until the client shuts it down or goes
 /// away: answers `initialize`, then handles messages. The caller joins the
 /// connection's I/O threads after.
@@ -447,6 +451,11 @@ impl Server<'_> {
             self.send(response);
             return;
         }
+        if request.method == STYLES {
+            let response = self.styles(&request);
+            self.send(response);
+            return;
+        }
         if request.method == OVERRIDES {
             let response = self.overrides(&request);
             self.send(response);
@@ -758,6 +767,197 @@ impl Server<'_> {
             Ok(edit) => Response::new_ok(id, edit),
             Err(message) => Response::new_err(id, ErrorCode::RequestFailed as i32, message),
         }
+    }
+
+    /// Answers `folio/styles` (SPEC §12.3): for the element at a position,
+    /// in the build the parameters choose (`variant` and `target`, each
+    /// optional; the manifest's first build that has them), every computed
+    /// property with where its value comes from, the declaration that sets
+    /// it and those it overrides, each with its origin, its rule's
+    /// selector, specificity, place and whether it is a local override
+    /// (SPEC §5.4). `null` where the build styles no element.
+    fn styles(&self, request: &Request) -> Response {
+        let id = request.id.clone();
+        let params = &request.params;
+        let place = serde_json::from_value::<lsp::TextDocumentPositionParams>(params.clone());
+        let place = match place {
+            Ok(place) => place,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        // An absent variant is any; `null` is a build of no variant.
+        let wanted_variant = params.get("variant").map(|v| v.as_str());
+        let wanted_target = params.get("target").map(|v| v.as_str());
+        let invalid = |key: &str, ok: bool| (!ok).then(|| format!("`{key}` must be a string"));
+        if let Some(message) = invalid(
+            "variant",
+            params
+                .get("variant")
+                .is_none_or(|v| v.is_null() || v.is_string()),
+        )
+        .or_else(|| invalid("target", wanted_target.is_none_or(|t| t.is_some())))
+        {
+            return Response::new_err(id, ErrorCode::InvalidParams as i32, message);
+        }
+        let wanted_target = wanted_target.flatten();
+        let answer = self
+            .place(&place.text_document.uri, place.position)
+            .and_then(|(path, byte)| {
+                let world = self.project.as_ref().and_then(|p| p.world.as_ref());
+                let world = world.ok_or("the project is not loaded")?;
+                let build = world
+                    .builds()
+                    .into_iter()
+                    .find(|(variant, target)| {
+                        wanted_variant.is_none_or(|w| variant.as_ref().map(|v| v.as_str()) == w)
+                            && wanted_target.is_none_or(|w| target.as_str() == w)
+                    })
+                    .ok_or_else(|| {
+                        "the manifest declares no build of that variant and target".to_owned()
+                    })?;
+                self.explain(world, &build, &path, byte)
+            });
+        match answer {
+            Ok(answer) => Response::new_ok(id, answer),
+            Err(message) => Response::new_err(id, ErrorCode::RequestFailed as i32, message),
+        }
+    }
+
+    /// [`Self::styles`] in a world, for a build and a place.
+    fn explain(
+        &self,
+        world: &World,
+        (variant, target): &(Option<folio::Name>, folio::Target),
+        path: &str,
+        byte: usize,
+    ) -> Result<serde_json::Value, String> {
+        let failed = |e: folio::Failed| e.to_string();
+        let Some(element) =
+            folio::explain::element_at(world, *target, variant.as_ref(), path, byte)
+                .map_err(failed)?
+        else {
+            return Ok(serde_json::Value::Null);
+        };
+        let Some(explanation) =
+            folio::explain::explain(world, *target, variant.as_ref(), element.location)
+                .map_err(failed)?
+        else {
+            return Ok(serde_json::Value::Null);
+        };
+        let project = self.project.as_ref().ok_or("no Folio project is open")?;
+        let open: HashMap<String, Uri> = self
+            .docs
+            .iter()
+            .map(|(path, doc)| (path.clone(), doc.uri.clone()))
+            .collect();
+        let uris = Uris {
+            root: &project.root,
+            open: &open,
+        };
+        let snapshot = world.snapshot();
+        let encoding = self.encoding;
+        // The sources declarations are in, with their lines, once each.
+        let mut sources: HashMap<String, folio::Source> = HashMap::new();
+        let mut locations = Vec::new();
+        for entry in &explanation.entries {
+            for decl in entry.declaration.iter().chain(&entry.overridden) {
+                for span in std::iter::once(decl.span).chain(decl.selector) {
+                    if let Some(location) = folio::diag::locate(&snapshot, span.into()) {
+                        if !sources.contains_key(location.path.as_str())
+                            && let Some(source) = world.source(&location.path)
+                        {
+                            sources.insert(location.path.to_string(), source);
+                        }
+                        locations.push((span, location));
+                    }
+                }
+            }
+        }
+        let indexes: HashMap<&str, LineIndex<'_>> = sources
+            .iter()
+            .map(|(path, source)| (path.as_str(), LineIndex::new(source.text())))
+            .collect();
+        let located: HashMap<folio::Span, _> = locations.into_iter().collect();
+        // A span's file, range and text, where it is in a file of the
+        // project: the base and components' sheets are in none.
+        let locate = |span: folio::Span| {
+            let location = located.get(&span)?;
+            let uri = uris.get(&location.path)?;
+            let source = sources.get(location.path.as_str())?;
+            let text = source.text().get(location.bytes.clone())?.to_owned();
+            let range = indexes
+                .get(location.path.as_str())?
+                .range(location.bytes.clone(), encoding);
+            Some((uri, range, text))
+        };
+        let declaration = |decl: &folio::explain::Declaration| {
+            let at = locate(decl.span);
+            // As written, or as the compiled rule has it.
+            let selector = decl
+                .selector
+                .and_then(&locate)
+                .map(|(_, _, text)| text)
+                .or_else(|| decl.selector_text.as_ref().map(|t| t.to_string()));
+            serde_json::json!({
+                "uri": at.as_ref().map(|(uri, _, _)| uri),
+                "range": at.as_ref().map(|(_, range, _)| range),
+                "text": at.as_ref().map(|(_, _, text)| text),
+                "selector": selector,
+                "origin": origin_name(decl.origin),
+                "specificity": decl.specificity.map(|s| [s.0, s.1, s.2]),
+                "override": decl.is_override(),
+                "fits": decl.fits,
+            })
+        };
+        let props = &explanation.properties;
+        let properties: Vec<serde_json::Value> = explanation
+            .entries
+            .iter()
+            .map(|entry| {
+                let prop = props.get(entry.property);
+                let value = match &entry.value {
+                    folio::style::Computed::Value(value) => folio::explain::value_text(value),
+                    folio::style::Computed::Template(_) => "render { .. }".into(),
+                };
+                serde_json::json!({
+                    "name": prop.name.to_string(),
+                    "group": props.group_name(prop.group),
+                    "value": value,
+                    "source": match entry.source {
+                        folio::explain::PropertySource::Declared => "declared",
+                        folio::explain::PropertySource::Inherited => "inherited",
+                        folio::explain::PropertySource::Initial => "initial",
+                        folio::explain::PropertySource::Manifest => "manifest",
+                    },
+                    "declaration": entry.declaration.as_ref().map(declaration),
+                    "overridden": entry.overridden.iter().map(declaration).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let element_uri = uris.get(path);
+        let element_range = world
+            .source(path)
+            .map(|s| LineIndex::new(s.text()).range(element.range.clone(), encoding));
+        Ok(serde_json::json!({
+            "build": {
+                "variant": variant.as_ref().map(|v| v.as_str()),
+                "target": target.as_str(),
+            },
+            "element": {
+                "name": element.name.to_string(),
+                "label": element.label,
+                "uri": element_uri,
+                "range": element_range,
+            },
+            "properties": properties,
+            "builds": world
+                .builds()
+                .iter()
+                .map(|(variant, target)| serde_json::json!({
+                    "variant": variant.as_ref().map(|v| v.as_str()),
+                    "target": target.as_str(),
+                }))
+                .collect::<Vec<_>>(),
+        }))
     }
 
     /// Answers `folio/overrides`: the local overrides that the last check
@@ -1533,6 +1733,22 @@ impl Server<'_> {
             published.insert(path, uri);
         }
         self.published = published;
+    }
+}
+
+/// The name of a cascade origin in `folio/styles` (SPEC §5.1).
+fn origin_name(origin: folio::style::Origin) -> &'static str {
+    use folio::style::Origin as O;
+    match origin {
+        O::Default => "default",
+        O::Base => "base",
+        O::ComponentDefault => "component",
+        O::Theme => "theme",
+        O::Project => "project",
+        O::Variant => "variant",
+        O::Target => "target",
+        O::Overrides => "overrides",
+        O::Local => "local",
     }
 }
 
