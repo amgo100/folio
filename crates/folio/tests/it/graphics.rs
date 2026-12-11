@@ -934,17 +934,26 @@ fn backdrops() {
         "{shapes:?}"
     );
 
-    // Word draws no backdrop yet, with a warning, and no picture of the
-    // element.
+    // Word draws it as a group of shapes behind the element's text, its
+    // picture the fallback (#1144).
     let w = world(FRAME, EXAMPLE);
     let docx = folio::compile(&w, Target::Docx, None).unwrap();
     assert!(
-        docx.diagnostics.iter().any(|d| d
-            .message
-            .starts_with("Word and PowerPoint draw no backdrop yet")),
+        docx.diagnostics
+            .iter()
+            .all(|d| d.severity != Severity::Error),
         "{:?}",
         docx.diagnostics
     );
+    let bytes = docx.output.expect("a DOCX file");
+    let document = zip_part(&bytes, "word/document.xml");
+    assert!(document.contains("<wpg:wgp>"), "{document}");
+    assert!(document.contains(r#"behindDoc="1""#), "{document}");
+    assert!(
+        document.contains(r#"name="example backdrop""#),
+        "{document}"
+    );
+    assert!(document.contains(r#"name="shape.frame""#), "{document}");
 
     // A leading minus negates a relative length, and a primitive reaching
     // too far around its box is left out with a warning, the others kept.
@@ -975,6 +984,23 @@ fn backdrops() {
         .count();
     let frames = shapes.iter().filter(|s| s.points.len() >= 4).count();
     assert!(wide == 0 && frames >= 1, "{shapes:?}");
+
+    // In a table's cell Word anchors no drawing: the backdrop is left out,
+    // with a warning once per build.
+    let in_cell = format!(
+        "{EXAMPLE}\n#grid(column-tracks: (1fr, 1fr))[\n  #cell[#example(title: [Cup])[A cup.]]\n  #cell[Beside it.]\n]\n"
+    );
+    let w = world(FRAME, &in_cell);
+    let docx = folio::compile(&w, Target::Docx, None).unwrap();
+    let warned = docx
+        .diagnostics
+        .iter()
+        .filter(|d| d.message.starts_with("Word anchors no drawing in a float"))
+        .count();
+    assert_eq!(warned, 1, "{:?}", docx.diagnostics);
+    let document = zip_part(&docx.output.expect("a DOCX file"), "word/document.xml");
+    // The backdrop of the element in the flow only.
+    assert_eq!(document.matches("<wpg:wgp>").count(), 1, "{document}");
 
     // A backdrop draws primitives only, at points of its box.
     for (part, expected) in [
@@ -1013,4 +1039,43 @@ fn backdrops() {
             "{part}: {errors:?}"
         );
     }
+}
+
+/// The text of a part of a zip package.
+fn zip_part(bytes: &[u8], name: &str) -> String {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut file = archive.by_name(name).unwrap();
+    let mut text = String::new();
+    file.read_to_string(&mut text).unwrap();
+    text
+}
+
+/// `export-as: native` (SPEC §5.3, §9.4): a template's inline drawing is a
+/// group of shapes in Word, its element's text staying text, where without
+/// it the element is a picture.
+#[test]
+fn a_template_drawing_with_native_export_is_shapes() {
+    let template = "render example { header: row(shape(circle((0, 0), 0.3), class: \"dot\") \
+                    field(title)); body: slot(); }\n";
+    let document = |style: &str| {
+        let w = world(style, EXAMPLE);
+        let docx = folio::compile(&w, Target::Docx, None).unwrap();
+        assert!(
+            docx.diagnostics
+                .iter()
+                .all(|d| d.severity != Severity::Error),
+            "{:?}",
+            docx.diagnostics
+        );
+        zip_part(&docx.output.expect("a DOCX file"), "word/document.xml")
+    };
+    let picture = document(template);
+    assert!(!picture.contains("<wpg:wgp>"), "{picture}");
+    // Its text is in the picture, as its description.
+    assert!(!picture.contains(">A ball falls.<"), "{picture}");
+    let native = document(&format!("{template}example {{ export-as: native; }}\n"));
+    assert!(native.contains("<wpg:wgp>"), "{native}");
+    assert!(native.contains(r#"name="shape""#), "{native}");
+    assert!(native.contains(">A ball falls.<"), "{native}");
 }
