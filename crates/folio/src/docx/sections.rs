@@ -314,7 +314,9 @@ fn enter_set(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
         cx.width = column_width(outer, Some(columns));
         return true;
     }
-    if spans && around.is_some() {
+    // A float takes no `column-span` (D-1127-1 = C): it stays in the set's
+    // section, as it stays in its column on the page.
+    if spans && around.is_some() && !block.float {
         // Across the set: as wide as the set's own blocks are together.
         let outer = cx.width;
         let across = match cx.sections.sets.last() {

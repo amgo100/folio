@@ -2953,14 +2953,18 @@ impl Collector<'_> {
                     continue;
                 };
                 let value = style.value(props, id);
-                if value.is_some_and(|v| *v != decl.initial && *v != Value::None) {
+                if value.is_some_and(|v| *v != decl.initial) {
                     found.push((name, hint.clone()));
                 }
             }
         }
+        // On every target, as the writers of each leave the property out.
         for (name, hint) in found {
-            self.report_once(
-                eco_format!("float-hint:{name}"),
+            if !self.reported.insert(eco_format!("float-hint:{name}")) {
+                continue;
+            }
+            diag::report(
+                self.db,
                 Diagnostic::warning(
                     element.span,
                     eco_format!(

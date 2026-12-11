@@ -123,8 +123,8 @@ pub fn properties() -> EcoVec<PropertyDecl> {
             Value::None,
         )
         .with_float_hint(
-            "a figure that spans a set's columns runs across the body at the top or foot of \
-             the page: give it `float-area: page`",
+            "a float that spans a set's columns, such as a figure, runs across the body at \
+             the top or foot of the page: give it `float-area: page`",
         ),
         PropertyDecl::new(
             name("footnote-columns"),
