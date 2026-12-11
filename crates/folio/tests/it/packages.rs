@@ -614,7 +614,7 @@ fn an_edit_in_a_package_outside_the_project_is_read() {
     // An edit there in one batch with an edit of the manifest that
     // declares the same packages is read too.
     write(&house, "lib.fol", LIB);
-    let manifest_text = std::fs::read_to_string(root.join("folio.toml")).unwrap();
+    let manifest_text = fs::read_to_string(root.join("folio.toml")).unwrap();
     write(
         &root,
         "folio.toml",
