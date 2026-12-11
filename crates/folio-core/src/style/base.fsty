@@ -98,3 +98,7 @@ sidenote paragraph { leading: 0.65em; space-before: 0pt; space-after: 0pt; justi
 // document numbers figures.
 marginfigure { font-size: 0.8em; space-before: 0.4em; }
 marginfigure paragraph { leading: 0.65em; space-before: 0pt; space-after: 0pt; justify: false; }
+
+// An axis's minor ticks (SPEC §9.1): hidden until a rule shows them.
+// They reach 1pt each side of it, half a tick's 2pt.
+axis > minor-tick { display: none; tick-length: 1pt; }

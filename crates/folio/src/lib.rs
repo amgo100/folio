@@ -29,10 +29,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod complete;
+pub mod definition;
 pub mod diag;
 mod docx;
 pub mod explain;
 mod grid;
+pub mod hover;
 pub mod leaks;
 pub mod loader;
 mod office_shapes;

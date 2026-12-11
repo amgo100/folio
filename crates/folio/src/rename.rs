@@ -131,6 +131,36 @@ pub fn occurrences(world: &World, label: &str) -> Vec<Occurrence> {
     found
 }
 
+/// Every label the world's sources write for an element, with where: its
+/// definitions (`<fig:ball>` after an element or a formula's line, `id:`,
+/// `\label{..}`), by path and position. Labels a script computes are not
+/// written, so not listed.
+pub fn labels(world: &World) -> Vec<(EcoString, Occurrence)> {
+    let mut found = Vec::new();
+    for path in world.source_paths() {
+        if is_hidden(path.as_str()) {
+            continue;
+        }
+        let Some(source) = world.source(path.as_str()) else {
+            continue;
+        };
+        let path = EcoString::from(path.as_str());
+        visit(&LinkedNode::new(source.root()), &mut |node| {
+            for (name, range, kind) in written(node) {
+                if matches!(kind, OccurrenceKind::Label | OccurrenceKind::Id) {
+                    let occurrence = Occurrence {
+                        path: path.clone(),
+                        range,
+                        kind,
+                    };
+                    found.push((name, occurrence));
+                }
+            }
+        });
+    }
+    found
+}
+
 /// What renaming a label changes.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct Rename {

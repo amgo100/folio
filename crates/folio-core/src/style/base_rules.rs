@@ -7,7 +7,7 @@
 
 use super::*;
 
-pub(super) const ITEMS: u32 = 31;
+pub(super) const ITEMS: u32 = 32;
 
 #[rustfmt::skip]
 pub(super) fn rules(b: &mut Builder<'_>) {
@@ -51,4 +51,5 @@ pub(super) fn rules(b: &mut Builder<'_>) {
     b.rule(29, sel(vec![(None, compound(el("sidenote"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("paragraph"), &[], None, vec![], vec![]))]), vec![("leading", val(len(0.0, 0.65))), ("space-before", val(len(0.0, 0.0))), ("space-after", val(len(0.0, 0.0))), ("justify", val(eval::Value::Bool(false)))]);
     b.rule(30, sel(vec![(None, compound(el("marginfigure"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 0.8))), ("space-before", val(len(0.0, 0.4)))]);
     b.rule(31, sel(vec![(None, compound(el("marginfigure"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("paragraph"), &[], None, vec![], vec![]))]), vec![("leading", val(len(0.0, 0.65))), ("space-before", val(len(0.0, 0.0))), ("space-after", val(len(0.0, 0.0))), ("justify", val(eval::Value::Bool(false)))]);
+    b.rule(32, sel(vec![(None, compound(el("axis"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(part("minor-tick"), &[], None, vec![], vec![]))]), vec![("display", val(eval::Value::None)), ("tick-length", val(len(1.0, 0.0)))]);
 }

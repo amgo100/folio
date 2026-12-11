@@ -179,13 +179,16 @@ impl Component for Shapes {
             Some(Value::Keyword(k)) if k.as_str() == "parentheses" => AxisTitleForm::Parentheses,
             _ => AxisTitleForm::Slash,
         };
-        out.push(GraphicItem::new(Primitive::Axis {
-            from: (0.0, -2.0),
-            to: (10.0, -2.0),
-            range: (0.0, 10.0),
-            ticks: EcoVec::from([0.0, 5.0, 10.0]),
-            title: Some(AxisTitle::new("t", Some("s".into())).form(form)),
-        }));
+        out.push(
+            GraphicItem::new(Primitive::Axis {
+                from: (0.0, -2.0),
+                to: (10.0, -2.0),
+                range: (0.0, 10.0),
+                ticks: EcoVec::from([0.0, 5.0, 10.0]),
+                title: Some(AxisTitle::new("t", Some("s".into())).form(form)),
+            })
+            .minor_ticks([1.0, 2.0, 3.0, 4.0, 6.0, 7.0, 8.0, 9.0]),
+        );
         Some(out)
     }
 }
@@ -472,4 +475,23 @@ fn another_variants_style_diagnostics_stay_its_own() {
     };
     assert!(names("paper").is_empty(), "{:?}", names("paper"));
     assert!(!names("scheme").is_empty());
+}
+
+#[test]
+fn a_generated_axis_has_minor_ticks_a_rule_shows() {
+    let minor = Color::rgb(0x0a, 0x0b, 0x0c);
+    // Hidden by default.
+    let world = world(MANIFEST, MAIN, SHEET);
+    assert!(!colours(&world, None).contains(&minor));
+    // Shown and coloured by the axis's part, through the generator's
+    // element: `diagram minor-tick`.
+    let sheet = format!("{SHEET}diagram minor-tick {{ display: block; stroke-color: #0a0b0c; }}\n");
+    let world = self::world(MANIFEST, MAIN, &sheet);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert!(colours(&world, None).contains(&minor));
 }
