@@ -479,11 +479,9 @@ const MAX_SIDE: f64 = 14_400.0;
 /// `clone` does, as a drawing with room around its box would be too large.
 pub const MAX_BACKDROP_STACK: f64 = MAX_SIDE - 800.0;
 
-/// How far a tick's mark reaches on each side of its axis, in points.
+/// How far a tick's mark reaches on each side of its axis, in points,
+/// where its part draws none, so that its number keeps its place.
 const TICK: f64 = 2.0;
-
-/// How far a minor tick's mark reaches on each side of its axis.
-const MINOR_TICK: f64 = 1.0;
 
 /// Lays a drawing out: what it draws from the start of its baseline, which
 /// is its bottom edge, and the warnings about it, such as a label no
@@ -1133,6 +1131,7 @@ fn draw_item(
                     // gives, solid (SPEC §9.1).
                     let tick_line = tick.as_deref().and_then(line_of);
                     let minor_line = minor_tick.as_deref().and_then(line_of);
+                    let major = tick.as_deref().map_or(TICK, |l| l.tick_length.to_pt());
                     let mut tick_path = BezPath::new();
                     for (t_index, (value, paragraph)) in ticks.iter().enumerate() {
                         let p = along(value.get());
@@ -1140,11 +1139,11 @@ fn draw_item(
                             at: p,
                             value: *value,
                             minor: false,
-                            length: TICK,
+                            length: major,
                             stroke: tick.as_deref().and_then(solid_stroke),
                         });
-                        tick_path.move_to(p + normal * TICK);
-                        tick_path.line_to(p - normal * TICK);
+                        tick_path.move_to(p + normal * major);
+                        tick_path.line_to(p - normal * major);
                         if let Some(paragraph) = paragraph
                             && let Some(alone) = label(*paragraph)
                         {
@@ -1156,7 +1155,7 @@ fn draw_item(
                                         alone.size.height.to_pt(),
                                     ),
                                     sides: vec![tick_side],
-                                    gap: TICK + 1.5,
+                                    gap: major.max(0.0) + 1.5,
                                 },
                                 alone,
                                 span: item.span,
@@ -1183,6 +1182,7 @@ fn draw_item(
                     // Minor ticks, shorter and without numbers, where their
                     // part shows them.
                     if let Some(minor_look) = minor_tick.as_deref() {
+                        let length = minor_look.tick_length.to_pt();
                         let mut minor_path = BezPath::new();
                         for value in minor {
                             let p = along(value.get());
@@ -1190,11 +1190,11 @@ fn draw_item(
                                 at: p,
                                 value: *value,
                                 minor: true,
-                                length: MINOR_TICK,
+                                length,
                                 stroke: solid_stroke(minor_look),
                             });
-                            minor_path.move_to(p + normal * MINOR_TICK);
-                            minor_path.line_to(p - normal * MINOR_TICK);
+                            minor_path.move_to(p + normal * length);
+                            minor_path.line_to(p - normal * length);
                         }
                         if let Some(line) = &minor_line {
                             push(
@@ -1534,6 +1534,7 @@ mod tests {
             symbol_size: Abs::pt(4.0),
             head: HeadSpec::Auto(None),
             tail: HeadSpec::None,
+            tick_length: Abs::pt(2.0),
         }
     }
 

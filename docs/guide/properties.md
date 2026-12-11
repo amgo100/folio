@@ -207,6 +207,7 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 | `label-position` | `auto`, `start`, `middle`, `end`, or a ratio of the line's length: where along it a label stands. `auto` is the end of a line and a shape's middle | `auto` | yes | yes |
 | `label-side` | `auto`, `center`, `above`, `below`, `left`, `right`, `above-left`, `above-right`, `below-left`, `below-right`: the side of its anchor a label prefers | `auto` | yes | yes |
 | `label-gap` | A length: the space between a label and its anchor | `3pt` | yes | yes |
+| `tick-length` | A length: how far an axis's tick reaches on each side of it, set on its parts `axis > tick` and `axis > minor-tick` (minor ticks 1pt, and hidden, by default) | `2pt` | yes | yes |
 | `height` | `auto`, or a length: the height a drawing's geometry spans, by scaling its unit | `auto` | no | yes |
 | `aspect` | `auto` (1), or a number: the ratio of a drawing's `y` unit to its `x` unit | `auto` | no | yes |
 | `palette` | `auto`, `none`, a colour or a list of colours (a token may hold the list): a primitive without a line colour of its own takes the entry for its place among its siblings | `auto` | yes | yes |

@@ -294,6 +294,9 @@ pub struct Look {
     pub head: HeadSpec,
     /// The tail at its start.
     pub tail: HeadSpec,
+    /// How far a tick reaches on each side of its axis: `tick-length`,
+    /// read on an axis's parts `tick` and `minor-tick`.
+    pub tick_length: Abs,
 }
 
 /// A head or tail as a style asks for it.
@@ -1220,6 +1223,7 @@ impl Collector<'_> {
             symbol_size,
             head,
             tail,
+            tick_length: self.length(style, "tick-length"),
         }
     }
 

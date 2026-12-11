@@ -1115,3 +1115,32 @@ fn an_axis_styles_its_ticks_as_its_parts() {
     assert_eq!(shapes.len(), 1, "{shapes:?}");
     assert_eq!(runs.len(), 3);
 }
+
+#[test]
+fn tick_length_sets_how_far_ticks_reach() {
+    let text = "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 2, 4), minor: (1, 3))\n]\n";
+    let reach = |d: &Drawn| {
+        let (lo, hi) = d.points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+            (lo.min(p.1), hi.max(p.1))
+        });
+        hi - lo
+    };
+    // By default a tick reaches 2pt each side and a minor tick 1pt.
+    let plain = world("axis > minor-tick { display: block; }", text);
+    let (shapes, _) = drawn(&plain);
+    assert!((reach(&shapes[1]) - 4.0).abs() < 0.01, "{shapes:?}");
+    assert!((reach(&shapes[2]) - 2.0).abs() < 0.01, "{shapes:?}");
+    // On the part `tick` it lengthens the ticks and leaves the minor ones.
+    let long = world(
+        "axis > minor-tick { display: block; } axis > tick { tick-length: 3pt; }",
+        text,
+    );
+    assert!(diagnostics(&long).is_empty(), "{:?}", diagnostics(&long));
+    let (shapes, _) = drawn(&long);
+    assert!((reach(&shapes[1]) - 6.0).abs() < 0.01, "{shapes:?}");
+    assert!((reach(&shapes[2]) - 2.0).abs() < 0.01, "{shapes:?}");
+    // On the axis it reaches the ticks, which inherit it.
+    let axis = world("axis { tick-length: 4pt; }", text);
+    let (shapes, _) = drawn(&axis);
+    assert!((reach(&shapes[1]) - 8.0).abs() < 0.01, "{shapes:?}");
+}
