@@ -318,15 +318,11 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     // towards a pole and still shape the range (`steady`), and from which
     // it is refined again where the range then shrinks.
     let firsts = sampled.clone();
-    let caps: Vec<(usize, f64)> = firsts
+    let caps: Vec<(usize, Option<(f64, f64)>)> = firsts
         .iter()
         .map(|(i, f)| (*i, pole_cap(&f.samples)))
         .collect();
-    let cap = |i: &usize| {
-        caps.iter()
-            .find(|(j, _)| j == i)
-            .map_or(f64::INFINITY, |c| c.1)
-    };
+    let cap = |i: &usize| caps.iter().find(|(j, _)| j == i).and_then(|c| c.1);
     // The y values of what stands within the x range, of the series that
     // shape the range; of a function, those that do not run to a pole.
     let in_x = |p: &&GraphicPoint| p.0 >= x0 && p.0 <= x1;
@@ -1237,39 +1233,65 @@ fn uniform(cx: &mut dyn GraphicCx, at: usize, a: f64, b: f64) -> Vec<Option<Grap
         .collect()
 }
 
-/// How many times the typical size of a function's values its line may
-/// reach on its way to a pole and still shape the automatic y range.
+/// How many times the typical spread of a function's values its line may
+/// reach from their median on its way to a pole and still shape the
+/// automatic y range.
 const POLE_REACH: f64 = 10.0;
+/// How much nearer to a gap one sample must be than another for its
+/// growth to show a pole.
+const POLE_NEARER: f64 = 16.0;
+/// How many times further from the median a sample that much nearer the
+/// gap must be: a pole's values grow without bound as they near it, while
+/// a curve that jumps to a value and leaves it, such as a decay switched on
+/// at a time, settles at that value.
+const POLE_GROWTH: f64 = 8.0;
 
-/// The size beyond which a function's samples on their way to a break in
-/// its line do not shape the automatic y range: [`POLE_REACH`] times the
-/// median size of its first samples, which are evenly spread, so that a
-/// pole does not stretch the axis until the rest of the curve hugs it
-/// (`1/x` across 0). Infinite for a function with no first sample.
-fn pole_cap(first: &[Option<GraphicPoint>]) -> f64 {
-    let mut sizes: Vec<f64> = first.iter().flatten().map(|p| p.1.abs()).collect();
-    if sizes.is_empty() {
-        return f64::INFINITY;
-    }
-    sizes.sort_by(f64::total_cmp);
-    sizes[sizes.len() / 2] * POLE_REACH
+/// How a function's values are spread: the median of its first samples,
+/// which are evenly spread, and [`POLE_REACH`] times the median distance
+/// from it, the furthest a sample running to a pole may stray from the
+/// median and still shape the automatic y range. `None` for a function
+/// with no first sample.
+fn pole_cap(first: &[Option<GraphicPoint>]) -> Option<(f64, f64)> {
+    let median = |mut values: Vec<f64>| -> Option<f64> {
+        values.sort_by(f64::total_cmp);
+        values.get(values.len() / 2).copied()
+    };
+    let center = median(first.iter().flatten().map(|p| p.1).collect())?;
+    let spread = median(
+        first
+            .iter()
+            .flatten()
+            .map(|p| (p.1 - center).abs())
+            .collect(),
+    )?;
+    Some((center, spread * POLE_REACH))
 }
 
 /// The samples of a function that shape the automatic y range: all but
-/// those that run to a pole. On each side of a break in the line (a jump,
-/// or a point where the function is undefined) or of an interval that
-/// refinement left unsettled (as a pole leaves it: its samples never stop
-/// straying from their chord), the samples whose size grows towards it run
-/// to it, and those of them larger than `cap` are left out. A step, whose sides are flat, and a curve that settles
-/// at an end of its domain, such as a square root, keep all their samples;
-/// so does a function that grows fast with no break, such as `exp(x)`.
-fn steady(refined: &Refined, cap: f64) -> Vec<GraphicPoint> {
+/// those that run to a pole, so that a pole does not stretch the axis
+/// until the rest of the curve hugs it (`1/x` across 0). A gap in the
+/// line is a break (a jump, or a point where the function is undefined)
+/// or an interval that refinement left unsettled. On each side of a gap,
+/// the samples whose distance from the median grows towards it run to a
+/// pole where that distance grows without bound: [`POLE_GROWTH`] times
+/// from the first sample of the run [`POLE_NEARER`] times further from the
+/// gap to the nearest. Those of them further
+/// from the median than `spread` allows are left out. A step and a decay
+/// switched on at a jump settle at their values, a fast oscillation
+/// strays without growing, and a function that grows fast with no gap,
+/// such as `exp(x)`, has nothing to run to: they keep all their samples.
+fn steady(refined: &Refined, spread: Option<(f64, f64)>) -> Vec<GraphicPoint> {
     let samples = &refined.samples;
+    let Some((center, cap)) = spread else {
+        return samples.iter().flatten().copied().collect();
+    };
     let mut out_of_range = vec![false; samples.len()];
-    let size = |k: usize| samples[k].map(|p| p.1.abs());
-    // The gaps the curve may run to a pole across: a break, or an interval
-    // that has not settled. Each is the last sample before it and the first
-    // after it.
+    let at = |k: isize| {
+        usize::try_from(k)
+            .ok()
+            .and_then(|k| samples.get(k).copied().flatten())
+    };
+    // The gaps: the last sample before each and the first after it.
     let mut gaps: Vec<(isize, isize)> = Vec::new();
     for (b, sample) in samples.iter().enumerate() {
         let b = b as isize;
@@ -1280,22 +1302,58 @@ fn steady(refined: &Refined, cap: f64) -> Vec<GraphicPoint> {
         }
     }
     for (left, right) in gaps {
-        // Outwards from the gap on each side, while the size falls.
+        // Where the gap stands: between the samples either side of it.
+        // With a sample on one side only (an undefined end of the domain),
+        // as far beyond the nearest as the next lies from it: samples are
+        // halved towards such an end.
+        let beyond = |near: isize, step: isize| {
+            let p = at(near)?;
+            Some(at(near + step).map_or(p.0, |q| p.0 - (q.0 - p.0)))
+        };
+        let place = match (at(left), at(right)) {
+            (Some(p), Some(q)) => (p.0 + q.0) / 2.0,
+            (Some(_), None) => match beyond(left, -1) {
+                Some(x) => x,
+                None => continue,
+            },
+            (None, Some(_)) => match beyond(right, 1) {
+                Some(x) => x,
+                None => continue,
+            },
+            (None, None) => continue,
+        };
         for (start, step) in [(left, -1_isize), (right, 1)] {
+            // The run: outwards while the distance from the median falls.
+            let mut run: Vec<(usize, GraphicPoint)> = Vec::new();
             let mut k = start;
-            let mut last: Option<f64> = None;
-            while let Some(here) = usize::try_from(k)
-                .ok()
-                .and_then(|k| (k < samples.len()).then(|| size(k)).flatten())
-            {
-                if last.is_some_and(|l| here >= l) {
+            while let Some(p) = at(k) {
+                let size = (p.1 - center).abs();
+                if run
+                    .last()
+                    .is_some_and(|&(_, q): &(usize, GraphicPoint)| size >= (q.1 - center).abs())
+                {
                     break;
                 }
-                if here > cap {
-                    out_of_range[k as usize] = true;
-                }
-                last = Some(here);
+                run.push((k as usize, p));
                 k += step;
+            }
+            let Some(&(_, near)) = run.first() else {
+                continue;
+            };
+            let near_distance = (near.0 - place).abs();
+            let near_size = (near.1 - center).abs();
+            // Its growth from the first sample of the run that far from
+            // the gap: unbounded at a pole, little where the curve settles.
+            let pole = run
+                .iter()
+                .find(|&&(_, p)| (p.0 - place).abs() >= POLE_NEARER * near_distance)
+                .is_some_and(|&(_, p)| near_size >= POLE_GROWTH * (p.1 - center).abs());
+            if pole {
+                for &(k, p) in &run {
+                    if (p.1 - center).abs() > cap {
+                        out_of_range[k] = true;
+                    }
+                }
             }
         }
     }
@@ -1991,6 +2049,38 @@ mod tests {
         );
         assert!(y_range(&g).1 >= 1.0, "{:?}", y_range(&g));
 
+        // A decay switched on at a jump settles at its value there: its
+        // whole height shapes the range.
+        let g = draw(
+            &p((-5.0, 5.0)),
+            &mut Funcs(vec![|t| if t < 0.0 { 0.0 } else { 10.0 * decay(t) }], 0),
+        );
+        assert!(y_range(&g).1 >= 10.0, "{:?}", y_range(&g));
+
+        // A pole on a curve far from zero: the arms reach as far as the
+        // curve's spread about its median allows, not ten times its
+        // distance from zero (3,000); the range starts at zero, as every
+        // automatic range does.
+        let g = draw(
+            &p((0.0, 1.0)),
+            &mut Funcs(vec![|x| 300.0 + 1.0 / (x - 0.5)], 0),
+        );
+        let (lo, hi) = y_range(&g);
+        assert!(lo >= 0.0 && hi <= 500.0, "{lo} {hi}");
+
+        // A fast oscillation that runs out of samples is no pole.
+        let g = draw(
+            &p((0.0, 10.0)),
+            &mut Funcs(vec![|x| decay(x) * sine(50.0 * x)], 0),
+        );
+        assert!(y_range(&g).1 >= 0.9, "{:?}", y_range(&g));
+
+        // At most two bounds of samples past the first, where the range
+        // shrinks and the function is refined again.
+        let mut cx = Funcs(vec![|x| 1.0 / x], 0);
+        let _ = draw(&p((-1.0, 1.1)), &mut cx);
+        assert!(cx.1 <= 2 * (FIRST_SAMPLES + 1 + MAX_REFINED), "{}", cx.1);
+
         // `1/x` from 0: a pole at the end of the domain, capped too.
         let g = draw(&p((0.0, 1.0)), &mut Funcs(vec![|x| 1.0 / x], 0));
         assert!(y_range(&g).1 <= 100.0, "{:?}", y_range(&g));
@@ -2173,6 +2263,22 @@ mod tests {
             sum += term;
         }
         sum
+    }
+
+    /// `e^-x` for the tests, without the platform's maths library.
+    fn decay(x: f64) -> f64 {
+        // e^(-x) as (e^(-x/64))^64, the inner power by its series.
+        let y = -x / 64.0;
+        let (mut term, mut sum) = (1.0, 1.0);
+        for k in 1..20 {
+            term *= y / f64::from(k);
+            sum += term;
+        }
+        let mut out = sum;
+        for _ in 0..6 {
+            out *= out;
+        }
+        out
     }
 
     fn libm_free_sqrt(x: f64) -> f64 {
