@@ -1558,3 +1558,64 @@ fn completion_offers_what_fits_each_place() {
     assert!(labels.is_empty(), "{labels:?}");
     client.shut_down();
 }
+
+/// Hover (SPEC §12.3): an element's schema, a field's type and default, a
+/// property's type, initial value and component, a token's definitions,
+/// and what a label names, with its number.
+#[test]
+fn hover_documents_what_is_written() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/packages");
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus, dir.path());
+    let sheet = format!(
+        "{}\n$shade: #eeeeee;\nparagraph {{ background: $shade; }}\n",
+        fs::read_to_string(dir.path().join("styles/notes.fsty")).unwrap()
+    );
+    fs::write(dir.path().join("styles/notes.fsty"), &sheet).unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/notes.fsty"));
+    let main = fs::read_to_string(dir.path().join("main.fol")).unwrap();
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    assert_eq!(client.capabilities["hoverProvider"], true);
+    let position = |text: &str, byte: usize| {
+        let line = text[..byte].matches('\n').count();
+        let start = text[..byte].rfind('\n').map_or(0, |i| i + 1);
+        json!({ "line": line, "character": byte - start })
+    };
+    let mut hover = |uri: &str, text: &str, needle: &str, offset: usize| -> String {
+        let byte = text.find(needle).unwrap_or_else(|| panic!("{needle}")) + offset;
+        let response = client.request(
+            "textDocument/hover",
+            json!({ "textDocument": { "uri": uri }, "position": position(text, byte) }),
+        );
+        let answer = response.response_result.expect("an answer");
+        if answer.is_null() {
+            return String::new();
+        }
+        assert_eq!(answer["contents"]["kind"], "markdown");
+        answer["contents"]["value"].as_str().unwrap().to_owned()
+    };
+
+    let text = hover(&main_uri, &main, "#callout(", 2);
+    assert!(text.starts_with("# `house.callout`"), "{text}");
+    assert!(text.contains("of the component `house`"), "{text}");
+    let text = hover(&main_uri, &main, "tone: \"warning\"", 1);
+    assert!(
+        text.contains("`tone`: choice(\"info\", \"warning\")"),
+        "{text}"
+    );
+    assert!(text.contains("default `\"info\"`"), "{text}");
+    let text = hover(&sheet_uri, &sheet, "house.accent-bar:", 8);
+    assert!(text.contains("`house.accent-bar`: colour"), "{text}");
+    assert!(text.contains("From the component `house`"), "{text}");
+    let text = hover(&sheet_uri, &sheet, "paragraph { background", 13);
+    assert!(text.contains("`background`"), "{text}");
+    assert!(text.contains("not inherited"), "{text}");
+    let text = hover(&sheet_uri, &sheet, "background: $shade", 14);
+    assert!(text.contains("`#eeeeee`"), "{text}");
+    let text = hover(&main_uri, &main, "@c:units", 3);
+    assert!(text.contains("`house.callout`, number 1"), "{text}");
+    assert!(hover(&main_uri, &main, "Newton's", 2).is_empty());
+    client.shut_down();
+}
