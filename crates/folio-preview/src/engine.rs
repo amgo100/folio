@@ -1000,7 +1000,8 @@ impl Engine {
             .cloned()
             .collect();
         for rel in sources {
-            let path = self.root.join(&rel);
+            // A package's file outside the project is in its directory.
+            let path = self.loader.disk_path(&rel);
             let file = resolved(&path);
             let writing = written.contains(&file);
             // Read as it is, once, its hold over, unless a new save of it
@@ -1063,8 +1064,8 @@ impl Engine {
         let mut texts = HashMap::new();
         for path in world.source_paths() {
             let path = path.as_str();
-            let open =
-                !self.open.is_empty() && self.open.contains(&resolved(&self.root.join(path)));
+            let open = !self.open.is_empty()
+                && self.open.contains(&resolved(&self.loader.disk_path(path)));
             let text = match open {
                 true => self.texts.get(path).cloned().or_else(|| world.source(path)),
                 false => world.source(path),

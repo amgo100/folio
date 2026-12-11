@@ -611,6 +611,27 @@ fn an_edit_in_a_package_outside_the_project_is_read() {
         world.source("@school/house/lib.fol").unwrap().text(),
         edited
     );
+    // An edit there in one batch with an edit of the manifest that
+    // declares the same packages is read too.
+    write(&house, "lib.fol", LIB);
+    let manifest_text = std::fs::read_to_string(root.join("folio.toml")).unwrap();
+    write(
+        &root,
+        "folio.toml",
+        &format!("{manifest_text}\n# A comment.\n"),
+    );
+    let update = loader
+        .update(
+            &mut world,
+            [root.join("folio.toml"), lib.clone()],
+            &mut warnings,
+        )
+        .unwrap();
+    assert!(
+        update.changed.contains("@school/house/lib.fol"),
+        "{update:?}"
+    );
+    assert_eq!(world.source("@school/house/lib.fol").unwrap().text(), LIB);
     // A new file there is read too.
     write(&house, "more.fol", "// More.\n");
     let update = loader

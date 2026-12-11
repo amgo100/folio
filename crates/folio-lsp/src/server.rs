@@ -1459,6 +1459,10 @@ impl Server<'_> {
             .into_iter()
             .map(|(_, dir)| dir)
             .collect();
+        let dirs: Vec<PathBuf> = dirs
+            .into_iter()
+            .filter(|dir| convert::path_to_uri(dir).is_some())
+            .collect();
         if dirs == self.watched_packages {
             return;
         }
@@ -1727,7 +1731,8 @@ impl Server<'_> {
         let Some(project) = &self.project else {
             return;
         };
-        let file = project.root.join(&path);
+        // A package's file outside the project is in its directory.
+        let file = project.loader.disk_path(&path);
         self.disk_changed(vec![file.clone()]);
         // The loader leaves out hidden files and outputs, so the buffer of
         // one stays unless it is dropped here.
