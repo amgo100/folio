@@ -2076,3 +2076,40 @@ fn a_changed_grid_is_sent_without_pages() {
         after.update
     );
 }
+
+/// `folio watch` watches the directory of a package declared by a path
+/// outside the project, so an edit there is read and checked (#1178).
+#[test]
+fn an_edit_in_a_package_outside_the_project_is_rebuilt() {
+    let outer = tempfile::tempdir().unwrap();
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/packages");
+    let root = outer.path().join("notes");
+    std::fs::create_dir(&root).unwrap();
+    copy(&corpus, &root);
+    std::fs::rename(root.join("house-style"), outer.path().join("house")).unwrap();
+    let manifest = std::fs::read_to_string(root.join("folio.toml"))
+        .unwrap()
+        .replace("path = \"house-style\"", "path = \"../house\"");
+    std::fs::write(root.join("folio.toml"), manifest).unwrap();
+    std::fs::remove_file(root.join("folio.lock")).unwrap();
+    let (preview, events) = start(&root, |o| o);
+    let first = updated(&events, |u| u.pages > 0);
+    let errors = |u: &Update| {
+        u.diagnostics
+            .iter()
+            .any(|d| d.message.contains("wrongtype"))
+    };
+    assert!(!errors(&first), "{first:?}");
+
+    // An error added to the package's file, outside the project.
+    let lib = outer.path().join("house/lib.fol");
+    let text = std::fs::read_to_string(&lib).unwrap();
+    std::fs::write(
+        &lib,
+        format!("{text}\n#element broken(x: wrongtype) {{}}\n"),
+    )
+    .unwrap();
+    let next = updated(&events, |u| u.revision > first.revision && errors(u));
+    assert!(errors(&next));
+    preview.stop();
+}
