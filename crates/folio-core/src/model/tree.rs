@@ -347,7 +347,24 @@ impl Model<'_> {
                 other => blocks.inline(other.clone()),
             }
         }
-        blocks.finish()
+        let mut nested = Vec::new();
+        let content = blocks.finish(&mut nested);
+        for n in nested {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    n.span,
+                    eco_format!(
+                        "a heading of level {} inside a section of level {} starts a section \
+                         that is nested in it, as the section ends only at its closing bracket",
+                        n.level,
+                        n.within
+                    ),
+                )
+                .with_hint("give the heading a deeper level, or close the section before it"),
+            );
+        }
+        content
     }
 
     fn misplaced(&mut self, slot: &crate::eval::Slot) {
@@ -438,18 +455,103 @@ impl Blocks<'_> {
         }
     }
 
-    fn finish(mut self) -> Content {
+    /// The blocks, with their sections made; a heading inside a written
+    /// section at its level or a higher one is added to `nested`.
+    fn finish(mut self, nested: &mut Vec<Nested>) -> Content {
         self.end_paragraph();
         self.end_list();
         let mut out = self.rules;
-        out.extend(sections(self.out));
+        out.extend(sections(self.out, nested));
         out.into_iter().collect()
     }
 }
 
+/// A heading inside a written section (`#section[..]`) at the section's
+/// level or a higher one, whose section nests in it anyway: its span, its
+/// level and the written section's.
+pub(super) struct Nested {
+    span: Span,
+    level: i64,
+    within: i64,
+}
+
+/// Whether `node` is a section, made from a heading or written.
+fn is_section(node: &Node) -> bool {
+    matches!(node, Node::Element(e) if e.name.namespace.is_none() && e.name.name.as_str() == "section")
+}
+
+/// The level of a section node.
+fn level_of(node: &Node) -> Option<i64> {
+    match node {
+        Node::Element(e) if is_section(node) => match e.field("level") {
+            Some(Value::Int(level)) => Some(*level),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// A section written as `#section[..]`, placed among sections whose
+/// innermost open one has level `around` (0 at the top): it takes the level
+/// of the heading its content starts with, and that heading's section's
+/// blocks are its own, so that `#section(class: "two-col")[= Notes ..]` is
+/// the section of `= Notes`, ending at its closing bracket; with no heading
+/// at its start, it is a section one level deeper than `around`. A section
+/// inside it of its level or a higher one is added to `nested`, and stays
+/// nested in it (D-1176-2 = A).
+fn written(mut element: Element, around: i64, nested: &mut Vec<Nested>) -> (i64, Element) {
+    let body: Vec<Node> = match element.field(BODY) {
+        Some(Value::Content(content)) => content.nodes().to_vec(),
+        _ => Vec::new(),
+    };
+    // Scoped rules stand ahead of the blocks (`Blocks::finish`).
+    let rules = body
+        .iter()
+        .take_while(|n| matches!(n, Node::Rule(_)))
+        .count();
+    let opened = body.get(rules).filter(|n| is_section(n)).and_then(|n| match n {
+        Node::Element(first) => match first.field(BODY) {
+            Some(Value::Content(c))
+                if c.nodes().first().is_some_and(|h| {
+                    matches!(h, Node::Element(h) if h.name.namespace.is_none() && h.name.name.as_str() == "heading")
+                }) =>
+            {
+                Some((level_of(n)?, c.nodes().to_vec()))
+            }
+            _ => None,
+        },
+        _ => None,
+    });
+    let (level, content): (i64, Vec<Node>) = match opened {
+        Some((level, heading_section)) => {
+            let mut content: Vec<Node> = body[..rules].to_vec();
+            content.extend(heading_section);
+            content.extend(body[rules + 1..].iter().cloned());
+            (level, content)
+        }
+        None => (around + 1, body),
+    };
+    for node in &content {
+        if let (Some(inner), Node::Element(e)) = (level_of(node), node)
+            && inner <= level
+        {
+            nested.push(Nested {
+                span: e.span,
+                level: inner,
+                within: level,
+            });
+        }
+    }
+    element.fields.insert("level".into(), Value::Int(level));
+    element
+        .fields
+        .insert(BODY.into(), Value::Content(content.into_iter().collect()));
+    (level, element)
+}
+
 /// Opens a section at each heading, holding it and the blocks after it up
 /// to the next heading of the same or a higher level.
-fn sections(blocks: Vec<Node>) -> Vec<Node> {
+fn sections(blocks: Vec<Node>, nested: &mut Vec<Nested>) -> Vec<Node> {
     let mut top = Vec::new();
     // The open sections, outermost first: level, content, span.
     let mut open: Vec<(i64, Vec<Node>, Span)> = Vec::new();
@@ -469,6 +571,23 @@ fn sections(blocks: Vec<Node>) -> Vec<Node> {
         }
     };
     for node in blocks {
+        // A written section: it closes the open sections of its level and
+        // deeper, as a heading of its level would, and stands in the one
+        // around it, which goes on after its closing bracket.
+        if is_section(&node)
+            && let Node::Element(element) = node
+        {
+            let around = open.last().map_or(0, |(l, _, _)| *l);
+            let (level, element) = written(element, around, nested);
+            while open.last().is_some_and(|(l, _, _)| *l >= level) {
+                close(&mut open, &mut top);
+            }
+            match open.last_mut() {
+                Some((_, content, _)) => content.push(Node::Element(element)),
+                None => top.push(Node::Element(element)),
+            }
+            continue;
+        }
         if let Node::Element(element) = &node
             && element.name.namespace.is_none()
             && element.name.name.as_str() == "heading"

@@ -36,3 +36,10 @@ Write a file name or code as raw text: `main.fol`.
 period = 12.0 / 10
 print(period)
 ```
+
+#section(class: "two-col")[
+  = Notes
+
+  The angular speed is the angle turned through each second. The period
+  is the time for one revolution, and the frequency is its reciprocal.
+]

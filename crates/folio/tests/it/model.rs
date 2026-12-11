@@ -753,3 +753,65 @@ fn labels_in_slots_are_checked() {
         "{found:?}"
     );
 }
+
+/// A written section is the section of the heading it starts with, with
+/// that heading's level and its own fields, ending at its closing bracket;
+/// without a heading at its start it is one level deeper than the section
+/// around it; and a heading inside it of its level or a higher one is
+/// warned of and nests anyway (D-1176-1 = B, D-1176-2 = A).
+#[test]
+fn a_written_section_adopts_its_first_heading() {
+    assert_eq!(
+        tree(
+            "= A\na\n#section(class: \"two-col\")[== Notes\nn\n=== Deep\nd]\nafter\n\n\
+             #section[loose]\n\n== B\n#section[= Up\nu]\n"
+        ),
+        "\
+doc
+  section(level: 1)
+    heading(level: 1, body: [\"A\"])
+    paragraph(body: [\"a\"])
+    section(class: (\"two-col\",), level: 2)
+      heading(level: 2, body: [\"Notes\"])
+      paragraph(body: [\"n\"])
+      section(level: 3)
+        heading(level: 3, body: [\"Deep\"])
+        paragraph(body: [\"d\"])
+    paragraph(body: [\"after\"])
+    section(level: 2)
+      paragraph(body: [\"loose\"])
+    section(level: 2)
+      heading(level: 2, body: [\"B\"])
+  section(level: 1)
+    heading(level: 1, body: [\"Up\"])
+    paragraph(body: [\"u\"])
+"
+    );
+    // A heading of the section's level or a higher one inside it nests
+    // anyway, with a warning at the heading.
+    let main = "#section[== Notes\nn\n= Big\nb]\n";
+    let world = world(&[("main.fol", main)]);
+    let nested = folio::document(&world, Some(&name("exam")))
+        .unwrap()
+        .expect("the document evaluates");
+    assert_eq!(
+        nested.repr(),
+        "\
+doc
+  section(level: 2)
+    heading(level: 2, body: [\"Notes\"])
+    paragraph(body: [\"n\"])
+    section(level: 1)
+      heading(level: 1, body: [\"Big\"])
+      paragraph(body: [\"b\"])
+"
+    );
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+    let warned: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .filter(|m| m.starts_with("a heading of level 1 inside a section of level 2"))
+        .collect();
+    assert_eq!(warned.len(), 1, "{:?}", compiled.diagnostics);
+}

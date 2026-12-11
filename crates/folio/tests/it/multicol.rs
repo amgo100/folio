@@ -1348,3 +1348,36 @@ fn incremental_layout_of_a_set_with_floats_and_notes_matches_a_fresh_build() {
         }
     }
 }
+
+/// SPEC §13.2's rule as written: `section.two-col` sets in columns the
+/// section a `#section(class: "two-col")[..]` call makes, the section of
+/// the heading it starts with, up to its closing bracket (D-1176-1 = B,
+/// D-1176-2 = A).
+#[test]
+fn the_spec_section_rule_sets_a_written_section_in_columns() {
+    let mut main = format!(
+        "Before. {}\n\n#section(class: \"two-col\")[\n= Notes\n\n",
+        prose(0, 30)
+    );
+    for p in 0..6 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 50)));
+    }
+    main.push_str("]\n\nAfter the section. ");
+    main.push_str(&prose(9, 30));
+    let sheet = format!("{SHEET}section.two-col {{ columns: 2; column-gap: 6mm; }}\n");
+    let world = world_with(&main, &sheet);
+    assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    // The heading spans nothing: it is in the first column, as is the
+    // first paragraph; a later paragraph stands in the second column.
+    let first = x_of(page, "Paragraph 0").unwrap();
+    let later: Vec<Abs> = (1..6)
+        .filter_map(|p| x_of(page, &format!("Paragraph {p}")))
+        .collect();
+    assert!(later.iter().any(|x| *x > middle()), "{first:?} {later:?}");
+    assert!(first < middle(), "{first:?}");
+    // After the closing bracket, the text runs across the body again.
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert!(all.contains("After the section."));
+}
