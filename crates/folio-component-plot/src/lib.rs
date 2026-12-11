@@ -65,6 +65,12 @@ pub const ERRORBAR: &str = "errorbar";
 pub const FIT: &str = "fit";
 /// The property that sets a fit's equation beside its curve.
 pub const SHOW_EQUATION: &str = "show-equation";
+/// The property that places a plot's axes: `left-bottom`, `box` or
+/// `crossing` (D-1139-2).
+pub const AXIS_STYLE: &str = "axis-style";
+/// The property that joins an axis title's quantity and unit: `slash`
+/// (`v / m s⁻¹`) or `parentheses` (`v (m s⁻¹)`).
+pub const AXIS_TITLE_FORM: &str = "axis-title-form";
 
 /// The default stylesheet.
 const SHEET: &str = include_str!("plot.fsty");
@@ -98,9 +104,27 @@ impl Component for Plot {
         declarations.properties = EcoVec::from([
             // Whether a fit sets its equation beside its curve.
             PropertyDecl::new(name(SHOW_EQUATION), PropertyType::Bool, Value::Bool(false)),
+            // Where a plot's axes stand.
+            PropertyDecl::new(
+                name(AXIS_STYLE),
+                PropertyType::Keyword(EcoVec::from([
+                    name("left-bottom"),
+                    name("box"),
+                    name("crossing"),
+                ])),
+                Value::Keyword(name("left-bottom")),
+            ),
+            // How its axis titles join a quantity and its unit.
+            PropertyDecl::new(
+                name(AXIS_TITLE_FORM),
+                PropertyType::Keyword(EcoVec::from([name("slash"), name("parentheses")])),
+                Value::Keyword(name("slash")),
+            ),
         ]);
-        declarations.generators = EcoVec::from([GeneratorDecl::new(name(PLOT))
-            .reading([QualifiedName::new(SHOW_EQUATION).expect("a property name")])]);
+        declarations.generators = EcoVec::from([GeneratorDecl::new(name(PLOT)).reading(
+            [SHOW_EQUATION, AXIS_STYLE, AXIS_TITLE_FORM]
+                .map(|p| QualifiedName::new(p).expect("a property name")),
+        )]);
         declarations
     }
 

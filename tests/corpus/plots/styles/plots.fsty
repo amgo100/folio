@@ -13,3 +13,8 @@ series.times { hatch: 45deg 3pt; }
 .spring gridline { display: none; }
 .spring fit { show-equation: true; }
 series.spring-data { stroke: none; symbol: circle 2.5pt; }
+.spring { axis-style: box; axis-title-form: parentheses; }
+.spring axis > minor-tick { display: block; }
+.oscillation { axis-style: crossing; }
+.oscillation axis > tick { tick-length: 3pt; }
+.oscillation gridline { display: none; }
