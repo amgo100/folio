@@ -1043,6 +1043,10 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("label-gap", Length, pt(3.0), Layout);
+    // How far an axis's tick reaches on each side of it (SPEC §9.2): read
+    // on its parts `tick` and `minor-tick`, the latter 1pt in the base
+    // stylesheet.
+    prop("tick-length", Length, pt(2.0), Layout);
     // A list of colours that the primitives taking a colour from it get
     // in order (`:nth`, SPEC §9.2).
     prop(

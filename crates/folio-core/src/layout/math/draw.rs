@@ -479,9 +479,6 @@ const MAX_SIDE: f64 = 14_400.0;
 /// `clone` does, as a drawing with room around its box would be too large.
 pub const MAX_BACKDROP_STACK: f64 = MAX_SIDE - 800.0;
 
-/// How far a tick's mark reaches on each side of its axis, in points.
-const TICK: f64 = 2.0;
-
 /// Lays a drawing out: what it draws from the start of its baseline, which
 /// is its bottom edge, and the warnings about it, such as a label no
 /// position left free. `label` sets a paragraph of the build on its own
@@ -562,8 +559,17 @@ enum Kind {
     Axis {
         from: folio_draw::Point,
         to: folio_draw::Point,
-        ticks: Vec<(folio_draw::Point, folio_component::Scalar)>,
+        ticks: Vec<MarkedTick>,
     },
+}
+
+/// A tick of an axis on the page.
+struct MarkedTick {
+    at: folio_draw::Point,
+    value: folio_component::Scalar,
+    minor: bool,
+    length: f64,
+    stroke: Option<ResolvedStroke>,
 }
 
 /// A shape's geometry on the page.
@@ -704,13 +710,15 @@ pub(super) fn resolve(
                     to: at(to),
                     ticks: ticks
                         .into_iter()
-                        .map(|(p, value)| ResolvedTick {
-                            at: at(p),
-                            value,
+                        .map(|tick| ResolvedTick {
+                            at: at(tick.at),
+                            value: tick.value,
+                            minor: tick.minor,
+                            length: Abs::pt(tick.length),
+                            stroke: tick.stroke,
                             label: None,
                         })
                         .collect(),
-                    tick_length: Abs::pt(TICK),
                 },
             };
             let (marks, roles) = if item.hidden {
@@ -922,29 +930,9 @@ fn draw_item(
     label: &mut dyn FnMut(usize) -> Option<Alone>,
 ) -> Worked {
     let look = &item.look;
-    let line = look.stroke.map(|(color, width)| Line {
-        color: rgba(color),
-        width: width.to_pt(),
-        dash: look.dash.iter().map(|d| d.to_pt()).collect(),
-        cap: match look.cap {
-            LineCap::Butt => folio_draw::Cap::Butt,
-            LineCap::Round => folio_draw::Cap::Round,
-            LineCap::Square => folio_draw::Cap::Square,
-        },
-        join: match look.join {
-            LineJoin::Miter => folio_draw::Join::Miter,
-            LineJoin::Round => folio_draw::Join::Round,
-            LineJoin::Bevel => folio_draw::Join::Bevel,
-        },
-    });
+    let line = line_of(look);
     let mut style = ResolvedStyle {
-        stroke: look.stroke.map(|(color, width)| ResolvedStroke {
-            color,
-            width,
-            dash: look.dash.clone(),
-            cap: look.cap,
-            join: look.join,
-        }),
+        stroke: stroke_of(look),
         fill: None,
         hatch: None,
         head: None,
@@ -1098,6 +1086,10 @@ fn draw_item(
                 points,
                 range,
                 ticks,
+                minor,
+                tick,
+                reach,
+                minor_tick,
             } => {
                 let pts = to_points(points);
                 let page = on_page(&pts);
@@ -1124,17 +1116,31 @@ fn draw_item(
                     let horizontal = dir.x.abs() >= dir.y.abs();
                     let tick_side = if horizontal { Side::Below } else { Side::Left };
                     let (lo, hi) = (range.0.get(), range.1.get());
-                    let mut tick_path = BezPath::new();
-                    for (t_index, (value, paragraph)) in ticks.iter().enumerate() {
+                    let along = |value: f64| {
                         let t = if (hi - lo).abs() > 1e-12 {
-                            (value.get() - lo) / (hi - lo)
+                            (value - lo) / (hi - lo)
                         } else {
                             0.0
                         };
-                        let p = *a + d * t;
-                        marked.push((p, *value));
-                        tick_path.move_to(p + normal * TICK);
-                        tick_path.line_to(p - normal * TICK);
+                        *a + d * t
+                    };
+                    // Each kind of tick has the line its part's style
+                    // gives, solid (SPEC §9.1).
+                    let tick_line = tick.as_deref().and_then(line_of);
+                    let minor_line = minor_tick.as_deref().and_then(line_of);
+                    let major = reach.to_pt();
+                    let mut tick_path = BezPath::new();
+                    for (t_index, (value, paragraph)) in ticks.iter().enumerate() {
+                        let p = along(value.get());
+                        marked.push(MarkedTick {
+                            at: p,
+                            value: *value,
+                            minor: false,
+                            length: major,
+                            stroke: tick.as_deref().and_then(solid_stroke),
+                        });
+                        tick_path.move_to(p + normal * major);
+                        tick_path.line_to(p - normal * major);
                         if let Some(paragraph) = paragraph
                             && let Some(alone) = label(*paragraph)
                         {
@@ -1146,7 +1152,7 @@ fn draw_item(
                                         alone.size.height.to_pt(),
                                     ),
                                     sides: vec![tick_side],
-                                    gap: TICK + 1.5,
+                                    gap: major.max(0.0) + 1.5,
                                 },
                                 alone,
                                 span: item.span,
@@ -1156,7 +1162,7 @@ fn draw_item(
                             });
                         }
                     }
-                    if let Some(line) = &line {
+                    if let Some(line) = &tick_line {
                         push(
                             MarkRole::Ticks,
                             Mark {
@@ -1169,6 +1175,38 @@ fn draw_item(
                             },
                             true,
                         );
+                    }
+                    // Minor ticks, shorter and without numbers, where their
+                    // part shows them.
+                    if let Some(minor_look) = minor_tick.as_deref() {
+                        let length = minor_look.tick_length.to_pt();
+                        let mut minor_path = BezPath::new();
+                        for value in minor {
+                            let p = along(value.get());
+                            marked.push(MarkedTick {
+                                at: p,
+                                value: *value,
+                                minor: true,
+                                length,
+                                stroke: solid_stroke(minor_look),
+                            });
+                            minor_path.move_to(p + normal * length);
+                            minor_path.line_to(p - normal * length);
+                        }
+                        if let Some(line) = &minor_line {
+                            push(
+                                MarkRole::Ticks,
+                                Mark {
+                                    path: minor_path,
+                                    fill: None,
+                                    line: Some(Line {
+                                        dash: Vec::new(),
+                                        ..line.clone()
+                                    }),
+                                },
+                                true,
+                            );
+                        }
                     }
                 }
                 let (from, to) = match page.as_slice() {
@@ -1363,6 +1401,44 @@ fn symbols(
     }
 }
 
+/// The line a look draws, if any.
+fn line_of(look: &Look) -> Option<Line> {
+    look.stroke.map(|(color, width)| Line {
+        color: rgba(color),
+        width: width.to_pt(),
+        dash: look.dash.iter().map(|d| d.to_pt()).collect(),
+        cap: match look.cap {
+            LineCap::Butt => folio_draw::Cap::Butt,
+            LineCap::Round => folio_draw::Cap::Round,
+            LineCap::Square => folio_draw::Cap::Square,
+        },
+        join: match look.join {
+            LineJoin::Miter => folio_draw::Join::Miter,
+            LineJoin::Round => folio_draw::Join::Round,
+            LineJoin::Bevel => folio_draw::Join::Bevel,
+        },
+    })
+}
+
+/// A look's line, resolved and solid, as a tick's mark draws it.
+fn solid_stroke(look: &Look) -> Option<ResolvedStroke> {
+    stroke_of(look).map(|stroke| ResolvedStroke {
+        dash: EcoVec::new(),
+        ..stroke
+    })
+}
+
+/// A look's line, resolved.
+fn stroke_of(look: &Look) -> Option<ResolvedStroke> {
+    look.stroke.map(|(color, width)| ResolvedStroke {
+        color,
+        width,
+        dash: look.dash.clone(),
+        cap: look.cap,
+        join: look.join,
+    })
+}
+
 fn rgba(color: Color) -> Rgba {
     Rgba {
         r: color.r,
@@ -1455,6 +1531,7 @@ mod tests {
             symbol_size: Abs::pt(4.0),
             head: HeadSpec::Auto(None),
             tail: HeadSpec::None,
+            tick_length: Abs::pt(2.0),
         }
     }
 

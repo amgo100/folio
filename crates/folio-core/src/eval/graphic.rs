@@ -358,7 +358,7 @@ pub(super) fn check(
                 .filter_map(|k| fields.get(k).cloned()),
         )
         .chain(
-            ["radii", "range", "ticks"]
+            ["radii", "range", "ticks", "minor"]
                 .iter()
                 .flat_map(|k| match fields.get(k) {
                     Some(Value::Array(items)) => items.as_slice().to_vec(),

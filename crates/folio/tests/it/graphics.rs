@@ -1079,3 +1079,120 @@ fn a_template_drawing_with_native_export_is_shapes() {
     assert!(native.contains(r#"name="shape""#), "{native}");
     assert!(native.contains(">A ball falls.<"), "{native}");
 }
+
+#[test]
+fn an_axis_styles_its_ticks_as_its_parts() {
+    let text = "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 2, 4), minor: (1, 3))\n]\n";
+    // The line and its ticks; minor ticks are hidden by default.
+    let plain = world("", text);
+    assert!(diagnostics(&plain).is_empty(), "{:?}", diagnostics(&plain));
+    let (shapes, runs) = drawn(&plain);
+    assert_eq!(shapes.len(), 2, "{shapes:?}");
+    assert_eq!(runs.len(), 3, "the three numbers");
+    // Shown, minor ticks are a mark of their own, shorter than the ticks.
+    let minor = world("axis > minor-tick { display: block; }", text);
+    let (shapes, runs) = drawn(&minor);
+    assert_eq!(shapes.len(), 3, "{shapes:?}");
+    assert_eq!(runs.len(), 3, "minor ticks have no numbers");
+    let reach = |d: &Drawn| {
+        let (lo, hi) = d.points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+            (lo.min(p.1), hi.max(p.1))
+        });
+        hi - lo
+    };
+    assert!(reach(&shapes[2]) < reach(&shapes[1]), "{shapes:?}");
+    // The ticks take their part's style; the axis keeps its own.
+    let red = world("axis > tick { stroke-color: #ff0000; }", text);
+    let (shapes, _) = drawn(&red);
+    assert!(!shapes[0].stroke.contains("255, g: 0, b: 0"), "{shapes:?}");
+    assert!(
+        shapes[1].stroke.contains("r: 255, g: 0, b: 0"),
+        "{shapes:?}"
+    );
+    // Ticks a rule hides draw no marks; their numbers stay.
+    let none = world("axis > tick { display: none; }", text);
+    let (shapes, runs) = drawn(&none);
+    assert_eq!(shapes.len(), 1, "{shapes:?}");
+    assert_eq!(runs.len(), 3);
+}
+
+#[test]
+fn tick_length_sets_how_far_ticks_reach() {
+    let text = "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 2, 4), minor: (1, 3))\n]\n";
+    let reach = |d: &Drawn| {
+        let (lo, hi) = d.points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+            (lo.min(p.1), hi.max(p.1))
+        });
+        hi - lo
+    };
+    // By default a tick reaches 2pt each side and a minor tick 1pt.
+    let plain = world("axis > minor-tick { display: block; }", text);
+    let (shapes, _) = drawn(&plain);
+    assert!((reach(&shapes[1]) - 4.0).abs() < 0.01, "{shapes:?}");
+    assert!((reach(&shapes[2]) - 2.0).abs() < 0.01, "{shapes:?}");
+    // On the part `tick` it lengthens the ticks and leaves the minor ones.
+    let long = world(
+        "axis > minor-tick { display: block; } axis > tick { tick-length: 3pt; }",
+        text,
+    );
+    assert!(diagnostics(&long).is_empty(), "{:?}", diagnostics(&long));
+    let (shapes, _) = drawn(&long);
+    assert!((reach(&shapes[1]) - 6.0).abs() < 0.01, "{shapes:?}");
+    assert!((reach(&shapes[2]) - 2.0).abs() < 0.01, "{shapes:?}");
+    // On the axis it reaches the ticks, which inherit it.
+    let axis = world("axis { tick-length: 4pt; }", text);
+    let (shapes, _) = drawn(&axis);
+    assert!((reach(&shapes[1]) - 8.0).abs() < 0.01, "{shapes:?}");
+}
+
+#[test]
+fn an_axis_ticks_follow_scoped_rules_variants_and_their_length() {
+    let axis = "#axis((0, 0), (4, 0), ticks: (0, 2, 4), minor: (1, 3))";
+    // A scoped rule in content reaches an axis's ticks, as a stylesheet's
+    // does.
+    let scoped = world(
+        "",
+        &format!(
+            "#rule axis > tick {{ stroke-color: #ff0000; }}\n#draw(unit: 1cm)[\n  {axis}\n]\n"
+        ),
+    );
+    let (shapes, _) = drawn(&scoped);
+    assert!(
+        shapes[1].stroke.contains("r: 255, g: 0, b: 0"),
+        "{shapes:?}"
+    );
+    // Ticks shown as `hidden` draw no marks, as with `display: none`.
+    let text = format!("#draw(unit: 1cm)[\n  {axis}\n]\n");
+    let hidden = world("axis > tick { display: hidden; }", &text);
+    let (shapes, runs) = drawn(&hidden);
+    assert_eq!(shapes.len(), 1, "{shapes:?}");
+    assert_eq!(runs.len(), 3);
+    // A hidden tick's number still stands its length from the axis.
+    let near = world("axis > tick { display: none; }", &text);
+    let far = world("axis > tick { display: none; tick-length: 6pt; }", &text);
+    let (_, near) = drawn(&near);
+    let (_, far) = drawn(&far);
+    assert!(
+        (far[0].1 - near[0].1 - 4.0).abs() < 0.01,
+        "{near:?} {far:?}"
+    );
+}
+
+#[test]
+fn an_axis_with_too_many_minor_ticks_warns() {
+    let minor: Vec<String> = (0..250)
+        .map(|i| format!("{}", f64::from(i) / 100.0))
+        .collect();
+    let text = format!(
+        "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 4), minor: ({}))\n]\n",
+        minor.join(", ")
+    );
+    let world = world("", &text);
+    let diagnostics = diagnostics(&world);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("more than 200 ticks")),
+        "{diagnostics:?}"
+    );
+}

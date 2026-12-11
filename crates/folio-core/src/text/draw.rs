@@ -230,6 +230,20 @@ pub enum DrawKind {
         range: DrawPoint,
         /// Its ticks: the value of each, and the paragraph of its number.
         ticks: EcoVec<(Scalar, Option<usize>)>,
+        /// The values of its minor ticks, which have no numbers.
+        minor: EcoVec<Scalar>,
+        /// How its ticks look: the style of its part `tick`; `None` where
+        /// that part shows nothing (`display: none`, `hidden` or
+        /// `answer-space`), so its ticks have no marks, only their numbers.
+        tick: Option<Box<Look>>,
+        /// How far its ticks reach on each side of it: the `tick-length` of
+        /// its part `tick`, whether or not that part draws them, which
+        /// places their numbers.
+        reach: Abs,
+        /// How its minor ticks look: the style of its part `minor-tick`;
+        /// `None` where it shows nothing, as it does by default, or the
+        /// axis has no minor ticks.
+        minor_tick: Option<Box<Look>>,
     },
 }
 
@@ -284,6 +298,9 @@ pub struct Look {
     pub head: HeadSpec,
     /// The tail at its start.
     pub tail: HeadSpec,
+    /// How far a tick reaches on each side of its axis: `tick-length`,
+    /// read on an axis's parts `tick` and `minor-tick`.
+    pub tick_length: Abs,
 }
 
 /// A head or tail as a style asks for it.
@@ -830,10 +847,46 @@ impl Collector<'_> {
                         (Scalar::new(v), paragraph)
                     })
                     .collect();
+                let mut minor: Vec<f64> = match element.field("minor") {
+                    Some(eval::Value::Array(values)) => {
+                        values.as_slice().iter().filter_map(eval_number).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                if minor.len() > MAX_TICKS {
+                    minor.truncate(MAX_TICKS);
+                    self.too_many_ticks(element.span);
+                }
+                let minor: EcoVec<Scalar> = minor.into_iter().map(Scalar::new).collect();
+                // Each kind of tick in the style of its part (SPEC §9.1),
+                // which a part that shows nothing, or keeps only its space,
+                // draws no marks of.
+                let part_look = |this: &mut Self, name: &str| {
+                    let part = node.part(name)?;
+                    let shown = match this.value(&part.style, "display") {
+                        Some(Value::None) => false,
+                        Some(Value::Keyword(k)) => !matches!(k.as_str(), "hidden" | "answer-space"),
+                        _ => true,
+                    };
+                    shown.then(|| Box::new(this.look(element, &part.style, nth)))
+                };
+                let reach = node
+                    .part(crate::style::TICK_PART)
+                    .map_or(Abs::pt(2.0), |part| self.length(&part.style, "tick-length"));
+                let tick = part_look(self, crate::style::TICK_PART);
+                let minor_tick = if minor.is_empty() {
+                    None
+                } else {
+                    part_look(self, crate::style::MINOR_TICK_PART)
+                };
                 DrawKind::Axis {
                     points: ends,
                     range,
                     ticks,
+                    minor,
+                    tick,
+                    reach,
+                    minor_tick,
                 }
             }
             _ => return None,
@@ -907,7 +960,7 @@ impl Collector<'_> {
             span,
             eco_format!(
                 "this axis would have more than {MAX_TICKS} ticks, so the rest are left \
-                 out; make `step` larger or list fewer `ticks`"
+                 out; make `step` larger or list fewer `ticks` or `minor` ticks"
             ),
         );
     }
@@ -1183,6 +1236,7 @@ impl Collector<'_> {
             symbol_size,
             head,
             tail,
+            tick_length: self.length(style, "tick-length"),
         }
     }
 

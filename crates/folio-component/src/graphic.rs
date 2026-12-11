@@ -175,6 +175,11 @@ pub struct GraphicItem {
     /// and a group ([`Primitive::Group`]) takes none: the core leaves it
     /// out with a warning.
     pub label: Option<LabelText>,
+    /// For an axis ([`Primitive::Axis`]), the values of its minor ticks:
+    /// shorter ticks without numbers, which the core styles as the axis's
+    /// part `minor-tick` and hides unless a rule shows them (SPEC §9.1).
+    /// Empty by default, and for any other primitive.
+    pub minor_ticks: EcoVec<f64>,
     /// The primitive.
     pub primitive: Primitive,
 }
@@ -188,8 +193,15 @@ impl GraphicItem {
             element: None,
             class: None,
             label: None,
+            minor_ticks: EcoVec::new(),
             primitive,
         }
+    }
+
+    /// The same, with minor ticks at `values`, for an axis.
+    pub fn minor_ticks(mut self, values: impl IntoIterator<Item = f64>) -> Self {
+        self.minor_ticks.extend(values);
+        self
     }
 
     /// The same, labelled.
