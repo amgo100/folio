@@ -20,6 +20,7 @@ mod consistency;
 mod containers;
 mod counters;
 mod data_files;
+mod definition;
 mod diag;
 mod diag_excerpts;
 mod docx;
