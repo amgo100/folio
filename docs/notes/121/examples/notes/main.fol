@@ -1,0 +1,68 @@
+#element notes() {
+  kind: block
+  body: blocks
+}
+
+= Circular motion and gravitation
+
+== Angular speed
+
+#notes(class: "set")[
+An object moving in a circle at a steady speed is still accelerating, because the direction of its velocity changes all the time. Its angular speed is the angle it turns through each second.
+
+$ omega = (Delta theta) / (Delta t) = (2 pi) / T $
+
+Its speed along the circle follows from the radius:
+
+$ v = omega r $
+
+#figure(class: "small")[][Angle turned in a time $Delta t$.]
+
+The acceleration points to the centre of the circle. It is the centripetal acceleration, and a resultant force towards the centre causes it.
+
+$ a = v^2 / r = omega^2 r $
+
+A car rounding a bend needs friction between its tyres and the road to provide that force; on ice it carries straight on.
+]
+
+== Gravitational fields
+
+#notes(class: "set")[
+Newton's law of gravitation says that every two masses attract each other with a force proportional to the product of their masses and inversely proportional to the square of their distance apart.
+
+$ F = (G M m) / r^2 $
+
+#figure(class: "tall")[][The field lines of a uniform sphere point to its centre, closer together nearer the surface.]
+
+The field strength at a point is the force on each kilogram placed there. Outside a sphere it falls with the square of the distance from its centre.
+
+$ g = F / m = (G M) / r^2 $
+
+The gravitational potential at a point is the work done on each kilogram to bring it there from infinity. It is negative everywhere, and zero only infinitely far away.
+
+$ V = - (G M) / r $
+
+An object in orbit falls freely all the time; the gravitational force on it is the centripetal force of its circular path.
+
+$ (G M m) / r^2 = (m v^2) / r $
+]
+
+== Orbits
+
+#notes(class: "set")[
+Setting the two forces equal gives the speed of a circular orbit, which does not depend on the mass of the satellite.
+
+$ v = sqrt((G M) / r) $
+
+The period follows, and squaring it gives Kepler's third law: the square of the period is proportional to the cube of the radius.
+
+$ T^2 = (4 pi^2) / (G M) r^3 $
+
+#figure(class: "small")[][A geostationary orbit, above the equator.]
+
+A geostationary satellite orbits above the equator once a day, in the direction the Earth turns, so it stays above one point on the surface. Its radius is about 42,000 km.
+
+#figure(class: "tall")[][Escape: the kinetic energy needed to reach infinity equals the depth of the potential well.]
+
+The escape velocity is the least speed at which an object must leave the surface to reach infinity without further propulsion.
+]

@@ -6,4 +6,5 @@
 mod balance;
 mod conformance;
 mod dependency_direction;
+mod golden;
 mod suite;

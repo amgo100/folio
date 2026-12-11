@@ -37,6 +37,7 @@ pub mod explain;
 mod grid;
 pub mod leaks;
 pub mod loader;
+mod office_shapes;
 mod pipeline;
 mod pptx;
 mod pptx_template;
@@ -1860,7 +1861,8 @@ pub fn export_report(
                 .map(|item| ExportItem {
                     span: match item {
                         ReportItem::Unsupported { first, .. }
-                        | ReportItem::Direct { first, .. } => span_of(first),
+                        | ReportItem::Direct { first, .. }
+                        | ReportItem::Picture { first, .. } => span_of(first),
                         _ => None,
                     },
                     item: item.clone(),

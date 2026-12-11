@@ -239,3 +239,31 @@ fn what_word_cannot_express_is_in_the_export_report() {
     let kinds: Vec<_> = sections(&document).into_iter().map(kind).collect();
     assert_eq!(kinds.len(), 2, "{document}");
 }
+
+#[test]
+fn a_float_takes_no_column_span_in_word_either() {
+    // A figure with `column-span: all` stays in the set's section, as it
+    // stays in its column on the page, and the build warns of it (D-1127-1
+    // = C).
+    let text = format!(
+        "{ELEMENT}#notes(class: \"two\")[\n{}\n\n#figure(class: \"span\")[][A sketch.]\n\n{}\n]\n\nAfter.\n",
+        words(60),
+        words(60)
+    );
+    let world = world(
+        ".two { columns: 2; }\nfigure.span { column-span: all; min-height: 10mm; }",
+        &text,
+    );
+    let document = document(&world);
+    let kinds: Vec<_> = sections(&document).into_iter().map(kind).collect();
+    assert_eq!(kinds.len(), 2, "{document}");
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(&world, Target::Docx, Some(&variant)).unwrap();
+    assert!(
+        compiled.diagnostics.iter().any(|d| d
+            .message
+            .starts_with("`column-span` does nothing on a float")),
+        "{:?}",
+        compiled.diagnostics
+    );
+}

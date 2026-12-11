@@ -1189,6 +1189,58 @@ fn a_page_area_figure_runs_across_the_body_above_the_set() {
     }
 }
 
+/// A float takes no `column-span`: a figure that spans a set's columns is
+/// written with `float-area: page`, at the top or foot of the page, never
+/// in the middle of the set, and `column-span: all` on one is warned of
+/// with that hint (D-1127-1 = C).
+#[test]
+fn a_figure_with_column_span_is_warned_toward_float_area_page() {
+    let sheet = format!("{FLOAT_SHEET}figure.span {{ column-span: all; }}\n");
+    let world = world_with(&floated("box span", "two"), &sheet);
+    let all = diagnostics(&world);
+    let found: Vec<&Diagnostic> = all
+        .iter()
+        .filter(|d| {
+            d.message
+                .starts_with("`column-span` does nothing on a float")
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "{all:?}");
+    assert!(
+        found[0]
+            .hints
+            .iter()
+            .any(|h| h.contains("`float-area: page`")),
+        "{:?}",
+        found[0]
+    );
+    // It lays out as the same figure without the property: in its column.
+    let plain = world_with(&floated("box", "two"), FLOAT_SHEET);
+    assert_eq!(pages(&world).hashes, pages(&plain).hashes);
+    // Written with `float-area: page`, it spans the body and nothing is
+    // warned of.
+    let page = world_with(&floated("box page-area", "two"), FLOAT_SHEET);
+    assert!(
+        diagnostics(&page)
+            .iter()
+            .all(|d| !d.message.contains("does nothing on a float")),
+        "{:?}",
+        diagnostics(&page)
+    );
+    // A block that is not a float spans as before, without a warning.
+    let block = world_with(
+        &document(6, "two"),
+        &format!("{sheet}heading {{ column-span: all; }}\n"),
+    );
+    assert!(
+        diagnostics(&block)
+            .iter()
+            .all(|d| !d.message.contains("does nothing on a float")),
+        "{:?}",
+        diagnostics(&block)
+    );
+}
+
 /// A set's footnote goes to the page's foot, or under its column with
 /// `footnote-columns: per-column`, and a sidenote anchored in a column
 /// stands in the margin column level with its anchor line (§7.6, #1127).
