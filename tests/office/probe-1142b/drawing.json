@@ -1,0 +1,97 @@
+﻿{
+    "timeout":  120,
+    "files":  {
+                  "drawingml-geometry":  {
+                                             "timeout":  120,
+                                             "step":  "export PDF"
+                                         },
+                  "drawingml-groups":  {
+                                           "timeout":  120,
+                                           "step":  "export PDF"
+                                       },
+                  "drawingml-line-ends-0.6":  {
+                                                  "timeout":  120,
+                                                  "step":  "export PDF"
+                                              },
+                  "drawingml-line-ends-1.2":  {
+                                                  "timeout":  120,
+                                                  "step":  "export PDF"
+                                              },
+                  "drawingml-line-ends-2.4":  {
+                                                  "timeout":  120,
+                                                  "step":  "export PDF"
+                                              },
+                  "drawingml-strokes":  {
+                                            "timeout":  120,
+                                            "step":  "export PDF"
+                                        },
+                  "drawingml-text-boxes":  {
+                                               "timeout":  120,
+                                               "step":  "export PDF"
+                                           },
+                  "drawingml-text-math":  {
+                                              "timeout":  120,
+                                              "step":  "export PDF"
+                                          },
+                  "decorations-D0":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-D1":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-D2":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-R1":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-R2":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-S1":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-S2":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-T1":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-T2":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-T3":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-T4":  {
+                                         "timeout":  120,
+                                         "step":  "export PDF"
+                                     },
+                  "decorations-D1-insert-before":  {
+                                                       "timeout":  120,
+                                                       "step":  "export PDF"
+                                                   },
+                  "decorations-D1-lengthen":  {
+                                                  "timeout":  120,
+                                                  "step":  "export PDF"
+                                              },
+                  "decorations-S1-delete-before":  {
+                                                       "timeout":  120,
+                                                       "step":  "export PDF"
+                                                   },
+                  "drawingml-pptx":  {
+                                         "app":  "PowerPoint 20527",
+                                         "error":  "Exception setting \"ExportAsFixedFormat\": Cannot convert the \"2\" value of type \"int\" to type \"Object\"."
+                                     }
+              }
+}
