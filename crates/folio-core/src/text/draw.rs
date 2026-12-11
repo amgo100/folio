@@ -820,7 +820,12 @@ impl Collector<'_> {
             location: node.location,
             groups: groups.clone(),
             frame: self.look(element, style, None),
-            padding: crate::layout::padding_of(self.value(style, "padding")),
+            padding: crate::layout::logical_padding(
+                crate::layout::padding_of(self.value(style, "padding")),
+                self.value(style, "padding-start"),
+                self.value(style, "padding-end"),
+                self.value(style, "lang"),
+            ),
             position,
             hidden: hidden || self.left_out(node.location),
         });

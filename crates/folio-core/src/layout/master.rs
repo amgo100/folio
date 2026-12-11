@@ -694,7 +694,7 @@ pub(crate) fn padding(value: Option<&Value>) -> Sides<Abs> {
 /// they are lengths: start is the left in a language written left to right
 /// and the right in one written right to left, by the block's `lang`
 /// (D-733-1, D-733-3). Negative lengths count as zero.
-fn logical(
+pub(crate) fn logical(
     mut sides: Sides<Abs>,
     start: Option<&Value>,
     end: Option<&Value>,

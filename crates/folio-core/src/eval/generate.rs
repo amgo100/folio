@@ -430,10 +430,16 @@ impl Vm<'_> {
                 ),
             ));
         }
-        if let Some(side) = item.side
-            && name != "group"
-        {
-            fields.push(("label-side", Value::Str(side.name().into())));
+        if let Some(side) = item.side {
+            if name == "group" {
+                self.warn(EvalError::warning(
+                    span,
+                    "a group of primitives has no label, so its `label-side` is left out; give \
+                     it to the primitives it holds",
+                ));
+            } else {
+                fields.push(("label-side", Value::Str(side.name().into())));
+            }
         }
         // Minor ticks are an axis's alone.
         if !item.minor_ticks.is_empty() && name != "axis" {

@@ -187,8 +187,8 @@ pub struct GraphicItem {
     /// For a group ([`Primitive::Group`]), whether it is a legend
     /// (`legend: true`, SPEC §9.3): the core lays what it holds out as a
     /// block of entries, each a sample and a label, in a corner of the
-    /// drawing that `legend-position` names. `false` by default; a legend
-    /// that is not a group is left out with a warning.
+    /// drawing that `legend-position` names. `false` by default; any other
+    /// primitive marked so is drawn as an ordinary one, with a warning.
     pub legend: bool,
     /// The primitive.
     pub primitive: Primitive,

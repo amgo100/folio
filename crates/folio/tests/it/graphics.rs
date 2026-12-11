@@ -1273,3 +1273,45 @@ fn a_label_prefers_its_own_side_unless_a_rule_names_one() {
     ));
     assert!(above < centred - 3.0, "{above} {centred}");
 }
+
+#[test]
+fn legend_samples_follow_their_primitive_kind() {
+    let text = "#draw(unit: 1cm)[
+  #path((0, 0), (4, 0))
+  #group(legend: true)[
+    #group[#path((0, 0), (1, 1), class: \"dots\") #label((0, 0))[Data]]
+    #group[#shape(rect((0, 0), (1, 1))) #label((0, 0))[Bar]]
+  ]
+]
+";
+    // Points with no line: the sample is their symbol alone; a rule's
+    // symbol reaches the shape too, whose swatch draws none.
+    let world = world(
+        "group { stroke: none; symbol: circle; } path.dots { stroke: none; }",
+        text,
+    );
+    assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
+    let (shapes, runs) = drawn(&world);
+    assert_eq!(runs.len(), 2);
+    // The line, the dots' symbol and the bar's swatch (its line drawn by
+    // the `stroke: none` group as none, so only a fill-less outline is
+    // absent): the line and one symbol at least.
+    let symbols = shapes.iter().filter(|s| s.fill != "None").count();
+    assert_eq!(symbols, 1, "{shapes:?}");
+}
+
+#[test]
+fn two_legends_take_corners_of_their_own() {
+    let text = "#draw(unit: 1cm)[
+  #path((0, 0), (4, 0))
+  #path((0, 3), (4, 3))
+  #group(legend: true)[#group[#path((0, 0), (1, 0)) #label((0, 0))[One]]]
+  #group(legend: true)[#group[#path((0, 0), (1, 0)) #label((0, 0))[Two]]]
+]
+";
+    let world = world("", text);
+    let (_, runs) = drawn(&world);
+    assert_eq!(runs.len(), 2);
+    let apart = (runs[0].0 - runs[1].0).abs() > 10.0 || (runs[0].1 - runs[1].1).abs() > 10.0;
+    assert!(apart, "{runs:?}");
+}

@@ -949,6 +949,8 @@ fn legends(
     }
     let unit = Frame::uniform(1.0);
     let mut laid = Vec::new();
+    // Each legend placed is an obstacle to the next.
+    let mut obstacles = obstacles.to_vec();
     for (legend, entries) in found {
         let entries: Vec<Vec<usize>> = entries.into_iter().filter(|e| !e.is_empty()).collect();
         // Each entry's text and its samples.
@@ -958,11 +960,12 @@ fn legends(
             let mut samples = Vec::new();
             for &index in entry {
                 let item = &drawing.items[index];
+                // A text a variant hides keeps its place, as a hidden
+                // primitive does (SPEC §6.3), but is not drawn.
                 if let Some(l) = &item.label
-                    && !item.hidden
                     && let Some(alone) = label(l.paragraph)
                 {
-                    texts.push((index, l.paragraph, alone));
+                    texts.push((index, l.paragraph, alone, item.hidden));
                 }
                 if !matches!(item.kind, DrawKind::Label { .. }) {
                     samples.push(index);
@@ -970,12 +973,12 @@ fn legends(
             }
             let width: f64 = texts
                 .iter()
-                .map(|(_, _, a)| a.size.width.to_pt())
+                .map(|(_, _, a, _)| a.size.width.to_pt())
                 .sum::<f64>()
                 + LEGEND_GAP * texts.len().saturating_sub(1) as f64;
             let height = texts
                 .iter()
-                .map(|(_, _, a)| a.size.height.to_pt())
+                .map(|(_, _, a, _)| a.size.height.to_pt())
                 .fold(ROW_HEIGHT, f64::max);
             rows.push((texts, samples, width, height));
         }
@@ -1011,7 +1014,7 @@ fn legends(
             .into_iter()
             .map(corner)
             .enumerate()
-            .map(|(order, r)| (folio_draw::crossings(r, obstacles), order, r))
+            .map(|(order, r)| (folio_draw::crossings(r, &obstacles), order, r))
             .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
             .map(|(_, _, r)| r)
             .expect("four corners"),
@@ -1094,8 +1097,17 @@ fn legends(
                     },
                 };
                 let mut look = item.look.clone();
-                // A line's symbol stands once, in its middle.
-                let symbol = look.symbol.take().filter(|_| item.look.stroke.is_some());
+                // A line's symbol stands once, in its middle; a path with
+                // no line keeps its one point's symbol; a shape's swatch
+                // has none.
+                let symbol = match &item.kind {
+                    DrawKind::Shape { .. } => {
+                        look.symbol = None;
+                        None
+                    }
+                    _ if item.look.stroke.is_some() => look.symbol.take(),
+                    _ => None,
+                };
                 let sample = synthetic(kind, look, item);
                 let mut w = draw_item(
                     &sample,
@@ -1122,7 +1134,7 @@ fn legends(
                 worked[index] = Some(w);
             }
             let mut tx = x + lead;
-            for (index, paragraph, alone) in row_texts {
+            for (index, paragraph, alone, hidden) in row_texts {
                 let (tw, th) = (alone.size.width.to_pt(), alone.size.height.to_pt());
                 let top = mid - th / 2.0;
                 let rect = folio_draw::Rect::new(tx, top, tx + tw, top + th);
@@ -1142,12 +1154,14 @@ fn legends(
                         marks: Vec::new(),
                     });
                 }
-                texts.push(LegendText {
-                    item: index,
-                    paragraph,
-                    rect,
-                    alone,
-                });
+                if !hidden {
+                    texts.push(LegendText {
+                        item: index,
+                        paragraph,
+                        rect,
+                        alone,
+                    });
+                }
             }
             y += height + LEGEND_GAP;
         }
@@ -1169,6 +1183,17 @@ fn legends(
                 });
             }
         }
+        let corners = [
+            folio_draw::Point::new(rect.x0, rect.y0),
+            folio_draw::Point::new(rect.x1, rect.y0),
+            folio_draw::Point::new(rect.x1, rect.y1),
+            folio_draw::Point::new(rect.x0, rect.y1),
+        ];
+        for k in 0..4 {
+            obstacles.push((corners[k], corners[(k + 1) % 4], 0.0));
+        }
+        obstacles.push((corners[0], corners[2], 0.0));
+        obstacles.push((corners[1], corners[3], 0.0));
         laid.push(LaidLegend {
             legend,
             rect,
