@@ -459,8 +459,9 @@ fn an_empty_set_or_a_set_in_a_set_lays_out() {
 
 #[test]
 fn a_teachers_two_column_rule_lays_out_on_a_section() {
-    // The rule of SPEC §13.2 on the section a heading of class `two-col`
-    // opens: sections take no class themselves.
+    // A rule on the section a heading of class `two-col` opens, selected
+    // through its heading's class rather than written with
+    // `#section(class: ..)` (SPEC §13.2).
     let mut main =
         String::from("Single-column text first.\n\n#heading(class: \"two-col\")[Notes]\n\n");
     for p in 0..30 {

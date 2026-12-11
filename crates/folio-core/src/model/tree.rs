@@ -73,7 +73,7 @@ pub fn document(
         db,
         project,
         top: false,
-        section_body: false,
+        unplaced: 0,
     };
     let mut root = model.root(content, span);
     let mut uses = Uses::default();
@@ -98,10 +98,9 @@ struct Model<'a> {
     /// Whether the next [`Model::blocks`] makes the document's own blocks,
     /// whose elements are each structured by [`model_element`].
     top: bool,
-    /// Whether the next [`Model::blocks`] makes the body of a written
-    /// section, whose own written sections without a heading it places
-    /// at levels that the section around them finds again (SPEC §4.2).
-    section_body: bool,
+    /// How many written sections without a heading wait to be placed by
+    /// a `sections` pass that knows the section around them (SPEC §4.2).
+    unplaced: usize,
 }
 
 /// An element of evaluated content with its structure ([`Model::element`]),
@@ -114,14 +113,27 @@ struct Model<'a> {
 /// (on the reference document, 227M instructions for a word edit's
 /// preview against 232M with only block elements found so).
 #[salsa::tracked(returns(ref))]
-fn model_element(db: &dyn Db, project: Project, element: Element) -> Element {
-    Model {
+fn model_element(db: &dyn Db, project: Project, element: Element) -> Modelled {
+    let mut model = Model {
         db,
         project,
         top: false,
-        section_body: false,
+        unplaced: 0,
+    };
+    let element = model.element(&element);
+    Modelled {
+        element,
+        unplaced: model.unplaced,
     }
-    .element(&element)
+}
+
+/// A top-level element with its structure ([`model_element`]), and how many
+/// written sections without a heading in it wait for the document's
+/// `sections` pass to place them.
+#[derive(Debug, Clone, Eq, PartialEq)]
+struct Modelled {
+    element: Element,
+    unplaced: usize,
 }
 
 /// A block of the document tree located on its own, from a fresh count
@@ -242,9 +254,7 @@ impl Model<'_> {
                     *kind
                 };
                 if let Some(Value::Content(body)) = element.fields.get(BODY) {
-                    let outer = std::mem::replace(&mut self.section_body, is_section(&element));
                     let body = self.content(body, kind);
-                    self.section_body = outer;
                     element.fields.insert(BODY.into(), Value::Content(body));
                 }
             }
@@ -257,6 +267,15 @@ impl Model<'_> {
                             .insert(slot.name.as_str().into(), Value::Content(body));
                     }
                 }
+            }
+        }
+        // A written section's level is the document model's, whatever the
+        // call says (SPEC §4.2): taken from its heading, or set when it is
+        // placed.
+        if is_section(&element) && !is_made_section(&element) {
+            element.fields.insert("level".into(), Value::None);
+            if starts_with_heading(&element).is_none() {
+                self.unplaced += 1;
             }
         }
         self.fields(element)
@@ -311,12 +330,17 @@ impl Model<'_> {
                 Node::Element(element) => {
                     let mut element = self.element(element);
                     // A written section in inline content, which no
-                    // `sections` pass places: a section at the top.
-                    if is_section(&element) {
+                    // `sections` pass meets: one with a heading takes its
+                    // level here; one without is placed with the paragraph
+                    // around it.
+                    if is_section(&element)
+                        && !is_made_section(&element)
+                        && starts_with_heading(&element).is_some()
+                    {
                         let mut nested = Vec::new();
-                        let (_, placed) = written(element, 0, &mut nested);
+                        let (_, adopted) = adopt(element, 0, &mut nested);
                         self.report_nested(nested);
-                        element = placed;
+                        element = adopted;
                     }
                     out.push(Node::Element(element));
                 }
@@ -348,7 +372,9 @@ impl Model<'_> {
                 Node::Slot(slot) => self.misplaced(slot),
                 Node::Element(element) => {
                     let element = if top {
-                        model_element(self.db, self.project, element.clone()).clone()
+                        let modelled = model_element(self.db, self.project, element.clone());
+                        self.unplaced += modelled.unplaced;
+                        modelled.element.clone()
                     } else {
                         self.element(element)
                     };
@@ -367,7 +393,7 @@ impl Model<'_> {
             }
         }
         let mut nested = Vec::new();
-        let content = blocks.finish(&mut nested, self.section_body);
+        let content = blocks.finish(&mut nested, top, &mut self.unplaced);
         self.report_nested(nested);
         content
     }
@@ -481,15 +507,15 @@ impl Blocks<'_> {
     }
 
     /// The blocks, with their sections made; a heading inside a written
-    /// section at its level or a higher one is added to `nested`, but for
-    /// those of the written sections without a heading at the top of a
-    /// written section's body (`section_body`), whose levels the section
-    /// around them finds again.
-    fn finish(mut self, nested: &mut Vec<Nested>, section_body: bool) -> Content {
+    /// section at its level or a higher one is added to `nested`. The
+    /// written sections without a heading are placed where the section
+    /// around them is known: in a section, or at the top of the document
+    /// (`root`); `unplaced` counts those still waiting.
+    fn finish(mut self, nested: &mut Vec<Nested>, root: bool, unplaced: &mut usize) -> Content {
         self.end_paragraph();
         self.end_list();
         let mut out = self.rules;
-        out.extend(sections(self.out, nested, section_body));
+        out.extend(sections(self.out, nested, root, unplaced));
         out.into_iter().collect()
     }
 }
@@ -538,7 +564,9 @@ pub fn section_sets_mark(block: &crate::text::TextBlock) -> bool {
         )
 }
 
-/// The heading a section's content starts with, if any.
+/// The heading a section's content starts with, if any: directly, or as
+/// the start of the section the model made of it, which a written section
+/// holds until it is placed.
 fn starts_with_heading(element: &Element) -> Option<&Element> {
     let Some(Value::Content(content)) = element.field(BODY) else {
         return None;
@@ -551,6 +579,7 @@ fn starts_with_heading(element: &Element) -> Option<&Element> {
         Node::Element(h) if h.name.namespace.is_none() && h.name.name.as_str() == "heading" => {
             Some(h)
         }
+        Node::Element(section) if is_made_section(section) => starts_with_heading(section),
         _ => None,
     }
 }
@@ -560,67 +589,104 @@ fn is_headless(element: &Element) -> bool {
     is_section(element) && !is_made_section(element) && starts_with_heading(element).is_none()
 }
 
-/// Gives a written section `level`, and the written sections without a
-/// heading directly in it the level below, and so on: their levels were
-/// found in their own bodies, where nothing stood around them.
-fn relevel(element: &mut Element, level: i64) {
-    element.fields.insert("level".into(), Value::Int(level));
-    element.fields.update(BODY, false, |value| {
-        if let Value::Content(content) = value {
-            for child in content.elements_mut() {
-                if is_headless(child) {
-                    relevel(child, level + 1);
-                }
-            }
-        }
-    });
+/// Whether `element` is a written section without a heading that no
+/// `sections` pass has placed yet: it has no level.
+fn is_unplaced(element: &Element) -> bool {
+    is_headless(element) && !matches!(element.field("level"), Some(Value::Int(_)))
 }
 
-/// Adds to `nested` each section directly in the written section `element`
-/// whose heading is of its level or a higher one. One without a heading of
-/// its own also checks the written sections without a heading directly in
-/// it, whose levels its own decided and which were left unchecked when
-/// placed (`sections`); every other written section was checked where it
-/// was placed.
+/// Places a written section without a heading at `level`, and then the
+/// ones in it that wait for its level (SPEC §4.2): one directly in it, or
+/// in a block of it that is no section, is one level deeper. `unplaced`
+/// counts the written sections still waiting.
+fn place_section(
+    element: &mut Element,
+    level: i64,
+    nested: &mut Vec<Nested>,
+    unplaced: &mut usize,
+) {
+    element.fields.insert("level".into(), Value::Int(level));
+    *unplaced = unplaced.saturating_sub(1);
+    place_within(element, level, nested, unplaced);
+    check_nested(element, nested);
+}
+
+/// Places the written sections waiting in the content of `element`, which
+/// stands in a section of `level` (0 at the top) and is not one itself.
+fn place_within(element: &mut Element, level: i64, nested: &mut Vec<Nested>, unplaced: &mut usize) {
+    if *unplaced == 0 {
+        return;
+    }
+    let keys: Vec<EcoString> = element
+        .fields
+        .iter()
+        .filter(|(_, value)| matches!(value, Value::Content(_)))
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in keys {
+        if *unplaced == 0 {
+            break;
+        }
+        element.fields.update(&key, false, |value| {
+            if let Value::Content(content) = value {
+                for child in content.elements_mut() {
+                    if *unplaced == 0 {
+                        break;
+                    }
+                    if is_unplaced(child) {
+                        place_section(child, level + 1, nested, unplaced);
+                    } else if !is_section(child) {
+                        place_within(child, level, nested, unplaced);
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// Adds to `nested` each section in the written section `element`, directly
+/// or in a block of it that is no section, whose heading is of its level or
+/// a higher one.
 fn check_nested(element: &Element, nested: &mut Vec<Nested>) {
-    let Some(Value::Int(level)) = element.field("level") else {
+    let (Some(Value::Int(level)), Some(Value::Content(content))) =
+        (element.field("level"), element.field(BODY))
+    else {
         return;
     };
-    let Some(Value::Content(content)) = element.field(BODY) else {
-        return;
-    };
+    check_within(content, *level, nested);
+}
+
+/// [`check_nested`] for the content of a section of `level`.
+fn check_within(content: &Content, level: i64, nested: &mut Vec<Nested>) {
     for node in content.nodes() {
         let Node::Element(child) = node else { continue };
         if !is_section(child) {
+            if let Some(Value::Content(body)) = child.field(BODY) {
+                check_within(body, level, nested);
+            }
             continue;
         }
         if let (Some(heading), Some(Value::Int(inner))) =
             (starts_with_heading(child), child.field("level"))
-            && *inner <= *level
+            && *inner <= level
         {
             nested.push(Nested {
                 span: heading.span,
                 level: *inner,
-                within: *level,
+                within: level,
             });
-        }
-        if is_headless(child) && is_headless(element) {
-            check_nested(child, nested);
         }
     }
 }
 
-/// A section written as `#section[..]`, placed among sections whose
-/// innermost open one has level `around` (0 at the top): it takes the level
-/// of the heading its content starts with, and that heading's section's
-/// blocks are its own, so that `#section(class: "two-col")[= Notes ..]` is
-/// the section of `= Notes`, ending at its closing bracket; with no heading
-/// at its start, it is a section one level deeper than `around`, and so are
-/// the written sections without a heading directly in it, one level
-/// deeper again (D-1176-2 = A). A written section the model has placed
-/// already keeps its heading's section. The sections inside it of its level
-/// or a higher one are added to `nested`.
-fn written(mut element: Element, around: i64, nested: &mut Vec<Nested>) -> (i64, Element) {
+/// A section written as `#section[..]` whose content starts with a heading,
+/// placed among sections whose innermost open one has level `around` (0 at
+/// the top): it takes the level of that heading, and the blocks of that
+/// heading's section are its own, so that `#section(class: "two-col")[=
+/// Notes ..]` is the section of `= Notes`, ending at its closing bracket
+/// (D-1176-1 = B). The sections inside it of its level or a higher one are
+/// added to `nested`.
+fn adopt(mut element: Element, around: i64, nested: &mut Vec<Nested>) -> (i64, Element) {
     let body: Vec<Node> = match element.field(BODY) {
         Some(Value::Content(content)) => content.nodes().to_vec(),
         _ => Vec::new(),
@@ -631,9 +697,7 @@ fn written(mut element: Element, around: i64, nested: &mut Vec<Nested>) -> (i64,
         .take_while(|n| matches!(n, Node::Rule(_)))
         .count();
     let opened = match body.get(rules) {
-        Some(Node::Element(first))
-            if is_made_section(first) && starts_with_heading(first).is_some() =>
-        {
+        Some(Node::Element(first)) if is_made_section(first) => {
             match (first.field("level"), first.field(BODY)) {
                 (Some(Value::Int(level)), Some(Value::Content(c))) => {
                     Some((*level, c.nodes().to_vec()))
@@ -651,27 +715,27 @@ fn written(mut element: Element, around: i64, nested: &mut Vec<Nested>) -> (i64,
             element
                 .fields
                 .insert(BODY.into(), Value::Content(content.into_iter().collect()));
-            element.fields.insert("level".into(), Value::Int(level));
             level
         }
-        // Placed before, in an inline context or a body: it keeps the
-        // level of the heading it adopted.
-        None if starts_with_heading(&element).is_some() => match element.field("level") {
+        // A heading the model made no section of: its own level.
+        None => match starts_with_heading(&element).and_then(|h| h.field("level")) {
             Some(Value::Int(level)) => *level,
             _ => around + 1,
         },
-        None => {
-            relevel(&mut element, around + 1);
-            around + 1
-        }
     };
+    element.fields.insert("level".into(), Value::Int(level));
     check_nested(&element, nested);
     (level, element)
 }
 
 /// Opens a section at each heading, holding it and the blocks after it up
 /// to the next heading of the same or a higher level.
-fn sections(blocks: Vec<Node>, nested: &mut Vec<Nested>, section_body: bool) -> Vec<Node> {
+fn sections(
+    blocks: Vec<Node>,
+    nested: &mut Vec<Nested>,
+    root: bool,
+    unplaced: &mut usize,
+) -> Vec<Node> {
     let mut top = Vec::new();
     // The open sections, outermost first: level, content, span.
     let mut open: Vec<(i64, Vec<Node>, Span)> = Vec::new();
@@ -691,29 +755,41 @@ fn sections(blocks: Vec<Node>, nested: &mut Vec<Nested>, section_body: bool) -> 
         }
     };
     for node in blocks {
-        // A written section: it closes the open sections of its level and
-        // deeper, as a heading of its level would, and stands in the one
-        // around it, which goes on after its closing bracket.
-        if let Node::Element(element) = &node
-            && is_section(element)
-            && let Node::Element(element) = node
-        {
-            let around = open.last().map_or(0, |(l, _, _)| *l);
-            // One without a heading at the top of a written section's body
-            // is placed again by that section, which checks it then.
-            let mut sink = Vec::new();
-            let deferred = section_body && open.is_empty() && is_headless(&element);
-            let (level, element) =
-                written(element, around, if deferred { &mut sink } else { nested });
-            while open.last().is_some_and(|(l, _, _)| *l >= level) {
-                close(&mut open, &mut top);
+        let around = open.last().map_or(0, |(l, _, _)| *l);
+        // The level of the section around a block is known in a section,
+        // or at the top of the document; elsewhere, the written sections
+        // without a heading in it wait for the `sections` pass that places
+        // the element around them (SPEC §4.2).
+        let placeable = root || !open.is_empty();
+        let node = match node {
+            // A written section: it closes the open sections of its level
+            // and deeper, as a heading of its level would, and stands in
+            // the one around it, which goes on after its closing bracket.
+            Node::Element(element) if is_section(&element) && !is_made_section(&element) => {
+                let (level, element) = if starts_with_heading(&element).is_some() {
+                    adopt(element, around, nested)
+                } else if placeable {
+                    let mut element = element;
+                    place_section(&mut element, around + 1, nested, unplaced);
+                    (around + 1, element)
+                } else {
+                    (around + 1, element)
+                };
+                while open.last().is_some_and(|(l, _, _)| *l >= level) {
+                    close(&mut open, &mut top);
+                }
+                match open.last_mut() {
+                    Some((_, content, _)) => content.push(Node::Element(element)),
+                    None => top.push(Node::Element(element)),
+                }
+                continue;
             }
-            match open.last_mut() {
-                Some((_, content, _)) => content.push(Node::Element(element)),
-                None => top.push(Node::Element(element)),
+            Node::Element(mut element) if placeable && *unplaced > 0 => {
+                place_within(&mut element, around, nested, unplaced);
+                Node::Element(element)
             }
-            continue;
-        }
+            node => node,
+        };
         if let Node::Element(element) = &node
             && element.name.namespace.is_none()
             && element.name.name.as_str() == "heading"
@@ -785,13 +861,13 @@ fn locate(
     let made = made_by(element);
     let (own, inner) = origins(element, outer);
     element.location = locator.locate(element.span, made, own);
-    // The blocks of the document and of its sections are each located on
-    // their own ([`located`]) and taken over where their instances count
+    // The blocks of the document and of its sections, made or written,
+    // are each located on their own ([`located`]) and taken over where their instances count
     // as they would here; the others are located in place. A block whose
     // instances were counted before, as content inserted in two blocks
     // is, is located twice, on its own and in place: rare, and no dearer
     // than locating it twice.
-    let blocks = made == Made::Section || is_doc(&element.name);
+    let blocks = is_section(element) || is_doc(&element.name);
     let keys: Vec<EcoString> = element
         .fields
         .iter()

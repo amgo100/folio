@@ -840,7 +840,8 @@ doc
 
     // A heading inside written sections without a heading is warned of by
     // the levels they end with, once.
-    let main = "= A\n#section[intro\n\n#section[more\n\n== X\nx]]\n";
+    let main = "= A\n#section[intro\n\n#section[more\n\n== X\nx]]\n\n\
+                = P\n== Q\n=== R\n#section[x\n\n#section[y\n\n==== D\nd]]\n";
     let deep = self::world(&[("main.fol", main)]);
     let compiled = folio::compile(&deep, Target::Pdf, Some(&name("exam"))).unwrap();
     let warned: Vec<String> = compiled
@@ -853,9 +854,30 @@ doc
         warned,
         [
             "a heading of level 2 inside a section of level 3 starts a section that is nested \
-          in it, as the section ends only at its closing bracket"
+             in it, as the section ends only at its closing bracket",
+            "a heading of level 4 inside a section of level 5 starts a section that is nested \
+             in it, as the section ends only at its closing bracket",
         ],
         "{:?}",
         compiled.diagnostics
+    );
+
+    // A written section without a heading in a block that is no section is
+    // one level deeper than the section around that block, and its level
+    // is the model's whatever the call says.
+    assert_eq!(
+        tree("= A\n== B\n#styled(font-size: 9pt)[#section(level: 7)[x\n\n#section[y]]]\n"),
+        "\
+doc
+  section(level: 1)
+    heading(level: 1, body: [\"A\"])
+    section(level: 2)
+      heading(level: 2, body: [\"B\"])
+      styled(font-size: 9.0pt)
+        section(level: 3)
+          paragraph(body: [\"x\"])
+          section(level: 4)
+            paragraph(body: [\"y\"])
+"
     );
 }
