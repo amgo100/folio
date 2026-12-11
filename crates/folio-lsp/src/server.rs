@@ -895,7 +895,11 @@ impl Server<'_> {
         Response::new_ok(
             id,
             lsp::CompletionResponse::List(lsp::CompletionList {
-                is_incomplete: false,
+                // Incomplete, so that the editor asks again as each
+                // character is typed, rather than filtering a list made for
+                // an earlier place: what fits a stylesheet changes at `:`,
+                // `{` and `-` (#1245).
+                is_incomplete: true,
                 items,
             }),
         )

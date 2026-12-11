@@ -64,7 +64,9 @@ off.
    ```
 
    Instead of the variable, `"folio.path"` in the settings can name the
-   binary. Copying the folder into `~/.vscode/extensions` does not work:
+   binary. When both are set, `"folio.path"` wins: clear it to use the
+   variable. View → Output → "Folio" says which binary started, from where,
+   and its version, so a stale setting shows there. Copying the folder into `~/.vscode/extensions` does not work:
    current VS Code ignores extensions it has not registered. To install it
    for good, package it as a VSIX with `npx @vscode/vsce package` and install
    that.

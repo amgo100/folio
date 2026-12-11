@@ -3,13 +3,26 @@
   "displayName": "Folio (development)",
   "description": "Runs `folio lsp` for diagnostics, and the browser preview with source sync",
   "publisher": "local",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "private": true,
   "engines": { "vscode": "^1.82.0" },
   "main": "./extension.js",
   "activationEvents": ["onLanguage:folio", "workspaceContains:folio.toml"],
   "contributes": {
-    "languages": [{ "id": "folio", "extensions": [".fol", ".fsty"] }],
+    "languages": [
+      {
+        "id": "folio",
+        "aliases": ["Folio"],
+        "extensions": [".fol", ".fsty"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[folio]": {
+        "editor.quickSuggestions": { "other": "on", "comments": "off", "strings": "off" },
+        "editor.wordBasedSuggestions": "off"
+      }
+    },
     "commands": [
       { "command": "folio.openPreview", "title": "Open Preview", "category": "Folio" },
       { "command": "folio.inspectStyles", "title": "Inspect Styles", "category": "Folio" }
@@ -20,7 +33,7 @@
         "folio.path": {
           "type": "string",
           "default": "",
-          "description": "The `folio` binary. Empty: $FOLIO_LSP_PATH, else `folio` on the PATH."
+          "description": "The `folio` binary. When set, it wins over $FOLIO_LSP_PATH; empty: $FOLIO_LSP_PATH, else `folio` on the PATH. The Folio output channel logs which binary started, and its version."
         },
         "folio.preview.openIn": {
           "type": "string",
