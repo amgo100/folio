@@ -66,7 +66,7 @@ pub const FIT: &str = "fit";
 /// The property that sets a fit's equation beside its curve.
 pub const SHOW_EQUATION: &str = "show-equation";
 /// The property that places a plot's axes: `left-bottom`, `box` or
-/// `crossing` (D-1139-2).
+/// `crossing`, a property the plot reads in the Style stage (D-1139-2 = C).
 pub const AXIS_STYLE: &str = "axis-style";
 /// The property that joins an axis title's quantity and unit: `slash`
 /// (`v / m s⁻¹`) or `parentheses` (`v (m s⁻¹)`).

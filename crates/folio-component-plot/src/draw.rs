@@ -464,12 +464,12 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let (ox, oy) = match style.as_str() {
         // An axis of categories has no origin: the y axis stays at its left.
         "crossing" => (
-            if categories.is_empty() && (x0..=x1).contains(&0.0) {
+            if categories.is_empty() && x0 <= 0.0 && 0.0 < x1 {
                 0.0
             } else {
                 x0
             },
-            if (y0..=y1).contains(&0.0) { 0.0 } else { y0 },
+            if y0 <= 0.0 && 0.0 < y1 { 0.0 } else { y0 },
         ),
         _ => (x0, y0),
     };
@@ -480,7 +480,8 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         if ox == 0.0 && oy == 0.0 && y0 < 0.0 {
             x_ticks.retain(|t| *t != 0.0);
         }
-        if ox == 0.0 && oy == 0.0 && x0 < 0.0 {
+        // Where each runs on through the other, the y axis keeps the 0.
+        if ox == 0.0 && oy == 0.0 && x0 < 0.0 && y0 >= 0.0 {
             y_ticks.retain(|t| *t != 0.0);
         }
     }
@@ -511,10 +512,11 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     );
     if style == "box" {
         // The top and right of the box: axes without ticks or titles, so
-        // that `plot axis` rules style them as the others.
+        // that `plot axis` rules style them as the others. They meet the
+        // axes' ends, past the last ticks, so the corners close.
         for (from, to, range) in [
-            ((x0, y1), (x1, y1), (x0, x1)),
-            ((x1, y0), (x1, y1), (y0, y1)),
+            ((x0, ye), (xe, ye), (x0, xe)),
+            ((xe, y0), (xe, ye), (y0, ye)),
         ] {
             out.push(GraphicItem::new(Primitive::Axis {
                 from: at(from),
@@ -2776,8 +2778,6 @@ mod tests {
         }
     }
 
-    /// The axes of a plot by kind: their ends, ticks and titles, and the
-    /// values of their minor ticks.
     /// An axis as drawn: its ends, how many ticks, its title and its
     /// minor ticks.
     type Drawn = (
@@ -2862,17 +2862,20 @@ mod tests {
             crossing[1].3.as_ref().unwrap().form,
             AxisTitleForm::Parentheses
         );
-        // The origin is labelled once: no tick at 0 on axes the other
-        // runs through.
+        // The origin is labelled once: the x axis, which the y axis runs on
+        // through, has no tick at 0; the y axis keeps its 0.
         assert_eq!(crossing[0].2, plain[0].2 - 1);
-        assert_eq!(crossing[1].2, plain[1].2 - 1);
+        assert_eq!(crossing[1].2, plain[1].2);
 
         let g = draw(&p, &mut Props(vec![(AXIS_STYLE, keyword("box"))]));
         let boxed = axes(&g);
         // Two more lines, without ticks or titles, at the top and right.
         assert_eq!(boxed.len(), 4);
         assert!(boxed[2..].iter().all(|a| a.2 == 0 && a.3.is_none()));
-        assert!((boxed[2].0.1 - 2.0).abs() < 1e-9 && (boxed[3].0.0 - 4.0).abs() < 1e-9);
+        // They meet the ends of the axes: the top at the y axis's end, the
+        // right at the x axis's.
+        assert!((boxed[2].0.1 - boxed[1].1.1).abs() < 1e-9, "{boxed:?}");
+        assert!((boxed[3].0.0 - boxed[0].1.0).abs() < 1e-9, "{boxed:?}");
     }
 
     #[test]
