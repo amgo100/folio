@@ -291,12 +291,15 @@ The multicol component sets an element's content in columns. Its properties appl
 
 ## Plot
 
-The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. It adds one property of its own, read by its fits.
+The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. It adds properties of its own: one its fits read, and two for its axes, whose ticks and minor ticks `tick-length` and `axis > minor-tick` style (see [Graphics](#graphics)).
 
 ```
 fit { stroke: 0.8pt dashed; show-equation: true; }
+plot { axis-style: box; axis-title-form: parentheses; }
 ```
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `plot.show-equation` | `true` to set a fit's equation beside its curve, in the axes' quantities, each coefficient to the fit's `digits` significant figures | `false` | no | yes |
+| `plot.axis-style` | Where a plot's axes stand: `left-bottom` (at the left and the foot), `box` (there, with the plot closed at its top and right) or `crossing` (through the origin where the ranges hold it) | `left-bottom` | no | yes |
+| `plot.axis-title-form` | How an axis title joins its quantity and unit: `slash` (`v / m s⁻¹`) or `parentheses` (`v (m s⁻¹)`) | `slash` | no | yes |

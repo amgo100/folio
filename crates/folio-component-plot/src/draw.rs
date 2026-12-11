@@ -3,13 +3,13 @@
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    AxisTitle, Geometry, Graphic, GraphicCx, GraphicItem, GraphicPoint, Instance, LabelText, Name,
-    Primitive, Value,
+    AxisTitle, AxisTitleForm, Geometry, Graphic, GraphicCx, GraphicItem, GraphicPoint, Instance,
+    LabelText, Name, Primitive, Value,
 };
 
 use crate::bars::{self, Bar, BarRow, BarSeries, BarX};
 use crate::fits;
-use crate::{ERRORBAR, FIT, GRIDLINE, POINT, SERIES, SHOW_EQUATION};
+use crate::{AXIS_STYLE, AXIS_TITLE_FORM, ERRORBAR, FIT, GRIDLINE, POINT, SERIES, SHOW_EQUATION};
 
 /// The number of intervals a function is first sampled at, before the
 /// intervals where it bends are halved.
@@ -447,28 +447,93 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         out.push(GraphicItem::new(line([(x0, t), (x1, t)])).wrapped(gridline.clone()));
     }
 
-    // The axes, at the left and the foot.
-    out.push(GraphicItem::new(Primitive::Axis {
-        from: at((x0, y0)),
-        to: at((xe, y0)),
-        range: (x0, xe),
-        ticks: x_ticks.into_iter().collect(),
-        title: x.title.clone(),
-    }));
-    out.push(GraphicItem::new(Primitive::Axis {
-        from: at((x0, y0)),
-        to: at((x0, ye)),
-        range: (y0, ye),
-        ticks: y_ticks.into_iter().collect(),
-        title: y.title.clone(),
-    }));
+    // The axes, where `axis-style` places them: at the left and the foot
+    // (`left-bottom`), there with the plot closed by lines at its top and
+    // right (`box`), or through the origin where the ranges hold it
+    // (`crossing`); their titles joined as `axis-title-form` asks; minor
+    // ticks between the ticks, which a rule shows (`axis > minor-tick`).
+    let keyword = |name: &str| match cx.property(None, name) {
+        Some(Value::Keyword(k)) => Some(k.as_str().to_string()),
+        Some(Value::Str(k)) => Some(k.to_string()),
+        _ => None,
+    };
+    let style = keyword(AXIS_STYLE).unwrap_or_else(|| "left-bottom".into());
+    let form = keyword(AXIS_TITLE_FORM)
+        .and_then(|f| AxisTitleForm::from_name(&f))
+        .unwrap_or_default();
+    let (ox, oy) = match style.as_str() {
+        // An axis of categories has no origin: the y axis stays at its left.
+        "crossing" => (
+            if categories.is_empty() && x0 <= 0.0 && 0.0 < x1 {
+                0.0
+            } else {
+                x0
+            },
+            if y0 <= 0.0 && 0.0 < y1 { 0.0 } else { y0 },
+        ),
+        _ => (x0, y0),
+    };
+    // Axes that cross at the origin label it once: a tick at 0 is left out
+    // of an axis where the other runs on past the origin, through it.
+    let (mut x_ticks, mut y_ticks) = (x_ticks, y_ticks);
+    if style == "crossing" {
+        if ox == 0.0 && oy == 0.0 && y0 < 0.0 {
+            x_ticks.retain(|t| *t != 0.0);
+        }
+        // Where each runs on through the other, the y axis keeps the 0.
+        if ox == 0.0 && oy == 0.0 && x0 < 0.0 && y0 >= 0.0 {
+            y_ticks.retain(|t| *t != 0.0);
+        }
+    }
+    let x_minor = if categories.is_empty() {
+        minor_ticks(x0, x1)
+    } else {
+        Vec::new()
+    };
+    out.push(
+        GraphicItem::new(Primitive::Axis {
+            from: at((x0, oy)),
+            to: at((xe, oy)),
+            range: (x0, xe),
+            ticks: x_ticks.into_iter().collect(),
+            title: x.title.clone().map(|t| t.form(form)),
+        })
+        .minor_ticks(x_minor),
+    );
+    out.push(
+        GraphicItem::new(Primitive::Axis {
+            from: at((ox, y0)),
+            to: at((ox, ye)),
+            range: (y0, ye),
+            ticks: y_ticks.into_iter().collect(),
+            title: y.title.clone().map(|t| t.form(form)),
+        })
+        .minor_ticks(minor_ticks(y0, y1)),
+    );
+    if style == "box" {
+        // The top and right of the box: axes without ticks or titles, so
+        // that `plot axis` rules style them as the others. They meet the
+        // axes' ends, past the last ticks, so the corners close.
+        for (from, to, range) in [
+            ((x0, ye), (xe, ye), (x0, xe)),
+            ((xe, y0), (xe, ye), (y0, ye)),
+        ] {
+            out.push(GraphicItem::new(Primitive::Axis {
+                from: at(from),
+                to: at(to),
+                range,
+                ticks: EcoVec::new(),
+                title: None,
+            }));
+        }
+    }
 
     // The names of the categories, each below its place on the x axis
     // (`plot label.category`).
     for (k, name) in categories.iter().enumerate() {
         out.push(
             GraphicItem::new(Primitive::Label {
-                at: at((k as f64, y0)),
+                at: at((k as f64, oy)),
                 text: name.clone(),
             })
             .class("category"),
@@ -1219,6 +1284,32 @@ fn ticks(lo: f64, hi: f64) -> Vec<f64> {
         k += 1.0;
     }
     out
+}
+
+/// The minor ticks of a range: between its ticks, fifths of a step of 1 or
+/// 5 times a power of ten and quarters of a step of 2, as graph paper
+/// divides them; none on a tick.
+fn minor_ticks(lo: f64, hi: f64) -> Vec<f64> {
+    let step = step(hi - lo);
+    // The step's leading digit: 1, 2 or 5.
+    let mut lead = step;
+    while lead >= 10.0 {
+        lead /= 10.0;
+    }
+    while lead < 1.0 {
+        lead *= 10.0;
+    }
+    let parts: i64 = if (lead - 2.0).abs() < 1e-9 { 4 } else { 5 };
+    let minor = step / parts as f64;
+    let first = (lo / minor - 1e-9).ceil() as i64;
+    let last = (hi / minor + 1e-9).floor() as i64;
+    if last - first > 2_000 {
+        return Vec::new();
+    }
+    (first..=last)
+        .filter(|k| k.rem_euclid(parts) != 0)
+        .map(|k| k as f64 * minor)
+        .collect()
 }
 
 /// A function sampled at evenly spaced points across `[a, b]`.
@@ -2664,6 +2755,138 @@ mod tests {
                 .any(|m| m.contains("x axis is of categories")),
             "{messages:?}"
         );
+    }
+
+    /// A context whose plot has the properties it lists.
+    struct Props(Vec<(&'static str, Value)>);
+
+    impl GraphicCx for Props {
+        fn sample(&mut self, _: usize, _: &str, x: f64) -> Option<f64> {
+            Some(x)
+        }
+        fn measure(&mut self, text: &str, size: Abs) -> Option<Size> {
+            Some(Size::new(size * (text.len() as f64 * 0.5), size))
+        }
+        fn property(&self, child: Option<usize>, name: &str) -> Option<Value> {
+            if child.is_some() {
+                return None;
+            }
+            self.0
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.clone())
+        }
+    }
+
+    /// An axis as drawn: its ends, how many ticks, its title and its
+    /// minor ticks.
+    type Drawn = (
+        GraphicPoint,
+        GraphicPoint,
+        usize,
+        Option<AxisTitle>,
+        Vec<f64>,
+    );
+
+    fn axes(g: &Graphic) -> Vec<Drawn> {
+        let page = |g: &Graphic, p: GraphicPoint| data(g, &[p])[0];
+        g.items
+            .iter()
+            .filter_map(|i| match &i.primitive {
+                Primitive::Axis {
+                    from,
+                    to,
+                    ticks,
+                    title,
+                    ..
+                } => Some((
+                    page(g, *from),
+                    page(g, *to),
+                    ticks.len(),
+                    title.clone(),
+                    i.minor_ticks.to_vec(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `axis-style` places the axes: at the left and the foot, there with
+    /// the box closed, or through the origin; `axis-title-form` joins the
+    /// titles; the axes carry minor ticks between their ticks.
+    #[test]
+    fn axis_styles_and_title_forms() {
+        let p = plot(
+            vec![
+                ("x", arr([n(-2.0), n(4.0), s("t"), s("s")])),
+                ("y", arr([n(-1.0), n(2.0), s("v"), s("m s^-1")])),
+            ],
+            vec![instance("series", vec![])],
+        );
+        let keyword = |k: &str| Value::Keyword(Name::new(k).unwrap());
+
+        let g = draw(&p, &mut Props(vec![]));
+        let plain = axes(&g);
+        assert_eq!(plain.len(), 2);
+        // At the left and the foot, titles with a slash.
+        assert!((plain[0].0.1 - -1.0).abs() < 1e-9 && (plain[1].0.0 - -2.0).abs() < 1e-9);
+        assert_eq!(plain[0].3.as_ref().unwrap().form, AxisTitleForm::Slash);
+        // Minor ticks between the ticks: x by 1 in fifths, y by 0.5 in
+        // fifths, none on a tick.
+        assert!(
+            plain[0].4.contains(&0.2) && !plain[0].4.contains(&1.0),
+            "{:?}",
+            plain[0].4
+        );
+        assert!(
+            plain[1]
+                .4
+                .iter()
+                .all(|v| (v / 0.5 - (v / 0.5).round()).abs() > 1e-9)
+        );
+
+        let g = draw(
+            &p,
+            &mut Props(vec![
+                (AXIS_STYLE, keyword("crossing")),
+                (AXIS_TITLE_FORM, keyword("parentheses")),
+            ]),
+        );
+        let crossing = axes(&g);
+        // Through the origin.
+        assert!(
+            crossing[0].0.1.abs() < 1e-9 && crossing[1].0.0.abs() < 1e-9,
+            "{crossing:?}"
+        );
+        assert_eq!(
+            crossing[1].3.as_ref().unwrap().form,
+            AxisTitleForm::Parentheses
+        );
+        // The origin is labelled once: the x axis, which the y axis runs on
+        // through, has no tick at 0; the y axis keeps its 0.
+        assert_eq!(crossing[0].2, plain[0].2 - 1);
+        assert_eq!(crossing[1].2, plain[1].2);
+
+        let g = draw(&p, &mut Props(vec![(AXIS_STYLE, keyword("box"))]));
+        let boxed = axes(&g);
+        // Two more lines, without ticks or titles, at the top and right.
+        assert_eq!(boxed.len(), 4);
+        assert!(boxed[2..].iter().all(|a| a.2 == 0 && a.3.is_none()));
+        // They meet the ends of the axes: the top at the y axis's end, the
+        // right at the x axis's.
+        assert!((boxed[2].0.1 - boxed[1].1.1).abs() < 1e-9, "{boxed:?}");
+        assert!((boxed[3].0.0 - boxed[0].1.0).abs() < 1e-9, "{boxed:?}");
+    }
+
+    #[test]
+    fn minor_ticks_divide_the_steps() {
+        // A step of 1 in fifths, of 2 in quarters, of 5 in fifths.
+        assert_eq!(minor_ticks(0.0, 6.0).len(), 6 * 4);
+        assert_eq!(minor_ticks(0.0, 1.0).len(), 5 * 3);
+        let two = minor_ticks(0.0, 12.0);
+        assert!(two.contains(&0.5) && !two.contains(&2.0), "{two:?}");
+        let five = minor_ticks(0.0, 30.0);
+        assert!(five.contains(&1.0) && !five.contains(&5.0), "{five:?}");
     }
 
     /// A context that shows the equations of fits.
