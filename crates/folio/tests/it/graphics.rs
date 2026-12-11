@@ -1144,3 +1144,55 @@ fn tick_length_sets_how_far_ticks_reach() {
     let (shapes, _) = drawn(&axis);
     assert!((reach(&shapes[1]) - 8.0).abs() < 0.01, "{shapes:?}");
 }
+
+#[test]
+fn an_axis_ticks_follow_scoped_rules_variants_and_their_length() {
+    let axis = "#axis((0, 0), (4, 0), ticks: (0, 2, 4), minor: (1, 3))";
+    // A scoped rule in content reaches an axis's ticks, as a stylesheet's
+    // does.
+    let scoped = world(
+        "",
+        &format!(
+            "#rule axis > tick {{ stroke-color: #ff0000; }}\n#draw(unit: 1cm)[\n  {axis}\n]\n"
+        ),
+    );
+    let (shapes, _) = drawn(&scoped);
+    assert!(
+        shapes[1].stroke.contains("r: 255, g: 0, b: 0"),
+        "{shapes:?}"
+    );
+    // Ticks shown as `hidden` draw no marks, as with `display: none`.
+    let text = format!("#draw(unit: 1cm)[\n  {axis}\n]\n");
+    let hidden = world("axis > tick { display: hidden; }", &text);
+    let (shapes, runs) = drawn(&hidden);
+    assert_eq!(shapes.len(), 1, "{shapes:?}");
+    assert_eq!(runs.len(), 3);
+    // A hidden tick's number still stands its length from the axis.
+    let near = world("axis > tick { display: none; }", &text);
+    let far = world("axis > tick { display: none; tick-length: 6pt; }", &text);
+    let (_, near) = drawn(&near);
+    let (_, far) = drawn(&far);
+    assert!(
+        (far[0].1 - near[0].1 - 4.0).abs() < 0.01,
+        "{near:?} {far:?}"
+    );
+}
+
+#[test]
+fn an_axis_with_too_many_minor_ticks_warns() {
+    let minor: Vec<String> = (0..250)
+        .map(|i| format!("{}", f64::from(i) / 100.0))
+        .collect();
+    let text = format!(
+        "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 4), minor: ({}))\n]\n",
+        minor.join(", ")
+    );
+    let world = world("", &text);
+    let diagnostics = diagnostics(&world);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("more than 200 ticks")),
+        "{diagnostics:?}"
+    );
+}

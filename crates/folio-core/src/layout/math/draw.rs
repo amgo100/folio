@@ -479,10 +479,6 @@ const MAX_SIDE: f64 = 14_400.0;
 /// `clone` does, as a drawing with room around its box would be too large.
 pub const MAX_BACKDROP_STACK: f64 = MAX_SIDE - 800.0;
 
-/// How far a tick's mark reaches on each side of its axis, in points,
-/// where its part draws none, so that its number keeps its place.
-const TICK: f64 = 2.0;
-
 /// Lays a drawing out: what it draws from the start of its baseline, which
 /// is its bottom edge, and the warnings about it, such as a label no
 /// position left free. `label` sets a paragraph of the build on its own
@@ -1092,6 +1088,7 @@ fn draw_item(
                 ticks,
                 minor,
                 tick,
+                reach,
                 minor_tick,
             } => {
                 let pts = to_points(points);
@@ -1131,7 +1128,7 @@ fn draw_item(
                     // gives, solid (SPEC §9.1).
                     let tick_line = tick.as_deref().and_then(line_of);
                     let minor_line = minor_tick.as_deref().and_then(line_of);
-                    let major = tick.as_deref().map_or(TICK, |l| l.tick_length.to_pt());
+                    let major = reach.to_pt();
                     let mut tick_path = BezPath::new();
                     for (t_index, (value, paragraph)) in ticks.iter().enumerate() {
                         let p = along(value.get());

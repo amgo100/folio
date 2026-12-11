@@ -417,6 +417,13 @@ impl Vm<'_> {
                  the primitives it holds",
             ));
         }
+        // Minor ticks are an axis's alone.
+        if !item.minor_ticks.is_empty() && name != "axis" {
+            self.warn(EvalError::warning(
+                span,
+                eco_format!("only an axis has minor ticks, so those of this `{name}` are left out"),
+            ));
+        }
         if let Some(label) = &item.label
             && !matches!(name, "label" | "group")
         {

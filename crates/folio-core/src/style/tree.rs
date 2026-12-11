@@ -1136,8 +1136,18 @@ impl<'a> Walker<'a> {
             let owner = (span, location);
             let view = self.view(siblings, i, Role::Context, &self.cascade.needs);
             let context = Some(ContextKey::new(self.db, view, context));
+            // The axis stands in the chain the scoped rules of content
+            // match its parts against, as it does for its children.
+            let scoped = !self.scoped.is_empty();
+            if scoped {
+                let view = self.view(siblings, i, Role::Context, &self.scoped_needs);
+                self.scoped_chain.push(view);
+            }
             for part in [TICK_PART, MINOR_TICK_PART] {
                 children.push(self.virtual_part(part, context, &style, owner));
+            }
+            if scoped {
+                self.scoped_chain.pop();
             }
         }
         if let Some(note) = note {
