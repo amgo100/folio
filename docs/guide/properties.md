@@ -276,8 +276,12 @@ A component can add a group of its own, named after its namespace. A stylesheet 
 The multicol component sets an element's content in columns. Its properties apply to any block, and a set opens on an element whose `columns` is a number: below the text before it, part of the way down a page if need be, and up to the element's end. The columns follow the direction of the set's language, the first on the left in English and on the right in Arabic or Hebrew. They are filled in order, each as tall as the page allows, and the set continues in the first column of the next page; where a set ends on a page, its columns there are balanced, as short as they can be while they hold the rest of it.
 
 ```
-.two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt #7a7a7a; }
+section.two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt #7a7a7a; }
 ```
+
+With this rule, `#section(class: "two-col")[= Notes …]` sets the section of
+`= Notes` in two columns, up to its closing bracket (see
+[Markup](markup.md)).
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |

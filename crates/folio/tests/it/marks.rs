@@ -436,3 +436,20 @@ fn exam_furniture_in_polish() {
         "Ciąg dalszy zadania 1 na następnej stronie Proszę odwrócić kartkę"
     );
 }
+
+/// A written section sets the running mark of the heading it starts with,
+/// and one without a heading sets none: its first paragraph is no heading
+/// (SPEC §4.2, §7.8, #1176).
+#[test]
+fn a_written_section_marks_only_with_its_heading() {
+    let style = "page header { content: last-mark(section); }\n";
+    let world = world(
+        style,
+        "#section(class: \"two-col\")[= Kinematics\n\nThe motion of a ball.]\n\n\
+         #section[Plain words of a section without a heading.]\n",
+        false,
+    );
+    let header = furniture(&pages(&world).pages[0]);
+    assert!(header.contains("Kinematics"), "{header}");
+    assert!(!header.contains("Plain words"), "{header}");
+}
