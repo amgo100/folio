@@ -499,6 +499,7 @@ pub(crate) fn prepare(root: &Path, options: &Options) -> Result<Pending, Error> 
     }));
     let engine = Engine {
         settings,
+        watcher: None,
         root: root.to_path_buf(),
         canonical: root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
         loader,
@@ -554,6 +555,12 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    /// Lets the engine watch the directories of the packages outside the
+    /// project as it reads them (#1178).
+    pub(crate) fn watch_with(&mut self, watcher: crate::watch::Watcher) {
+        self.engine.watcher = Some(watcher);
+    }
+
     /// Starts the engine's thread, which reads the project, checks it,
     /// and then applies the changes that queued meanwhile.
     pub(crate) fn spawn(self) -> Result<JoinHandle<()>, Error> {
@@ -570,6 +577,9 @@ impl Pending {
 
 struct Engine {
     settings: Settings,
+    /// The watcher, which watches the directories of the packages outside
+    /// the project too ([`Self::watch_packages`]).
+    watcher: Option<crate::watch::Watcher>,
     root: PathBuf,
     /// The project directory with links resolved, as some systems name
     /// the paths of events.
@@ -1113,6 +1123,7 @@ impl Engine {
         }
         world.set_today(self.settings.today);
         self.world = Some(world);
+        self.watch_packages();
         self.record_all();
         self.redraw = true;
         self.edited();
@@ -1189,17 +1200,38 @@ impl Engine {
             // leaves the pages' hashes as they were (`Pages::hashes`).
             self.redraw = true;
         }
+        if project_file {
+            // The packages the manifest declares may be others now.
+            self.watch_packages();
+        }
         if !update.changed.is_empty() || project_file || !self.warnings.is_empty() || restored {
             self.edited();
         }
     }
 
-    /// The project path of a path from an event, if it is in the project.
+    /// Watches the directories of the packages the loader read from
+    /// outside the project, so that an edit there is read (#1178).
+    fn watch_packages(&mut self) {
+        let Some(watcher) = &self.watcher else {
+            return;
+        };
+        let dirs = self.loader.package_dirs().map(|(_, dir)| dir.to_path_buf());
+        for message in watcher.watch_packages(dirs) {
+            self.warnings.push(error(message));
+        }
+    }
+
+    /// The project path of a path from an event, if it is in the project,
+    /// or the path in the world of a file of a package outside it.
     fn loader_path(&self, path: &Path) -> Option<String> {
-        let rel = path
+        let Ok(rel) = path
             .strip_prefix(&self.root)
             .or_else(|_| path.strip_prefix(&self.canonical))
-            .ok()?;
+        else {
+            // A file of a package outside the project, under its root in
+            // the world (#1178).
+            return self.loader.package_path(path);
+        };
         let parts: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
         Some(parts?.join("/"))
     }
