@@ -577,8 +577,9 @@ impl Loader {
         let mut packages = false;
         for path in paths {
             let path = path.as_ref();
-            if self.package_path(path).is_some() {
-                packages = true;
+            if let Some(rel) = self.package_path(path) {
+                // A hidden file there is no file of the package.
+                packages |= !is_hidden(&rel);
                 continue;
             }
             relative.extend(self.project_paths(path));
@@ -615,8 +616,9 @@ impl Loader {
             self.refresh(world, &rel, &mut update, warnings)?;
             done.push(rel);
         }
-        // The manifest, read again above, reads them again itself.
-        if packages && !update.changed.contains(MANIFEST) {
+        // Read again even after the manifest, which reads them again only
+        // where it declares others.
+        if packages {
             update.changed.extend(self.load_packages(world, warnings)?);
         }
         update.changed.extend(self.mark_outputs(world));
@@ -636,6 +638,9 @@ impl Loader {
     /// from outside the project: `@school/house/lib.fol` for
     /// `../house/lib.fol`. `None` for any other path.
     pub fn package_path(&self, path: &Path) -> Option<String> {
+        if self.package_roots.is_empty() {
+            return None;
+        }
         let path = if path.is_absolute() {
             path.to_path_buf()
         } else {
@@ -649,10 +654,11 @@ impl Loader {
         for path in [Some(path), resolved].into_iter().flatten() {
             for (root, dir) in &self.package_roots {
                 if let Ok(rest) = path.strip_prefix(dir) {
-                    return Some(match relative(rest) {
-                        Some(rest) if !rest.is_empty() => join(root, &rest),
-                        _ => root.clone(),
-                    });
+                    if rest.as_os_str().is_empty() {
+                        return Some(root.clone());
+                    }
+                    // A name that is not UTF-8 has no path in the world.
+                    return relative(rest).map(|rest| join(root, &rest));
                 }
             }
         }

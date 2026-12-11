@@ -1664,5 +1664,18 @@ fn a_package_outside_the_project_is_followed() {
     // No diagnostic goes to a path that does not exist.
     let wrong = uri(&dir.join("@school/house/lib.fol"));
     assert_eq!(client.diagnostics(&wrong), None);
+    // Closing the buffer, unsaved, goes back to the file on disk.
+    client.notify(
+        "textDocument/didClose",
+        json!({ "textDocument": { "uri": lib_uri } }),
+    );
+    client.settle();
+    let found = client.diagnostics(&lib_uri).unwrap_or_default();
+    assert!(
+        found
+            .iter()
+            .all(|d| !d["message"].as_str().unwrap().contains("wrongtype")),
+        "{found:#?}"
+    );
     client.shut_down();
 }
