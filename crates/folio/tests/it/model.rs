@@ -837,4 +837,25 @@ doc
         paragraph(body: [\"n\"])
 "
     );
+
+    // A heading inside written sections without a heading is warned of by
+    // the levels they end with, once.
+    let main = "= A\n#section[intro\n\n#section[more\n\n== X\nx]]\n";
+    let deep = self::world(&[("main.fol", main)]);
+    let compiled = folio::compile(&deep, Target::Pdf, Some(&name("exam"))).unwrap();
+    let warned: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .filter(|m| m.starts_with("a heading of level"))
+        .collect();
+    assert_eq!(
+        warned,
+        [
+            "a heading of level 2 inside a section of level 3 starts a section that is nested \
+          in it, as the section ends only at its closing bracket"
+        ],
+        "{:?}",
+        compiled.diagnostics
+    );
 }

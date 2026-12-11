@@ -2851,7 +2851,7 @@ impl Builder<'_> {
                         "heading" => true,
                         // A section whose first block is its heading; a
                         // written one without a heading sets none (§4.2).
-                        "section" => opens_with_heading(block),
+                        "section" => crate::model::section_sets_mark(block),
                         _ => false,
                     }
             }
@@ -4807,14 +4807,4 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         grid_align: Default::default(),
         backdrop: None,
     }
-}
-
-/// Whether a block's first child is a heading: a section made from one, or
-/// written with one at its start (SPEC §4.2, §7.8).
-pub(crate) fn opens_with_heading(block: &TextBlock) -> bool {
-    matches!(
-        block.children.first(),
-        Some(TextFlow::Block(b)) if b.element.namespace.is_none()
-            && b.element.name.as_str() == "heading"
-    )
 }
