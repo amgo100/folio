@@ -273,6 +273,20 @@ impl Model<'_> {
         // call says (SPEC §4.2): taken from its heading, or set when it is
         // placed.
         if is_section(&element) && !is_made_section(&element) {
+            if matches!(element.field("level"), Some(Value::Int(_))) {
+                diag::report(
+                    self.db,
+                    Diagnostic::warning(
+                        element.span,
+                        "a written section's `level` is the document model's, and the one given \
+                         here is ignored",
+                    )
+                    .with_hint(
+                        "leave `level` out: a section takes the level of the heading it starts \
+                         with, or the one below the section around it",
+                    ),
+                );
+            }
             element.fields.insert("level".into(), Value::None);
             if starts_with_heading(&element).is_none() {
                 self.unplaced += 1;
@@ -611,7 +625,25 @@ fn place_section(
     check_nested(element, nested);
 }
 
-/// Places the written sections waiting in the content of `element`, which
+/// Whether `value` holds a written section waiting to be placed outside
+/// any section in it: read only, so that a block holding none is not
+/// copied on the way (#647).
+fn waits(value: &Value) -> bool {
+    match value {
+        Value::Content(content) => content.nodes().iter().any(|node| match node {
+            Node::Element(child) => {
+                is_unplaced(child)
+                    || (!is_section(child) && child.fields.iter().any(|(_, v)| waits(v)))
+            }
+            _ => false,
+        }),
+        Value::Array(items) => items.iter().any(waits),
+        Value::Dict(dict) => dict.iter().any(|(_, v)| waits(v)),
+        _ => false,
+    }
+}
+
+/// Places the written sections waiting in the fields of `element`, which
 /// stands in a section of `level` (0 at the top) and is not one itself.
 fn place_within(element: &mut Element, level: i64, nested: &mut Vec<Nested>, unplaced: &mut usize) {
     if *unplaced == 0 {
@@ -620,62 +652,101 @@ fn place_within(element: &mut Element, level: i64, nested: &mut Vec<Nested>, unp
     let keys: Vec<EcoString> = element
         .fields
         .iter()
-        .filter(|(_, value)| matches!(value, Value::Content(_)))
+        .filter(|(_, value)| waits(value))
         .map(|(key, _)| key.clone())
         .collect();
     for key in keys {
-        if *unplaced == 0 {
-            break;
-        }
         element.fields.update(&key, false, |value| {
-            if let Value::Content(content) = value {
-                for child in content.elements_mut() {
-                    if *unplaced == 0 {
-                        break;
-                    }
-                    if is_unplaced(child) {
-                        place_section(child, level + 1, nested, unplaced);
-                    } else if !is_section(child) {
-                        place_within(child, level, nested, unplaced);
-                    }
-                }
-            }
+            place_value(value, level, nested, unplaced);
         });
     }
 }
 
+/// [`place_within`] for one value that [`waits`].
+fn place_value(value: &mut Value, level: i64, nested: &mut Vec<Nested>, unplaced: &mut usize) {
+    match value {
+        Value::Content(content) => {
+            for child in content.elements_mut() {
+                if is_unplaced(child) {
+                    place_section(child, level + 1, nested, unplaced);
+                } else if !is_section(child) {
+                    place_within(child, level, nested, unplaced);
+                }
+            }
+        }
+        Value::Array(items) => {
+            let waiting: Vec<usize> = items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| waits(item))
+                .map(|(index, _)| index)
+                .collect();
+            for index in waiting {
+                items.update(index, |item| place_value(item, level, nested, unplaced));
+            }
+        }
+        Value::Dict(dict) => {
+            let waiting: Vec<EcoString> = dict
+                .iter()
+                .filter(|(_, item)| waits(item))
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in waiting {
+                dict.update(&key, false, |item| {
+                    place_value(item, level, nested, unplaced);
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Adds to `nested` each section in the written section `element`, directly
-/// or in a block of it that is no section, whose heading is of its level or
-/// a higher one.
+/// or in an element of it that is no section, whose heading is of its level
+/// or a higher one.
 fn check_nested(element: &Element, nested: &mut Vec<Nested>) {
-    let (Some(Value::Int(level)), Some(Value::Content(content))) =
-        (element.field("level"), element.field(BODY))
+    let (Some(Value::Int(level)), Some(body)) = (element.field("level"), element.field(BODY))
     else {
         return;
     };
-    check_within(content, *level, nested);
+    check_within(body, *level, nested);
 }
 
-/// [`check_nested`] for the content of a section of `level`.
-fn check_within(content: &Content, level: i64, nested: &mut Vec<Nested>) {
-    for node in content.nodes() {
-        let Node::Element(child) = node else { continue };
-        if !is_section(child) {
-            if let Some(Value::Content(body)) = child.field(BODY) {
-                check_within(body, level, nested);
+/// [`check_nested`] for a value in a section of `level`.
+fn check_within(value: &Value, level: i64, nested: &mut Vec<Nested>) {
+    match value {
+        Value::Content(content) => {
+            for node in content.nodes() {
+                let Node::Element(child) = node else { continue };
+                if !is_section(child) {
+                    for (_, field) in child.fields.iter() {
+                        check_within(field, level, nested);
+                    }
+                    continue;
+                }
+                if let (Some(heading), Some(Value::Int(inner))) =
+                    (starts_with_heading(child), child.field("level"))
+                    && *inner <= level
+                {
+                    nested.push(Nested {
+                        span: heading.span,
+                        level: *inner,
+                        within: level,
+                    });
+                }
             }
-            continue;
         }
-        if let (Some(heading), Some(Value::Int(inner))) =
-            (starts_with_heading(child), child.field("level"))
-            && *inner <= level
-        {
-            nested.push(Nested {
-                span: heading.span,
-                level: *inner,
-                within: level,
-            });
+        Value::Array(items) => {
+            for item in items.iter() {
+                check_within(item, level, nested);
+            }
         }
+        Value::Dict(dict) => {
+            for (_, item) in dict.iter() {
+                check_within(item, level, nested);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -802,6 +873,13 @@ fn sections(
                 close(&mut open, &mut top);
             }
             let span = element.span;
+            let mut node = node;
+            // One waiting in the heading's own text is in its section.
+            if *unplaced > 0
+                && let Node::Element(heading) = &mut node
+            {
+                place_within(heading, level, nested, unplaced);
+            }
             open.push((level, vec![node], span));
             continue;
         }

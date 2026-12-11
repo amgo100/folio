@@ -866,7 +866,7 @@ doc
     // one level deeper than the section around that block, and its level
     // is the model's whatever the call says.
     assert_eq!(
-        tree("= A\n== B\n#styled(font-size: 9pt)[#section(level: 7)[x\n\n#section[y]]]\n"),
+        tree("= A\n== B\n#styled(font-size: 9pt)[#section[x\n\n#section[y]]]\n"),
         "\
 doc
   section(level: 1)
@@ -879,5 +879,27 @@ doc
           section(level: 4)
             paragraph(body: [\"y\"])
 "
+    );
+
+    // A level given in the call is the model's to set, and is warned of.
+    let given = self::world(&[("main.fol", "== B\n#section(level: 7)[x]\n")]);
+    let compiled = folio::compile(&given, Target::Pdf, Some(&name("exam"))).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.starts_with("a written section's `level`")),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let document = folio::document(&given, Some(&name("exam")))
+        .unwrap()
+        .expect("the document evaluates");
+    assert!(
+        document
+            .repr()
+            .contains("section(level: 3)\n      paragraph"),
+        "{}",
+        document.repr()
     );
 }
