@@ -1,6 +1,8 @@
 //! The Properties extension point: stylesheet properties a component adds
 //! (SPEC §3.2, §5.2).
 
+use ecow::EcoString;
+
 use crate::names::Name;
 use crate::value::{PropertyType, Value};
 
@@ -19,6 +21,12 @@ pub struct PropertyDecl {
     pub inherited: bool,
     /// Whether a change to the property can move anything, or only repaints.
     pub effect: Effect,
+    /// Where the property does nothing on a float, which the core places
+    /// rather than the component's layout container (SPEC §3.3, §7.5): what
+    /// to write instead, which the core gives as the hint of a warning at a
+    /// float that sets it to another value than its initial one. `None`
+    /// for a property that a float takes, or that says nothing of floats.
+    pub float_hint: Option<EcoString>,
 }
 
 impl PropertyDecl {
@@ -30,6 +38,7 @@ impl PropertyDecl {
             initial,
             inherited: false,
             effect: Effect::Layout,
+            float_hint: None,
         }
     }
 
@@ -42,6 +51,13 @@ impl PropertyDecl {
     /// The property, with what a change to its value can change.
     pub fn with_effect(mut self, effect: Effect) -> Self {
         self.effect = effect;
+        self
+    }
+
+    /// The property, doing nothing on a float: a float that sets it is
+    /// warned of, with `hint` saying what to write instead.
+    pub fn with_float_hint(mut self, hint: impl Into<EcoString>) -> Self {
+        self.float_hint = Some(hint.into());
         self
     }
 }

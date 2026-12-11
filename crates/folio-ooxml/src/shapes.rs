@@ -393,6 +393,16 @@ pub struct Uncovered {
     pub provenance: ProvenanceId,
 }
 
+/// A drawing written as its picture where shapes were asked for, for the
+/// export report ([`crate::report::ReportItem::Picture`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Fallback {
+    /// The drawing's element, or the element whose backdrop it is.
+    pub element: String,
+    /// Why, and where.
+    pub uncovered: Uncovered,
+}
+
 /// Whether the writer can express a drawing as shapes: `Err` with the
 /// first thing it cannot, in document order. A drawing is written whole
 /// or as its picture, never in part.

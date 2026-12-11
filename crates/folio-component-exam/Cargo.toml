@@ -19,6 +19,8 @@ semver.workspace = true
 
 [dev-dependencies]
 folio.workspace = true
+# Golden files of the component's own samples (#118).
+folio-testkit.workspace = true
 
 [lints]
 workspace = true

@@ -68,7 +68,7 @@ impl<'a> Render<'a> {
 
     /// A box as an SVG drawing with a PNG fallback, and its description,
     /// through the world's export cache ([`crate::pptx::export_box`]).
-    fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
+    pub(super) fn svg_of(&mut self, fragment: &Fragment, alt: Option<&str>) -> Option<Image> {
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
         let this = &*self;

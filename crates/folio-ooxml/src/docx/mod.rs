@@ -106,6 +106,9 @@ pub struct Docx {
     /// What the caller left out because Word cannot express it, for the
     /// export report.
     pub omitted: Vec<Omitted>,
+    /// The drawings written as pictures where shapes were asked for, for
+    /// the export report.
+    pub pictures: Vec<crate::shapes::Fallback>,
     /// The Word template the document is written on (SPEC §11.2,
     /// `docx-template`), if any.
     pub template: Option<DocxTemplate>,
@@ -161,6 +164,7 @@ impl Default for Docx {
             metadata: Metadata::default(),
             direct: Vec::new(),
             omitted: Vec::new(),
+            pictures: Vec::new(),
             template: None,
             fonts: Vec::new(),
             footnotes: Vec::new(),
@@ -305,6 +309,13 @@ impl Docx {
         }
         for omitted in &self.omitted {
             report.unsupported(&omitted.property, &omitted.element, omitted.at);
+        }
+        for fallback in &self.pictures {
+            report.picture(
+                &fallback.element,
+                &fallback.uncovered.reason,
+                Some(fallback.uncovered.provenance),
+            );
         }
         crate::fonts::add_docx(&mut pkg, document, &self.fonts)?;
         crate::fonts::report(&self.fonts, &mut report);

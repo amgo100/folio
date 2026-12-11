@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 folio-component.workspace = true
+folio-draw.workspace = true
 folio-component-exam.workspace = true
 folio-component-plot.workspace = true
 folio-component-timer.workspace = true

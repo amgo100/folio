@@ -90,6 +90,10 @@ pub struct Template {
     pub span: Span,
     /// How it exports to Office.
     pub office: OfficeClass,
+    /// How it exports with its graphic primitives as editable shapes
+    /// (`export-as: native`, SPEC §5.3, §9.4): the class of the rest of it,
+    /// its text staying text.
+    pub office_native: OfficeClass,
     header: Option<EcoVec<Item>>,
     body: Option<EcoVec<Item>>,
     /// Its backdrop: primitives drawn in the element's border box.
@@ -492,14 +496,20 @@ impl Compile<'_> {
             return None;
         }
         let mut reads = EcoVec::new();
-        let mut office = if header.is_some() {
+        let office = if header.is_some() {
             OfficeClass::HeaderBody
         } else {
             OfficeClass::Block
         };
+        let mut office_native = office;
         for items in header.iter().chain(&body) {
-            scan(items, &mut reads, &mut office);
+            scan(items, &mut reads, &mut office_native);
         }
+        let graphic = header.iter().chain(&body).any(|items| holds_graphic(items));
+        let office = match graphic {
+            true => OfficeClass::Graphic,
+            false => office_native,
+        };
         // A drawing is decoration, which no target reads: a field shown
         // only in a label is not read (SPEC §5.3, D-960-1 = B).
         if self.applies {
@@ -580,6 +590,7 @@ impl Compile<'_> {
             priority,
             span,
             office,
+            office_native,
             header,
             body,
             backdrop,
@@ -997,7 +1008,7 @@ impl Compile<'_> {
         scan(&items, &mut reads, &mut office);
         // A trailer is text set at the end of a line (SPEC §5.2), which
         // draws no graphics, as it shows no images.
-        if office == OfficeClass::Graphic && self.applies {
+        if holds_graphic(&items) && self.applies {
             self.report(
                 Diagnostic::warning(
                     span,
@@ -1012,6 +1023,7 @@ impl Compile<'_> {
             priority: (Origin::Default, 0),
             span,
             office,
+            office_native: office,
             header: None,
             body: Some(items),
             backdrop: None,
@@ -2183,8 +2195,22 @@ fn label_fields(items: &[Item], out: &mut Vec<(Name, Span)>) {
     }
 }
 
+/// Whether items draw graphic primitives, which make a template's Office
+/// class `Graphic` unless they are editable shapes (SPEC §5.3).
+fn holds_graphic(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Graphic(_) => true,
+        Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+            holds_graphic(inner)
+        }
+        Item::Layout(_, cells, _, _) => cells.iter().any(|c| holds_graphic(c)),
+        Item::If(_, then, otherwise) => holds_graphic(then) || holds_graphic(otherwise),
+        _ => false,
+    })
+}
+
 /// Collects the fields items read, and raises the Office class to what
-/// they use.
+/// they use but graphic primitives ([`holds_graphic`]).
 fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
     for item in items {
         match item {
@@ -2204,8 +2230,9 @@ fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
                     scan(cell, reads, office);
                 }
             }
+            // Graphic primitives raise the class to `Graphic`
+            // ([`holds_graphic`]) only where they are pictures.
             Item::Graphic(_) => {
-                *office = OfficeClass::Graphic;
                 // The fields its labels show.
                 let mut labels = Vec::new();
                 label_fields(std::slice::from_ref(item), &mut labels);
@@ -2411,6 +2438,9 @@ pub struct Drawing {
     pub style: ComputedStyle,
     /// Its first primitive.
     pub span: Span,
+    /// Whether Office files get it as editable shapes: its element's
+    /// `export-as: native` (SPEC §9.4).
+    pub native: bool,
 }
 
 /// A graphic primitive of a template's drawing.
@@ -2585,12 +2615,19 @@ pub(super) fn expand<R: Restyle>(
     style: &ComputedStyle,
     cx: R::Cx,
 ) -> Expansion {
+    // Its graphic primitives as editable shapes, its text staying text,
+    // with `export-as: native` on the element (SPEC §5.3, §9.4).
+    let native = matches!(
+        style.value(restyle.props(), restyle.props().builtin("export-as")),
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "native"
+    );
     let mut ex = Expander {
         restyle,
         element,
         name: &element.element.name,
         hidden: 0,
         seam: true,
+        native,
     };
     let header = template.header.as_ref().map(|items| {
         let part = NodeName::Part(Name::new(HEADER_PART).expect("an identifier"));
@@ -2637,7 +2674,10 @@ pub(super) fn expand<R: Restyle>(
     let mut expansion = trim(Expansion {
         name: template.name.clone(),
         span: template.span,
-        office: template.office,
+        office: match native {
+            true => template.office_native,
+            false => template.office,
+        },
         header,
         body,
         placed: None,
@@ -2706,6 +2746,9 @@ struct Expander<'r, 'e, R: Restyle> {
     /// one, so that the next starts a drawing of its own (D-887-2), even
     /// where the item showed nothing, as a field that is not set.
     seam: bool,
+    /// Whether the element's drawings go to Office files as editable
+    /// shapes (`export-as: native`).
+    native: bool,
 }
 
 /// Where items are expanded: the context of their nodes, the style of the
@@ -2932,6 +2975,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
             top: 1,
             style: at.inline.clone(),
             span: graphic.span,
+            native: self.native,
         }));
     }
 
