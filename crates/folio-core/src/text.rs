@@ -878,6 +878,9 @@ impl Collector<'_> {
             None
         };
         let float = part.is_none() && element.kind == ElementKind::Float;
+        if float {
+            self.float_hints(element, style);
+        }
         self.blocks.push(TextBlock {
             style: style.clone(),
             span: element.span,
@@ -2926,6 +2929,48 @@ impl Collector<'_> {
         };
         self.settings.insert(style.clone(), settings.clone());
         settings
+    }
+
+    /// Warns at a float that sets a component's property that does nothing
+    /// on a float, which the core places rather than a component's layout
+    /// container (SPEC §3.3, §7.5), with the hint the component declares
+    /// (`PropertyDecl::float_hint`), such as `column-span: all` on a figure
+    /// (D-1127-1 = C); once per build and property.
+    fn float_hints(&mut self, element: &Element, style: &ComputedStyle) {
+        let Some(host) = crate::db::component_host(self.db, self.project).as_ref() else {
+            return;
+        };
+        let props = self.props;
+        let mut found = Vec::new();
+        for component in host.components() {
+            let namespace = component.manifest.namespace();
+            for decl in &component.declarations.properties {
+                let Some(hint) = &decl.float_hint else {
+                    continue;
+                };
+                let name = QualifiedName::qualified(namespace.clone(), decl.name.clone());
+                let Some(id) = props.find(&name) else {
+                    continue;
+                };
+                let value = style.value(props, id);
+                if value.is_some_and(|v| *v != decl.initial && *v != Value::None) {
+                    found.push((name, hint.clone()));
+                }
+            }
+        }
+        for (name, hint) in found {
+            self.report_once(
+                eco_format!("float-hint:{name}"),
+                Diagnostic::warning(
+                    element.span,
+                    eco_format!(
+                        "`{}` does nothing on a float, which is placed out of the flow",
+                        name.name
+                    ),
+                )
+                .with_hint(hint),
+            );
+        }
     }
 
     fn report_once(&mut self, key: EcoString, diagnostic: Diagnostic) {
