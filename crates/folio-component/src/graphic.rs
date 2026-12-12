@@ -44,16 +44,22 @@
 //! - A later call that lets a drawing adapt to its laid-out size (SPEC
 //!   §16.1) comes as a method of [`crate::Component`] with a default, which
 //!   does not raise the interface version.
-//! - [`Value`] belongs to the whole component interface (SPEC §3.2): match
-//!   it with a wildcard arm.
+//! - [`Value`], which [`GraphicCx::property`] returns, belongs to the whole
+//!   component interface (SPEC §3.2) and is not part of this freeze; it is
+//!   not `#[non_exhaustive]`, so match it with a wildcard arm, as the
+//!   example does, to keep building when it gains a variant.
 //!
 //! # Example
 //!
 //! A generator for a bar chart, `bars`, whose children `bar(height: ..)`
 //! are its bars: a bar inside each child, so that the child's style and
-//! palette colour reach it, an axis with round ticks, a legend of the bars
-//! and a title that prefers to stand above its point. It reads one property
-//! of its own, `bar-width`, which it declares.
+//! palette colour reach it, an axis across the heights, a legend of the
+//! bars and a title that prefers to stand above its point. It reads one
+//! property of its own, `bar-width`, which the component also declares as a
+//! property (`Declarations::properties`), as every property a generator
+//! reads must be. A legend's samples are drawn where the legend is, so they
+//! take the legend's style, not a bar's: the core does not yet give an item
+//! inside a group the style of one of the instance's children (SPEC §13.6).
 //!
 //! ```
 //! use folio_component::{
@@ -71,10 +77,15 @@
 //! fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
 //!     let width = match cx.property(None, "bar-width") {
 //!         Some(Value::Number(w)) => w.get(),
+//!         Some(Value::Int(w)) => w as f64,
 //!         _ => 0.8,
 //!     };
 //!     let mut out = Graphic::new();
-//!     let mut top: f64 = 0.0;
+//!     if instance.children().next().is_none() {
+//!         out.problem(None, "a bar chart needs at least one `bar`");
+//!         return out;
+//!     }
+//!     let (mut low, mut top): (f64, f64) = (0.0, 0.0);
 //!     let mut entries = Vec::new();
 //!     for (i, bar) in instance.children().enumerate() {
 //!         let height = match bar.field("height") {
@@ -85,6 +96,7 @@
 //!                 continue;
 //!             }
 //!         };
+//!         low = low.min(height);
 //!         top = top.max(height);
 //!         let x = i as f64;
 //!         out.push(
@@ -109,18 +121,19 @@
 //!             .collect(),
 //!         }));
 //!     }
-//!     let ticks = (0..=top.ceil() as i64).map(|t| t as f64).collect();
+//!     let (low, top) = (low.floor(), top.ceil());
+//!     let ticks = (low as i64..=top as i64).map(|t| t as f64).collect();
 //!     out.push(GraphicItem::new(Primitive::Axis {
-//!         from: (-0.5, 0.0),
-//!         to: (-0.5, top.ceil()),
-//!         range: (0.0, top.ceil()),
+//!         from: (-0.5, low),
+//!         to: (-0.5, top),
+//!         range: (low, top),
 //!         ticks,
 //!         title: Some(AxisTitle::new("h", Some("m".into()))),
 //!     }));
 //!     out.push(GraphicItem::new(Primitive::Group { items: entries.into_iter().collect() }).legend());
 //!     out.push(
 //!         GraphicItem::new(Primitive::Label {
-//!             at: (0.0, top.ceil()),
+//!             at: (0.0, top),
 //!             text: "Heights".into(),
 //!         })
 //!         .side(LabelSide::Above),
