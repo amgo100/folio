@@ -2186,3 +2186,31 @@ fn a_step_s_slide_places_all_its_pictures_from_the_step_s_page() {
     let (_, plain_first_y, _) = first.iter().find(|(d, ..)| d == "Plain.").cloned().unwrap();
     assert!(plain_y < plain_first_y, "{first:?} {second:?}");
 }
+
+#[test]
+fn a_native_axis_keeps_its_tick_labels_when_its_title_is_left_out() {
+    // #1269: an axis whose title a step leaves out keeps each tick label's
+    // own text, the step's labels paired with the build's by paragraph.
+    let world = world(
+        &format!("{MASTER}draw {{ export-as: native; }}\n"),
+        "== Axes\n\n\
+         #draw(unit: 1cm, alt: \"An axis.\")[\n\
+         \x20 #axis((0, 0), (4, 0), step: 1, label: [#only(\"2\")[Time]])\n\
+         \x20 #only(\"2\")[#arrow((0, 0), (1, 1))]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The texts of a slide's runs, in order.
+    let texts = |n: usize| -> Vec<String> {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<a:t>")
+            .skip(1)
+            .map(|t| t[..t.find("</a:t>").unwrap()].to_owned())
+            .filter(|t| t != "Time")
+            .collect()
+    };
+    let (first, second) = (texts(1), texts(2));
+    assert_eq!(first, second);
+    assert!(!part(&parts, "ppt/slides/slide1.xml").contains(">Time<"));
+}

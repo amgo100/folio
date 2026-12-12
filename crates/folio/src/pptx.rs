@@ -670,7 +670,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 self::boxes(&on, &wanted, &HashSet::new(), scale).0,
             );
             let stepped = build.base(db).with_step(db, made.step);
-            if let Some(lines) = folio_core::layout::lines(db, stepped).as_ref() {
+            if let (Some(lines), Some(step_text)) = (
+                folio_core::layout::lines(db, stepped).as_ref(),
+                collect_text(db, stepped).as_ref(),
+            ) {
                 for free in made
                     .free
                     .iter()
@@ -680,7 +683,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         lines.maths.drawing(free.location),
                         drawings.get(&(free.location, 0)),
                     ) {
-                        let drawing = with_paragraphs_of(drawing, plain);
+                        let drawing = with_paragraphs_of(drawing, step_text, plain, collected);
                         drawings.insert((free.location, made.step), std::sync::Arc::new(drawing));
                     }
                 }
@@ -2106,9 +2109,10 @@ impl Native {
     /// Its shapes, as layout resolved it, without what its step does not
     /// show. Whether shapes can express it is decided on the whole drawing,
     /// so that every step of a slide writes it the same way.
-    /// `plain` is the drawing as the build resolves it, `resolved` as its
-    /// step paints it (#1262); a step whose paint shapes cannot express is
-    /// reported and written as its picture.
+    /// `plain` is the drawing as the build resolves it, `resolved` as the
+    /// step's build does on a slide a step of which changes it (#1262,
+    /// #1269); a step whose drawing shapes cannot express is reported and
+    /// written as its picture.
     fn shapes(
         &self,
         plain: &folio_core::layout::resolved::ResolvedDrawing,
@@ -4336,28 +4340,31 @@ fn innermost(
 }
 
 /// The drawings written as shapes, as layout resolved them, by location
-/// and step: step 0 as the build resolves them, and another with the paint
-/// that step's build gives the primitives it restyles (#1262).
+/// and step: step 0 as the build resolves them, and on a slide a step of
+/// which changes a drawing, each step's as that step's build resolves
+/// them (#1262, #1269).
 type Drawings =
     HashMap<(Location, u32), std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>>;
 
 /// `stepped`, a drawing as a step's build resolves it, with each label
-/// naming the paragraph of the build's own text that `plain` names for it,
-/// the same primitive's label in the same order: the paragraph whose text,
-/// as the step shows it, its shapes write (#1269).
+/// naming the paragraph of the build's own text (`collected`) that is the
+/// same paragraph as the one it names in the step's (`step_text`): the
+/// paragraph whose text, as the step shows it, its shapes write (#1269).
+/// Paragraphs pair by their element instance and node, in order where
+/// several share them; a label without a pair keeps its paragraph.
 fn with_paragraphs_of(
     stepped: &folio_core::layout::resolved::ResolvedDrawing,
+    step_text: &Collected,
     plain: &folio_core::layout::resolved::ResolvedDrawing,
+    collected: &Collected,
 ) -> folio_core::layout::resolved::ResolvedDrawing {
-    let key = |item: &folio_core::layout::resolved::ResolvedItem| {
-        (item.provenance.span, item.provenance.location)
-    };
-    // The paragraphs of each primitive's labels in `plain`, in order.
+    let key = |paragraph: &CollectedParagraph| (paragraph.location, paragraph.span);
+    // The plain drawing's label paragraphs, by their key, in order.
     let mut paragraphs: HashMap<_, Vec<usize>> = HashMap::new();
     for label in &plain.labels {
-        if let Some(item) = plain.items.get(label.item) {
+        if let Some(paragraph) = collected.paragraphs.get(label.paragraph) {
             paragraphs
-                .entry(key(item))
+                .entry(key(paragraph))
                 .or_default()
                 .push(label.paragraph);
         }
@@ -4365,12 +4372,12 @@ fn with_paragraphs_of(
     let mut out = stepped.clone();
     let mut seen: HashMap<_, usize> = HashMap::new();
     for label in out.labels.make_mut() {
-        let Some(item) = stepped.items.get(label.item) else {
+        let Some(paragraph) = step_text.paragraphs.get(label.paragraph) else {
             continue;
         };
-        let n = seen.entry(key(item)).or_default();
-        if let Some(paragraph) = paragraphs.get(&key(item)).and_then(|p| p.get(*n)) {
-            label.paragraph = *paragraph;
+        let n = seen.entry(key(paragraph)).or_default();
+        if let Some(own) = paragraphs.get(&key(paragraph)).and_then(|p| p.get(*n)) {
+            label.paragraph = *own;
         }
         *n += 1;
     }
@@ -4401,6 +4408,7 @@ fn place(
     render: &mut Render<'_>,
 ) {
     // A step's own boxes over the build's.
+    let plain_boxes = boxes;
     let overlaid;
     let boxes = match stepped {
         Some(stepped) => {
@@ -4448,6 +4456,13 @@ fn place(
     }
     for (i, item) in free.into_iter().enumerate() {
         let location = item.location;
+        // What the build lays out but the step's pages do not, the step
+        // hides or leaves out: not drawn.
+        if stepped.is_some_and(|stepped| !stepped.contains_key(&location))
+            && plain_boxes.contains_key(&location)
+        {
+            continue;
+        }
         let cell = Frame {
             y: area.y + share * i as i64,
             height: share,
