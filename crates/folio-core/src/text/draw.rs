@@ -326,8 +326,8 @@ pub(super) struct DrawnFrom {
     children: Vec<(Location, ComputedStyle, Option<usize>, bool)>,
     /// Each primitive a generator's group drew from a child, by its index
     /// among the drawing's primitives, with its element and the child's
-    /// place among the instance's children ([`eval::DRAWN_FROM`]).
-    items: Vec<(usize, Element, usize)>,
+    /// instance as [`eval::DRAWN_FROM`] gives it.
+    items: Vec<(usize, Element, eval::Value)>,
 }
 
 impl Collector<'_> {
@@ -363,7 +363,7 @@ impl Collector<'_> {
             );
             let drawn = std::mem::replace(&mut self.drawn_from, outer);
             if within.is_some() && !drawn.items.is_empty() {
-                items = self.drawn_from_children(element, items, drawn);
+                items = self.drawn_from_children(items, drawn);
             }
         }
         let style = &node.style;
@@ -770,10 +770,10 @@ impl Collector<'_> {
             if let Some(item) = self.draw_item(child, node, index, hidden, groups) {
                 // A primitive a generator's group drew from one of the
                 // instance's children (`within` in a group).
-                if let Some(eval::Value::Int(k)) = child.field(eval::DRAWN_FROM)
-                    && let Ok(k) = usize::try_from(*k)
-                {
-                    self.drawn_from.items.push((out.len(), child.clone(), k));
+                if let Some(from) = child.field(eval::DRAWN_FROM) {
+                    self.drawn_from
+                        .items
+                        .push((out.len(), child.clone(), from.clone()));
                 }
                 out.push(item);
             }
@@ -788,27 +788,16 @@ impl Collector<'_> {
     /// child is, so that a legend does not tell of a series the variant
     /// hides (§6.4); one drawn from a child the variant shows as a space is
     /// hidden, with no label, as the child is.
-    fn drawn_from_children(
-        &mut self,
-        drawing: &Element,
-        mut items: Vec<DrawItem>,
-        drawn: DrawnFrom,
-    ) -> Vec<DrawItem> {
-        // The instance's children, as the generator counted them: those
-        // the core did not draw, which carry the drawing's span.
-        let children: Vec<Location> = eval::instance_children(drawing)
-            .into_iter()
-            .filter(|(child, _)| child.span != drawing.span)
-            .map(|(child, _)| child.location)
-            .collect();
+    fn drawn_from_children(&mut self, mut items: Vec<DrawItem>, drawn: DrawnFrom) -> Vec<DrawItem> {
         let mut drop = vec![false; items.len()];
-        for (index, element, k) in drawn.items {
+        for (index, element, from) in drawn.items {
             let Some(item) = items.get_mut(index) else {
                 continue;
             };
-            let child = children
-                .get(k)
-                .and_then(|at| drawn.children.iter().find(|(l, ..)| l == at));
+            let child = drawn
+                .children
+                .iter()
+                .find(|(l, ..)| eval::drawn_from(*l) == from);
             match child {
                 Some((_, style, place, hidden)) => {
                     item.look = self.look(&element, style, *place);

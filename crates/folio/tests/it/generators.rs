@@ -557,3 +557,28 @@ fn items_drawn_from_children_a_loop_made_tell_them_apart() {
     assert_eq!(count(Color::rgb(0x11, 0x11, 0x11)), 2, "{drawn:?}");
     assert_eq!(count(Color::rgb(0x22, 0x22, 0x22)), 2, "{drawn:?}");
 }
+
+#[test]
+fn a_hidden_first_child_takes_its_items_and_only_its_own() {
+    let main = "#diagram[\n  #slab(height: 3, class: \"answer\")\n  #slab(height: 2)\n]\n";
+    let other = Color::rgb(0x0d, 0x0d, 0x0d);
+    let ruled = Color::rgb(0x0c, 0x0c, 0x0c);
+    let sheet = format!(
+        "{SHEET}diagram slab {{ stroke-color: #0d0d0d; }}\n\
+         diagram slab.answer {{ stroke-color: #0c0c0c; }}\n\
+         @variant paper {{ slab.answer {{ display: none; }} }}\n"
+    );
+    let world = world(GROUPED, main, &sheet);
+    let count = |variant: &str, c: Color| {
+        colours(&world, Some(variant))
+            .iter()
+            .filter(|d| **d == c)
+            .count()
+    };
+    // The paper hides the answer, the first slab: its bar and its sample
+    // go, and the other slab's sample keeps that slab's colour.
+    assert_eq!(count("paper", ruled), 0);
+    assert_eq!(count("paper", other), 2);
+    assert_eq!(count("scheme", ruled), 2);
+    assert_eq!(count("scheme", other), 2);
+}

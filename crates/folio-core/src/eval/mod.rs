@@ -109,7 +109,8 @@ mod element;
 mod error;
 mod generate;
 pub(crate) use self::generate::{
-    DRAWN_FROM, DrawInputs, DrawKey, Drawn, Shown, drawing, instance_children, is_wrapper,
+    DRAWN_FROM, DrawInputs, DrawKey, Drawn, Shown, drawing, drawn_from, instance_children,
+    is_wrapper,
 };
 mod graphic;
 mod grid;

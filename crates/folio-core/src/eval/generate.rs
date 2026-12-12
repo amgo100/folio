@@ -143,10 +143,21 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
 
 /// The field the core gives a primitive of a generated group that is drawn
 /// from one of the instance's children (`GraphicItem::within`, #1255): the
-/// child's place among [`instance_children`] that the generator did not
-/// draw. It is the core's own, which no schema declares and no markup
-/// writes.
+/// child's instance ([`drawn_from`]). It is the core's own, which no schema
+/// declares and no markup writes.
 pub(crate) const DRAWN_FROM: &str = "drawn-from";
+
+/// The value of [`DRAWN_FROM`] for a child: its instance, exactly.
+pub(crate) fn drawn_from(location: Location) -> Value {
+    Value::Array(
+        [
+            Value::Int(location.source.0 as i64),
+            Value::Int(location.instance as i64),
+        ]
+        .into_iter()
+        .collect(),
+    )
+}
 
 /// The children of a generated instance that a generator may read, with
 /// whether each stands in content for some variants
@@ -243,9 +254,9 @@ impl Vm<'_> {
                 .map_or(span, |c| c.span);
             self.warn(EvalError::warning(at, problem.message.clone()));
         }
-        // Each child the generator sees: its place among all the
-        // children, and its span.
-        let seen: Vec<(usize, Span)> = held.iter().map(|(i, c, _)| (*i, c.span)).collect();
+        // Each child the generator sees: its instance and its span.
+        let seen: Vec<(Location, Span)> =
+            held.iter().map(|(_, c, _)| (c.location, c.span)).collect();
         // The primitives of the instance, and of each child, in order.
         let mut own = Content::new();
         let mut theirs: Vec<Content> = vec![Content::new(); all.len()];
@@ -258,7 +269,7 @@ impl Vm<'_> {
                 .within
                 .and_then(|i| children.get(i))
                 .map_or(span, |c| c.span);
-            let content = self.primitive(item, &namespace, at, &seen, 0)?;
+            let content = self.primitive(item, &namespace, at, &seen, None, 0)?;
             match item.within.and_then(|i| held.get(i)) {
                 Some((i, _, _)) => theirs[*i].extend(content),
                 None => own.extend(content),
@@ -284,7 +295,8 @@ impl Vm<'_> {
         item: &GraphicItem,
         namespace: &Name,
         span: Span,
-        children: &[(usize, Span)],
+        children: &[(Location, Span)],
+        from: Option<Location>,
         depth: usize,
     ) -> EvalResult<Content> {
         let point = |(x, y): (f64, f64)| -> Value {
@@ -413,23 +425,23 @@ impl Vm<'_> {
                 let mut body = Content::new();
                 for inner in items {
                     // An item drawn from one of the instance's children
-                    // (`within`) carries its span, so that a step that
-                    // hides the child hides it too, and the child's place
-                    // among all the children (`DRAWN_FROM`), by which the
+                    // (`within`, or its group's) carries the child's span,
+                    // so that a step that hides the child hides it too,
+                    // and the child's instance (`DRAWN_FROM`), by which the
                     // text stage styles it as that child and leaves it out
                     // where the variant does not show the child (SPEC
                     // §3.2, #1255).
-                    let from = inner.within.and_then(|i| children.get(i));
-                    let at = from.map_or(span, |(_, s)| *s);
-                    let mut content = self.primitive(inner, namespace, at, children, depth + 1)?;
-                    if let Some((k, _)) = from
-                        && let Some(element) = content.last_element_mut()
-                    {
-                        element
-                            .fields
-                            .insert(DRAWN_FROM.into(), Value::Int(*k as i64));
-                    }
-                    body.extend(content);
+                    let own = inner.within.and_then(|i| children.get(i));
+                    let inner_from = own.map(|(l, _)| *l).or(from);
+                    let at = own.map_or(span, |(_, s)| *s);
+                    body.extend(self.primitive(
+                        inner,
+                        namespace,
+                        at,
+                        children,
+                        inner_from,
+                        depth + 1,
+                    )?);
                 }
                 fields.push(("body", Value::Content(body)));
                 "group"
@@ -468,7 +480,13 @@ impl Vm<'_> {
         let unbounded = std::mem::replace(&mut self.unbounded_geometry, true);
         let content = self.builtin(name, fields, span);
         self.unbounded_geometry = unbounded;
-        let content = content?;
+        let mut content = content?;
+        if let Some(from) = from
+            && name != "group"
+            && let Some(element) = content.last_element_mut()
+        {
+            element.fields.insert(DRAWN_FROM.into(), drawn_from(from));
+        }
         let Some(wrapper) = &item.element else {
             return Ok(content);
         };
