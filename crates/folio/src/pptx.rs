@@ -2050,8 +2050,8 @@ struct Native {
     /// drawing's layout puts them, so what is hidden keeps its place.
     unshown: HashSet<(Span, Location)>,
     /// Whether it is a drawing exported as a picture, not as shapes, which
-    /// is written so only because its step leaves part of it out or
-    /// restyles it (#1261, #1262).
+    /// is written so only because its step leaves part of it out, restyles
+    /// it or hides some of its labels' text (#1261, #1262, #1269).
     picture: bool,
     /// The step its slide shows, where that step emphasises or restyles
     /// some of its primitives (SPEC §10.2, §10.4); 0 otherwise.
@@ -2059,9 +2059,9 @@ struct Native {
     /// Those primitives, by node and instance, which take their paint from
     /// the drawing as that step's build resolves it.
     restyled: HashSet<(Span, Location)>,
-    /// The instances of its labels' text that the step hides (SPEC §10.4),
-    /// whose glyphs a picture of the step leaves out (#1269).
-    hidden_text: HashSet<Location>,
+    /// What of its labels' text the step hides (SPEC §10.4), whose glyphs
+    /// a picture of the step leaves out (#1269).
+    hidden_text: HiddenText,
 }
 
 impl Native {
@@ -2097,7 +2097,7 @@ impl Native {
         // rest where it stood (#1269).
         if !self.hidden_text.is_empty() {
             for label in stepped.labels.make_mut() {
-                label.items = without_glyphs(&label.items, &self.hidden_text);
+                label.items = without_glyphs(&label.items, &self.hidden_text, Location::DETACHED);
             }
         }
         // The box layout laid it out in, as the steps that show all of it
@@ -3098,28 +3098,69 @@ impl<'a> Cx<'a> {
         .stepped()
     }
 
-    /// The instances of a drawing's labels' text that the step being
-    /// written hides (SPEC §10.4).
-    fn hidden_text(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<Location> {
+    /// What of a drawing's labels' text the step being written hides
+    /// (SPEC §10.4): the instances it hides, the objects among them, and
+    /// the text after a pause it has not reached, by its nodes.
+    fn hidden_text(&self, drawing: &folio_core::text::TextDrawing) -> HiddenText {
+        let mut hidden = HiddenText::default();
+        if self.step.is_none() {
+            return hidden;
+        }
+        for paragraph in label_paragraphs(drawing).filter_map(|p| self.collected.paragraphs.get(p))
+        {
+            let paused = self.paused_from(paragraph);
+            for source in &paragraph.sources {
+                if source.location != Location::DETACHED
+                    && !matches!(self.shown(source.location), Shown::Visible(_))
+                {
+                    hidden.locations.insert(source.location);
+                }
+                if paused.is_some_and(|at| source.range.start >= at) {
+                    hidden
+                        .nodes
+                        .insert(folio_core::span_map::source_ref(source.span));
+                }
+            }
+            for object in &paragraph.objects {
+                if !matches!(self.shown(object.location), Shown::Visible(_))
+                    || paused.is_some_and(|at| object.at >= at)
+                {
+                    hidden.locations.insert(object.location);
+                }
+            }
+        }
+        hidden
+    }
+
+    /// The primitives of a drawing, by node and instance, whose labels hold
+    /// text the step being written leaves out (SPEC §10.4): a picture of
+    /// the step takes their labels as the step's build sets them, without
+    /// it.
+    fn absent_text(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<(Span, Location)> {
         if self.step.is_none() {
             return HashSet::new();
         }
-        let mut paragraphs = Vec::new();
-        for item in &drawing.items {
-            paragraphs.extend(item.label.as_ref().map(|l| l.paragraph));
-            if let folio_core::text::DrawKind::Axis { ticks, .. } = &item.kind {
-                paragraphs.extend(ticks.iter().filter_map(|(_, p)| *p));
-            }
-        }
-        paragraphs
-            .into_iter()
-            .filter_map(|p| self.collected.paragraphs.get(p))
-            .flat_map(|paragraph| paragraph.sources.iter())
-            .map(|source| source.location)
-            .filter(|location| {
-                *location != Location::DETACHED
-                    && !matches!(self.shown(*location), Shown::Visible(_))
+        let absent = |location: Location| matches!(self.shown(location), Shown::Absent);
+        drawing
+            .items
+            .iter()
+            .filter(|item| {
+                let mut paragraphs = item.label.iter().map(|l| l.paragraph).collect::<Vec<_>>();
+                if let folio_core::text::DrawKind::Axis { ticks, .. } = &item.kind {
+                    paragraphs.extend(ticks.iter().filter_map(|(_, p)| *p));
+                }
+                paragraphs
+                    .into_iter()
+                    .filter_map(|p| self.collected.paragraphs.get(p))
+                    .any(|paragraph| {
+                        paragraph
+                            .sources
+                            .iter()
+                            .any(|s| s.location != Location::DETACHED && absent(s.location))
+                            || paragraph.objects.iter().any(|o| absent(o.location))
+                    })
             })
+            .map(|item| (item.span, item.location))
             .collect()
     }
 
@@ -3829,10 +3870,15 @@ impl<'a> Cx<'a> {
                             let provenance = self.id(object.span, object.location);
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
                             let (unshown, restyled, hidden_text) = match drawing.native {
-                                true => (HashSet::new(), HashSet::new(), HashSet::new()),
+                                true => (HashSet::new(), HashSet::new(), HiddenText::default()),
                                 false => (
                                     self.unshown(drawing),
-                                    self.restyled_items(drawing),
+                                    // Labels whose text the step leaves out
+                                    // are set again by the step's build.
+                                    self.restyled_items(drawing)
+                                        .into_iter()
+                                        .chain(self.absent_text(drawing))
+                                        .collect::<HashSet<_>>(),
                                     self.hidden_text(drawing),
                                 ),
                             };
@@ -4355,19 +4401,66 @@ fn boxes(
     (out, extents)
 }
 
-/// A label's items without the glyphs of the instances in `hidden`: each
-/// glyph run split around them, its pieces where they stood, so that what
-/// is hidden keeps its space (SPEC §10.4, #1269).
+/// What of a drawing's labels' text a step hides ([`Cx::hidden_text`]).
+#[derive(Default)]
+struct HiddenText {
+    /// The element instances it hides: text, formulas and images.
+    locations: HashSet<Location>,
+    /// The text nodes after a pause it has not reached.
+    nodes: HashSet<folio_component::SourceRef>,
+}
+
+impl HiddenText {
+    fn is_empty(&self) -> bool {
+        self.locations.is_empty() && self.nodes.is_empty()
+    }
+}
+
+/// The paragraphs of a drawing's labels: its primitives' own and its axes'
+/// tick labels.
+fn label_paragraphs(drawing: &folio_core::text::TextDrawing) -> impl Iterator<Item = usize> + '_ {
+    drawing.items.iter().flat_map(|item| {
+        let ticks = match &item.kind {
+            folio_core::text::DrawKind::Axis { ticks, .. } => {
+                ticks.iter().filter_map(|(_, p)| *p).collect()
+            }
+            _ => Vec::new(),
+        };
+        item.label.iter().map(|l| l.paragraph).chain(ticks)
+    })
+}
+
+/// A label's items without what `hidden` hides, inside the box of the
+/// instance `around`: each glyph run split around the hidden glyphs, its
+/// pieces where they stood, and hidden boxes, formulas and images left out,
+/// so that what is hidden keeps its space (SPEC §10.4, #1269), as the step
+/// pages of PDF hide it.
 fn without_glyphs(
     items: &EcoVec<(folio_component::Point, FragmentItem)>,
-    hidden: &HashSet<Location>,
+    hidden: &HiddenText,
+    around: Location,
 ) -> EcoVec<(folio_component::Point, FragmentItem)> {
     let mut out = EcoVec::new();
     for (at, item) in items {
         match item {
-            FragmentItem::Text(run)
-                if (0..run.glyphs.len()).any(|i| hidden.contains(&run.instance(i))) =>
-            {
+            FragmentItem::Text(run) => {
+                let shown: Vec<bool> = run
+                    .glyphs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, glyph)| {
+                        let instance = match run.instance(i) {
+                            Location::DETACHED => around,
+                            instance => instance,
+                        };
+                        !hidden.locations.contains(&instance)
+                            && !hidden.nodes.contains(&glyph.source.0)
+                    })
+                    .collect();
+                if shown.iter().all(|s| *s) {
+                    out.push((*at, item.clone()));
+                    continue;
+                }
                 let piece = |from: usize, to: usize| {
                     let mut piece = run.clone();
                     piece.glyphs = run.glyphs[from..to].iter().cloned().collect();
@@ -4386,15 +4479,16 @@ fn without_glyphs(
                 let mut x = Abs::zero();
                 let mut start: Option<(usize, Abs)> = None;
                 for (i, glyph) in run.glyphs.iter().enumerate() {
-                    let shown = !hidden.contains(&run.instance(i));
-                    if shown && start.is_none() {
+                    if shown[i] && start.is_none() {
                         start = Some((i, x));
                     }
-                    if !shown && let Some((from, from_x)) = start.take() {
+                    if !shown[i]
+                        && let Some((from, from_x)) = start.take()
+                    {
                         let offset = folio_component::Point::new(from_x, Abs::zero());
                         out.push((*at + offset, FragmentItem::Text(piece(from, i))));
                     }
-                    x = x + glyph.x_advance.at(run.size);
+                    x += glyph.x_advance.at(run.size);
                 }
                 if let Some((from, from_x)) = start {
                     let offset = folio_component::Point::new(from_x, Abs::zero());
@@ -4405,10 +4499,21 @@ fn without_glyphs(
                 }
             }
             FragmentItem::Group(group) => {
+                let own = group.location();
+                if own != Location::DETACHED && hidden.locations.contains(&own) {
+                    continue;
+                }
+                let inner = if own == Location::DETACHED {
+                    around
+                } else {
+                    own
+                };
                 let mut group = group.clone();
-                group.items = without_glyphs(&group.items, hidden);
+                group.items = without_glyphs(&group.items, hidden, inner);
                 out.push((*at, FragmentItem::Group(group)));
             }
+            FragmentItem::Object(object) if hidden.locations.contains(&object.location) => {}
+            FragmentItem::Image(image) if hidden.locations.contains(&image.location) => {}
             other => out.push((*at, other.clone())),
         }
     }

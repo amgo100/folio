@@ -2031,3 +2031,73 @@ fn a_drawing_s_picture_hides_the_label_text_its_step_hides() {
         assert!(later.contains(&path), "{path}");
     }
 }
+
+/// The SVG of the picture on each slide of a compiled deck.
+fn step_svgs(parts: &[(String, String)], slides: usize) -> Vec<String> {
+    (1..=slides)
+        .map(|n| {
+            let rels = part(parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
+            let at = rels.find(".svg\"").expect("an SVG picture");
+            let start = rels[..at].rfind("../media/").unwrap();
+            part(parts, &format!("ppt/{}", &rels[start + 3..at + 4])).to_owned()
+        })
+        .collect()
+}
+
+/// The paths of an SVG, each as written.
+fn svg_paths(svg: &str) -> Vec<String> {
+    svg.split("<path")
+        .skip(1)
+        .map(|p| p[..p.find("/>").unwrap_or(p.len())].to_owned())
+        .collect()
+}
+
+#[test]
+fn a_drawing_s_picture_hides_label_text_after_a_pause_and_formulas() {
+    // #1269: text after a pause the step has not reached, and a formula a
+    // step hides, are left out of a label in the step's picture, their
+    // space kept.
+    for label in ["[Force #pause Hidden]", "[Force #uncover(\"2-\")[$m a$]]"] {
+        let world = world(
+            MASTER,
+            &format!(
+                "== Forces\n\n\
+                 #draw(unit: 1cm, alt: \"A force.\")[\n\
+                 \x20 #arrow((0, 0), (3, 0), label: {label})\n\
+                 ]\n"
+            ),
+        );
+        let (parts, messages) = compile(&world);
+        assert!(messages.is_empty(), "{label}: {messages:?}");
+        let svgs = step_svgs(&parts, 2);
+        let (first, second) = (svg_paths(&svgs[0]), svg_paths(&svgs[1]));
+        assert!(first.len() < second.len(), "{label}: {} {}", first.len(), second.len());
+        for path in &first {
+            assert!(second.contains(path), "{label}: {path}");
+        }
+    }
+}
+
+#[test]
+fn a_drawing_s_picture_closes_up_label_text_its_step_leaves_out() {
+    // #1269: label text a step leaves out (`#only`) is not there, as on the
+    // step's PDF page: the label is set again without it.
+    let world = world(
+        MASTER,
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"A force.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [A #only(\"2\")[long words] B])\n\
+         ]\n\n\
+         #pause Two. #pause Three.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let svgs = step_svgs(&parts, 3);
+    let paths: Vec<_> = svgs.iter().map(|svg| svg_paths(svg)).collect();
+    // Steps 1 and 3 leave the words out and look alike; step 2 shows them.
+    assert_eq!(paths[0], paths[2]);
+    assert!(paths[0].len() < paths[1].len());
+    // "B" moves up to "A": not every glyph of step 1 stands where step 2
+    // draws it.
+    assert!(paths[0].iter().any(|path| !paths[1].contains(path)));
+}
