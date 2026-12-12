@@ -87,6 +87,7 @@ mod page_refs;
 mod pages;
 mod pdf;
 mod pipeline;
+mod plot_legend;
 mod plot_points;
 mod plot_steps;
 mod pptx;
