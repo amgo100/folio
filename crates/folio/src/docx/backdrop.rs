@@ -132,9 +132,7 @@ pub(super) fn edges(cx: &Cx<'_>, block: &TextBlock) -> Option<[Edge; 4]> {
     let mut sides: [Edge; 4] = [None; 4];
     for item in &drawn.items {
         let look = &item.look;
-        let Some(fill) = look.fill.filter(|c| c.a == 255) else {
-            return None;
-        };
+        let fill = look.fill.filter(|c| c.a == 255)?;
         if item.element.namespace.is_some()
             || item.element.name.as_str() != "shape"
             || look.stroke.is_some()
