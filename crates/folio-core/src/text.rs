@@ -644,6 +644,7 @@ fn collector<'a>(
         spaces,
         measuring: None,
         measured: Vec::new(),
+        drawn_from: draw::DrawnFrom::default(),
     }
 }
 
@@ -785,6 +786,10 @@ struct Collector<'a> {
     measuring: Option<Location>,
     /// The spaces collected, as [`Text::spaces`].
     measured: Vec<TextSpace>,
+    /// While a generated drawing is collected: the instance's children it
+    /// visits, by span, and the primitives drawn from one of them, which
+    /// take its style where they stand outside it (SPEC §3.2, #1255).
+    drawn_from: draw::DrawnFrom,
 }
 
 /// An element anchored in a paragraph whose content is blocks, and for a
