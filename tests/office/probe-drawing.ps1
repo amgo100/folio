@@ -179,23 +179,6 @@ $wordJob = {
         $doc.ExportAsFixedFormat($pdf, 17, $false, 0, 0, 1, 1, 0, $false, $true, 0, $true, $true, $false)
       }
       "xps" { $doc.ExportAsFixedFormat((Join-Path $dest "$key.xps"), 18) }  # wdExportFormatXPS
-      "print" {
-        # Printed to a file by Windows' own PDF printer. Word's ActivePrinter
-        # is Windows' default printer, which the probe puts back afterwards.
-        $word.ActivePrinter = "Microsoft Print to PDF"
-        # Background, Append, Range (all), OutputFileName, From, To, Item
-        # (content), Copies, Pages, PageType (all), PrintToFile.
-        $doc.PrintOut($false, $false, 0, $pdf, "", "", 0, 1, "", 0, $true)
-        # The spooler writes the file after PrintOut returns: wait until it
-        # is there and its size has stopped changing for a second.
-        $last = -1; $steady = 0
-        for ($i = 0; $i -lt 60 -and $steady -lt 2; $i++) {
-          Start-Sleep -Milliseconds 500
-          $size = if (Test-Path $pdf) { (Get-Item $pdf).Length } else { -1 }
-          if ($size -gt 0 -and $size -eq $last) { $steady++ } else { $steady = 0 }
-          $last = $size
-        }
-      }
       default { throw "unknown way of exporting: $method" }
     }
     $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
@@ -350,14 +333,14 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   Start-Sleep -Seconds 2
   Stop-Office
   # A PDF that a killed or failed export may have left half written.
-  if ($method -eq "print") {
-    # A print job left in the queue could write the file after it is removed.
-    Get-PrintJob -PrinterName "Microsoft Print to PDF" -ErrorAction SilentlyContinue |
-      Remove-PrintJob -ErrorAction SilentlyContinue
-  }
   $xps = Join-Path $Out "$key.xps"
-  # A file the export did not finish: a later step's failure keeps it.
-  if ($null -eq $entry.export_seconds) { Remove-Item -ErrorAction SilentlyContinue $pdf, $xps }
+  # A file the export did not finish. A later step's failure or timeout
+  # keeps it: the job records the export's time, or its step is past it
+  # (in the deck's job, the PDF is the last export).
+  $pastExport = ($null -ne $entry.export_seconds) -or
+    ($step -match '^(read shapes|save copy|reopen copy|done)$' -and $block -eq $wordJob) -or
+    ($step -match '^(reopen copy|done)$')
+  if (-not $pastExport) { Remove-Item -ErrorAction SilentlyContinue $pdf, $xps }
   # A way of exporting works only if it wrote a file (a PDF, or XPS).
   $wrote = ((Test-Path $pdf) -and ((Get-Item $pdf).Length -gt 0)) -or
            ((Test-Path $xps) -and ((Get-Item $xps).Length -gt 0))
@@ -378,24 +361,20 @@ if ($running) {
   Write-Host "Close Word and PowerPoint first ($(($running | ForEach-Object { $_.ProcessName }) -join ', ') running); the probe ends every Word and PowerPoint it finds when a job is done."
   exit 2
 }
-# What a way of exporting may change outside the probe, read before the
-# self-test and put back after each job and at the end: PDFMaker's
-# LoadBehavior (Word may store a disconnect there) and Windows' default
-# printer (Word's ActivePrinter is it).
 # Nothing an earlier run into the same directory left may pass for this run's.
 foreach ($pattern in "selftest-*", "drawingml-*", "decorations-*") {
   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Out $pattern)
 }
 Remove-Item -ErrorAction SilentlyContinue $resultsPath
 
+# What a way of exporting may change outside the probe, read before the
+# self-test and put back after each job and at the end: PDFMaker's
+# LoadBehavior, should Word store a disconnect there.
 $watched = @(
   @("HKCU:\Software\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
   @("HKCU:\Software\Microsoft\Office\16.0\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
   @("HKLM:\Software\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
-  @("HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
-  # Set when a default printer is chosen; it turns off "Let Windows manage
-  # my default printer".
-  @("HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows", "LegacyDefaultPrinterMode"))
+  @("HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"))
 # Where Word lists add-ins it turned off after a crash, which a Word ended
 # mid-load could add to.
 $disabledKey = "HKCU:\Software\Microsoft\Office\16.0\Word\Resiliency\DisabledItems"
@@ -413,9 +392,6 @@ function Get-RegState {
 function Get-DisabledItems {
   # A list even of none or one, which PowerShell would otherwise unroll.
   if (Test-Path $disabledKey) { ,@((Get-Item $disabledKey).GetValueNames()) } else { ,@() }
-}
-function Get-DefaultPrinter {
-  try { (Get-CimInstance Win32_Printer -Filter "Default=TRUE" -ErrorAction Stop).Name } catch { $null }
 }
 # PDFMaker's connection as a fresh Word reports it: wherever Office keeps
 # the state, this is what the user's next Word will do.
@@ -436,35 +412,23 @@ function Get-PdfMakerConnected {
 }
 $regBefore = Get-RegState
 $disabledBefore = Get-DisabledItems
-$printerBefore = Get-DefaultPrinter
 $pdfmakerBefore = Get-PdfMakerConnected
 $results.settings_before = [ordered]@{
-  registry = $regBefore; word_disabled_items = $disabledBefore
-  default_printer = $printerBefore; pdfmaker_in_word = $pdfmakerBefore
+  registry = $regBefore; word_disabled_items = $disabledBefore; pdfmaker_in_word = $pdfmakerBefore
 }
 Save-Results
 Write-Host "settings before: $(($regBefore.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
-Write-Host "  Word's disabled items: $($disabledBefore.Count); default printer: $printerBefore; PDFMaker in Word: $pdfmakerBefore"
+Write-Host "  Word's disabled items: $($disabledBefore.Count); PDFMaker in Word: $pdfmakerBefore"
 $restored = @()
 function Restore-Settings {
-  try { Restore-SettingsNow } catch {
-    $msg = "COULD NOT RESTORE: $($_.Exception.Message); compare with settings_before in drawing.json"
-    Write-Host $msg; $script:restored += $msg; $results.settings_restored = $script:restored
+  foreach ($part in "Restore-Registry", "Restore-DisabledItems") {
+    try { & $part } catch {
+      $msg = "COULD NOT RESTORE ($part): $($_.Exception.Message); compare with settings_before in drawing.json"
+      Write-Host $msg; $script:restored += $msg
+    }
   }
 }
-function Restore-SettingsNow {
-  # The default printer first: choosing one turns LegacyDefaultPrinterMode
-  # on, which the registry values below then put back.
-  $printer = Get-DefaultPrinter
-  if ($printer -ne $printerBefore) {
-    if ($printerBefore) {
-      (New-Object -ComObject WScript.Network).SetDefaultPrinter($printerBefore)
-      $msg = "restored the default printer from $printer to $printerBefore"
-    } else {
-      $msg = "CHANGED and not restored: the default printer is now $printer (there was none known before)"
-    }
-    Write-Host $msg; $script:restored += $msg
-  }
+function Restore-Registry {
   # HKCU is the user's own: put back exactly what was there. HKLM needs an
   # administrator; a change there is only reported.
   $now = Get-RegState
@@ -487,6 +451,8 @@ function Restore-SettingsNow {
     }
     Write-Host $msg; $script:restored += $msg
   }
+}
+function Restore-DisabledItems {
   foreach ($name in (Get-DisabledItems)) {
     if ($disabledBefore -notcontains $name) {
       Remove-ItemProperty $disabledKey -Name $name -Force
@@ -509,14 +475,11 @@ $selftestDir = Join-Path $here "selftest"
 $minimal = Join-Path $selftestDir "selftest-minimal.docx"
 $ways = [ordered]@{}
 "self-test (at most $SelfTestTimeout s each)"
-# Without side effects first: the add-in's state, the default printer and
-# a format measure.py cannot read come last.
-$wayList = @("export-visible", "export-full", "export", "saveas", "export-nopdfmaker", "print", "xps")
-if (-not $printerBefore) {
-  # Printing sets Windows' default printer, which could not be put back.
-  $wayList = @($wayList | Where-Object { $_ -ne "print" })
-  "  (not printing: Windows' default printer is not known, so it could not be put back)"
-}
+# Without side effects first: the add-in's state and a format measure.py
+# cannot read come last. Printing to Microsoft Print to PDF is left out: it
+# sets Windows' default printer, which under "Let Windows manage my default
+# printer" cannot be reliably put back.
+$wayList = @("export-visible", "export-full", "export", "saveas", "export-nopdfmaker", "xps")
 foreach ($way in $wayList) {
   $e = Invoke-File "selftest-blank-$way" $wordJob "" -method $way -blankText $true -limit $SelfTestTimeout
   Restore-Settings
