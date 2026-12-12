@@ -51,13 +51,14 @@ pub(super) fn drawings(
     images: &Images,
 ) -> Images {
     let mut out = HashMap::new();
-    let wanted: Vec<(Location, &TextDrawing)> = collected
+    let found: Vec<(usize, Location, &TextDrawing)> = collected
         .paragraphs
         .iter()
-        .flat_map(|p| p.objects.iter())
-        .filter_map(|o| Some((o.location, o.drawing.as_deref()?)))
+        .enumerate()
+        .flat_map(|(i, p)| p.objects.iter().map(move |o| (i, o)))
+        .filter_map(|(i, o)| Some((i, o.location, o.drawing.as_deref()?)))
         .collect();
-    if wanted.is_empty() {
+    if found.is_empty() {
         return Images(out);
     }
     let (Some(text), Some(styled)) = (
@@ -67,6 +68,47 @@ pub(super) fn drawings(
         return Images(out);
     };
     let props = &styled.properties;
+    // A drawing whose `width` is a part of its line's is that part of the
+    // width of its paragraph's lines, as an image is (SPEC §7.2, §9.2,
+    // D-1141-1): its whole box, its labels and lines included, so that
+    // `100%` fills the line and no more. Its geometry is scaled to what
+    // they leave, and its height keeps its shape.
+    let slots = found.iter().any(|(_, _, d)| d.fraction.is_some()).then(|| {
+        let body = super::super::PageMaster::of(&styled.page, props)
+            .body
+            .size
+            .width;
+        super::super::flow::slots(
+            &collected.root,
+            &collected.notes,
+            props,
+            body,
+            collected.paragraphs.len(),
+            &collected.maths,
+        )
+        .0
+    });
+    let wanted: Vec<(Location, &TextDrawing, Option<Abs>)> = found
+        .into_iter()
+        .map(|(i, location, drawing)| {
+            let line = slots.as_ref().and_then(|s| s.get(i)).map(|s| s.width);
+            let target = drawing.fraction.zip(line).map(|(fraction, line)| {
+                (line * fraction.of_line.get())
+                    .max(Abs::zero())
+                    .min(Abs::pt(MAX_SIDE))
+            });
+            (location, drawing, target)
+        })
+        .collect();
+    // The drawing with its geometry `width` wide, its height by its shape.
+    let sized = |drawing: &TextDrawing, width: Abs| {
+        let mut sized = drawing.clone();
+        sized.width = Some(width.max(Abs::zero()));
+        if let Some(h) = drawing.fraction.and_then(|f| f.height) {
+            sized.height = Some(drawing.height.unwrap_or(width.max(Abs::zero()) * h.get()));
+        }
+        sized
+    };
     let fonts = fonts(db, build.project(db));
     let mut metrics = FaceMetrics::new(fonts);
     let maths = Maths {
@@ -75,7 +117,7 @@ pub(super) fn drawings(
         drawings: Images::default(),
     };
     let cache = db.layout_cache();
-    for (location, drawing) in wanted {
+    for &(location, drawing, target) in &wanted {
         db.unwind_if_revision_cancelled();
         // Its labels set, whose lines come from the line-break cache; the
         // drawing is laid out again only where they or it changed (SPEC
@@ -90,11 +132,31 @@ pub(super) fn drawings(
                 (index, alone)
             })
             .collect();
-        let (laid, problems) = cache.drawing(drawing, labels.clone(), || {
-            let set: HashMap<usize, Option<Alone>> = labels.into_iter().collect();
-            let mut label = |index: usize| set.get(&index).cloned().flatten();
-            lay_out(drawing, &mut label)
-        });
+        let lay = |drawing: &TextDrawing| {
+            cache.drawing(drawing, labels.clone(), || {
+                let set: HashMap<usize, Option<Alone>> = labels.iter().cloned().collect();
+                let mut label = |index: usize| set.get(&index).cloned().flatten();
+                lay_out(drawing, &mut label)
+            })
+        };
+        let (laid, problems) = match target {
+            None => lay(drawing),
+            // Its geometry as wide as the part, then narrowed by what its
+            // labels and lines add, which scaling leaves about the same.
+            Some(target) => {
+                let mut geometry = target;
+                let mut laid = lay(&sized(drawing, geometry));
+                for _ in 0..2 {
+                    let over = laid.0.metrics.width - target;
+                    if over.to_pt().abs() < 0.01 || geometry <= Abs::zero() {
+                        break;
+                    }
+                    geometry = (geometry - over).max(Abs::zero());
+                    laid = lay(&sized(drawing, geometry));
+                }
+                laid
+            }
+        };
         for problem in problems {
             diag::report(db, problem);
         }
@@ -239,6 +301,7 @@ pub fn resolve_backdrop(
         unit: Abs::pt(1.0),
         width: None,
         height: None,
+        fraction: None,
         aspect: folio_component::Scalar::new(1.0),
         items,
         alt: None,
@@ -2011,6 +2074,7 @@ mod tests {
             unit: Abs::pt(10.0),
             width: None,
             height: None,
+            fraction: None,
             aspect: Scalar::new(1.0),
             items: EcoVec::from([item(DrawKind::Arrow {
                 points: EcoVec::from([p(0.0, 0.0), p(3.0, 0.0)]),
@@ -2070,6 +2134,7 @@ mod tests {
             unit: Abs::pt(10.0),
             width: None,
             height: None,
+            fraction: None,
             aspect: Scalar::new(1.0),
             items: EcoVec::from([
                 item(DrawKind::Path {
@@ -2103,6 +2168,7 @@ mod tests {
             unit: Abs::pt(10.0),
             width: None,
             height: None,
+            fraction: None,
             aspect: Scalar::new(1.0),
             items: EcoVec::from([
                 item(DrawKind::Shape {
@@ -2133,6 +2199,7 @@ mod tests {
             unit: Abs::cm(1.0),
             width: Some(Abs::pt(100.0)),
             height: Some(Abs::pt(100.0)),
+            fraction: None,
             aspect: Scalar::new(1.0),
             items: EcoVec::from([
                 item(DrawKind::Shape {
@@ -2169,6 +2236,7 @@ mod tests {
             unit: Abs::cm(1.0),
             width: Some(Abs::pt(100.0)),
             height: None,
+            fraction: None,
             aspect: Scalar::new(0.5),
             items: EcoVec::from([item(DrawKind::Path {
                 points: EcoVec::from([p(0.0, 0.0), p(4.0, 4.0)]),

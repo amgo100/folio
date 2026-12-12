@@ -87,7 +87,7 @@ mod draw;
 
 pub use self::draw::{
     BackdropItem, DrawItem, DrawKind, DrawLabel, DrawLegend, DrawPoint, HeadSpec, LabelAt,
-    LegendCorner, LegendSlot, Look, TextBackdrop, TextDrawing,
+    LegendCorner, LegendSlot, LineFraction, Look, TextBackdrop, TextDrawing,
 };
 
 /// The shaped paragraphs of a build, in document order: an element's body
