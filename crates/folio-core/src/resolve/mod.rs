@@ -166,9 +166,12 @@ pub struct Labelled {
     pub label: EcoString,
     /// What it names.
     pub target: Target,
-    /// The element, or the equation whose line it names.
+    /// The element, or the equation whose line it names; for a written
+    /// section, the heading it starts with, which the label names (SPEC
+    /// §4.2).
     pub element: QualifiedName,
-    /// Where the label's element (or line) was made.
+    /// Where the label's element (or line) was made: for a written
+    /// section, the section, which holds the label.
     pub span: Span,
     /// Whether the variant replaces the element's content, showing it as
     /// `hidden`, `answer-space` or a placeholder (SPEC §6.3): a reference
@@ -2114,14 +2117,14 @@ impl Walk<'_> {
                 Diagnostic::warning(
                     r.span,
                     eco_format!(
-                        "`<{}>` names a section that shows no heading, so the reference has no \
-                         number to show",
+                        "`<{}>` names a section that shows no heading here, so the reference \
+                         has no number to show",
                         r.label
                     ),
                 )
                 .with_hint(
-                    "a written section is referred to as the heading it starts with: start it \
-                     with one, or label something numbered",
+                    "a written section is referred to as the heading it starts with: this one \
+                     starts with none, or this variant leaves its heading out",
                 ),
             );
             return UNRESOLVED.into();

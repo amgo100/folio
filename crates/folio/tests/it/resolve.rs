@@ -550,8 +550,8 @@ fn a_written_section_is_referred_to_as_its_heading() {
     assert_eq!(
         located(&world, &compiled),
         [warning(
-            "`<loose>` names a section that shows no heading, so the reference has no number \
-             to show",
+            "`<loose>` names a section that shows no heading here, so the reference has no \
+             number to show",
             "@loose"
         )]
     );
