@@ -42,6 +42,18 @@ const REVEAL: &str = "folio/reveal";
 /// whole project or of one file (SPEC §5.4, §12.3).
 const OVERRIDES: &str = "folio/overrides";
 
+/// The request that answers the text of an element's schema page, which
+/// go-to-definition names for an element no file declares (SPEC §12.3).
+const SCHEMA: &str = "folio/schema";
+
+/// The URI scheme of the schema pages of elements no file declares: the
+/// built-in elements and those of native components.
+const SCHEMA_SCHEME: &str = "folio-schema";
+
+/// The request that answers why each computed property of the element at
+/// a position has its value, in a build (SPEC §5.1, §12.3).
+const STYLES: &str = "folio/styles";
+
 /// Runs the server on a connection until the client shuts it down or goes
 /// away: answers `initialize`, then handles messages. The caller joins the
 /// connection's I/O threads after.
@@ -56,6 +68,13 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
             .as_ref()
             .and_then(|general| general.position_encodings.as_deref()),
     );
+    let prepares_renames = params
+        .capabilities
+        .text_document
+        .as_ref()
+        .and_then(|t| t.rename.as_ref())
+        .and_then(|r| r.prepare_support)
+        .unwrap_or(false);
     let capabilities = lsp::ServerCapabilities {
         position_encoding: Some(encoding.kind()),
         text_document_sync: Some(lsp::TextDocumentSyncCapability::Options(
@@ -72,6 +91,21 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
                 ..lsp::CodeActionOptions::default()
             },
         )),
+        definition_provider: Some(lsp::OneOf::Left(true)),
+        hover_provider: Some(lsp::HoverProviderCapability::Simple(true)),
+        completion_provider: Some(lsp::CompletionOptions {
+            trigger_characters: Some(["#", "@", ".", "$", "{", "("].map(String::from).to_vec()),
+            ..lsp::CompletionOptions::default()
+        }),
+        // Rename options only for a client that prepares renames.
+        rename_provider: Some(if prepares_renames {
+            lsp::OneOf::Right(lsp::RenameOptions {
+                prepare_provider: Some(true),
+                work_done_progress_options: lsp::WorkDoneProgressOptions::default(),
+            })
+        } else {
+            lsp::OneOf::Left(true)
+        }),
         execute_command_provider: Some(lsp::ExecuteCommandOptions {
             commands: vec![PREVIEW_COMMAND.into(), PROMOTE_COMMAND.into()],
             ..lsp::ExecuteCommandOptions::default()
@@ -421,6 +455,41 @@ impl Server<'_> {
             self.send(response);
             return;
         }
+        if request.method == req::PrepareRenameRequest::METHOD {
+            let response = self.prepare_rename(request);
+            self.send(response);
+            return;
+        }
+        if request.method == req::Rename::METHOD {
+            let response = self.rename(request);
+            self.send(response);
+            return;
+        }
+        if request.method == req::HoverRequest::METHOD {
+            let response = self.hover(request);
+            self.send(response);
+            return;
+        }
+        if request.method == req::Completion::METHOD {
+            let response = self.completion(request);
+            self.send(response);
+            return;
+        }
+        if request.method == req::GotoDefinition::METHOD {
+            let response = self.definition(request);
+            self.send(response);
+            return;
+        }
+        if request.method == SCHEMA {
+            let response = self.schema(&request);
+            self.send(response);
+            return;
+        }
+        if request.method == STYLES {
+            let response = self.styles(&request);
+            self.send(response);
+            return;
+        }
         if request.method == OVERRIDES {
             let response = self.overrides(&request);
             self.send(response);
@@ -459,7 +528,7 @@ impl Server<'_> {
             return none();
         };
         // The files it edits are known before it is checked.
-        if self.workspace_edit(&promotion).is_none() {
+        if self.workspace_edit(&promotion.files).is_none() {
             return none();
         }
         let title = "Move to an id rule in the overrides sheet";
@@ -574,7 +643,7 @@ impl Server<'_> {
             return None;
         };
         match self.promotion_check(&promotion) {
-            Ok(()) => self.workspace_edit(&promotion),
+            Ok(()) => self.workspace_edit(&promotion.files),
             Err(message) => {
                 self.show(
                     lsp::MessageType::WARNING,
@@ -599,11 +668,14 @@ impl Server<'_> {
         folio::promote::promote_at(world, &path, byte, &folio::promote::PromoteTo::Id).ok()
     }
 
-    /// A promotion's edits as the client applies them, if every file it
-    /// edits is in the world.
+    /// Edits of files, by project path, as the client applies them, if
+    /// every file they edit is in the world: a promotion's or a rename's.
     // See `code_action`.
     #[allow(clippy::mutable_key_type)]
-    fn workspace_edit(&self, promotion: &folio::promote::Promotion) -> Option<lsp::WorkspaceEdit> {
+    fn workspace_edit<P: AsRef<str>>(
+        &self,
+        files: &[(P, folio::rename::Edits)],
+    ) -> Option<lsp::WorkspaceEdit> {
         let project = self.project.as_ref()?;
         let world = project.world.as_ref()?;
         let open: HashMap<String, Uri> = self
@@ -616,7 +688,8 @@ impl Server<'_> {
             open: &open,
         };
         let mut changes: HashMap<Uri, Vec<lsp::TextEdit>> = HashMap::new();
-        for (file, edits) in &promotion.files {
+        for (file, edits) in files {
+            let file = file.as_ref();
             let (uri, text) = (uris.get(file)?, world.source(file)?);
             let index = LineIndex::new(text.text());
             changes
@@ -654,6 +727,436 @@ impl Server<'_> {
         self.promotions.1.push((promotion.clone(), result.clone()));
         self.dirty = true;
         result
+    }
+
+    /// The project path of a source the client names and the byte of a
+    /// position in its text, as the world has it: the editor's buffer
+    /// where the file is open.
+    fn place(&self, uri: &Uri, position: lsp::Position) -> Result<(String, usize), String> {
+        let project = self.project.as_ref().ok_or("no Folio project is open")?;
+        let world = project.world.as_ref().ok_or("the project is not loaded")?;
+        let path = convert::uri_to_path(uri)
+            .and_then(|path| project.project_path(&path))
+            .ok_or_else(|| format!("`{}` is not a file of the project", uri.as_str()))?;
+        let source = world
+            .source(&path)
+            .ok_or_else(|| format!("`{path}` is not a source of the project"))?;
+        let byte = LineIndex::new(source.text()).offset(position, self.encoding);
+        Ok((path, byte))
+    }
+
+    /// Answers `textDocument/prepareRename`: the name of the label at the
+    /// position, which the editor offers to rename, or why there is none
+    /// to rename there (SPEC §12.3).
+    fn prepare_rename(&self, request: Request) -> Response {
+        let id = request.id.clone();
+        let params = match request
+            .extract::<lsp::TextDocumentPositionParams>(req::PrepareRenameRequest::METHOD)
+        {
+            Ok((_, params)) => params,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        let found = self
+            .place(&params.text_document.uri, params.position)
+            .and_then(|(path, byte)| {
+                let world = self.project.as_ref().and_then(|p| p.world.as_ref());
+                let world = world.ok_or("the project is not loaded")?;
+                let (label, range) = folio::rename::label_at(world, &path, byte)
+                    .ok_or_else(|| folio::rename::RenameError::NoLabel.to_string())?;
+                let text = world.source(&path).expect("a source of the world");
+                let range = LineIndex::new(text.text()).range(range, self.encoding);
+                Ok(lsp::PrepareRenameResponse::RangeWithPlaceholder {
+                    range,
+                    placeholder: label.to_string(),
+                })
+            });
+        match found {
+            Ok(answer) => Response::new_ok(id, answer),
+            Err(message) => Response::new_err(id, ErrorCode::RequestFailed as i32, message),
+        }
+    }
+
+    /// Answers `textDocument/rename`: the edits that rename the label at
+    /// the position in every content file and stylesheet of the project,
+    /// or why it cannot be renamed so (`folio::rename`, D-1154-1).
+    fn rename(&self, request: Request) -> Response {
+        let id = request.id.clone();
+        let params = match request.extract::<lsp::RenameParams>(req::Rename::METHOD) {
+            Ok((_, params)) => params,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        let place = &params.text_document_position;
+        let edit = self
+            .place(&place.text_document.uri, place.position)
+            .and_then(|(path, byte)| {
+                let world = self.project.as_ref().and_then(|p| p.world.as_ref());
+                let world = world.ok_or("the project is not loaded")?;
+                let renamed = folio::rename::rename(world, &path, byte, &params.new_name)
+                    .map_err(|e| e.to_string())?;
+                self.workspace_edit(&renamed.files).ok_or_else(|| {
+                    "a file the label is written in cannot be named to the editor".into()
+                })
+            });
+        match edit {
+            Ok(edit) => Response::new_ok(id, edit),
+            Err(message) => Response::new_err(id, ErrorCode::RequestFailed as i32, message),
+        }
+    }
+
+    /// Answers `textDocument/definition` (SPEC §12.3): from an element's
+    /// call or a selector's element name, the element's declaration in a
+    /// file of the project or a package, or its schema page
+    /// (`folio-schema:`) where no file declares it; from a reference to a
+    /// label, or an id selector, where the label is written; from a token's
+    /// use (`$accent`, `tok.accent`), its definitions. An empty answer
+    /// where there is nothing to go to.
+    fn definition(&self, request: Request) -> Response {
+        let id = request.id.clone();
+        let params = match request.extract::<lsp::GotoDefinitionParams>(req::GotoDefinition::METHOD)
+        {
+            Ok((_, params)) => params,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        let place = &params.text_document_position_params;
+        let found = self
+            .place(&place.text_document.uri, place.position)
+            .map(|(path, byte)| {
+                let Some(world) = self.project.as_ref().and_then(|p| p.world.as_ref()) else {
+                    return Vec::new();
+                };
+                folio::definition::definition(world, &path, byte)
+                    .iter()
+                    .filter_map(|target| self.location(world, target))
+                    .collect::<Vec<_>>()
+            });
+        // Outside the project, nothing is defined.
+        let locations = found.unwrap_or_default();
+        Response::new_ok(id, lsp::GotoDefinitionResponse::Array(locations))
+    }
+
+    /// Answers `textDocument/hover` (SPEC §12.3): the documentation of the
+    /// element, field, property, token or label at the position, in
+    /// Markdown ([`folio::hover`]); `null` where nothing documented is.
+    fn hover(&self, request: Request) -> Response {
+        let id = request.id.clone();
+        let params = match request.extract::<lsp::HoverParams>(req::HoverRequest::METHOD) {
+            Ok((_, params)) => params,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        let place = &params.text_document_position_params;
+        let found = self
+            .place(&place.text_document.uri, place.position)
+            .ok()
+            .and_then(|(path, byte)| {
+                let world = self.project.as_ref()?.world.as_ref()?;
+                let found = folio::hover::hover(world, &path, byte)?;
+                let source = world.source(&path)?;
+                let range = LineIndex::new(source.text()).range(found.range, self.encoding);
+                Some(lsp::Hover {
+                    contents: lsp::HoverContents::Markup(lsp::MarkupContent {
+                        kind: lsp::MarkupKind::Markdown,
+                        value: found.text,
+                    }),
+                    range: Some(range),
+                })
+            });
+        Response::new_ok(id, found)
+    }
+
+    /// Answers `textDocument/completion` (SPEC §12.3): after `#` element
+    /// names, inside an element's call its fields, after `@` labels; in a
+    /// stylesheet element and part names where a selector stands, property
+    /// names in a rule's block and, after a property's `:`, its keywords and
+    /// the project's tokens ([`folio::complete`]). An empty list elsewhere.
+    fn completion(&self, request: Request) -> Response {
+        let id = request.id.clone();
+        let params = match request.extract::<lsp::CompletionParams>(req::Completion::METHOD) {
+            Ok((_, params)) => params,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        let place = &params.text_document_position;
+        let items = self
+            .place(&place.text_document.uri, place.position)
+            .ok()
+            .and_then(|(path, byte)| {
+                let world = self.project.as_ref()?.world.as_ref()?;
+                let found = folio::complete::complete(world, &path, byte)?;
+                let source = world.source(&path)?;
+                let range = LineIndex::new(source.text()).range(found.range, self.encoding);
+                Some(
+                    found
+                        .items
+                        .into_iter()
+                        .map(|item| completion_item(item, range))
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .unwrap_or_default();
+        Response::new_ok(
+            id,
+            lsp::CompletionResponse::List(lsp::CompletionList {
+                is_incomplete: false,
+                items,
+            }),
+        )
+    }
+
+    /// Where a definition is, as the client opens it.
+    fn location(&self, world: &World, target: &folio::definition::Target) -> Option<lsp::Location> {
+        match target {
+            folio::definition::Target::Source { path, range } => {
+                let project = self.project.as_ref()?;
+                let open: HashMap<String, Uri> = self
+                    .docs
+                    .iter()
+                    .map(|(path, doc)| (path.clone(), doc.uri.clone()))
+                    .collect();
+                let uris = Uris {
+                    root: &project.root,
+                    open: &open,
+                };
+                let source = world.source(path)?;
+                let range = LineIndex::new(source.text()).range(range.clone(), self.encoding);
+                // A package outside the project is elsewhere on disk.
+                let on_disk = folio::definition::disk_path(world, path);
+                let uri = if on_disk.as_str() == path {
+                    uris.get(path)?
+                } else {
+                    let file = on_disk
+                        .split('/')
+                        .fold(project.root.clone(), |dir, part| dir.join(part));
+                    convert::path_to_uri(&file.canonicalize().unwrap_or(file))?
+                };
+                Some(lsp::Location::new(uri, range))
+            }
+            folio::definition::Target::Schema(name) => {
+                let uri = format!("{SCHEMA_SCHEME}:/{name}.md").parse().ok()?;
+                Some(lsp::Location::new(uri, lsp::Range::default()))
+            }
+            // A kind of place this server does not know yet.
+            _ => None,
+        }
+    }
+
+    /// Answers `folio/schema`: the text of the schema page a `folio-schema:`
+    /// URI names (`uri`), in Markdown: the element's kind, component,
+    /// fields with their types and defaults, body, counter and reference
+    /// word.
+    fn schema(&self, request: &Request) -> Response {
+        let id = request.id.clone();
+        let uri = request.params.get("uri").and_then(|u| u.as_str());
+        let name = uri
+            .and_then(|uri| uri.strip_prefix(SCHEMA_SCHEME)?.strip_prefix(':'))
+            .map(|rest| rest.trim_start_matches('/'))
+            .map(|rest| rest.strip_suffix(".md").unwrap_or(rest))
+            .filter(|name| !name.is_empty());
+        let Some(name) = name else {
+            return Response::new_err(
+                id,
+                ErrorCode::InvalidParams as i32,
+                format!("`{SCHEMA}` takes the `uri` of a `{SCHEMA_SCHEME}:` page"),
+            );
+        };
+        let world = self.project.as_ref().and_then(|p| p.world.as_ref());
+        match world.and_then(|world| folio::definition::schema_text(world, name)) {
+            Some(text) => Response::new_ok(id, serde_json::json!({ "text": text })),
+            None => Response::new_err(
+                id,
+                ErrorCode::RequestFailed as i32,
+                format!("the project has no element `{name}`"),
+            ),
+        }
+    }
+
+    /// Answers `folio/styles` (SPEC §12.3): for the element at a position,
+    /// in the build the parameters choose (`variant` and `target`, each
+    /// optional; the manifest's first build that has them), every computed
+    /// property with where its value comes from, the declaration that sets
+    /// it and those it overrides, each with its origin, its rule's
+    /// selector, specificity, place and whether it is a local override
+    /// (SPEC §5.4). `null` where the build styles no element.
+    fn styles(&self, request: &Request) -> Response {
+        let id = request.id.clone();
+        let params = &request.params;
+        let place = serde_json::from_value::<lsp::TextDocumentPositionParams>(params.clone());
+        let place = match place {
+            Ok(place) => place,
+            Err(e) => return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string()),
+        };
+        // An absent variant is any; `null` is a build of no variant.
+        let wanted_variant = params.get("variant").map(|v| v.as_str());
+        let wanted_target = params.get("target").map(|v| v.as_str());
+        let invalid = |key: &str, ok: bool| (!ok).then(|| format!("`{key}` must be a string"));
+        if let Some(message) = invalid(
+            "variant",
+            params
+                .get("variant")
+                .is_none_or(|v| v.is_null() || v.is_string()),
+        )
+        .or_else(|| invalid("target", wanted_target.is_none_or(|t| t.is_some())))
+        {
+            return Response::new_err(id, ErrorCode::InvalidParams as i32, message);
+        }
+        let wanted_target = wanted_target.flatten();
+        let answer = self
+            .place(&place.text_document.uri, place.position)
+            .and_then(|(path, byte)| {
+                let world = self.project.as_ref().and_then(|p| p.world.as_ref());
+                let world = world.ok_or("the project is not loaded")?;
+                let build = world
+                    .builds()
+                    .into_iter()
+                    .find(|(variant, target)| {
+                        wanted_variant.is_none_or(|w| variant.as_ref().map(|v| v.as_str()) == w)
+                            && wanted_target.is_none_or(|w| target.as_str() == w)
+                    })
+                    .ok_or_else(|| {
+                        "the manifest declares no build of that variant and target".to_owned()
+                    })?;
+                self.explain(world, &build, &path, byte)
+            });
+        match answer {
+            Ok(answer) => Response::new_ok(id, answer),
+            Err(message) => Response::new_err(id, ErrorCode::RequestFailed as i32, message),
+        }
+    }
+
+    /// [`Self::styles`] in a world, for a build and a place.
+    fn explain(
+        &self,
+        world: &World,
+        (variant, target): &(Option<folio::Name>, folio::Target),
+        path: &str,
+        byte: usize,
+    ) -> Result<serde_json::Value, String> {
+        let failed = |e: folio::Failed| e.to_string();
+        let Some(element) =
+            folio::explain::element_at(world, *target, variant.as_ref(), path, byte)
+                .map_err(failed)?
+        else {
+            return Ok(serde_json::Value::Null);
+        };
+        let Some(explanation) =
+            folio::explain::explain(world, *target, variant.as_ref(), element.location)
+                .map_err(failed)?
+        else {
+            return Ok(serde_json::Value::Null);
+        };
+        let project = self.project.as_ref().ok_or("no Folio project is open")?;
+        let open: HashMap<String, Uri> = self
+            .docs
+            .iter()
+            .map(|(path, doc)| (path.clone(), doc.uri.clone()))
+            .collect();
+        let uris = Uris {
+            root: &project.root,
+            open: &open,
+        };
+        let snapshot = world.snapshot();
+        let encoding = self.encoding;
+        // The sources declarations are in, with their lines, once each.
+        let mut sources: HashMap<String, folio::Source> = HashMap::new();
+        let mut locations = Vec::new();
+        for entry in &explanation.entries {
+            for decl in entry.declaration.iter().chain(&entry.overridden) {
+                for span in std::iter::once(decl.span).chain(decl.selector) {
+                    if let Some(location) = folio::diag::locate(&snapshot, span.into()) {
+                        if !sources.contains_key(location.path.as_str())
+                            && let Some(source) = world.source(&location.path)
+                        {
+                            sources.insert(location.path.to_string(), source);
+                        }
+                        locations.push((span, location));
+                    }
+                }
+            }
+        }
+        let indexes: HashMap<&str, LineIndex<'_>> = sources
+            .iter()
+            .map(|(path, source)| (path.as_str(), LineIndex::new(source.text())))
+            .collect();
+        let located: HashMap<folio::Span, _> = locations.into_iter().collect();
+        // A span's file, range and text, where it is in a file of the
+        // project: the base and components' sheets are in none.
+        let locate = |span: folio::Span| {
+            let location = located.get(&span)?;
+            let uri = uris.get(&location.path)?;
+            let source = sources.get(location.path.as_str())?;
+            let text = source.text().get(location.bytes.clone())?.to_owned();
+            let range = indexes
+                .get(location.path.as_str())?
+                .range(location.bytes.clone(), encoding);
+            Some((uri, range, text))
+        };
+        let declaration = |decl: &folio::explain::Declaration| {
+            let at = locate(decl.span);
+            // As written, or as the compiled rule has it.
+            let selector = decl
+                .selector
+                .and_then(&locate)
+                .map(|(_, _, text)| text)
+                .or_else(|| decl.selector_text.as_ref().map(|t| t.to_string()));
+            serde_json::json!({
+                "uri": at.as_ref().map(|(uri, _, _)| uri),
+                "range": at.as_ref().map(|(_, range, _)| range),
+                "text": at.as_ref().map(|(_, _, text)| text),
+                "selector": selector,
+                "origin": origin_name(decl.origin),
+                "specificity": decl.specificity.map(|s| [s.0, s.1, s.2]),
+                "override": decl.is_override(),
+                "fits": decl.fits,
+            })
+        };
+        let props = &explanation.properties;
+        let properties: Vec<serde_json::Value> = explanation
+            .entries
+            .iter()
+            .map(|entry| {
+                let prop = props.get(entry.property);
+                let value = match &entry.value {
+                    folio::style::Computed::Value(value) => folio::explain::value_text(value),
+                    folio::style::Computed::Template(_) => "render { .. }".into(),
+                };
+                serde_json::json!({
+                    "name": prop.name.to_string(),
+                    "group": props.group_name(prop.group),
+                    "value": value,
+                    "source": match entry.source {
+                        folio::explain::PropertySource::Declared => "declared",
+                        folio::explain::PropertySource::Inherited => "inherited",
+                        folio::explain::PropertySource::Initial => "initial",
+                        folio::explain::PropertySource::Manifest => "manifest",
+                    },
+                    "declaration": entry.declaration.as_ref().map(declaration),
+                    "overridden": entry.overridden.iter().map(declaration).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let element_uri = uris.get(path);
+        let element_range = world
+            .source(path)
+            .map(|s| LineIndex::new(s.text()).range(element.range.clone(), encoding));
+        Ok(serde_json::json!({
+            "build": {
+                "variant": variant.as_ref().map(|v| v.as_str()),
+                "target": target.as_str(),
+            },
+            "element": {
+                "name": element.name.to_string(),
+                "label": element.label,
+                "uri": element_uri,
+                "range": element_range,
+            },
+            "properties": properties,
+            "builds": world
+                .builds()
+                .iter()
+                .map(|(variant, target)| serde_json::json!({
+                    "variant": variant.as_ref().map(|v| v.as_str()),
+                    "target": target.as_str(),
+                }))
+                .collect::<Vec<_>>(),
+        }))
     }
 
     /// Answers `folio/overrides`: the local overrides that the last check
@@ -1429,6 +1932,48 @@ impl Server<'_> {
             published.insert(path, uri);
         }
         self.published = published;
+    }
+}
+
+/// A completion's item as the protocol has it, replacing `range`.
+fn completion_item(item: folio::complete::Item, range: lsp::Range) -> lsp::CompletionItem {
+    use folio::complete::ItemKind as K;
+    let kind = match item.kind {
+        K::Element => lsp::CompletionItemKind::CLASS,
+        K::Field => lsp::CompletionItemKind::FIELD,
+        K::Label => lsp::CompletionItemKind::REFERENCE,
+        K::Part => lsp::CompletionItemKind::STRUCT,
+        K::Property => lsp::CompletionItemKind::PROPERTY,
+        K::Keyword => lsp::CompletionItemKind::ENUM_MEMBER,
+        K::Token => lsp::CompletionItemKind::CONSTANT,
+        _ => lsp::CompletionItemKind::TEXT,
+    };
+    lsp::CompletionItem {
+        label: item.label.to_string(),
+        kind: Some(kind),
+        detail: Some(item.detail.to_string()),
+        filter_text: Some(item.label.to_string()),
+        text_edit: Some(lsp::CompletionTextEdit::Edit(lsp::TextEdit::new(
+            range,
+            item.insert.to_string(),
+        ))),
+        ..lsp::CompletionItem::default()
+    }
+}
+
+/// The name of a cascade origin in `folio/styles` (SPEC §5.1).
+fn origin_name(origin: folio::style::Origin) -> &'static str {
+    use folio::style::Origin as O;
+    match origin {
+        O::Default => "default",
+        O::Base => "base",
+        O::ComponentDefault => "component",
+        O::Theme => "theme",
+        O::Project => "project",
+        O::Variant => "variant",
+        O::Target => "target",
+        O::Overrides => "overrides",
+        O::Local => "local",
     }
 }
 

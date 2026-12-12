@@ -29,9 +29,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod complete;
+pub mod definition;
 pub mod diag;
 mod docx;
+pub mod explain;
 mod grid;
+pub mod hover;
 pub mod leaks;
 pub mod loader;
 mod office_shapes;
@@ -40,6 +44,7 @@ mod pptx;
 mod pptx_template;
 pub mod promote;
 pub mod query;
+pub mod rename;
 pub mod span_map;
 pub mod toolchain;
 mod world;

@@ -277,8 +277,12 @@ A component can add a group of its own, named after its namespace. A stylesheet 
 The multicol component sets an element's content in columns. Its properties apply to any block, and a set opens on an element whose `columns` is a number: below the text before it, part of the way down a page if need be, and up to the element's end. The columns follow the direction of the set's language, the first on the left in English and on the right in Arabic or Hebrew. They are filled in order, each as tall as the page allows, and the set continues in the first column of the next page; where a set ends on a page, its columns there are balanced, as short as they can be while they hold the rest of it.
 
 ```
-.two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt #7a7a7a; }
+section.two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt #7a7a7a; }
 ```
+
+With this rule, `#section(class: "two-col")[= Notes …]` sets the section of
+`= Notes` in two columns, up to its closing bracket (see
+[Markup](markup.md)).
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
@@ -292,12 +296,15 @@ The multicol component sets an element's content in columns. Its properties appl
 
 ## Plot
 
-The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. It adds one property of its own, read by its fits.
+The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. It adds properties of its own: one its fits read, and two for its axes, whose ticks and minor ticks `tick-length` and `axis > minor-tick` style (see [Graphics](#graphics)).
 
 ```
 fit { stroke: 0.8pt dashed; show-equation: true; }
+plot { axis-style: box; axis-title-form: parentheses; }
 ```
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `plot.show-equation` | `true` to set a fit's equation beside its curve, in the axes' quantities, each coefficient to the fit's `digits` significant figures | `false` | no | yes |
+| `plot.axis-style` | Where a plot's axes stand: `left-bottom` (at the left and the foot), `box` (there, with the plot closed at its top and right) or `crossing` (through the origin where the ranges hold it) | `left-bottom` | no | yes |
+| `plot.axis-title-form` | How an axis title joins its quantity and unit: `slash` (`v / m s⁻¹`) or `parentheses` (`v (m s⁻¹)`) | `slash` | no | yes |

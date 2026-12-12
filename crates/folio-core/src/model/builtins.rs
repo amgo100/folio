@@ -68,9 +68,16 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .ref_key("section")
             .build(),
         // A heading and the blocks after it, up to the next heading of the
-        // same or a higher level.
-        element("section", Block, false)
-            .fields([FieldDecl::required(name("level"), FieldType::Int)])
+        // same or a higher level; or, written as `#section[..]`, its
+        // content, which takes its first heading's level, or is one level
+        // deeper than the section around it (D-1176-1 = B, D-1176-2 = A).
+        // The document model sets `level` either way.
+        element("section", Block, true)
+            .fields([FieldDecl::with_default(
+                name("level"),
+                FieldType::Int,
+                Value::None,
+            )])
             .body(content(Blocks))
             .build(),
         element("emph", ElementKind::Inline, true)

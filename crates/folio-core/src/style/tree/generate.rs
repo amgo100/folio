@@ -39,6 +39,19 @@ pub(super) fn apply(
     build: Build<'_>,
     pre: &(Styled, EcoVec<(Location, Span)>),
 ) -> (Styled, EcoVec<(Location, Span)>) {
+    apply_into(db, build, pre, None)
+}
+
+/// [`apply`], recording into `explain`, when given, what the style of each
+/// element the second walk styles was computed from
+/// ([`super::explain_walk`]): those where the drawings stand, and the
+/// elements drawn.
+pub(super) fn apply_into(
+    db: &dyn Db,
+    build: Build<'_>,
+    pre: &(Styled, EcoVec<(Location, Span)>),
+    explain: Option<&mut RecordedStyles>,
+) -> (Styled, EcoVec<(Location, Span)>) {
     let project = build.project(db);
     let Some(host) = crate::db::component_host(db, project).as_ref() else {
         return pre.clone();
@@ -249,9 +262,13 @@ pub(super) fn apply(
     walker.reuse = Some((reuse, affected));
     walker.drawn = drawn(&root, &originals);
     walker.originals = originals;
+    walker.explain = explain.is_some();
     let node = walker.root(&root);
     walker.styler.finish();
     drop(compiler.take_held());
+    if let Some(out) = explain {
+        out.extend(std::mem::take(&mut walker.explained));
+    }
     let mut fonts = fonts.clone();
     let known: HashSet<Location> = fonts.iter().map(|(l, _)| *l).collect();
     fonts.extend(

@@ -59,6 +59,8 @@ struct Client {
     server: Option<JoinHandle<Result<(), folio_lsp::Error>>>,
     /// The server's events, except the world's.
     events: Receiver<Event>,
+    /// The capabilities the server answered `initialize` with.
+    capabilities: Value,
     /// Notifications the server sent, in order.
     notifications: Vec<Notification>,
     /// `window/showDocument` requests the server sent, in order.
@@ -120,6 +122,7 @@ impl Client {
             connection,
             server: Some(server),
             events,
+            capabilities: Value::Null,
             notifications: Vec::new(),
             shown: Vec::new(),
             applied: Vec::new(),
@@ -145,6 +148,7 @@ impl Client {
         let result = response.response_result.unwrap();
         assert_eq!(result["capabilities"]["positionEncoding"], "utf-16");
         assert_eq!(result["serverInfo"]["name"], "folio");
+        client.capabilities = result["capabilities"].clone();
         client.notify("initialized", json!({}));
         client
     }
@@ -371,6 +375,9 @@ fn diagnostics_follow_typing() {
     );
     client.settle();
     assert_eq!(client.diagnostics(&main), Some(Vec::new()));
+
+    // A client that does not prepare renames is offered rename alone.
+    assert_eq!(client.capabilities["renameProvider"], true);
 
     // Requests other than shutdown are not supported yet.
     let response = client.request("textDocument/hover", json!({}));
@@ -1003,5 +1010,612 @@ fn every_version_is_checked() {
         found[0]["range"]["start"],
         json!({ "line": 2, "character": 21 })
     );
+    client.shut_down();
+}
+
+/// Renaming a label (SPEC §12.3): `textDocument/prepareRename` answers the
+/// label's name at the cursor, on its definition, a reference or an id
+/// selector, and `textDocument/rename` edits its definition, every
+/// reference and every id selector, in the editor's unsaved buffer, the
+/// files on disk and the overrides sheet; a name the project already uses
+/// is refused (D-1154-1).
+#[test]
+fn a_label_is_renamed_across_content_and_stylesheets() {
+    let manifest = format!(
+        "{}styles = [\"styles/main.fsty\"]\n\n[formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n",
+        manifest(folio::VERSION)
+    );
+    let main = "#figure[A] <fig:a>\n\n#include \"part.fol\"\n";
+    let dir = project(&manifest, main);
+    fs::write(
+        dir.path().join("part.fol"),
+        "See @fig:a, on #ref(<fig:a>, form: \"page\").\n\n#figure[B] <fig:b>\n",
+    )
+    .unwrap();
+    fs::create_dir_all(dir.path().join("styles")).unwrap();
+    fs::write(
+        dir.path().join("styles/main.fsty"),
+        "figure { width: 50%; }\n#{fig:a} strong { font-weight: 700; }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("styles/overrides.fsty"),
+        "#{fig:a} {\n  width: 40%;\n}\n",
+    )
+    .unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let part_uri = uri(&dir.path().join("part.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/main.fsty"));
+    let overrides_uri = uri(&dir.path().join("styles/overrides.fsty"));
+    let mut client = Client::start_capable(
+        dir.path(),
+        json!({}),
+        json!({ "rename": { "prepareSupport": true } }),
+        |_| {},
+    );
+    client.settle();
+    let capabilities = &client.capabilities;
+    assert_eq!(capabilities["renameProvider"]["prepareProvider"], true);
+
+    // The editor's buffer, unsaved, moves the label down a line.
+    client.open(&main_uri, main);
+    client.settle();
+    client.change(&main_uri, 2, [0, 0, 0, 0], "\n");
+    client.settle();
+
+    let place = |uri: &str, line: u32, character: u32| {
+        json!({
+            "textDocument": { "uri": uri },
+            "position": { "line": line, "character": character },
+        })
+    };
+    let range = |line: u32, start: u32, end: u32| {
+        json!({
+            "start": { "line": line, "character": start },
+            "end": { "line": line, "character": end },
+        })
+    };
+    // On the definition in the buffer, a reference and an id selector.
+    for (at, expected) in [
+        (place(&main_uri, 1, 12), range(1, 12, 17)),
+        (place(&part_uri, 0, 4), range(0, 5, 10)),
+        (place(&overrides_uri, 0, 0), range(0, 2, 7)),
+    ] {
+        let response = client.request("textDocument/prepareRename", at);
+        let answer = response.response_result.expect("a label");
+        assert_eq!(answer, json!({ "range": expected, "placeholder": "fig:a" }));
+    }
+    // Elsewhere there is nothing to rename.
+    let response = client.request("textDocument/prepareRename", place(&part_uri, 0, 1));
+    let error = response.response_result.expect_err("no label");
+    assert_eq!(error.message, "there is no label here to rename");
+
+    let mut rename = place(&part_uri, 0, 6);
+    rename["newName"] = json!("fig:ball");
+    let response = client.request("textDocument/rename", rename.clone());
+    let edit = response.response_result.expect("an edit");
+    let changes = &edit["changes"];
+    let named = |line: u32, start: u32, end: u32| json!({ "range": range(line, start, end), "newText": "fig:ball" });
+    assert_eq!(changes[&main_uri], json!([named(1, 12, 17)]));
+    assert_eq!(
+        changes[&part_uri],
+        json!([named(0, 5, 10), named(0, 21, 26)])
+    );
+    assert_eq!(changes[&sheet_uri], json!([named(1, 2, 7)]));
+    assert_eq!(changes[&overrides_uri], json!([named(0, 2, 7)]));
+    assert_eq!(changes.as_object().unwrap().len(), 4);
+
+    // A name in use, or no label, is refused, and says why.
+    rename["newName"] = json!("fig:b");
+    let response = client.request("textDocument/rename", rename.clone());
+    let error = response.response_result.expect_err("refused");
+    assert!(error.message.contains("already used"), "{}", error.message);
+    rename["newName"] = json!("fig.ball");
+    let response = client.request("textDocument/rename", rename);
+    let error = response.response_result.expect_err("refused");
+    assert!(
+        error.message.contains("is not a label"),
+        "{}",
+        error.message
+    );
+    client.shut_down();
+}
+
+/// `folio/styles` answers, for the element at a position in the editor's
+/// buffer, every computed property with the declaration that sets it and
+/// those it overrides, each with its place, selector, origin and
+/// specificity, and whether it is a local override (SPEC §5.1, §5.4,
+/// §12.3); the build is the manifest's first unless the parameters choose
+/// one.
+#[test]
+fn the_styles_of_an_element_are_explained() {
+    let manifest = format!(
+        "{}styles = [\"styles/main.fsty\"]\n\n[formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n\n\
+         [variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n",
+        manifest(folio::VERSION)
+    );
+    let main = "= Forces\n\n#figure[A] <fig:a>\n";
+    let dir = project(&manifest, main);
+    fs::create_dir_all(dir.path().join("styles")).unwrap();
+    fs::write(
+        dir.path().join("styles/main.fsty"),
+        "figure { space-before: 6pt; }\n@variant markscheme { figure { space-before: 8pt; } }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("styles/overrides.fsty"),
+        "#{fig:a} {\n  space-before: 14pt;\n}\n",
+    )
+    .unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/main.fsty"));
+    let overrides_uri = uri(&dir.path().join("styles/overrides.fsty"));
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    // The buffer moves the figure down a line.
+    client.open(&main_uri, main);
+    client.settle();
+    client.change(&main_uri, 2, [0, 0, 0, 0], "\n");
+    client.settle();
+
+    let at = json!({
+        "textDocument": { "uri": main_uri },
+        "position": { "line": 3, "character": 2 },
+    });
+    let response = client.request("folio/styles", at.clone());
+    let answer = response.response_result.expect("an answer");
+    assert_eq!(
+        answer["build"],
+        json!({ "variant": "exam", "target": "pdf" })
+    );
+    assert_eq!(answer["builds"].as_array().unwrap().len(), 2);
+    assert_eq!(answer["element"]["name"], "figure");
+    assert_eq!(answer["element"]["label"], "fig:a");
+    assert_eq!(answer["element"]["uri"], main_uri);
+    assert_eq!(
+        answer["element"]["range"]["start"],
+        json!({ "line": 3, "character": 1 })
+    );
+    let property = |answer: &Value, name: &str| {
+        answer["properties"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"] == name)
+            .cloned()
+            .unwrap()
+    };
+    let before = property(&answer, "space-before");
+    assert_eq!(before["value"], "14pt");
+    assert_eq!(before["source"], "declared");
+    assert_eq!(
+        before["declaration"],
+        json!({
+            "uri": overrides_uri,
+            "range": {
+                "start": { "line": 1, "character": 2 },
+                "end": { "line": 1, "character": 21 },
+            },
+            "text": "space-before: 14pt;",
+            "selector": "#{fig:a}",
+            "origin": "overrides",
+            "specificity": [1, 0, 0],
+            "override": true,
+            "fits": true,
+        })
+    );
+    let overridden = before["overridden"].as_array().unwrap();
+    // The project's rule, then the base stylesheet's, which is in no file.
+    assert_eq!(overridden.len(), 2);
+    assert_eq!(overridden[1]["origin"], "base");
+    assert_eq!(overridden[1]["uri"], Value::Null);
+    assert_eq!(overridden[1]["selector"], "figure");
+    assert_eq!(overridden[0]["uri"], sheet_uri);
+    assert_eq!(overridden[0]["selector"], "figure");
+    assert_eq!(overridden[0]["origin"], "project");
+    assert_eq!(overridden[0]["override"], false);
+    // A property nothing declares: inherited or initial, with no
+    // declaration.
+    let lang = property(&answer, "lang");
+    assert_eq!(lang["source"], "inherited");
+    assert_eq!(lang["declaration"], Value::Null);
+
+    // Another build: the mark scheme's overlay is overridden too.
+    let mut chosen = at.clone();
+    chosen["variant"] = json!("markscheme");
+    let response = client.request("folio/styles", chosen.clone());
+    let answer = response.response_result.expect("an answer");
+    assert_eq!(answer["build"]["variant"], "markscheme");
+    let before = property(&answer, "space-before");
+    let origins: Vec<&Value> = before["overridden"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| &d["origin"])
+        .collect();
+    assert_eq!(
+        origins,
+        [&json!("variant"), &json!("project"), &json!("base")]
+    );
+    // A build the manifest does not declare is refused.
+    chosen["variant"] = json!("slides");
+    let response = client.request("folio/styles", chosen);
+    assert!(response.response_result.is_err());
+    client.shut_down();
+}
+
+/// Copies a directory with what it holds.
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// Go-to-definition (SPEC §12.3): from an element's call or a selector's
+/// element name to its `#element` declaration, in the project or a package
+/// (unqualified and qualified), or to its schema page (`folio-schema:`,
+/// whose text `folio/schema` answers) for a built-in element; from a
+/// reference or an id selector to the label; from a token's use, in a
+/// stylesheet or content, to its definition.
+#[test]
+fn definitions_are_found() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/packages");
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus, dir.path());
+    let main = format!(
+        "{}\n#element aside() {{\n  kind: block\n}}\n\n#aside[See @c:units.]\n\n\
+         #emph(override: (color: tok.accent))[Red]\n\n#figure(caption: [A ramp.])[Ramp]\n",
+        fs::read_to_string(dir.path().join("main.fol")).unwrap()
+    );
+    fs::write(dir.path().join("main.fol"), &main).unwrap();
+    let sheet = format!(
+        "{}\n$accent: #b03a2e;\naside {{ color: $accent; }}\n#{{c:units}} {{ space-before: 4pt; }}\n",
+        fs::read_to_string(dir.path().join("styles/notes.fsty")).unwrap()
+    );
+    fs::write(dir.path().join("styles/notes.fsty"), &sheet).unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/notes.fsty"));
+    let lib_uri = uri(&dir.path().join("house-style/lib.fol"));
+    let lib = fs::read_to_string(dir.path().join("house-style/lib.fol")).unwrap();
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    assert_eq!(client.capabilities["definitionProvider"], true);
+
+    // The line and character of a byte of a text, which is ASCII here.
+    let position = |text: &str, byte: usize| {
+        let line = text[..byte].matches('\n').count();
+        let start = text[..byte].rfind('\n').map_or(0, |i| i + 1);
+        json!({ "line": line, "character": byte - start })
+    };
+    let definition = |client: &mut Client, uri: &str, text: &str, needle: &str, offset: usize| {
+        let byte = text.find(needle).unwrap_or_else(|| panic!("{needle}")) + offset;
+        let response = client.request(
+            "textDocument/definition",
+            json!({ "textDocument": { "uri": uri }, "position": position(text, byte) }),
+        );
+        response.response_result.expect("an answer")
+    };
+    let at = |uri: &str, text: &str, needle: &str| {
+        let byte = text.find(needle).unwrap();
+        json!({ "uri": uri, "start": position(text, byte) })
+    };
+    let first =
+        |answer: &Value| json!({ "uri": answer[0]["uri"], "start": answer[0]["range"]["start"] });
+
+    // A package's element, unqualified and qualified, in content and a
+    // selector: its name in its declaration.
+    let callout = at(&lib_uri, &lib, "callout(");
+    assert_eq!(
+        first(&definition(&mut client, &main_uri, &main, "#callout(", 2)),
+        callout
+    );
+    assert_eq!(
+        first(&definition(
+            &mut client,
+            &main_uri,
+            &main,
+            "#house.callout",
+            8
+        )),
+        callout
+    );
+    assert_eq!(
+        first(&definition(
+            &mut client,
+            &sheet_uri,
+            &sheet,
+            "house.callout[",
+            7
+        )),
+        callout
+    );
+    assert_eq!(
+        first(&definition(&mut client, &sheet_uri, &sheet, "callout {", 1)),
+        callout
+    );
+    // The project's own element.
+    let aside = at(&main_uri, &main, "aside()");
+    assert_eq!(
+        first(&definition(&mut client, &main_uri, &main, "#aside[", 2)),
+        aside
+    );
+    assert_eq!(
+        first(&definition(&mut client, &sheet_uri, &sheet, "aside {", 1)),
+        aside
+    );
+    // A built-in element: its schema page.
+    let found = definition(&mut client, &main_uri, &main, "#figure(caption", 2);
+    assert_eq!(found[0]["uri"], "folio-schema:/figure.md");
+    let response = client.request("folio/schema", json!({ "uri": "folio-schema:/figure.md" }));
+    let text = response.response_result.expect("a page")["text"].clone();
+    let text = text.as_str().unwrap();
+    assert!(text.starts_with("# `figure`"), "{text}");
+    assert!(text.contains("`caption`"), "{text}");
+    // A reference and an id selector: the label.
+    let label = at(&main_uri, &main, "c:units>");
+    assert_eq!(
+        first(&definition(&mut client, &main_uri, &main, "@c:units.", 2)),
+        label
+    );
+    assert_eq!(
+        first(&definition(
+            &mut client,
+            &sheet_uri,
+            &sheet,
+            "#{c:units}",
+            3
+        )),
+        label
+    );
+    // A token, in a stylesheet and in content: its definition.
+    let token = at(&sheet_uri, &sheet, "$accent:");
+    assert_eq!(
+        first(&definition(
+            &mut client,
+            &sheet_uri,
+            &sheet,
+            "color: $accent",
+            9
+        )),
+        token
+    );
+    assert_eq!(
+        first(&definition(&mut client, &main_uri, &main, "tok.accent", 5)),
+        token
+    );
+    // Plain text: nothing.
+    assert_eq!(
+        definition(&mut client, &main_uri, &main, "Newton's", 2),
+        json!([])
+    );
+    client.shut_down();
+}
+
+/// Go-to-definition into a package outside the project opens its file
+/// where it is on disk, and finds a token that only an `@variant` block
+/// defines.
+#[test]
+fn definitions_reach_outside_packages_and_overlays() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/packages");
+    let outer = tempfile::tempdir().unwrap();
+    let dir = outer.path().join("notes");
+    copy_dir(&corpus, &dir);
+    // The package moves beside the project.
+    fs::rename(dir.join("house-style"), outer.path().join("house")).unwrap();
+    let manifest = fs::read_to_string(dir.join("folio.toml"))
+        .unwrap()
+        .replace("path = \"house-style\"", "path = \"../house\"")
+        + "\n[variants.notes]\ntargets = [\"pdf\"]\n";
+    fs::write(dir.join("folio.toml"), manifest).unwrap();
+    fs::remove_file(dir.join("folio.lock")).unwrap();
+    let sheet = format!(
+        "{}\n@variant notes {{ $shade: #eeeeee; }}\nparagraph {{ background: $shade; }}\n",
+        fs::read_to_string(dir.join("styles/notes.fsty")).unwrap()
+    );
+    fs::write(dir.join("styles/notes.fsty"), &sheet).unwrap();
+    let main = fs::read_to_string(dir.join("main.fol")).unwrap();
+    let main_uri = uri(&dir.join("main.fol"));
+    let sheet_uri = uri(&dir.join("styles/notes.fsty"));
+    let lib = fs::read_to_string(outer.path().join("house/lib.fol")).unwrap();
+    let lib_uri = uri(&outer.path().join("house/lib.fol").canonicalize().unwrap());
+    let mut client = Client::start(&dir, |_| {});
+    client.settle();
+    let position = |text: &str, byte: usize| {
+        let line = text[..byte].matches('\n').count();
+        let start = text[..byte].rfind('\n').map_or(0, |i| i + 1);
+        json!({ "line": line, "character": byte - start })
+    };
+    {
+        let mut definition = |uri: &str, text: &str, needle: &str, offset: usize| {
+            let byte = text.find(needle).unwrap() + offset;
+            let response = client.request(
+                "textDocument/definition",
+                json!({ "textDocument": { "uri": uri }, "position": position(text, byte) }),
+            );
+            response.response_result.expect("an answer")
+        };
+        let found = definition(&main_uri, &main, "#callout(", 2);
+        assert_eq!(found[0]["uri"], lib_uri, "{found}");
+        let byte = lib.find("callout(").unwrap();
+        assert_eq!(found[0]["range"]["start"], position(&lib, byte));
+        let found = definition(&sheet_uri, &sheet, "background: $shade", 13);
+        let byte = sheet.find("$shade:").unwrap();
+        assert_eq!(
+            found[0]["range"]["start"],
+            position(&sheet, byte),
+            "{found}"
+        );
+    }
+    client.shut_down();
+}
+
+/// Completion (SPEC §12.3) in each context: element names after `#`
+/// (a package's unqualified, as its binding stands, and qualified), fields
+/// inside an element's call, labels after `@`; in a stylesheet, element
+/// and part names where a selector stands, labels after `#{`, property
+/// names in a rule's block (a package's unqualified too), and after a
+/// property's `:` its keywords and the project's tokens.
+#[test]
+fn completion_offers_what_fits_each_place() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/packages");
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus, dir.path());
+    let sheet = format!(
+        "{}\n$shade: #eeeeee;\n",
+        fs::read_to_string(dir.path().join("styles/notes.fsty")).unwrap()
+    );
+    fs::write(dir.path().join("styles/notes.fsty"), &sheet).unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/notes.fsty"));
+    let main = fs::read_to_string(dir.path().join("main.fol")).unwrap();
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    let triggers = client.capabilities["completionProvider"]["triggerCharacters"].clone();
+    assert!(
+        triggers.as_array().unwrap().contains(&json!("#")),
+        "{triggers}"
+    );
+    client.open(&main_uri, &main);
+    client.open(&sheet_uri, &sheet);
+    client.settle();
+
+    // Types `text` at the end of a buffer and asks for completion there:
+    // the labels offered, after the edit is undone.
+    let mut version = 1;
+    let mut offered = |client: &mut Client, uri: &str, buffer: &str, text: &str| {
+        let lines: Vec<&str> = buffer.split('\n').collect();
+        let last = (lines.len() - 1) as u32;
+        let end = lines.last().unwrap().len() as u32;
+        version += 1;
+        client.change(uri, version, [last, end, last, end], text);
+        client.settle();
+        let typed: Vec<&str> = text.split('\n').collect();
+        let line = last + (typed.len() as u32 - 1);
+        let character = if typed.len() == 1 { end } else { 0 } + typed.last().unwrap().len() as u32;
+        let response = client.request(
+            "textDocument/completion",
+            json!({
+                "textDocument": { "uri": uri },
+                "position": { "line": line, "character": character },
+            }),
+        );
+        let list = response.response_result.expect("an answer");
+        version += 1;
+        client.change(uri, version, [last, end, line, character], "");
+        client.settle();
+        list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["label"].as_str().unwrap().to_owned())
+            .collect::<Vec<String>>()
+    };
+
+    let labels = offered(&mut client, &main_uri, &main, "\n#cal");
+    assert!(labels.contains(&"callout".into()), "{labels:?}");
+    let labels = offered(&mut client, &main_uri, &main, "\n#house.");
+    assert_eq!(labels, ["house.callout", "house.keyword"]);
+    let labels = offered(&mut client, &main_uri, &main, "\n#callout(tone: \"info\", ");
+    assert!(labels.contains(&"title".into()), "{labels:?}");
+    assert!(!labels.contains(&"tone".into()), "{labels:?}");
+    assert!(labels.contains(&"class".into()), "{labels:?}");
+    let labels = offered(&mut client, &main_uri, &main, "\nSee @c:");
+    assert_eq!(labels, ["c:units"]);
+
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\ncal");
+    assert!(labels.contains(&"callout".into()), "{labels:?}");
+    assert!(labels.contains(&"house.callout".into()), "{labels:?}");
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\nfigure > cap");
+    assert!(labels.contains(&"caption".into()), "{labels:?}");
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\n#{c:");
+    assert_eq!(labels, ["c:units"]);
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\ncallout {\n  acc");
+    assert!(labels.contains(&"accent-bar".into()), "{labels:?}");
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\ncallout {\n  house.acc");
+    assert_eq!(labels, ["house.accent-bar"]);
+    let labels = offered(&mut client, &sheet_uri, &sheet, "\nparagraph {\n  align: ");
+    assert!(
+        labels.starts_with(&["start".into(), "center".into(), "end".into()]),
+        "{labels:?}"
+    );
+    assert!(labels.contains(&"$shade".into()), "{labels:?}");
+    let labels = offered(
+        &mut client,
+        &sheet_uri,
+        &sheet,
+        "\nparagraph {\n  background: $sh",
+    );
+    assert_eq!(labels, ["$shade"]);
+    // Plain text: nothing.
+    let labels = offered(&mut client, &main_uri, &main, "\nplain words");
+    assert!(labels.is_empty(), "{labels:?}");
+    client.shut_down();
+}
+
+/// Hover (SPEC §12.3): an element's schema, a field's type and default, a
+/// property's type, initial value and component, a token's definitions,
+/// and what a label names, with its number.
+#[test]
+fn hover_documents_what_is_written() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/packages");
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus, dir.path());
+    let sheet = format!(
+        "{}\n$shade: #eeeeee;\nparagraph {{ background: $shade; }}\n",
+        fs::read_to_string(dir.path().join("styles/notes.fsty")).unwrap()
+    );
+    fs::write(dir.path().join("styles/notes.fsty"), &sheet).unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/notes.fsty"));
+    let main = fs::read_to_string(dir.path().join("main.fol")).unwrap();
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    assert_eq!(client.capabilities["hoverProvider"], true);
+    let position = |text: &str, byte: usize| {
+        let line = text[..byte].matches('\n').count();
+        let start = text[..byte].rfind('\n').map_or(0, |i| i + 1);
+        json!({ "line": line, "character": byte - start })
+    };
+    let mut hover = |uri: &str, text: &str, needle: &str, offset: usize| -> String {
+        let byte = text.find(needle).unwrap_or_else(|| panic!("{needle}")) + offset;
+        let response = client.request(
+            "textDocument/hover",
+            json!({ "textDocument": { "uri": uri }, "position": position(text, byte) }),
+        );
+        let answer = response.response_result.expect("an answer");
+        if answer.is_null() {
+            return String::new();
+        }
+        assert_eq!(answer["contents"]["kind"], "markdown");
+        answer["contents"]["value"].as_str().unwrap().to_owned()
+    };
+
+    let text = hover(&main_uri, &main, "#callout(", 2);
+    assert!(text.starts_with("# `house.callout`"), "{text}");
+    assert!(text.contains("of the component `house`"), "{text}");
+    let text = hover(&main_uri, &main, "tone: \"warning\"", 1);
+    assert!(
+        text.contains("`tone`: choice(\"info\", \"warning\")"),
+        "{text}"
+    );
+    assert!(text.contains("default `\"info\"`"), "{text}");
+    let text = hover(&sheet_uri, &sheet, "house.accent-bar:", 8);
+    assert!(text.contains("`house.accent-bar`: colour"), "{text}");
+    assert!(text.contains("From the component `house`"), "{text}");
+    let text = hover(&sheet_uri, &sheet, "paragraph { background", 13);
+    assert!(text.contains("`background`"), "{text}");
+    assert!(text.contains("not inherited"), "{text}");
+    let text = hover(&sheet_uri, &sheet, "background: $shade", 14);
+    assert!(text.contains("`#eeeeee`"), "{text}");
+    let text = hover(&main_uri, &main, "@c:units", 3);
+    assert!(text.contains("`house.callout`, number 1"), "{text}");
+    assert!(hover(&main_uri, &main, "Newton's", 2).is_empty());
     client.shut_down();
 }

@@ -1,0 +1,741 @@
+//! Completion (SPEC §12.3): what may be written at a place in a source.
+//!
+//! In content:
+//! - after `#`, the names of the elements a call can make: the built-in
+//!   ones, the project's own, and those of components and packages, each
+//!   qualified (`house.callout`) and, where the name resolves to it, as the
+//!   lockfile binds it, unqualified (`callout`);
+//! - inside an element's call, where an argument starts, the names of the
+//!   fields not yet given, the element's own and the universal ones;
+//! - after `@`, the labels the project writes for its elements.
+//!
+//! In a stylesheet:
+//! - where a selector stands (outside a rule's block, or in an `@variant`
+//!   or `@target` block), element names as above, the names of parts
+//!   (slots and content fields) and `page`; after `#{`, labels;
+//! - inside a rule's block, before a `:`, the properties the build knows,
+//!   a component's qualified and, as the lockfile binds it, unqualified;
+//! - after a property's `:`, the keywords its type takes and the tokens
+//!   the project's stylesheets define (`$accent`).
+//!
+//! Where a place is found is read from the text before it, so that what
+//! is half typed and does not parse yet still completes.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use ecow::{EcoString, eco_format};
+use folio_component::{Body, FieldType, PropertyType, QualifiedName, UNIVERSAL_FIELDS};
+use folio_syntax::{LinkedNode, Side, SyntaxKind, ast};
+
+use crate::World;
+
+/// What a completion offers.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum ItemKind {
+    /// An element's name.
+    Element,
+    /// A field of an element's call.
+    Field,
+    /// A label.
+    Label,
+    /// A part's name in a selector: a slot or content field.
+    Part,
+    /// A property's name.
+    Property,
+    /// A keyword value of a property.
+    Keyword,
+    /// A token: `$accent`.
+    Token,
+}
+
+/// One thing a completion offers.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Item {
+    /// What the list shows and filters by: `callout`, `caption`,
+    /// `fig:ball`, `$accent`.
+    pub label: EcoString,
+    /// What it is.
+    pub kind: ItemKind,
+    /// A short description: the component an element comes from, a
+    /// field's type, a label's file and line.
+    pub detail: EcoString,
+    /// The text that replaces [`Completion::range`]: the label, followed by
+    /// `: ` for a field or property.
+    pub insert: EcoString,
+}
+
+/// What may be written at a place, and the bytes it replaces: the part of
+/// a name typed already.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Completion {
+    /// The bytes an item replaces.
+    pub range: Range<usize>,
+    /// What may be written, in the order offered.
+    pub items: Vec<Item>,
+}
+
+/// What may be written at a byte of a source: `None` where nothing is
+/// completed there.
+pub fn complete(world: &World, path: &str, byte: usize) -> Option<Completion> {
+    // A query that panics completes nothing, as the long-lived world of an
+    // editor keeps running.
+    crate::stage(world, || complete_at(world, path, byte))
+        .ok()
+        .flatten()
+}
+
+/// [`complete`], unguarded.
+fn complete_at(world: &World, path: &str, byte: usize) -> Option<Completion> {
+    let source = world.source(path)?;
+    let text = source.text();
+    if byte > text.len() || !text.is_char_boundary(byte) {
+        return None;
+    }
+    let before = &text[..byte];
+    // The name typed so far: letters, digits, `-`, `_`, `:` and `.`.
+    let start = before
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+        .last()
+        .map_or(byte, |(i, _)| i);
+    // In a stylesheet, `:` is part of a name only in a label (`#{fig:ball}`);
+    // elsewhere it ends a property or starts a pseudo-class.
+    let start = if path.ends_with(".fsty") && !before[..start].ends_with("#{") {
+        before[start..].rfind(':').map_or(start, |i| start + i + 1)
+    } else {
+        start
+    };
+    let typed = &before[start..];
+    let lead = &before[..start];
+    let items = if path.ends_with(".fsty") {
+        stylesheet(world, lead, typed)
+    } else {
+        content(world, &source, lead, typed, byte)
+    }?;
+    let range = match items.first() {
+        // A token's `$` is part of what it replaces.
+        Some(item) if item.kind == ItemKind::Token && lead.ends_with('$') => start - 1..byte,
+        _ => start..byte,
+    };
+    Some(Completion { range, items })
+}
+
+/// Completion in content.
+fn content(
+    world: &World,
+    source: &folio_syntax::Source,
+    lead: &str,
+    typed: &str,
+    byte: usize,
+) -> Option<Vec<Item>> {
+    // Not in a string, raw text or a link (`page#`).
+    let root = LinkedNode::new(source.root());
+    let quoted = root.leaf_at(byte, Side::Before).is_some_and(|leaf| {
+        matches!(leaf.kind(), SyntaxKind::Str | SyntaxKind::Link)
+            || leaf.parent().is_some_and(|p| p.kind() == SyntaxKind::Raw)
+    });
+    if quoted {
+        return None;
+    }
+    if lead.ends_with('@') {
+        return Some(labels(world, typed));
+    }
+    // A `#` not escaped by a backslash, which an escaped one may stand
+    // before (`\\#`).
+    let hash = lead.strip_suffix('#');
+    let escapes = hash.map_or(0, |rest| rest.len() - rest.trim_end_matches('\\').len());
+    if hash.is_some() && escapes.is_multiple_of(2) {
+        return Some(elements(world, typed, true));
+    }
+    // Where an argument of an element's call starts.
+    // The name typed, or else the `(` or `,` before the spaces typed: an
+    // unclosed call's arguments may not hold the spaces after them.
+    let anchor = if typed.is_empty() {
+        lead.trim_end().len()
+    } else {
+        byte
+    };
+    let leaf = root.leaf_at(anchor, Side::Before)?;
+    let mut node = leaf.parent().cloned();
+    while let Some(current) = node {
+        match current.kind() {
+            SyntaxKind::Args => {
+                let opens = lead.trim_end().ends_with(['(', ',']);
+                if !opens || typed.contains([':', '.']) {
+                    return None;
+                }
+                return fields(world, &current, typed);
+            }
+            // Inside content or a value, no field starts.
+            SyntaxKind::ContentBlock
+            | SyntaxKind::Markup
+            | SyntaxKind::Named
+            | SyntaxKind::Array
+            | SyntaxKind::Dict
+            | SyntaxKind::CodeBlock => return None,
+            _ => node = current.parent().cloned(),
+        }
+    }
+    None
+}
+
+/// The fields of the call whose arguments are `args`, less those given
+/// already, that start with `typed`.
+fn fields(world: &World, args: &LinkedNode<'_>, typed: &str) -> Option<Vec<Item>> {
+    let call = args.parent().filter(|c| c.kind() == SyntaxKind::FuncCall)?;
+    let (namespace, name) = match call.cast::<ast::FuncCall<'_>>()?.callee() {
+        ast::Expr::Ident(ident) => (None, ident.get().clone()),
+        ast::Expr::FieldAccess(access) => match access.target() {
+            ast::Expr::Ident(ns) => (Some(ns.get().clone()), access.field().get().clone()),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let element = crate::definition::resolve_element(world, namespace.as_deref(), &name)?;
+    let schema = folio_core::model::schema(world.db(), world.project(), &element)?;
+    let given: Vec<EcoString> = args
+        .children()
+        .filter_map(|c| {
+            let named = c.get().cast::<ast::Named<'_>>()?;
+            Some(named.name().get().clone())
+        })
+        .collect();
+    let own = schema
+        .fields
+        .iter()
+        .map(|f| (EcoString::from(f.name.as_str()), type_text(&f.ty)));
+    let universal = UNIVERSAL_FIELDS
+        .iter()
+        .map(|f| (EcoString::from(*f), EcoString::from("every element")));
+    Some(
+        own.chain(universal)
+            .filter(|(name, _)| name.starts_with(typed) && !given.contains(name))
+            .map(|(name, detail)| Item {
+                insert: eco_format!("{name}: "),
+                label: name,
+                kind: ItemKind::Field,
+                detail,
+            })
+            .collect(),
+    )
+}
+
+/// Completion in a stylesheet.
+fn stylesheet(world: &World, lead: &str, typed: &str) -> Option<Vec<Item>> {
+    if lead.ends_with("#{") {
+        return Some(labels(world, typed));
+    }
+    match block(lead) {
+        Block::Selector => {
+            if lead.ends_with(['$', '#', '@', ':', '[']) {
+                return None;
+            }
+            let mut items = elements(world, typed, false);
+            items.extend(parts(world, typed));
+            Some(items)
+        }
+        Block::Property => {
+            if lead.ends_with(['$', '#', '@']) {
+                return None;
+            }
+            Some(properties(world, typed))
+        }
+        Block::Slot => {
+            if lead.ends_with(['$', '#', '@']) {
+                return None;
+            }
+            Some(slots(typed))
+        }
+        Block::SlotValue => lead
+            .ends_with('$')
+            .then(|| tokens(world, typed))
+            .or_else(|| (!lead.ends_with(['#', '@', '"'])).then(|| tokens(world, typed))),
+        Block::None => None,
+        Block::Value(property) => {
+            if lead.ends_with('$') {
+                return Some(tokens(world, typed));
+            }
+            if lead.ends_with(['#', '@', '"']) {
+                return None;
+            }
+            let mut items = keywords(world, &property, typed);
+            items.extend(tokens(world, typed));
+            Some(items)
+        }
+    }
+}
+
+/// Where in a stylesheet a place is.
+enum Block {
+    /// Where a selector stands.
+    Selector,
+    /// Inside a rule's block, where a declaration's property is written.
+    Property,
+    /// After the `:` of the property named.
+    Value(EcoString),
+    /// In `@export theme { .. }`, where a theme slot is mapped.
+    Slot,
+    /// After a theme slot's `:`.
+    SlotValue,
+    /// Where nothing is completed: in a render template.
+    None,
+}
+
+/// What kind of block a `{` opens.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Open {
+    /// A rule's block of declarations.
+    Rule,
+    /// An at-rule's block of rules: `@variant`, `@target`.
+    At,
+    /// `@export theme`: declarations that map theme slots.
+    Export,
+    /// A render template, which is code.
+    Render,
+}
+
+/// Where in a stylesheet the end of `lead` is, by the braces before it:
+/// `#{label}` and strings and comments do not count.
+fn block(lead: &str) -> Block {
+    let mut open: Vec<Open> = Vec::new();
+    // Where the text of the current statement starts.
+    let mut statement = 0;
+    let bytes = lead.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            // A comment is no part of the statement it stands before.
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                let begin = i;
+                i = lead[i..].find('\n').map_or(bytes.len(), |n| i + n);
+                if lead[statement..begin].trim().is_empty() {
+                    statement = i;
+                }
+                continue;
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                let begin = i;
+                i = lead[i + 2..]
+                    .find("*/")
+                    .map_or(bytes.len(), |n| i + 2 + n + 2);
+                if lead[statement..begin].trim().is_empty() {
+                    statement = i;
+                }
+                continue;
+            }
+            // To the closing quote, past escaped ones.
+            b'"' => {
+                let mut j = i + 1;
+                while j < bytes.len() && bytes[j] != b'"' {
+                    j += if bytes[j] == b'\\' { 2 } else { 1 };
+                }
+                i = (j + 1).min(bytes.len());
+                continue;
+            }
+            b'#' if bytes.get(i + 1) == Some(&b'{') => {
+                i = lead[i..].find('}').map_or(bytes.len(), |n| i + n + 1);
+                continue;
+            }
+            b'{' => {
+                let head = lead[statement..i].trim_start();
+                open.push(
+                    if open.last() == Some(&Open::Render)
+                        || (head == "render"
+                            || head.starts_with("render ")
+                            || head.starts_with("render\t")
+                            || head.starts_with("render\n"))
+                    {
+                        Open::Render
+                    } else if head.starts_with("@export") {
+                        Open::Export
+                    } else if head.starts_with('@') {
+                        Open::At
+                    } else {
+                        Open::Rule
+                    },
+                );
+                statement = i + 1;
+            }
+            b'}' => {
+                open.pop();
+                statement = i + 1;
+            }
+            b';' => statement = i + 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    let current = &lead[statement.min(lead.len())..];
+    match (open.last(), current.split_once(':')) {
+        (None | Some(Open::At), _) => Block::Selector,
+        (Some(Open::Render), _) => Block::None,
+        (Some(Open::Export), Some(_)) => Block::SlotValue,
+        (Some(Open::Export), None) => Block::Slot,
+        (Some(Open::Rule), Some((property, _))) => Block::Value(property.trim().into()),
+        (Some(Open::Rule), None) => Block::Property,
+    }
+}
+
+/// The slots of the Office theme that `@export theme` maps, starting with
+/// `typed` (SPEC §11.2).
+fn slots(typed: &str) -> Vec<Item> {
+    let colours = folio_core::style::COLOR_SLOTS
+        .iter()
+        .map(|s| (*s, "colour slot of the Office theme"));
+    let fonts = folio_core::style::FONT_SLOTS
+        .iter()
+        .map(|s| (*s, "font slot of the Office theme"));
+    colours
+        .chain(fonts)
+        .filter(|(slot, _)| slot.starts_with(typed))
+        .map(|(slot, detail)| Item {
+            label: slot.into(),
+            kind: ItemKind::Property,
+            detail: detail.into(),
+            insert: eco_format!("{slot}: "),
+        })
+        .collect()
+}
+
+/// The labels the project writes, that start with `typed`, each once.
+fn labels(world: &World, typed: &str) -> Vec<Item> {
+    let mut seen: BTreeMap<EcoString, EcoString> = BTreeMap::new();
+    for (name, at) in crate::rename::labels(world) {
+        if !name.starts_with(typed) || seen.contains_key(&name) {
+            continue;
+        }
+        let line = world
+            .source(&at.path)
+            .map_or(0, |s| s.text()[..at.range.start].matches('\n').count() + 1);
+        seen.insert(name, eco_format!("{}:{line}", at.path));
+    }
+    seen.into_iter()
+        .map(|(name, detail)| Item {
+            insert: name.clone(),
+            label: name,
+            kind: ItemKind::Label,
+            detail,
+        })
+        .collect()
+}
+
+/// The elements whose names start with `typed`: the built-in ones (those a
+/// call can make, when `calls`), the project's own, and each component's,
+/// qualified and, where the name resolves to it, unqualified. Typed with a
+/// namespace (`house.`), that namespace's alone.
+fn elements(world: &World, typed: &str, calls: bool) -> Vec<Item> {
+    let db = world.db();
+    let project = world.project();
+    let mut items = Vec::new();
+    let mut push = |label: EcoString, detail: EcoString| {
+        // A qualified name also matches by its name, without its namespace.
+        let fits = label.starts_with(typed)
+            || (!typed.contains('.')
+                && label
+                    .split_once('.')
+                    .is_some_and(|(_, name)| name.starts_with(typed)));
+        if fits && !items.iter().any(|i: &Item| i.label == label) {
+            items.push(Item {
+                insert: label.clone(),
+                label,
+                kind: ItemKind::Element,
+                detail,
+            });
+        }
+    };
+    let host = folio_core::db::component_host(db, project).as_ref();
+    // The project's own elements first: their names win over built-in ones.
+    let mut components: Vec<_> = host.into_iter().flat_map(|h| h.components()).collect();
+    components.sort_by_key(|c| c.name().as_str() != folio_core::eval::PROJECT);
+    for component in components
+        .iter()
+        .filter(|c| c.name().as_str() == folio_core::eval::PROJECT)
+    {
+        for schema in &component.declarations.elements {
+            push(schema.name.as_str().into(), "this project".into());
+        }
+    }
+    for builtin in folio_core::model::builtins() {
+        if !calls || builtin.callable {
+            push(builtin.schema.name.as_str().into(), "built in".into());
+        }
+    }
+    let Some(host) = host else {
+        return items;
+    };
+    for component in host.components() {
+        let namespace = component.manifest.namespace();
+        let own = component.name().as_str() == folio_core::eval::PROJECT;
+        for schema in &component.declarations.elements {
+            let name = schema.name.as_str();
+            let detail: EcoString = if own {
+                "this project".into()
+            } else {
+                eco_format!("component `{}`", component.name())
+            };
+            let unqualified = QualifiedName::new(name)
+                .and_then(|n| host.element(&n).ok())
+                .is_some_and(|r| r.component.name() == component.name());
+            if own || unqualified {
+                push(name.into(), detail.clone());
+            }
+            if !own {
+                push(eco_format!("{namespace}.{name}"), detail);
+            }
+        }
+    }
+    items
+}
+
+/// The parts selectors can name, starting with `typed`: the slots and
+/// content fields of the elements in use, and `page`.
+fn parts(world: &World, typed: &str) -> Vec<Item> {
+    let db = world.db();
+    let project = world.project();
+    let mut names: BTreeMap<EcoString, EcoString> = BTreeMap::new();
+    names.insert("page".into(), "page master".into());
+    let mut take = |schema: &folio_component::ElementSchema| {
+        if let Body::Slots(slots) = &schema.body {
+            for slot in slots {
+                names
+                    .entry(slot.name.as_str().into())
+                    .or_insert_with(|| eco_format!("slot of `{}`", schema.name));
+            }
+        }
+        for field in &schema.fields {
+            if field.ty == FieldType::Content && field.name.as_str() != "body" {
+                names
+                    .entry(field.name.as_str().into())
+                    .or_insert_with(|| eco_format!("part of `{}`", schema.name));
+            }
+        }
+    };
+    for builtin in folio_core::model::builtins() {
+        take(&builtin.schema);
+    }
+    if let Some(host) = folio_core::db::component_host(db, project).as_ref() {
+        for component in host.components() {
+            for schema in &component.declarations.elements {
+                take(schema);
+            }
+        }
+    }
+    names
+        .into_iter()
+        .filter(|(name, _)| name.starts_with(typed))
+        .map(|(name, detail)| Item {
+            insert: name.clone(),
+            label: name,
+            kind: ItemKind::Part,
+            detail,
+        })
+        .collect()
+}
+
+/// The properties of the project's first build, that start with `typed`:
+/// built-in ones, and a component's qualified and, as the lockfile binds
+/// the name, unqualified.
+fn properties(world: &World, typed: &str) -> Vec<Item> {
+    let Some(props) = registry(world) else {
+        return Vec::new();
+    };
+    let host = folio_core::db::component_host(world.db(), world.project()).as_ref();
+    let mut items = Vec::new();
+    for (_, prop) in props.iter() {
+        let qualified = prop.name.to_string();
+        let mut labels = vec![EcoString::from(qualified.as_str())];
+        if prop.name.namespace.is_some() {
+            let short = QualifiedName::new(prop.name.name.as_str());
+            let bound = short
+                .and_then(|n| host?.property(&n).ok())
+                .is_some_and(|r| Some(r.component.manifest.namespace()) == prop.name.namespace);
+            if bound {
+                labels.push(prop.name.name.as_str().into());
+            }
+        }
+        for label in labels {
+            if label.starts_with(typed) {
+                items.push(Item {
+                    insert: eco_format!("{label}: "),
+                    label,
+                    kind: ItemKind::Property,
+                    detail: property_detail(prop),
+                });
+            }
+        }
+    }
+    items
+}
+
+/// A property's type and initial value, as a completion's detail.
+pub(crate) fn property_detail(prop: &folio_core::style::Property) -> EcoString {
+    eco_format!(
+        "{}, initially {}{}",
+        property_type_text(&prop.ty),
+        crate::explain::value_text(&prop.initial),
+        if prop.inherited { ", inherited" } else { "" }
+    )
+}
+
+/// The keywords a property's type takes, that start with `typed`.
+fn keywords(world: &World, property: &str, typed: &str) -> Vec<Item> {
+    let Some(props) = registry(world) else {
+        return Vec::new();
+    };
+    let Some(prop) = QualifiedName::new(property)
+        .and_then(|n| props.find(&n))
+        .or_else(|| {
+            // An unqualified name of a component's property, as the
+            // lockfile binds it.
+            let host = folio_core::db::component_host(world.db(), world.project()).as_ref()?;
+            let resolved = host.property(&QualifiedName::new(property)?).ok()?;
+            let ns = resolved.component.manifest.namespace();
+            props
+                .iter()
+                .find(|(_, p)| {
+                    p.name.name.as_str() == property && p.name.namespace.as_ref() == Some(&ns)
+                })
+                .map(|(id, _)| id)
+        })
+    else {
+        return Vec::new();
+    };
+    let mut words = Vec::new();
+    collect_keywords(&props.get(prop).ty, &mut words);
+    words.dedup();
+    words
+        .into_iter()
+        .filter(|w| w.starts_with(typed))
+        .map(|word| Item {
+            insert: word.clone(),
+            label: word,
+            kind: ItemKind::Keyword,
+            detail: eco_format!("a value of `{property}`"),
+        })
+        .collect()
+}
+
+/// The keywords a property type takes, in order.
+fn collect_keywords(ty: &PropertyType, out: &mut Vec<EcoString>) {
+    let mut push = |word: &str| {
+        if !out.iter().any(|w| w == word) {
+            out.push(word.into());
+        }
+    };
+    match ty {
+        PropertyType::None => push("none"),
+        PropertyType::Auto => push("auto"),
+        PropertyType::Bool => {
+            push("true");
+            push("false");
+        }
+        PropertyType::Keyword(words) | PropertyType::Call(words) => {
+            for word in words {
+                push(word.as_str());
+            }
+        }
+        PropertyType::List(item) => collect_keywords(item, out),
+        PropertyType::AnyOf(types) => {
+            for ty in types {
+                collect_keywords(ty, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The tokens the project's stylesheets define, that start with `typed`
+/// after their `$`.
+fn tokens(world: &World, typed: &str) -> Vec<Item> {
+    let mut found: BTreeMap<EcoString, EcoString> = BTreeMap::new();
+    // The project's stylesheets that its builds read: a package's tokens
+    // are its own (D-385-1).
+    let packages = folio_core::package::packages(world.db(), world.project());
+    let read = crate::definition::files_read(world);
+    for project_path in world.source_paths() {
+        let path = project_path.as_str();
+        if !path.ends_with(".fsty")
+            || !read.contains(path)
+            || folio_core::package::package_of(packages, project_path).is_some()
+        {
+            continue;
+        }
+        let Some(source) = world.source(path) else {
+            continue;
+        };
+        fn visit(node: &LinkedNode<'_>, path: &str, out: &mut BTreeMap<EcoString, EcoString>) {
+            if node.kind() == SyntaxKind::TokenDecl {
+                if let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::TokenName) {
+                    out.entry(name.leaf_text().clone())
+                        .or_insert_with(|| path.into());
+                }
+                return;
+            }
+            for child in node.children() {
+                visit(&child, path, out);
+            }
+        }
+        visit(&LinkedNode::new(source.root()), path, &mut found);
+    }
+    found
+        .into_iter()
+        .filter(|(name, _)| name.trim_start_matches('$').starts_with(typed))
+        .map(|(name, path)| Item {
+            insert: name.clone(),
+            label: name,
+            kind: ItemKind::Token,
+            detail: eco_format!("token of {path}"),
+        })
+        .collect()
+}
+
+/// The properties of the project's first build.
+pub(crate) fn registry(world: &World) -> Option<std::sync::Arc<folio_core::style::Properties>> {
+    let (variant, target) = world.builds().into_iter().next()?;
+    crate::stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant);
+        folio_core::style::cascade(db, build).properties.clone()
+    })
+    .ok()
+}
+
+/// A field type, as a completion's detail.
+fn type_text(ty: &FieldType) -> EcoString {
+    crate::definition::type_text(ty).into()
+}
+
+/// A property type, as a stylesheet's reader would name it.
+pub(crate) fn property_type_text(ty: &PropertyType) -> String {
+    match ty {
+        PropertyType::None => "none".into(),
+        PropertyType::Auto => "auto".into(),
+        PropertyType::Bool => "bool".into(),
+        PropertyType::Int => "integer".into(),
+        PropertyType::Number => "number".into(),
+        PropertyType::Length => "length".into(),
+        PropertyType::Ratio => "ratio".into(),
+        PropertyType::Color => "colour".into(),
+        PropertyType::Duration => "duration".into(),
+        PropertyType::Fraction => "fraction".into(),
+        PropertyType::Str => "string".into(),
+        PropertyType::Keyword(words) => {
+            let words: Vec<&str> = words.iter().map(|w| w.as_str()).collect();
+            words.join(" | ")
+        }
+        PropertyType::List(item) => format!("list of {}", property_type_text(item)),
+        PropertyType::Call(words) => {
+            let words: Vec<String> = words.iter().map(|w| format!("{w}(..)")).collect();
+            words.join(" | ")
+        }
+        PropertyType::AnyOf(types) => {
+            let types: Vec<String> = types.iter().map(property_type_text).collect();
+            types.join(" | ")
+        }
+        PropertyType::Any => "any".into(),
+        PropertyType::Template => "render template".into(),
+    }
+}

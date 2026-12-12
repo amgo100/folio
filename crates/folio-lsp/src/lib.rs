@@ -42,6 +42,38 @@
 //! (`workspace/executeCommand`, with the action's argument), which checks
 //! the move and applies the edit with `workspace/applyEdit`.
 //!
+//! Renaming a label (`textDocument/prepareRename`, `textDocument/rename`)
+//! edits its definition, every reference and every id selector, in the
+//! content files and stylesheets, the overrides sheet among them, through
+//! [`folio::rename`]; a name the project already uses is refused
+//! (D-1154-1).
+//!
+//! Completion (`textDocument/completion`) offers, by what the text before
+//! the cursor shows, element names after `#`, an element's fields in its
+//! call, labels after `@`, and in stylesheets element and part names,
+//! property names, keywords and tokens, through [`folio::complete`]
+//! (D-1152-1).
+//!
+//! Hover (`textDocument/hover`) documents the element, field, property,
+//! token or label at the cursor from element schemas, the property
+//! registry and the resolved document, through [`folio::hover`]
+//! (D-1153-1).
+//!
+//! Go-to-definition (`textDocument/definition`) goes from an element's call
+//! or a selector's element name to its `#element` declaration, from a
+//! label's reference to the label and from a token's use to its
+//! definitions, through [`folio::definition`]; an element no file declares
+//! has a schema page, `folio-schema:/<name>.md`, whose text the request
+//! `folio/schema` answers (D-1155-1).
+//!
+//! The request `folio/styles`, with a `textDocument`, a `position` and
+//! optionally a `variant` and a `target`, answers which rules style the
+//! element at the position in that build: every computed property, where
+//! its value comes from, the declaration that sets it and those it
+//! overrides, each with its place, selector, origin and specificity, and
+//! whether it is a local override (SPEC §5.1, §5.4, §12.3), through
+//! [`folio::explain`].
+//!
 //! Positions in the preview are those of the files on disk: in a buffer
 //! with unsaved changes the same place may be elsewhere.
 //!

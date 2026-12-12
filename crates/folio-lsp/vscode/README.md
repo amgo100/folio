@@ -12,7 +12,29 @@ What it does:
   `"folio.preview.openIn": "editor"`, in VS Code's Simple Browser;
 - moving the cursor in a `.fol` file scrolls the preview to that place and
   marks it (turn off with `"folio.preview.followCursor": false`);
-- clicking on a page of the preview selects the source it comes from.
+- clicking on a page of the preview selects the source it comes from;
+- **Rename Symbol** (F2) on a label, a reference to it (`@fig:ball`) or an
+  id selector (`#{fig:ball}`) renames it in every content file and
+  stylesheet of the project;
+- **completion** while you type, or with Ctrl+Space: element names after
+  `#`, an element's fields inside its call, labels after `@`; in a
+  stylesheet, element and part names in selectors, property names in a
+  rule, and a property's keywords and the project's `$tokens` after its
+  `:`;
+- **hover** over an element, a field, a property, a token or a label to see
+  its documentation: an element's fields, a property's type and initial
+  value, a token's values, a label's element and number;
+- **Go to Definition** (F12) on an element's call (`#callout`) or an
+  element name in a selector (`callout { .. }`) opens its `#element`
+  declaration, in the project or a package; on a built-in element, or one
+  of a component written in Rust, it opens a page of the element's fields.
+  On a reference (`@fig:ball`) or an id selector (`#{fig:ball}`) it goes to
+  the label, and on a token (`$accent`, `tok.accent`) to its definition;
+- **Folio: Inspect Styles** (Command Palette) opens a panel beside the
+  editor that shows which rules style the element at the cursor: each
+  property's value and where it comes from, the declaration that sets it
+  and, struck through, those it overrides, with local overrides marked.
+  Click a declaration to open it; choose another build at the top.
 
 The preview shows the files as saved: save, or turn on Auto Save, to see an
 edit. In a file with unsaved changes the cursor and clicks may land a little
