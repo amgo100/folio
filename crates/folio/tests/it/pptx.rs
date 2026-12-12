@@ -2234,7 +2234,7 @@ fn a_step_s_body_starts_below_the_step_s_own_pictures() {
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     let number = |s: &str, key: &str| -> i64 {
-        s.split(&format!(r#"{key}=""#))
+        s.split(&format!(r#" {key}=""#))
             .nth(1)
             .and_then(|r| r.split('"').next())
             .unwrap()
@@ -2270,4 +2270,36 @@ fn a_step_s_body_starts_below_the_step_s_own_pictures() {
         body_1 - foot_1 < foot_2 - foot_1,
         "{body_1} {foot_1} {foot_2}"
     );
+}
+
+#[test]
+fn a_picture_a_step_hides_keeps_its_space_above_the_body() {
+    // #1274: a drawing a step hides (`#uncover`) keeps its space on the
+    // step's PDF page, so the body stands below it on that step too.
+    let world = world(
+        MASTER,
+        "== Hidden\n\n\
+         #uncover(\"2\")[#draw(unit: 1cm, alt: \"Tall.\")[#arrow((0, 0), (0, 3))]]\n\n\
+         #draw(unit: 1cm, alt: \"Changing.\")[\n\
+         \x20 #arrow((0, 0), (2, 0))\n\
+         \x20 #uncover(\"2-\")[#arrow((0, 0), (2, 1))]\n\
+         ]\n\n\
+         The text below it.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let body_y = |n: usize| -> i64 {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let body = &slide[slide
+            .find(r#"<p:ph idx="1"/>"#)
+            .expect("a body placeholder")..];
+        let own = body.split("</p:spPr>").next().unwrap();
+        own.split(r#" y=""#)
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .unwrap_or_else(|| panic!("no frame of its own: {body}"))
+            .parse()
+            .unwrap()
+    };
+    assert_eq!(body_y(1), body_y(2));
 }

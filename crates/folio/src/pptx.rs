@@ -670,9 +670,22 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             on.pages = pages.into_iter().collect();
             let wanted_extents: HashSet<Location> =
                 made.owners.iter().chain(&made.elsewhere).copied().collect();
-            let (step_box, step_extent) = self::boxes(&on, &wanted, &wanted_extents, scale);
-            step_boxes.insert((made.group, made.step), step_box);
-            step_extents.insert((made.group, made.step), step_extent);
+            step_boxes.insert(
+                (made.group, made.step),
+                self::boxes(&on, &wanted, &HashSet::new(), scale).0,
+            );
+            // Measured on the step build's own pages, before what the
+            // step hides is left out of them: a picture it hides keeps its
+            // space there, as on its PDF step page.
+            let at = pass.base(db).with_step(db, made.step);
+            if let Some(laid) = folio_core::layout::pages(db, at).as_ref() {
+                let measured: HashSet<Location> =
+                    wanted.iter().chain(&wanted_extents).copied().collect();
+                step_extents.insert(
+                    (made.group, made.step),
+                    self::boxes(laid, &HashSet::new(), &measured, scale).1,
+                );
+            }
             let stepped = build.base(db).with_step(db, made.step);
             if let (Some(lines), Some(step_text)) = (
                 folio_core::layout::lines(db, stepped).as_ref(),
@@ -709,8 +722,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // steps change a drawing, each step below its own pictures, as its
         // step page sets its text (#1274).
         let mut lifted: Option<Frame> = None;
-        let mut own_lifts: Vec<Option<Frame>> = Vec::new();
-        let mut stepped = false;
+        let mut own_lifts: Vec<Lift> = Vec::new();
+        // Whether every step with a body has its own step layout.
+        let mut stepped = true;
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -723,18 +737,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 step,
                 ..
             } = made;
-            let mut own_lift = None;
+            let mut own_lift = Lift::Nothing;
             if out.body.is_some() {
                 let laid: Vec<Location> = free.iter().map(|f| f.location).collect();
                 let measured = match step_extents.get(&(group, step)) {
-                    Some(extents) => {
-                        stepped = true;
-                        Measured { extents }
+                    Some(extents) => Measured { extents },
+                    None => {
+                        stepped = false;
+                        measured
                     }
-                    None => measured,
                 };
                 own_lift = below_pictures(body_frame, &owners, &laid, &cx.opened, measured, scale);
-                if let Some(below) = own_lift
+                if let Lift::Below(below) = own_lift
                     && lifted.is_none_or(|l| below.y > l.y)
                 {
                     lifted = Some(below);
@@ -757,9 +771,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             frame = lifted;
             for ((out, ..), own) in steps.iter_mut().zip(&own_lifts) {
                 if out.body.is_some() {
-                    out.body_frame = match stepped {
-                        true => own.or(out.body_frame),
-                        false => Some(lifted),
+                    // A step too cramped below its own pictures takes the
+                    // frame the others share, as before steps had their own.
+                    out.body_frame = match (stepped, own) {
+                        (true, Lift::Below(own)) => Some(*own),
+                        (true, Lift::Nothing) => out.body_frame,
+                        _ => Some(lifted),
                     };
                 }
             }
@@ -1246,6 +1263,19 @@ impl Measured<'_> {
     }
 }
 
+/// Where a slide's body starts relative to the pictures above its text
+/// ([`below_pictures`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Lift {
+    /// Nothing stands above the text: the body keeps its frame.
+    Nothing,
+    /// Below them, in this frame.
+    Below(Frame),
+    /// Pictures stand above the text, but leave the body too little room
+    /// below them: the body keeps its frame.
+    Cramped,
+}
+
 /// How far below the top of a block what is laid out there may start and
 /// still open it, such as a figure's padding above its picture: 12pt, in
 /// EMU.
@@ -1253,8 +1283,8 @@ const OPENS: i64 = 152_400;
 
 /// Where a slide's body starts below the pictures, tables and drawings
 /// layout sets above all its text, beside the body (D-907-1): its frame
-/// from the foot of the lowest of them to where it ends, or `None` where
-/// nothing is above the text, or what is leaves the body too little room.
+/// from the foot of the lowest of them to where it ends; or that nothing is
+/// above the text, or that what is leaves the body too little room.
 /// `laid` are the slide's free items, placed where layout puts them;
 /// `opened` the block each inline picture is in, which it opens where it
 /// stands at the block's top, as a figure's picture does its caption.
@@ -1265,7 +1295,7 @@ fn below_pictures(
     opened: &HashMap<Location, [Option<Location>; 2]>,
     measured: Measured<'_>,
     scale: (f64, f64),
-) -> Option<Frame> {
+) -> Lift {
     let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
     let laid: Vec<(Location, usize, Frame)> = laid
         .iter()
@@ -1275,7 +1305,7 @@ fn below_pictures(
     // The top of the text, on the first page it is on: below what is laid
     // out at the top of its block, such as the picture of a figure whose
     // caption is the text.
-    let (page, top) = owners
+    let top_of_text = owners
         .iter()
         .flat_map(|o| boxes(o).iter().map(move |(p, f)| (o, *p, *f)))
         .map(|(owner, page, f)| {
@@ -1295,7 +1325,10 @@ fn below_pictures(
             }
             (page, top)
         })
-        .min()?;
+        .min();
+    let Some((page, top)) = top_of_text else {
+        return Lift::Nothing;
+    };
     // Layout's positions on the slide, as `boxes` scales them.
     let x = |v: i64| (v as f64 * scale.0).round() as i64;
     let y = |v: i64| (v as f64 * scale.1).round() as i64;
@@ -1309,13 +1342,19 @@ fn below_pictures(
                 && x(f.x + f.width) > frame.x
         })
         .map(|(_, f)| y(f.y + f.height))
-        .max()?;
+        .max();
+    let Some(foot) = foot.filter(|foot| *foot > frame.y) else {
+        return Lift::Nothing;
+    };
     let end = frame.y + frame.height;
-    (foot > frame.y && end - foot > 2 * INSET_Y + 457_200).then_some(Frame {
-        y: foot,
-        height: end - foot,
-        ..frame
-    })
+    match end - foot > 2 * INSET_Y + 457_200 {
+        true => Lift::Below(Frame {
+            y: foot,
+            height: end - foot,
+            ..frame
+        }),
+        false => Lift::Cramped,
+    }
 }
 
 /// Fits a slide's body text to its placeholder (SPEC §11.3) and adds its
