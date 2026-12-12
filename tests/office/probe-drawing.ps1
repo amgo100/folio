@@ -388,7 +388,7 @@ function Get-RegState {
   }
   $state
 }
-function Get-DisabledItems {
+function Get-ResiliencyItems {
   # Each list's value names, as "list\name", a list even of none or one.
   $names = @()
   foreach ($sub in $resiliencyKeys) {
@@ -414,11 +414,11 @@ function Get-PdfMakerConnected {
   Remove-Job $job -Force
   if ($state -eq "") { "no PDFMaker add-in" } else { $state }
 }
-$regBefore = $null
+$regBefore = $null; $resiliencyBefore = $null; $pdfmakerBefore = $null
 $restored = @()
 function Restore-Settings {
   if ($null -eq $script:regBefore) { return }  # nothing read yet, so nothing to put back
-  foreach ($part in "Restore-Registry", "Restore-DisabledItems") {
+  foreach ($part in "Restore-Registry", "Restore-ResiliencyItems") {
     try { & $part } catch {
       $msg = "COULD NOT RESTORE ($part): $($_.Exception.Message); compare with settings_before in drawing.json"
       Write-Host $msg; $script:restored += $msg
@@ -450,9 +450,10 @@ function Restore-Registry {
     Write-Host $msg; $script:restored += $msg
   }
 }
-function Restore-DisabledItems {
-  foreach ($entry in (Get-DisabledItems)) {
-    if ($disabledBefore -notcontains $entry) {
+function Restore-ResiliencyItems {
+  if ($null -eq $script:resiliencyBefore) { return }  # not read yet: nothing to compare with
+  foreach ($entry in (Get-ResiliencyItems)) {
+    if ($resiliencyBefore -notcontains $entry) {
       $sub, $name = $entry -split "\\", 2
       Remove-ItemProperty (Join-Path $resiliency $sub) -Name $name -Force
       $msg = "removed $entry, which Word added to its resiliency lists during the run"
@@ -470,14 +471,14 @@ foreach ($pattern in "selftest-*", "drawingml-*", "decorations-*") {
 Remove-Item -ErrorAction SilentlyContinue $resultsPath
 
 $regBefore = Get-RegState
-$disabledBefore = Get-DisabledItems
+$resiliencyBefore = Get-ResiliencyItems
 $pdfmakerBefore = Get-PdfMakerConnected
 $results.settings_before = [ordered]@{
-  registry = $regBefore; word_disabled_items = $disabledBefore; pdfmaker_in_word = $pdfmakerBefore
+  registry = $regBefore; word_resiliency_items = $resiliencyBefore; pdfmaker_in_word = $pdfmakerBefore
 }
 Save-Results
 Write-Host "settings before: $(($regBefore.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
-Write-Host "  Word's disabled items: $($disabledBefore.Count); PDFMaker in Word: $pdfmakerBefore"
+Write-Host "  entries in Word's resiliency lists: $($resiliencyBefore.Count); PDFMaker in Word: $pdfmakerBefore"
 # The self-test: which way, if any, does Word export? Each way on a blank
 # document with a line of text, then the first that works, in the order
 # below (no side effects first), on selftest-minimal.docx. The third run
@@ -580,8 +581,8 @@ if ($runWord) {
   # Every Word and PowerPoint the probe started, whatever stopped it, and
   # the settings a way of exporting may have changed.
   Stop-Office
-  if ($null -ne $regBefore) {
   Restore-Settings
+  if ($null -ne $pdfmakerBefore) {
   $pdfmakerAfter = Get-PdfMakerConnected
   # Again, for anything the check's own Word changed (a Word ended while
   # loading an add-in can add it to the disabled items).

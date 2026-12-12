@@ -2397,6 +2397,7 @@ def decorations() -> None:
 # selftest-minimal.docx is packaged as every fixture here is (document,
 # styles and settings only).
 
+
 def selftest() -> None:
     body = para(run("Self-test: one paragraph of text.")) + sect_pr(kind="nextPage")
     docx_package(HERE / "selftest" / "selftest-minimal.docx", body, docx_styles())
