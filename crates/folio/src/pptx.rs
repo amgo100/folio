@@ -3119,12 +3119,21 @@ impl<'a> Cx<'a> {
     /// being written leaves out or hides (SPEC §10.4), as its PDF step page
     /// leaves them out.
     fn unshown(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<(Span, Location)> {
-        drawing
+        let hidden = |location: Location| !matches!(self.shown(location), Shown::Visible(_));
+        let items = drawing
             .items
             .iter()
-            .filter(|item| !matches!(self.shown(item.location), Shown::Visible(_)))
-            .map(|item| (item.span, item.location))
-            .collect()
+            .filter(|item| hidden(item.location))
+            .map(|item| (item.span, item.location));
+        // And the frame of a legend the step does not show, which layout
+        // draws as a primitive of the legend's group.
+        let legends = drawing
+            .items
+            .iter()
+            .filter_map(|item| item.legend.as_ref())
+            .filter(|slot| hidden(slot.legend.location))
+            .map(|slot| (slot.legend.span, slot.legend.location));
+        items.chain(legends).collect()
     }
 
     /// A label's paragraph as the shapes writer's runs and formulas, each

@@ -1957,3 +1957,34 @@ fn a_native_shape_takes_a_fill_its_step_gives_it() {
     assert!(!filled(1));
     assert!(filled(2));
 }
+
+#[test]
+fn a_legend_a_step_leaves_out_has_no_frame() {
+    // A legend's frame, which layout draws for the legend's group, goes
+    // with the group on a step that leaves it out (#1262).
+    let world = world(
+        &format!("{MASTER}draw {{ export-as: native; }}\n"),
+        "== Paths\n\n\
+         #draw(unit: 1cm, alt: \"A line and its legend.\")[\n\
+         \x20 #path((0, 0), (4, 3))\n\
+         \x20 #only(\"2-\")[#group(legend: true)[\n\
+         \x20   #group[#path((0, 0), (1, 0)) #label((0, 0))[Measured]]\n\
+         \x20 ]]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The shapes (not groups of shapes) named `group`: the legend's frame.
+    let frames = |n: usize| {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<p:nvSpPr>")
+            .skip(1)
+            .filter(|shape| {
+                let head = &shape[..shape.find('>').unwrap()];
+                head.contains("name=\"group\"")
+            })
+            .count()
+    };
+    assert_eq!(frames(1), 0);
+    assert_eq!(frames(2), 1);
+}
