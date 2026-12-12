@@ -1546,7 +1546,34 @@ fn hide(fragment: &Fragment, hidden: &HashSet<Location>, after_pause: &AfterPaus
         sources: &sources,
         after_pause,
     };
-    hide_in(fragment, &cx, around, None)
+    // A paragraph with no box of its own on the page, as a drawing's label
+    // is, has the text after its pause found by its nodes wherever they
+    // stand on the page (#1270); a node of such text is its own.
+    let mut boxed = HashSet::new();
+    boxes_of(fragment, &mut boxed);
+    let unboxed = PausedText {
+        skip: after_pause
+            .iter()
+            .filter(|(location, _)| !boxed.contains(*location))
+            .flat_map(|(_, text)| text.skip.iter().map(|(node, n)| (*node, *n)))
+            .collect(),
+    };
+    let mut root = (!unboxed.skip.is_empty()).then(|| Paused {
+        text: &unboxed,
+        run: 0,
+        seen: HashMap::new(),
+    });
+    hide_in(fragment, &cx, around, root.as_mut())
+}
+
+/// The locations of the boxes `fragment` holds, itself included.
+fn boxes_of(fragment: &Fragment, out: &mut HashSet<Location>) {
+    out.insert(fragment.location());
+    for (_, item) in &fragment.items {
+        if let FragmentItem::Group(group) = item {
+            boxes_of(group, out);
+        }
+    }
 }
 
 /// The text a step leaves out after the pauses it has not reached (SPEC

@@ -414,3 +414,31 @@ fn every_element_is_tagged_on_some_page() {
     let untagged: Vec<_> = all.difference(&tagged).collect();
     assert!(untagged.is_empty(), "shown but never tagged: {untagged:?}");
 }
+
+/// Text after a pause in a drawing's label waits for its step on the PDF
+/// step pages, as text after a pause in a paragraph does (#1270): a label
+/// has no box of its own on the page.
+#[test]
+fn text_after_a_pause_in_a_drawing_label_waits_for_its_step() {
+    let world = world(
+        "",
+        "#slide[\n\
+         #draw(unit: 1cm, alt: \"A force.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [Force #pause Hidden])\n\
+         ]\n]\n",
+    );
+    let pages = folio::deck_pages(&world, Target::Pdf, variant("slides").as_ref())
+        .unwrap()
+        .unwrap();
+    let texts: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| page_text(&page.fragment).0)
+        .collect();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert!(
+        texts[0].contains("Force") && !texts[0].contains("Hidden"),
+        "{texts:?}"
+    );
+    assert!(texts[1].contains("Hidden"), "{texts:?}");
+}
