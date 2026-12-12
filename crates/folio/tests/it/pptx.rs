@@ -1988,3 +1988,46 @@ fn a_legend_a_step_leaves_out_has_no_frame() {
     assert_eq!(frames(1), 0);
     assert_eq!(frames(2), 1);
 }
+
+#[test]
+fn a_drawing_s_picture_hides_the_label_text_its_step_hides() {
+    // #1269: label text a step hides is left out of the step's picture of
+    // a drawing exported as a picture, its space kept (SPEC §10.4).
+    let world = world(
+        MASTER,
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"A force.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [Force #uncover(\"2-\")[Hidden]])\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The step's picture, as SVG.
+    let svg = |n: usize| -> String {
+        let rels = part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
+        let at = rels.find(".svg\"").expect("an SVG picture");
+        let start = rels[..at].rfind("../media/").unwrap();
+        part(&parts, &format!("ppt/{}", &rels[start + 3..at + 4])).to_owned()
+    };
+    let (first, second) = (svg(1), svg(2));
+    // Each glyph is drawn as a path of its own.
+    let glyphs = |svg: &str| svg.matches("<path").count();
+    assert!(
+        glyphs(&first) + "Hidden".len() <= glyphs(&second),
+        "{} {}",
+        glyphs(&first),
+        glyphs(&second)
+    );
+    // What step 1 shows stands where step 2 draws it: the hidden text
+    // keeps its space.
+    let paths = |svg: &str| -> Vec<String> {
+        svg.split("<path")
+            .skip(1)
+            .map(|p| p[..p.find("/>").unwrap_or(p.len())].to_owned())
+            .collect()
+    };
+    let later = paths(&second);
+    for path in paths(&first) {
+        assert!(later.contains(&path), "{path}");
+    }
+}

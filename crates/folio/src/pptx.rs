@@ -2059,6 +2059,9 @@ struct Native {
     /// Those primitives, by node and instance, which take their paint from
     /// the drawing as that step's build resolves it.
     restyled: HashSet<(Span, Location)>,
+    /// The instances of its labels' text that the step hides (SPEC §10.4),
+    /// whose glyphs a picture of the step leaves out (#1269).
+    hidden_text: HashSet<Location>,
 }
 
 impl Native {
@@ -2090,6 +2093,13 @@ impl Native {
             }
         }
         stepped.labels.retain(|label| !gone.contains(&label.item));
+        // The text the step hides in the labels it shows: not drawn, the
+        // rest where it stood (#1269).
+        if !self.hidden_text.is_empty() {
+            for label in stepped.labels.make_mut() {
+                label.items = without_glyphs(&label.items, &self.hidden_text);
+            }
+        }
         // The box layout laid it out in, as the steps that show all of it
         // export it, with the drawing's own box drawing only this.
         let items: EcoVec<_> = folio_core::layout::drawing_items(&stepped)
@@ -3083,8 +3093,34 @@ impl<'a> Cx<'a> {
             picture: false,
             step: self.step.as_ref().map_or(0, |step| step.number),
             restyled: self.restyled_items(drawing),
+            hidden_text: self.hidden_text(drawing),
         }
         .stepped()
+    }
+
+    /// The instances of a drawing's labels' text that the step being
+    /// written hides (SPEC §10.4).
+    fn hidden_text(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<Location> {
+        if self.step.is_none() {
+            return HashSet::new();
+        }
+        let mut paragraphs = Vec::new();
+        for item in &drawing.items {
+            paragraphs.extend(item.label.as_ref().map(|l| l.paragraph));
+            if let folio_core::text::DrawKind::Axis { ticks, .. } = &item.kind {
+                paragraphs.extend(ticks.iter().filter_map(|(_, p)| *p));
+            }
+        }
+        paragraphs
+            .into_iter()
+            .filter_map(|p| self.collected.paragraphs.get(p))
+            .flat_map(|paragraph| paragraph.sources.iter())
+            .map(|source| source.location)
+            .filter(|location| {
+                *location != Location::DETACHED
+                    && !matches!(self.shown(*location), Shown::Visible(_))
+            })
+            .collect()
     }
 
     /// The primitives of a drawing, by node and instance, that the step
@@ -3792,9 +3828,13 @@ impl<'a> Cx<'a> {
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
-                            let (unshown, restyled) = match drawing.native {
-                                true => (HashSet::new(), HashSet::new()),
-                                false => (self.unshown(drawing), self.restyled_items(drawing)),
+                            let (unshown, restyled, hidden_text) = match drawing.native {
+                                true => (HashSet::new(), HashSet::new(), HashSet::new()),
+                                false => (
+                                    self.unshown(drawing),
+                                    self.restyled_items(drawing),
+                                    self.hidden_text(drawing),
+                                ),
                             };
                             let kind = match drawing.native {
                                 true => FreeKind::Native(Box::new(
@@ -3803,7 +3843,11 @@ impl<'a> Cx<'a> {
                                 // A picture of what its step shows, where
                                 // that is not all of it or not as the other
                                 // steps show it (#1261, #1262).
-                                false if !unshown.is_empty() || !restyled.is_empty() => {
+                                false
+                                    if !unshown.is_empty()
+                                        || !restyled.is_empty()
+                                        || !hidden_text.is_empty() =>
+                                {
                                     FreeKind::Native(Box::new(
                                         Native {
                                             name: object.element.name.to_string(),
@@ -3815,6 +3859,7 @@ impl<'a> Cx<'a> {
                                             picture: true,
                                             step: self.step.as_ref().map_or(0, |s| s.number),
                                             restyled,
+                                            hidden_text,
                                         }
                                         .stepped(),
                                     ))
@@ -4310,6 +4355,66 @@ fn boxes(
     (out, extents)
 }
 
+/// A label's items without the glyphs of the instances in `hidden`: each
+/// glyph run split around them, its pieces where they stood, so that what
+/// is hidden keeps its space (SPEC §10.4, #1269).
+fn without_glyphs(
+    items: &EcoVec<(folio_component::Point, FragmentItem)>,
+    hidden: &HashSet<Location>,
+) -> EcoVec<(folio_component::Point, FragmentItem)> {
+    let mut out = EcoVec::new();
+    for (at, item) in items {
+        match item {
+            FragmentItem::Text(run)
+                if (0..run.glyphs.len()).any(|i| hidden.contains(&run.instance(i))) =>
+            {
+                let piece = |from: usize, to: usize| {
+                    let mut piece = run.clone();
+                    piece.glyphs = run.glyphs[from..to].iter().cloned().collect();
+                    let mut instances = EcoVec::new();
+                    let mut last = None;
+                    for i in from..to {
+                        let instance = run.instance(i);
+                        if last != Some(instance) {
+                            instances.push((u32::try_from(i - from).unwrap_or(u32::MAX), instance));
+                            last = Some(instance);
+                        }
+                    }
+                    piece.instances = instances;
+                    piece
+                };
+                let mut x = Abs::zero();
+                let mut start: Option<(usize, Abs)> = None;
+                for (i, glyph) in run.glyphs.iter().enumerate() {
+                    let shown = !hidden.contains(&run.instance(i));
+                    if shown && start.is_none() {
+                        start = Some((i, x));
+                    }
+                    if !shown && let Some((from, from_x)) = start.take() {
+                        let offset = folio_component::Point::new(from_x, Abs::zero());
+                        out.push((*at + offset, FragmentItem::Text(piece(from, i))));
+                    }
+                    x = x + glyph.x_advance.at(run.size);
+                }
+                if let Some((from, from_x)) = start {
+                    let offset = folio_component::Point::new(from_x, Abs::zero());
+                    out.push((
+                        *at + offset,
+                        FragmentItem::Text(piece(from, run.glyphs.len())),
+                    ));
+                }
+            }
+            FragmentItem::Group(group) => {
+                let mut group = group.clone();
+                group.items = without_glyphs(&group.items, hidden);
+                out.push((*at, FragmentItem::Group(group)));
+            }
+            other => out.push((*at, other.clone())),
+        }
+    }
+    out
+}
+
 /// `fragment` with the innermost box of `location` in it drawing `items`
 /// instead of what it held: a drawing's box with what one step shows of it.
 fn with_drawing(
@@ -4541,7 +4646,9 @@ fn place(
                         }
                         // A picture of what its step shows, where that is
                         // not all of it (#1261).
-                        if (!native.unshown.is_empty() || native.step != 0)
+                        if (!native.unshown.is_empty()
+                            || native.step != 0
+                            || !native.hidden_text.is_empty())
                             && let (Some((frame, _, fragment)), Some(resolved)) = (laid, resolved)
                             && let Some(image) =
                                 native.stepped_picture(resolved, fragment, location, render)
