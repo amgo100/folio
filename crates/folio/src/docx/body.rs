@@ -917,31 +917,11 @@ impl<'a> Cx<'a> {
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
-                            // In a text box, a float's that layout places
-                            // out of the flow or a margin note's, it is a
-                            // picture, as Word nests no text box in
-                            // another, and the export report says so. A
-                            // figure in the flow is no text box (#1242).
-                            let boxed = drawing.native
-                                && self.enclosing.iter().any(|b| {
-                                    super::notes::is_margin_note(b)
-                                        || b.float
-                                            && drawing::FloatKind::of(self.props, &b.style)
-                                                .is_some()
-                                });
-                            if boxed {
-                                self.pictures.push(folio_ooxml::shapes::Fallback {
-                                    element: object.element.name.to_string(),
-                                    uncovered: folio_ooxml::shapes::Uncovered {
-                                        reason: "it stands in a text box (a float out of the \
-                                                 flow or a margin note), and Word nests no \
-                                                 text box in another"
-                                            .into(),
-                                        provenance,
-                                    },
-                                });
-                            }
-                            items.push(match drawing.native && !boxed {
+                            // A native drawing in a text box is its
+                            // picture, which [`finish`] decides: only there
+                            // is it known which floats layout places out
+                            // of the flow (#1242).
+                            items.push(match drawing.native {
                                 true => Item::Native(Box::new(
                                     self.native(object, drawing, provenance, alt),
                                 )),
@@ -1866,9 +1846,27 @@ pub(super) fn finish(
                         .or(own.as_ref())
                         .filter(|f| drawing::shown(f.size))
                         .and_then(|f| cx.render.export(f, &alt, provenance));
-                    let shapes = resolved
-                        .get(&location)
-                        .map(|r| crate::office_shapes::native(r, &name, provenance, &ids, &labels));
+                    // In a text box (a float layout places out of the
+                    // flow, or a note's in the margin) it is its picture,
+                    // as Word nests no text box in another, and the export
+                    // report says so (#1242).
+                    let boxed = floated.iter().any(|drafts| drafts.contains(&index))
+                        || cx.notes.in_box(index);
+                    let shapes = match boxed {
+                        true => Some(Err(folio_ooxml::shapes::Fallback {
+                            element: name.clone(),
+                            uncovered: folio_ooxml::shapes::Uncovered {
+                                reason: "it stands in a text box (a float out of the flow or \
+                                         a note in the margin), and Word nests no text box in \
+                                         another"
+                                    .into(),
+                                provenance,
+                            },
+                        })),
+                        false => resolved.get(&location).map(|r| {
+                            crate::office_shapes::native(r, &name, provenance, &ids, &labels)
+                        }),
+                    };
                     match (shapes, picture) {
                         (Some(Ok(shapes)), Some(picture)) => paragraph.content.push(
                             Inline::Drawing(Box::new(folio_ooxml::docx::drawing::InlineDrawing {

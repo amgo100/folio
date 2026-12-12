@@ -51,6 +51,14 @@ pub(super) struct State {
     taken: Vec<Taken>,
 }
 
+impl State {
+    /// Whether draft `index` is in a note's text box in the margin, where
+    /// a drawing is its picture, as Word nests no text box in another.
+    pub(super) fn in_box(&self, index: usize) -> bool {
+        self.boxes.iter().any(|b| b.drafts.contains(&index))
+    }
+}
+
 /// What a note becomes.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Plan {
