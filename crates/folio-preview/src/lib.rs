@@ -557,12 +557,15 @@ impl Preview {
         // saved meanwhile queues for the engine, which starts last. When a
         // part fails to start, those started before it are stopped: the
         // watcher and server by being dropped, the server's thread joined.
-        let pending = engine::prepare(&root, &options)?;
+        let mut pending = engine::prepare(&root, &options)?;
         let engine = pending.handle.clone();
         let watcher = match options.watch {
             true => Some(watch::Watcher::start(&root, engine.clone())?),
             false => None,
         };
+        if let Some(watcher) = &watcher {
+            pending.watch_with(watcher.clone());
+        }
         let (broadcast, _) = tokio::sync::broadcast::channel(16);
         let published = pending.published.clone();
         let (server, addr, server_thread) = server::start(

@@ -551,6 +551,98 @@ fn a_package_outside_the_project_is_read_by_the_loader() {
     assert!(world.source_paths().all(|p| !p.as_str().starts_with('@')));
 }
 
+/// An edit in the directory of a package outside the project reaches the
+/// world through `Loader::update`, as an edit in the project does, and the
+/// loader maps the package's paths on disk to its root in the world and
+/// back (#1178).
+#[test]
+fn an_edit_in_a_package_outside_the_project_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("notes");
+    let house = dir.path().join("house-style");
+    write(
+        &root,
+        "folio.toml",
+        &manifest("").replace("path = \"house\"", "path = \"../house-style\""),
+    );
+    write(&root, "main.fol", MAIN);
+    write(&root, "styles/main.fsty", STYLE);
+    write(&house, "folio-package.toml", PACKAGE);
+    write(&house, "lib.fol", LIB);
+    write(&house, "blocks/inline.fol", INLINE);
+    write(&house, "house.fsty", SHEET);
+    let mut loader = folio::loader::Loader::new(&root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+
+    let dirs: Vec<(String, std::path::PathBuf)> = loader
+        .package_dirs()
+        .map(|(r, d)| (r.to_owned(), d.to_path_buf()))
+        .collect();
+    assert_eq!(
+        dirs,
+        [("@school/house".to_owned(), house.canonicalize().unwrap())]
+    );
+    let lib = house.join("lib.fol");
+    assert_eq!(
+        loader.package_path(&lib).as_deref(),
+        Some("@school/house/lib.fol")
+    );
+    assert_eq!(loader.package_path(&root.join("main.fol")), None);
+    assert_eq!(
+        loader.disk_path("@school/house/blocks/inline.fol"),
+        house
+            .canonicalize()
+            .unwrap()
+            .join("blocks")
+            .join("inline.fol")
+    );
+    assert_eq!(loader.disk_path("main.fol"), root.join("main.fol"));
+
+    let edited = format!("{LIB}\n#element broken(x: wrongtype) {{}}\n");
+    write(&house, "lib.fol", &edited);
+    let update = loader.update(&mut world, [&lib], &mut warnings).unwrap();
+    assert!(
+        update.changed.contains("@school/house/lib.fol"),
+        "{update:?}"
+    );
+    assert_eq!(
+        world.source("@school/house/lib.fol").unwrap().text(),
+        edited
+    );
+    // An edit there in one batch with an edit of the manifest that
+    // declares the same packages is read too.
+    write(&house, "lib.fol", LIB);
+    let manifest_text = fs::read_to_string(root.join("folio.toml")).unwrap();
+    write(
+        &root,
+        "folio.toml",
+        &format!("{manifest_text}\n# A comment.\n"),
+    );
+    let update = loader
+        .update(
+            &mut world,
+            [root.join("folio.toml"), lib.clone()],
+            &mut warnings,
+        )
+        .unwrap();
+    assert!(
+        update.changed.contains("@school/house/lib.fol"),
+        "{update:?}"
+    );
+    assert_eq!(world.source("@school/house/lib.fol").unwrap().text(), LIB);
+    // A new file there is read too.
+    write(&house, "more.fol", "// More.\n");
+    let update = loader
+        .update(&mut world, [house.join("more.fol")], &mut warnings)
+        .unwrap();
+    assert!(
+        update.changed.contains("@school/house/more.fol"),
+        "{update:?}"
+    );
+}
+
 #[test]
 fn a_package_may_not_take_the_project_s_namespace() {
     let world = world_with(

@@ -151,6 +151,7 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
         noticed: BTreeSet::new(),
         request_id: 0,
         watch: Watch::No,
+        watched_packages: Vec::new(),
         folders: Vec::new(),
         shut_down: false,
         retry: false,
@@ -205,9 +206,22 @@ struct Project {
 }
 
 impl Project {
+    /// The roots in the world of the packages read from outside the
+    /// project, with their directories on disk (#1178).
+    fn package_dirs(&self) -> Vec<(String, PathBuf)> {
+        self.loader
+            .package_dirs()
+            .map(|(root, dir)| (root.to_owned(), dir.to_path_buf()))
+            .collect()
+    }
+
     /// The project path of a path on this machine, if it is inside the
-    /// project.
+    /// project, or the path in the world of a file of a package read from
+    /// outside it (#1178).
     fn project_path(&self, path: &Path) -> Option<String> {
+        if let Some(path) = self.loader.package_path(path) {
+            return Some(path);
+        }
         let rel = match path
             .strip_prefix(&self.root)
             .or_else(|_| path.strip_prefix(&self.canonical))
@@ -261,6 +275,9 @@ struct Server<'a> {
     request_id: i32,
     /// Whether the client can be asked to report changes on disk, and how.
     watch: Watch,
+    /// The directories of the packages outside the project whose changes
+    /// the client was asked to report ([`Self::watch_packages`]).
+    watched_packages: Vec<PathBuf>,
     /// The client's workspace folders, which file events with a pattern of
     /// [`Watch::Workspace`] are relative to.
     folders: Vec<PathBuf>,
@@ -683,9 +700,11 @@ impl Server<'_> {
             .iter()
             .map(|(path, doc)| (path.clone(), doc.uri.clone()))
             .collect();
+        let packages = project.package_dirs();
         let uris = Uris {
             root: &project.root,
             open: &open,
+            packages: &packages,
         };
         let mut changes: HashMap<Uri, Vec<lsp::TextEdit>> = HashMap::new();
         for (file, edits) in files {
@@ -911,23 +930,16 @@ impl Server<'_> {
                     .iter()
                     .map(|(path, doc)| (path.clone(), doc.uri.clone()))
                     .collect();
+                let packages = project.package_dirs();
                 let uris = Uris {
                     root: &project.root,
                     open: &open,
+                    packages: &packages,
                 };
                 let source = world.source(path)?;
                 let range = LineIndex::new(source.text()).range(range.clone(), self.encoding);
-                // A package outside the project is elsewhere on disk.
-                let on_disk = folio::definition::disk_path(world, path);
-                let uri = if on_disk.as_str() == path {
-                    uris.get(path)?
-                } else {
-                    let file = on_disk
-                        .split('/')
-                        .fold(project.root.clone(), |dir, part| dir.join(part));
-                    convert::path_to_uri(&file.canonicalize().unwrap_or(file))?
-                };
-                Some(lsp::Location::new(uri, range))
+                // A package outside the project is in its own directory.
+                Some(lsp::Location::new(uris.get(path)?, range))
             }
             folio::definition::Target::Schema(name) => {
                 let uri = format!("{SCHEMA_SCHEME}:/{name}.md").parse().ok()?;
@@ -1048,9 +1060,11 @@ impl Server<'_> {
             .iter()
             .map(|(path, doc)| (path.clone(), doc.uri.clone()))
             .collect();
+        let packages = project.package_dirs();
         let uris = Uris {
             root: &project.root,
             open: &open,
+            packages: &packages,
         };
         let snapshot = world.snapshot();
         let encoding = self.encoding;
@@ -1421,7 +1435,77 @@ impl Server<'_> {
             }
             Err(message) => self.show(lsp::MessageType::ERROR, message),
         }
+        self.watch_packages();
         self.edited();
+    }
+
+    /// Asks the client to report changes to the files of the packages read
+    /// from outside the project, as it does for the project's own, when it
+    /// can be asked with patterns relative to a directory (#1178). The
+    /// registration is made again when the packages' directories change.
+    fn watch_packages(&mut self) {
+        if self.watch != Watch::Relative {
+            return;
+        }
+        let Some(project) = &self.project else {
+            return;
+        };
+        let dirs: Vec<PathBuf> = project
+            .package_dirs()
+            .into_iter()
+            .map(|(_, dir)| dir)
+            .collect();
+        let dirs: Vec<PathBuf> = dirs
+            .into_iter()
+            .filter(|dir| convert::path_to_uri(dir).is_some())
+            .collect();
+        if dirs == self.watched_packages {
+            return;
+        }
+        const ID: &str = "folio-watch-packages";
+        if !self.watched_packages.is_empty() {
+            self.request_id += 1;
+            self.send(Request::new(
+                self.request_id.into(),
+                req::UnregisterCapability::METHOD.into(),
+                lsp::UnregistrationParams {
+                    unregisterations: vec![lsp::Unregistration {
+                        id: ID.into(),
+                        method: note::DidChangeWatchedFiles::METHOD.into(),
+                    }],
+                },
+            ));
+        }
+        self.watched_packages = dirs;
+        let watchers: Vec<lsp::FileSystemWatcher> = self
+            .watched_packages
+            .iter()
+            .filter_map(|dir| convert::path_to_uri(dir))
+            .map(|base| lsp::FileSystemWatcher {
+                glob_pattern: lsp::GlobPattern::Relative(lsp::RelativePattern {
+                    base_uri: lsp::OneOf::Right(base),
+                    pattern: "**/*".into(),
+                }),
+                kind: None,
+            })
+            .collect();
+        if watchers.is_empty() {
+            return;
+        }
+        let options = lsp::DidChangeWatchedFilesRegistrationOptions { watchers };
+        let registration = lsp::Registration {
+            id: ID.into(),
+            method: note::DidChangeWatchedFiles::METHOD.into(),
+            register_options: Some(serde_json::to_value(options).expect("options serialise")),
+        };
+        self.request_id += 1;
+        self.send(Request::new(
+            self.request_id.into(),
+            req::RegisterCapability::METHOD.into(),
+            lsp::RegistrationParams {
+                registrations: vec![registration],
+            },
+        ));
     }
 
     /// [`Self::load_world`] for a project taken out of the server: the
@@ -1643,7 +1727,8 @@ impl Server<'_> {
         let Some(project) = &self.project else {
             return;
         };
-        let file = project.root.join(&path);
+        // A package's file outside the project is in its directory.
+        let file = project.loader.disk_path(&path);
         self.disk_changed(vec![file.clone()]);
         // The loader leaves out hidden files and outputs, so the buffer of
         // one stays unless it is dropped here.
@@ -1740,6 +1825,8 @@ impl Server<'_> {
         self.warn(&warnings);
         if update.changed.contains(loader::MANIFEST) {
             self.notice_pin(&pin);
+            // The packages the manifest declares may be others now.
+            self.watch_packages();
         }
         if !update.changed.is_empty() || names_project_file {
             self.edited();
@@ -1779,6 +1866,7 @@ impl Server<'_> {
         // editor too.
         let builds = world.versioned_builds();
         let root = project.root.clone();
+        let packages = project.package_dirs();
         let open: HashMap<String, Uri> = self
             .docs
             .iter()
@@ -1818,6 +1906,7 @@ impl Server<'_> {
                 let uris = Uris {
                     root: &root,
                     open: &open,
+                    packages: &packages,
                 };
                 let overrides = match overrides {
                     Ok(list) => convert::overrides(&snapshot, &list, &uris, encoding),
@@ -1890,9 +1979,11 @@ impl Server<'_> {
             .iter()
             .map(|(path, doc)| (path.clone(), doc.uri.clone()))
             .collect();
+        let packages = project.package_dirs();
         let uris = Uris {
             root: &project.root,
             open: &open,
+            packages: &packages,
         };
         if let Some(errors) = &project.errors {
             let found = convert::diagnostics(
