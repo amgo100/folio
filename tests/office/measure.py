@@ -580,11 +580,22 @@ def main() -> None:
         # The output directory of probe-drawing.ps1: every PDF in it, with
         # the application from drawing.json; a JSON file beside each.
         probe = json.loads((path / "drawing.json").read_text(encoding="utf-8-sig"))
+        if "word_way" in probe:
+            way = probe["word_way"]
+            print("Word's way of exporting: "
+                  + (f"{way['method']}{', read-write' if way['read_write'] else ''}" if way
+                     else "none worked in the self-test"))
         for key, entry in probe["files"].items():
-            if "timeout" in entry or "error" in entry:
-                print(f"{key}: {'timeout at ' + entry['step'] if 'timeout' in entry else ''}"
-                      f"{entry.get('error', '')}\n")
+            if "timeout" in entry:
+                print(f"  {key}: timeout after {entry['timeout']} s at {entry['step']}")
+            elif "error" in entry:
+                print(f"  {key}: error {entry['error']}")
+            elif key.startswith("selftest"):
+                print(f"  {key}: exported in {entry.get('export_seconds')} s")
+        print()
         for pdf in sorted(path.glob("*.pdf")):
+            if pdf.name.startswith("selftest"):
+                continue
             app = probe["files"].get(pdf.stem, {}).get("app", "unknown application")
             run(pdf, app, pdf.with_suffix(".measure.json"))
             print()

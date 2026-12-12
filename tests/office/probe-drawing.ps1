@@ -1,12 +1,17 @@
 # Opens the DrawingML fixtures of issue #1142 in Word and PowerPoint
 # through COM: docx/drawingml-<panel>.docx, docx/decorations-<case>.docx
-# and pptx/drawingml.pptx. For each it exports a PDF, which measure.py reads,
+# and pptx/drawingml.pptx. First it runs a self-test: it exports a blank
+# document and trivial generated files (docx/selftest-*.docx,
+# pptx/selftest.pptx) in several ways, so that a run shows within minutes
+# whether Word and PowerPoint export at all and which way works, and then
+# exports the fixtures the first way that worked (-SelfTest stops there).
+# For each fixture it exports a PDF, which measure.py reads,
 # records every shape as the application reads it (place, size, line ends,
 # text frame, the children of groups), saves a copy and reads that again.
 # Then it makes three edits to decorations files that make Word paginate
 # differently from the layout the decorations were sized for, and exports a
 # PDF after each. Usage:
-#   powershell -File tests/office/probe-drawing.ps1 -Out <directory> [-Timeout 120]
+#   powershell -File tests/office/probe-drawing.ps1 -Out <directory> [-Timeout 120] [-SelfTest] [-Force]
 # then, where Python and Poppler are (the directory can be copied):
 #   python tests/office/measure.py <directory>
 #
@@ -15,7 +20,11 @@
 # timeout with the step it was on, the Word or PowerPoint the job started is
 # ended, and the next file runs. drawing.json is written again after every
 # file, so whatever stops the probe leaves the files before it recorded.
-param([Parameter(Mandatory)][string]$Out, [int]$Timeout = 120)
+# At the end, every Word and PowerPoint process the probe started is ended.
+# Where no way of exporting the self-test's minimal document worked, the
+# Word fixtures are skipped, unless -Force runs them anyway.
+param([Parameter(Mandatory)][string]$Out, [int]$Timeout = 120, [int]$SelfTestTimeout = 60,
+      [switch]$SelfTest, [switch]$Force)
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -44,7 +53,7 @@ function Step($s) { Set-Content -Encoding utf8 $progress $s }
 # read its shapes (and a decorations file's lines), save a copy and read the
 # copy's shapes. Writes <key>.json beside the PDF.
 $wordJob = {
-  param($common, $path, $out, $key, $edit, $progress)
+  param($common, $path, $out, $key, $edit, $progress, $method, $readWrite, $blankText)
   $ErrorActionPreference = "Stop"
   . ([scriptblock]::Create($common))
   function Open-Doc($word, $p) {
@@ -116,15 +125,34 @@ $wordJob = {
     $word.Visible = $false
     $word.DisplayAlerts = 0
     $info.app = "Word $($word.Version) build $($word.Build)"
+    $info.method = $method; $info.read_write = [bool]$readWrite
+    if ($key -like "selftest*") {
+      $info.com_addins = @(foreach ($a in $word.COMAddIns) { "$($a.Description) [$($a.ProgID)] connected: $($a.Connect)" })
+    }
     Step "open"
-    $doc = Open-Doc $word $path
+    if (-not $path) {
+      $doc = $word.Documents.Add()
+      if ($blankText) { [void]$doc.Content.InsertAfter("Self-test: one paragraph of text.") }
+    } elseif ($readWrite) {
+      # A copy of its own, opened for editing rather than read-only.
+      $source = Join-Path $out "$key.source.docx"
+      Copy-Item $path $source -Force
+      $doc = $word.Documents.Open($source, $false, $false, $false)
+    } else {
+      $doc = Open-Doc $word $path
+    }
     if ($edit) {
       Step "edit"; & ([scriptblock]::Create($edit)) $doc
       # Paginated again, so that the pages read below are the PDF's.
       Step "repaginate"; $doc.Repaginate()
     }
-    Step "export PDF"
-    $doc.ExportAsFixedFormat((Join-Path $out "$key.pdf"), 17)  # wdExportFormatPDF
+    Step "export PDF ($method)"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $pdf = Join-Path $out "$key.pdf"
+    if ($method -eq "saveas") { $doc.SaveAs2($pdf, 17) }  # wdFormatPDF
+    else { $doc.ExportAsFixedFormat($pdf, 17) }  # wdExportFormatPDF
+    $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+    if ($key -like "selftest*") { throw "selftest-done" }
     Step "read shapes"
     $info.pages = $doc.ComputeStatistics(2)
     $info.shapes = Get-Shapes $doc
@@ -140,8 +168,9 @@ $wordJob = {
     }
     $doc.Close(0)
   } catch {
-    $info.error = "$($_.Exception.Message)"
+    if ("$($_.Exception.Message)" -ne "selftest-done") { $info.error = "$($_.Exception.Message)" }
   } finally {
+    try { $doc.Close(0) } catch {}
     try { $word.Quit(0) } catch {}
   }
   Step "done"
@@ -150,7 +179,7 @@ $wordJob = {
 
 # The deck: export a PDF and PNGs, read every shape, save a copy and read it.
 $pptJob = {
-  param($common, $path, $out, $key, $edit, $progress)
+  param($common, $path, $out, $key, $edit, $progress, $method, $readWrite, $blankText)
   $ErrorActionPreference = "Stop"
   . ([scriptblock]::Create($common))
   function Get-PptShape($s) {
@@ -194,68 +223,128 @@ $pptJob = {
     Step "open"
     # FileName, ReadOnly, Untitled, WithWindow
     $pres = $pp.Presentations.Open($path, -1, 0, 0)
-    Step "export PDF"
-    $pres.ExportAsFixedFormat((Join-Path $out "$key.pdf"), 2)  # ppFixedFormatTypePDF
-    Step "export PNG"
-    $dir = Join-Path $out $key
-    New-Item -ItemType Directory -Force $dir | Out-Null
-    foreach ($slide in $pres.Slides) { $slide.Export((Join-Path $dir "slide$($slide.SlideIndex).png"), "PNG", 1920, 1080) }
-    Step "read shapes"
-    $info.slides = Get-Deck $pres
-    Step "save copy"
     $copy = Join-Path $out "$key.roundtrip.pptx"
-    $pres.SaveCopyAs($copy)
+    if ($key -notlike "selftest*") {
+      Step "export PNG"
+      $dir = Join-Path $out $key
+      New-Item -ItemType Directory -Force $dir | Out-Null
+      foreach ($slide in $pres.Slides) { $slide.Export((Join-Path $dir "slide$($slide.SlideIndex).png"), "PNG", 1920, 1080) }
+      Step "read shapes"
+      $info.slides = Get-Deck $pres
+      Step "save copy"
+      $pres.SaveCopyAs($copy)
+    }
+    # The PDF last: PowerShell cannot pass ExportAsFixedFormat's enum
+    # argument (the first run failed so), and SaveAs leaves the
+    # presentation named after the PDF.
+    Step "export PDF"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $pres.SaveAs((Join-Path $out "$key.pdf"), 32)  # ppSaveAsPDF
+    $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
     $pres.Close()
-    Step "reopen copy"
-    $pres = $pp.Presentations.Open($copy, -1, 0, 0)
-    $info.roundtrip_slides = Get-Deck $pres
-    $pres.Close()
+    if ($key -notlike "selftest*") {
+      Step "reopen copy"
+      $pres = $pp.Presentations.Open($copy, -1, 0, 0)
+      $info.roundtrip_slides = Get-Deck $pres
+      $pres.Close()
+    }
   } catch {
     $info.error = "$($_.Exception.Message)"
   } finally {
+    try { foreach ($p in @($pp.Presentations)) { $p.Close() } } catch {}
     try { $pp.Quit() } catch {}
   }
   Step "done"
   $info | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $out "$key.json")
 }
 
-# Runs one file's job for at most $Timeout seconds and records the result.
-function Invoke-File($key, $block, $process, $path, $edit = "") {
-  "$key ..."
+# Runs one file's job for at most $limit seconds, records the result and
+# returns it. Its messages go to the console, not to what it returns.
+function Invoke-File($key, $block, $process, $path, $edit = "", $method = "export",
+                     $readWrite = $false, $blankText = $false, $limit = $Timeout) {
+  Write-Host "$key ..."
   $progress = Join-Path $Out "$key.progress.txt"
   $json = Join-Path $Out "$key.json"
   $pdf = Join-Path $Out "$key.pdf"
   # Nothing of an earlier run into the same directory may pass for this one.
-  Remove-Item -ErrorAction SilentlyContinue $progress, $json, $pdf, (Join-Path $Out "$key.roundtrip.*")
+  Remove-Item -ErrorAction SilentlyContinue $progress, $json, $pdf, (Join-Path $Out "$key.roundtrip.*"),
+    (Join-Path $Out "$key.source.docx")
   $before = @(Get-Process $process -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-  $job = Start-Job -ScriptBlock $block -ArgumentList $common, $path, $Out, $key, $edit, $progress
-  $finished = Wait-Job $job -Timeout $Timeout
+  $job = Start-Job -ScriptBlock $block -ArgumentList $common, $path, $Out, $key, $edit, $progress,
+    $method, $readWrite, $blankText
+  $finished = Wait-Job $job -Timeout $limit
   $step = try { (Get-Content $progress -Raw -ErrorAction Stop).Trim() } catch { "not started" }
   if ($null -eq $finished) {
     Stop-Job $job
-    # End only the Word or PowerPoint this job started.
-    Get-Process $process -ErrorAction SilentlyContinue |
-      Where-Object { $before -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
-    $entry = [ordered]@{ timeout = $Timeout; step = $step }
-    "  timeout after $Timeout s, at: $step"
+    $entry = [ordered]@{ timeout = $limit; step = $step; method = $method; read_write = $readWrite }
+    Write-Host "  timeout after $limit s, at: $step"
   } elseif (Test-Path $json) {
     $entry = Get-Content $json -Raw | ConvertFrom-Json
-    if ($entry.error) { "  error: $($entry.error)" }
+    if ($entry.error) { Write-Host "  error: $($entry.error)" }
   } else {
     $why = try { Receive-Job $job 2>&1 | Out-String } catch { "$_" }
     $entry = [ordered]@{ error = "the job wrote no results: $why".Trim(); step = $step }
-    "  $($entry.error)"
+    Write-Host "  $($entry.error)"
   }
   Remove-Job $job -Force
+  # End the Word or PowerPoint this job started, if it is still there (a
+  # timeout, or an application that outlived Quit), and only that one.
+  Start-Sleep -Seconds 2
+  Get-Process $process -ErrorAction SilentlyContinue |
+    Where-Object { $before -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
   # A PDF that a killed or failed export may have left half written.
   if ($entry.timeout -or $entry.error) { Remove-Item -ErrorAction SilentlyContinue $pdf }
+  if ($entry.export_seconds) { Write-Host "  exported in $($entry.export_seconds) s" }
   $results.files[$key] = $entry
   Save-Results
+  $entry
 }
 
 $docx = Join-Path $here "docx"
-foreach ($f in @(Get-ChildItem $docx -Filter "drawingml-*.docx") + @(Get-ChildItem $docx -Filter "decorations-*.docx")) {
-  Invoke-File $f.BaseName $wordJob "WINWORD" $f.FullName
+$office = @(Get-Process WINWORD, POWERPNT -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+try {
+
+# The self-test: does Word export at all, and which way? A blank document
+# (as a person would test it), one with a line of text, the minimal and the
+# full generated documents each way, and extended-block.docx, which Word
+# exported on 7 December 2026 by SaveAs2, read-only.
+$minimal = Join-Path $docx "selftest-minimal.docx"
+$ways = [ordered]@{}
+"self-test (at most $SelfTestTimeout s each)"
+[void](Invoke-File "selftest-blank" $wordJob "WINWORD" "" -limit $SelfTestTimeout)
+[void](Invoke-File "selftest-blank-text" $wordJob "WINWORD" "" -blankText $true -limit $SelfTestTimeout)
+foreach ($way in @(
+    @{ key = "selftest-minimal-export"; method = "export"; rw = $false },
+    @{ key = "selftest-minimal-saveas"; method = "saveas"; rw = $false },
+    @{ key = "selftest-minimal-export-rw"; method = "export"; rw = $true },
+    @{ key = "selftest-minimal-saveas-rw"; method = "saveas"; rw = $true })) {
+  $e = Invoke-File $way.key $wordJob "WINWORD" $minimal -method $way.method -readWrite $way.rw -limit $SelfTestTimeout
+  $ways[$way.key] = @{ ok = -not ($e.timeout -or $e.error); method = $way.method; rw = $way.rw }
+}
+[void](Invoke-File "selftest-full-export" $wordJob "WINWORD" (Join-Path $docx "selftest-full.docx") -limit $SelfTestTimeout)
+[void](Invoke-File "selftest-extended-block-saveas" $wordJob "WINWORD" (Join-Path $docx "extended-block.docx") -method "saveas" -limit $SelfTestTimeout)
+[void](Invoke-File "selftest-pptx" $pptJob "POWERPNT" (Join-Path $here "pptx\selftest.pptx") -limit $SelfTestTimeout)
+
+$chosen = $null
+foreach ($k in $ways.Keys) { if ($ways[$k].ok) { $chosen = $ways[$k]; break } }
+if ($chosen) {
+  $results.word_way = [ordered]@{ method = $chosen.method; read_write = $chosen.rw }
+  "Word exports selftest-minimal.docx by $($chosen.method)$(if ($chosen.rw) { ', read-write' }); the fixtures go that way"
+} else {
+  $results.word_way = $null
+  "Word exported selftest-minimal.docx no way"
+}
+Save-Results
+if ($SelfTest) { "self-test only: stopping here"; return }
+
+$runWord = $chosen -or $Force
+if (-not $chosen) { $chosen = @{ method = "saveas"; rw = $true } }
+if ($runWord) {
+  foreach ($f in @(Get-ChildItem $docx -Filter "drawingml-*.docx") + @(Get-ChildItem $docx -Filter "decorations-*.docx")) {
+    [void](Invoke-File $f.BaseName $wordJob "WINWORD" $f.FullName -method $chosen.method -readWrite $chosen.rw)
+  }
+} else {
+  "skipping the Word fixtures (-Force runs them anyway)"
 }
 
 # Word paginating differently from the layout the decorations were sized
@@ -292,10 +381,18 @@ foreach ($tag in "S1F1", "S1F2") {
 }
 '@)
 }
-foreach ($key in $edits.Keys) {
-  $file, $edit = $edits[$key]
-  Invoke-File $key $wordJob "WINWORD" (Join-Path $docx "$file.docx") $edit
+if ($runWord) {
+  foreach ($key in $edits.Keys) {
+    $file, $edit = $edits[$key]
+    [void](Invoke-File $key $wordJob "WINWORD" (Join-Path $docx "$file.docx") $edit -method $chosen.method -readWrite $chosen.rw)
+  }
 }
 
-Invoke-File "drawingml-pptx" $pptJob "POWERPNT" (Join-Path $here "pptx\drawingml.pptx")
+[void](Invoke-File "drawingml-pptx" $pptJob "POWERPNT" (Join-Path $here "pptx\drawingml.pptx"))
+
+} finally {
+  # Every Word and PowerPoint this probe started, whatever stopped it.
+  Get-Process WINWORD, POWERPNT -ErrorAction SilentlyContinue |
+    Where-Object { $office -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
+}
 "wrote $Out"
