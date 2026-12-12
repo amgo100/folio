@@ -147,11 +147,51 @@ $wordJob = {
       # Paginated again, so that the pages read below are the PDF's.
       Step "repaginate"; $doc.Repaginate()
     }
-    Step "export PDF ($method)"
+    Step "export ($method)"
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $pdf = Join-Path $dest "$key.pdf"
-    if ($method -eq "saveas") { $doc.SaveAs2($pdf, 17) }  # wdFormatPDF
-    else { $doc.ExportAsFixedFormat($pdf, 17) }  # wdExportFormatPDF
+    # The ways of exporting (#1142). On the maintainer's
+    # machine Word's COM-driven PDF export hangs with Acrobat's PDFMaker
+    # add-in loaded, while Save As PDF by hand works.
+    switch ($method) {
+      "saveas" { $doc.SaveAs2($pdf, 17) }  # wdFormatPDF
+      "export" { $doc.ExportAsFixedFormat($pdf, 17) }  # wdExportFormatPDF
+      "export-visible" {
+        # A Word with a window, as by hand.
+        $word.Visible = $true
+        $doc.ExportAsFixedFormat($pdf, 17)
+      }
+      "export-nopdfmaker" {
+        # PDFMaker disconnected in this Word; the probe restores its
+        # LoadBehavior in the registry should Word store the change.
+        $info.disconnected = @()
+        foreach ($a in $word.COMAddIns) {
+          if ($a.ProgID -like "PDFMaker*" -and $a.Connect) { $a.Connect = $false; $info.disconnected += $a.ProgID }
+        }
+        $doc.ExportAsFixedFormat($pdf, 17)
+      }
+      "export-full" {
+        # Every argument given: OutputFileName, ExportFormat, OpenAfterExport,
+        # OptimizeFor (print), Range (all), From, To, Item (content),
+        # IncludeDocProps, KeepIRM, CreateBookmarks (none), DocStructureTags,
+        # BitmapMissingFonts, UseISO19005_1.
+        $doc.ExportAsFixedFormat($pdf, 17, $false, 0, 0, 1, 1, 0, $false, $true, 0, $true, $true, $false)
+      }
+      "xps" { $doc.ExportAsFixedFormat((Join-Path $dest "$key.xps"), 18) }  # wdExportFormatXPS
+      "print" {
+        # Printed to a file by Windows' own PDF printer. Word's ActivePrinter
+        # is Windows' default printer, which the probe puts back afterwards.
+        $word.ActivePrinter = "Microsoft Print to PDF"
+        # Background, Append, Range (all), OutputFileName, From, To, Item
+        # (content), Copies, Pages, PageType (all), PrintToFile.
+        $doc.PrintOut($false, $false, 0, $pdf, "", "", 0, 1, "", 0, $true)
+        # The spooler writes the file after PrintOut returns.
+        for ($i = 0; $i -lt 60 -and -not ((Test-Path $pdf) -and (Get-Item $pdf).Length -gt 0); $i++) {
+          Start-Sleep -Milliseconds 500
+        }
+      }
+      default { throw "unknown way of exporting: $method" }
+    }
     $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
     if ($key -like "selftest*") { throw "selftest-done" }
     Step "read shapes"
@@ -276,13 +316,16 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   $json = Join-Path $Out "$key.json"
   $pdf = Join-Path $Out "$key.pdf"
   # Nothing of an earlier run into the same directory may pass for this one.
-  Remove-Item -ErrorAction SilentlyContinue $progress, $json, $pdf,
+  Remove-Item -ErrorAction SilentlyContinue $progress, $json, $pdf, (Join-Path $Out "$key.xps"),
     (Join-Path $Out "$key.roundtrip.*"), (Join-Path $Out "$key.source.docx")
   $job = Start-Job -ScriptBlock $block -ArgumentList $common, $path, $Out, $key, $edit, $progress,
     $method, $readWrite, $blankText
   $finished = Wait-Job $job -Timeout $limit
   $step = try { (Get-Content $progress -Raw -ErrorAction Stop).Trim() } catch { "not started" }
   if ($null -eq $finished) {
+    # Word first: Stop-Job waits for the blocked COM call to return, which
+    # it does only once Word is gone (the third run took 3 minutes a timeout).
+    Stop-Office
     Stop-Job $job
     $entry = [ordered]@{ timeout = $limit; step = $step; method = $method; read_write = $readWrite }
     Write-Host "  timeout after $limit s, at: $step"
@@ -302,8 +345,10 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   Stop-Office
   # A PDF that a killed or failed export may have left half written.
   if ($entry.timeout -or $entry.error) { Remove-Item -ErrorAction SilentlyContinue $pdf }
-  # A way of exporting works only if it wrote a PDF.
-  $wrote = (Test-Path $pdf) -and ((Get-Item $pdf).Length -gt 0)
+  # A way of exporting works only if it wrote a file (a PDF, or XPS).
+  $xps = Join-Path $Out "$key.xps"
+  $wrote = ((Test-Path $pdf) -and ((Get-Item $pdf).Length -gt 0)) -or
+           ((Test-Path $xps) -and ((Get-Item $xps).Length -gt 0))
   if ($null -ne $entry.export_seconds) { Write-Host "  exported in $($entry.export_seconds) s$(if (-not $wrote) { ', but wrote no PDF' })" }
   # The entry is a dictionary (a timeout, a failed job) or the job's JSON.
   if ($entry -is [Collections.IDictionary]) { $entry["wrote_pdf"] = $wrote }
@@ -321,6 +366,69 @@ if ($running) {
   Write-Host "Close Word and PowerPoint first ($(($running | ForEach-Object { $_.ProcessName }) -join ', ') running); the probe ends every Word and PowerPoint it finds when a job is done."
   exit 2
 }
+# What a way of exporting may change outside the probe, read before the
+# self-test and put back after each job and at the end: PDFMaker's
+# LoadBehavior (Word may store a disconnect there) and Windows' default
+# printer (Word's ActivePrinter is it).
+$addinKeys = @(
+  "HKCU:\Software\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin",
+  "HKLM:\Software\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin",
+  "HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin")
+function Get-LoadBehavior {
+  $state = [ordered]@{}
+  foreach ($k in $addinKeys) {
+    $state[$k] = if (Test-Path $k) {
+      $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).LoadBehavior
+      if ($null -eq $v) { "key, no value" } else { $v }
+    } else { "no key" }
+  }
+  $state
+}
+function Get-DefaultPrinter {
+  try { (Get-CimInstance Win32_Printer -Filter "Default=TRUE" -ErrorAction Stop).Name } catch { $null }
+}
+$addinsBefore = Get-LoadBehavior
+$printerBefore = Get-DefaultPrinter
+$results.settings_before = [ordered]@{ pdfmaker_load_behavior = $addinsBefore; default_printer = $printerBefore }
+Write-Host "PDFMaker LoadBehavior before: $(($addinsBefore.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
+Write-Host "default printer before: $printerBefore"
+$restored = @()
+function Restore-Settings {
+  try { Restore-SettingsNow } catch {
+    $msg = "COULD NOT RESTORE: $($_.Exception.Message); compare with settings_before in drawing.json"
+    Write-Host $msg; $script:restored += $msg; $results.settings_restored = $script:restored
+  }
+}
+function Restore-SettingsNow {
+  # HKCU is the user's own: put back exactly what was there. HKLM needs an
+  # administrator; a change there is only reported.
+  $now = Get-LoadBehavior
+  foreach ($k in $addinKeys) {
+    if ("$($now[$k])" -eq "$($addinsBefore[$k])") { continue }
+    if ($k -like "HKCU:*") {
+      $was = $addinsBefore[$k]
+      if ($was -eq "no key") { Remove-Item $k -Recurse -Force }
+      elseif ($was -eq "key, no value") { Remove-ItemProperty $k -Name LoadBehavior -Force }
+      else {
+        # New-Item -Force would replace an existing key and its other values.
+        if (-not (Test-Path $k)) { New-Item $k | Out-Null }
+        Set-ItemProperty $k -Name LoadBehavior -Value $was -Type DWord
+      }
+      $msg = "restored $k LoadBehavior from $($now[$k]) to $was"
+    } else {
+      $msg = "CHANGED and not restored (needs an administrator): $k LoadBehavior $($addinsBefore[$k]) -> $($now[$k])"
+    }
+    Write-Host $msg; $script:restored += $msg
+  }
+  $printer = Get-DefaultPrinter
+  if ($printerBefore -and $printer -ne $printerBefore) {
+    (New-Object -ComObject WScript.Network).SetDefaultPrinter($printerBefore)
+    $msg = "restored the default printer from $printer to $printerBefore"
+    Write-Host $msg; $script:restored += $msg
+  }
+  $results.settings_restored = $script:restored
+}
+
 try {
 
 # Nothing an earlier run into the same directory left may pass for this run's.
@@ -329,36 +437,37 @@ foreach ($pattern in "selftest-*", "drawingml-*", "decorations-*") {
 }
 Remove-Item -ErrorAction SilentlyContinue $resultsPath
 
-# The self-test: does Word export at all, and which way? A blank document
-# (as a person would test it), one with a line of text, the minimal and the
-# full generated documents each way, and extended-block.docx, which Word
-# exported on 7 December 2026 by SaveAs2, read-only.
+# The self-test: which way, if any, does Word export? Each way on a blank
+# document with a line of text, then the first that works, in the order
+# below (no side effects first), on selftest-minimal.docx. The third run
+# (December 2026) timed out every plain ExportAsFixedFormat and SaveAs2,
+# read-only and read-write, and on a blank document too, with Acrobat's
+# PDFMaker loaded in Word.
 $selftestDir = Join-Path $here "selftest"
 $minimal = Join-Path $selftestDir "selftest-minimal.docx"
 $ways = [ordered]@{}
 "self-test (at most $SelfTestTimeout s each)"
-[void](Invoke-File "selftest-blank" $wordJob "" -limit $SelfTestTimeout)
-[void](Invoke-File "selftest-blank-text" $wordJob "" -blankText $true -limit $SelfTestTimeout)
-foreach ($way in @(
-    @{ key = "selftest-minimal-export"; method = "export"; rw = $false },
-    @{ key = "selftest-minimal-saveas"; method = "saveas"; rw = $false },
-    @{ key = "selftest-minimal-export-rw"; method = "export"; rw = $true },
-    @{ key = "selftest-minimal-saveas-rw"; method = "saveas"; rw = $true })) {
-  $e = Invoke-File $way.key $wordJob $minimal -method $way.method -readWrite $way.rw -limit $SelfTestTimeout
-  $ways[$way.key] = @{ ok = $e.wrote_pdf -and -not ($e.timeout -or $e.error); method = $way.method; rw = $way.rw }
+foreach ($way in "export-visible", "export-full", "export-nopdfmaker", "print", "xps") {
+  $e = Invoke-File "selftest-blank-$way" $wordJob "" -method $way -blankText $true -limit $SelfTestTimeout
+  Restore-Settings
+  $ways[$way] = [bool]($e.wrote_pdf -and -not ($e.timeout -or $e.error))
 }
-[void](Invoke-File "selftest-full-export" $wordJob (Join-Path $selftestDir "selftest-full.docx") -limit $SelfTestTimeout)
-[void](Invoke-File "selftest-extended-block-saveas" $wordJob (Join-Path $docx "extended-block.docx") -method "saveas" -limit $SelfTestTimeout)
 [void](Invoke-File "selftest-pptx" $pptJob (Join-Path $selftestDir "selftest.pptx") -limit $SelfTestTimeout)
 
 $chosen = $null
-foreach ($k in $ways.Keys) { if ($ways[$k].ok) { $chosen = $ways[$k]; break } }
+foreach ($way in $ways.Keys) {
+  if (-not $ways[$way]) { continue }
+  $e = Invoke-File "selftest-minimal-$way" $wordJob $minimal -method $way -limit $SelfTestTimeout
+  Restore-Settings
+  if ($e.wrote_pdf -and -not ($e.timeout -or $e.error)) { $chosen = @{ method = $way; rw = $false }; break }
+}
 if ($chosen) {
-  $results.word_way = [ordered]@{ method = $chosen.method; read_write = $chosen.rw }
-  "Word exports selftest-minimal.docx by $($chosen.method)$(if ($chosen.rw) { ', read-write' }); the fixtures go that way"
+  $results.word_way = [ordered]@{ method = $chosen.method; read_write = $false }
+  "Word exports selftest-minimal.docx by $($chosen.method); the fixtures go that way"
+  if ($chosen.method -eq "xps") { "  (XPS, not PDF: measure.py reads PDFs, so convert the XPS files first)" }
 } else {
   $results.word_way = $null
-  "Word exported selftest-minimal.docx no way"
+  "Word exported no way. The fallback is for the user to decide: turn off Acrobat PDFMaker in Word (File > Options > Add-ins > COM Add-ins) for the run, then run the probe again."
 }
 Save-Results
 if ($SelfTest) { "self-test only: stopping here"; return }
@@ -371,6 +480,7 @@ if (-not $chosen) {
 if ($runWord) {
   foreach ($f in @(Get-ChildItem $docx -Filter "drawingml-*.docx") + @(Get-ChildItem $docx -Filter "decorations-*.docx")) {
     [void](Invoke-File $f.BaseName $wordJob $f.FullName -method $chosen.method -readWrite $chosen.rw)
+    Restore-Settings
   }
 } else {
   "skipping the Word fixtures (-Force runs them anyway)"
@@ -414,13 +524,17 @@ if ($runWord) {
   foreach ($key in $edits.Keys) {
     $file, $edit = $edits[$key]
     [void](Invoke-File $key $wordJob (Join-Path $docx "$file.docx") $edit -method $chosen.method -readWrite $chosen.rw)
+    Restore-Settings
   }
 }
 
 [void](Invoke-File "drawingml-pptx" $pptJob (Join-Path $here "pptx\drawingml.pptx"))
 
 } finally {
-  # Every Word and PowerPoint the probe started, whatever stopped it.
+  # Every Word and PowerPoint the probe started, whatever stopped it, and
+  # the settings a way of exporting may have changed.
   Stop-Office
+  Restore-Settings
+  Save-Results
 }
 "wrote $Out"
