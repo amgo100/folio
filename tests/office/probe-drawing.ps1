@@ -20,7 +20,9 @@
 # timeout with the step it was on, the Word or PowerPoint the job started is
 # ended, and the next file runs. drawing.json is written again after every
 # file, so whatever stops the probe leaves the files before it recorded.
-# At the end, every Word and PowerPoint process the probe started is ended.
+# At the end, every Word and PowerPoint process the probe's jobs started is
+# ended, and no other; a PowerPoint that was already running is used but
+# neither quit nor ended, and only the probe's presentations are closed in it.
 # Where no way of exporting the self-test's minimal document worked, the
 # Word fixtures are skipped, unless -Force runs them anyway.
 param([Parameter(Mandatory)][string]$Out, [int]$Timeout = 120, [int]$SelfTestTimeout = 60,
@@ -47,6 +49,17 @@ function Get-LineInfo($line) {
   } catch { "$_" }
 }
 function Step($s) { Set-Content -Encoding utf8 $progress $s }
+# Starts Word or PowerPoint and writes the id of the process it started to
+# <progress>.pid, so that the probe ends that one and no other; none when
+# COM attached to one already running (PowerPoint runs once per session).
+function Start-Office($progid, $name) {
+  $before = @(Get-Process $name -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  $app = New-Object -ComObject $progid
+  $new = @(Get-Process $name -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | ForEach-Object { $_.Id })
+  Set-Content -Encoding ascii "$progress.pid" ($new -join " ")
+  $script:attached = $new.Count -eq 0
+  $app
+}
 '@
 
 # One Word document: open it read-only, make the edit if any, export a PDF,
@@ -120,7 +133,7 @@ $wordJob = {
 
   $info = [ordered]@{}
   Step "start Word"
-  $word = New-Object -ComObject Word.Application
+  $word = Start-Office "Word.Application" "WINWORD"
   try {
     $word.Visible = $false
     $word.DisplayAlerts = 0
@@ -171,7 +184,7 @@ $wordJob = {
     if ("$($_.Exception.Message)" -ne "selftest-done") { $info.error = "$($_.Exception.Message)" }
   } finally {
     try { $doc.Close(0) } catch {}
-    try { $word.Quit(0) } catch {}
+    if (-not $script:attached) { try { $word.Quit(0) } catch {} }
   }
   Step "done"
   $info | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $out "$key.json")
@@ -217,7 +230,7 @@ $pptJob = {
 
   $info = [ordered]@{}
   Step "start PowerPoint"
-  $pp = New-Object -ComObject PowerPoint.Application
+  $pp = Start-Office "PowerPoint.Application" "POWERPNT"
   try {
     $info.app = "PowerPoint $($pp.Build)"
     Step "open"
@@ -251,8 +264,10 @@ $pptJob = {
   } catch {
     $info.error = "$($_.Exception.Message)"
   } finally {
-    try { foreach ($p in @($pp.Presentations)) { $p.Close() } } catch {}
-    try { $pp.Quit() } catch {}
+    # Only what this job opened; and PowerPoint quits only if the job
+    # started it, never one that was running before.
+    try { $pres.Close() } catch {}
+    if (-not $script:attached) { try { $pp.Quit() } catch {} }
   }
   Step "done"
   $info | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $out "$key.json")
@@ -267,9 +282,8 @@ function Invoke-File($key, $block, $process, $path, $edit = "", $method = "expor
   $json = Join-Path $Out "$key.json"
   $pdf = Join-Path $Out "$key.pdf"
   # Nothing of an earlier run into the same directory may pass for this one.
-  Remove-Item -ErrorAction SilentlyContinue $progress, $json, $pdf, (Join-Path $Out "$key.roundtrip.*"),
-    (Join-Path $Out "$key.source.docx")
-  $before = @(Get-Process $process -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  Remove-Item -ErrorAction SilentlyContinue $progress, "$progress.pid", $json, $pdf,
+    (Join-Path $Out "$key.roundtrip.*"), (Join-Path $Out "$key.source.docx")
   $job = Start-Job -ScriptBlock $block -ArgumentList $common, $path, $Out, $key, $edit, $progress,
     $method, $readWrite, $blankText
   $finished = Wait-Job $job -Timeout $limit
@@ -290,18 +304,27 @@ function Invoke-File($key, $block, $process, $path, $edit = "", $method = "expor
   # End the Word or PowerPoint this job started, if it is still there (a
   # timeout, or an application that outlived Quit), and only that one.
   Start-Sleep -Seconds 2
-  Get-Process $process -ErrorAction SilentlyContinue |
-    Where-Object { $before -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
+  $started = try { "$(Get-Content "$progress.pid" -Raw -ErrorAction Stop)".Split(" ", [StringSplitOptions]::RemoveEmptyEntries) } catch { @() }
+  foreach ($id in $started) {
+    $script:startedIds += [int]$id
+    Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq $process } |
+      Stop-Process -Force -ErrorAction SilentlyContinue
+  }
   # A PDF that a killed or failed export may have left half written.
   if ($entry.timeout -or $entry.error) { Remove-Item -ErrorAction SilentlyContinue $pdf }
-  if ($entry.export_seconds) { Write-Host "  exported in $($entry.export_seconds) s" }
+  # A way of exporting works only if it wrote a PDF.
+  $wrote = (Test-Path $pdf) -and ((Get-Item $pdf).Length -gt 0)
+  if ($entry.export_seconds) { Write-Host "  exported in $($entry.export_seconds) s$(if (-not $wrote) { ', but wrote no PDF' })" }
+  # The entry is a dictionary (a timeout, a failed job) or the job's JSON.
+  if ($entry -is [Collections.IDictionary]) { $entry["wrote_pdf"] = $wrote }
+  else { $entry | Add-Member -Force -NotePropertyName wrote_pdf -NotePropertyValue $wrote }
   $results.files[$key] = $entry
   Save-Results
   $entry
 }
 
 $docx = Join-Path $here "docx"
-$office = @(Get-Process WINWORD, POWERPNT -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+$startedIds = @()
 try {
 
 # The self-test: does Word export at all, and which way? A blank document
@@ -319,7 +342,7 @@ foreach ($way in @(
     @{ key = "selftest-minimal-export-rw"; method = "export"; rw = $true },
     @{ key = "selftest-minimal-saveas-rw"; method = "saveas"; rw = $true })) {
   $e = Invoke-File $way.key $wordJob "WINWORD" $minimal -method $way.method -readWrite $way.rw -limit $SelfTestTimeout
-  $ways[$way.key] = @{ ok = -not ($e.timeout -or $e.error); method = $way.method; rw = $way.rw }
+  $ways[$way.key] = @{ ok = $e.wrote_pdf -and -not ($e.timeout -or $e.error); method = $way.method; rw = $way.rw }
 }
 [void](Invoke-File "selftest-full-export" $wordJob "WINWORD" (Join-Path $docx "selftest-full.docx") -limit $SelfTestTimeout)
 [void](Invoke-File "selftest-extended-block-saveas" $wordJob "WINWORD" (Join-Path $docx "extended-block.docx") -method "saveas" -limit $SelfTestTimeout)
@@ -338,7 +361,10 @@ Save-Results
 if ($SelfTest) { "self-test only: stopping here"; return }
 
 $runWord = $chosen -or $Force
-if (-not $chosen) { $chosen = @{ method = "saveas"; rw = $true } }
+if (-not $chosen) {
+  $chosen = @{ method = "saveas"; rw = $true }
+  if ($Force) { $results.word_way = [ordered]@{ method = "saveas"; read_write = $true; forced = $true }; Save-Results }
+}
 if ($runWord) {
   foreach ($f in @(Get-ChildItem $docx -Filter "drawingml-*.docx") + @(Get-ChildItem $docx -Filter "decorations-*.docx")) {
     [void](Invoke-File $f.BaseName $wordJob "WINWORD" $f.FullName -method $chosen.method -readWrite $chosen.rw)
@@ -391,8 +417,11 @@ if ($runWord) {
 [void](Invoke-File "drawingml-pptx" $pptJob "POWERPNT" (Join-Path $here "pptx\drawingml.pptx"))
 
 } finally {
-  # Every Word and PowerPoint this probe started, whatever stopped it.
-  Get-Process WINWORD, POWERPNT -ErrorAction SilentlyContinue |
-    Where-Object { $office -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
+  # Every Word and PowerPoint this probe's jobs started, whatever stopped
+  # it, and no other.
+  foreach ($id in $startedIds) {
+    Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -in "WINWORD", "POWERPNT" } |
+      Stop-Process -Force -ErrorAction SilentlyContinue
+  }
 }
 "wrote $Out"
