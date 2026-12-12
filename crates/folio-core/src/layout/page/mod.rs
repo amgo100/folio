@@ -1594,7 +1594,9 @@ fn hide(fragment: &Fragment, hidden: &HashSet<Location>, after_pause: &AfterPaus
 /// §10.1), for each paragraph that holds such a pause, by its location. A
 /// pause splits the text around it into nodes of their own, so the glyphs
 /// that name a node after the first such pause, in the paragraph's box,
-/// follow it (#910).
+/// follow it (#910). A drawing's label, which has no box of its own, has
+/// its text under the location of the paragraph that holds the drawing,
+/// in whose box its glyphs stand (#1270).
 type AfterPause = HashMap<Location, PausedText>;
 
 /// The text of a paragraph after its first unreached pause, by the source
@@ -1621,6 +1623,10 @@ struct PauseIndex<'db> {
     paragraphs: &'db [crate::text::CollectedParagraph],
     /// Each pause's paragraph, as an index, and its place in its text.
     pauses: HashMap<Location, (usize, usize)>,
+    /// The paragraph that holds each drawing label's paragraph, by index:
+    /// a label has no box of its own on the page, its glyphs standing in
+    /// the box of the paragraph that holds its drawing (#1270).
+    holders: HashMap<usize, usize>,
 }
 
 impl<'db> PauseIndex<'db> {
@@ -1640,7 +1646,27 @@ impl<'db> PauseIndex<'db> {
                     .map(move |(at, pause)| (*pause, (i, *at)))
             })
             .collect();
-        Self { paragraphs, pauses }
+        let mut holders = HashMap::new();
+        for (holder, paragraph) in paragraphs.iter().enumerate() {
+            for drawing in paragraph.objects.iter().filter_map(|o| o.drawing.as_ref()) {
+                for item in &drawing.items {
+                    let ticks = match &item.kind {
+                        crate::text::DrawKind::Axis { ticks, .. } => {
+                            ticks.iter().filter_map(|(_, p)| *p).collect()
+                        }
+                        _ => Vec::new(),
+                    };
+                    for label in item.label.iter().map(|l| l.paragraph).chain(ticks) {
+                        holders.insert(label, holder);
+                    }
+                }
+            }
+        }
+        Self {
+            paragraphs,
+            pauses,
+            holders,
+        }
     }
 
     /// [`AfterPause`] for the unreached pauses `pauses`.
@@ -1653,6 +1679,7 @@ impl<'db> PauseIndex<'db> {
             }
         }
         let mut out = AfterPause::new();
+        let mut labelled = Vec::new();
         for (i, from) in first {
             let paragraph = &self.paragraphs[i];
             let mut before: HashMap<folio_component::SourceRef, usize> = HashMap::new();
@@ -1674,11 +1701,25 @@ impl<'db> PauseIndex<'db> {
             if after.is_empty() {
                 continue;
             }
-            let skip = after
+            let skip: Vec<_> = after
                 .into_iter()
                 .map(|node| (node, before.get(&node).copied().unwrap_or(0)))
                 .collect();
-            out.insert(paragraph.location, PausedText { skip });
+            // A drawing label's text is found in the box of the paragraph
+            // that holds its drawing.
+            let boxed = self.holders.get(&i).map_or(i, |&holder| holder);
+            labelled.push((boxed, i, skip));
+        }
+        // In the order of the paragraphs, so that a node two of them share
+        // is left out from the earlier of its two places, whatever order
+        // the pauses came in.
+        labelled.sort_by_key(|(boxed, i, _)| (*boxed, *i));
+        for (boxed, _, skip) in labelled {
+            let text = out.entry(self.paragraphs[boxed].location).or_default();
+            for (node, n) in skip {
+                let entry = text.skip.entry(node).or_insert(n);
+                *entry = (*entry).min(n);
+            }
         }
         out
     }
