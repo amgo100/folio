@@ -54,7 +54,7 @@ function Step($s) { Set-Content -Encoding utf8 $progress $s }
 # read its shapes (and a decorations file's lines), save a copy and read the
 # copy's shapes. Writes <key>.json beside the PDF.
 $wordJob = {
-  param($common, $path, $out, $key, $edit, $progress, $method, $readWrite, $blankText)
+  param($common, $path, $dest, $key, $edit, $progress, $method, $readWrite, $blankText)
   $ErrorActionPreference = "Stop"
   . ([scriptblock]::Create($common))
   function Open-Doc($word, $p) {
@@ -136,7 +136,7 @@ $wordJob = {
       if ($blankText) { [void]$doc.Content.InsertAfter("Self-test: one paragraph of text.") }
     } elseif ($readWrite) {
       # A copy of its own, opened for editing rather than read-only.
-      $source = Join-Path $out "$key.source.docx"
+      $source = Join-Path $dest "$key.source.docx"
       Copy-Item $path $source -Force
       $doc = $word.Documents.Open($source, $false, $false, $false)
     } else {
@@ -149,7 +149,7 @@ $wordJob = {
     }
     Step "export PDF ($method)"
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $pdf = Join-Path $out "$key.pdf"
+    $pdf = Join-Path $dest "$key.pdf"
     if ($method -eq "saveas") { $doc.SaveAs2($pdf, 17) }  # wdFormatPDF
     else { $doc.ExportAsFixedFormat($pdf, 17) }  # wdExportFormatPDF
     $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
@@ -160,7 +160,7 @@ $wordJob = {
     if ($key -like "decorations*") { $info.lines = Get-Lines $doc }
     if (-not $edit) {
       Step "save copy"
-      $copy = Join-Path $out "$key.roundtrip.docx"
+      $copy = Join-Path $dest "$key.roundtrip.docx"
       $doc.SaveAs2($copy, 16)  # wdFormatDocumentDefault
       $doc.Close(0)
       Step "reopen copy"
@@ -175,12 +175,12 @@ $wordJob = {
     try { $word.Quit(0) } catch {}
   }
   Step "done"
-  $info | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $out "$key.json")
+  $info | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $dest "$key.json")
 }
 
 # The deck: export a PDF and PNGs, read every shape, save a copy and read it.
 $pptJob = {
-  param($common, $path, $out, $key, $edit, $progress, $method, $readWrite, $blankText)
+  param($common, $path, $dest, $key, $edit, $progress, $method, $readWrite, $blankText)
   $ErrorActionPreference = "Stop"
   . ([scriptblock]::Create($common))
   function Get-PptShape($s) {
@@ -224,10 +224,10 @@ $pptJob = {
     Step "open"
     # FileName, ReadOnly, Untitled, WithWindow
     $pres = $pp.Presentations.Open($path, -1, 0, 0)
-    $copy = Join-Path $out "$key.roundtrip.pptx"
+    $copy = Join-Path $dest "$key.roundtrip.pptx"
     if ($key -notlike "selftest*") {
       Step "export PNG"
-      $dir = Join-Path $out $key
+      $dir = Join-Path $dest $key
       New-Item -ItemType Directory -Force $dir | Out-Null
       foreach ($slide in $pres.Slides) { $slide.Export((Join-Path $dir "slide$($slide.SlideIndex).png"), "PNG", 1920, 1080) }
       Step "read shapes"
@@ -241,7 +241,7 @@ $pptJob = {
     Step "export PDF"
     $clock = [Diagnostics.Stopwatch]::StartNew()
     # Its own failure, so that the round trip below is still read.
-    try { $pres.SaveAs((Join-Path $out "$key.pdf"), 32) }  # ppSaveAsPDF
+    try { $pres.SaveAs((Join-Path $dest "$key.pdf"), 32) }  # ppSaveAsPDF
     catch { $info.pdf_error = "$($_.Exception.Message)" }
     $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
     $pres.Close()
@@ -258,7 +258,7 @@ $pptJob = {
     try { $pp.Quit() } catch {}
   }
   Step "done"
-  $info | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $out "$key.json")
+  $info | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $dest "$key.json")
 }
 
 # Every Word and PowerPoint process. The probe starts only when none is
@@ -333,8 +333,8 @@ Remove-Item -ErrorAction SilentlyContinue $resultsPath
 # (as a person would test it), one with a line of text, the minimal and the
 # full generated documents each way, and extended-block.docx, which Word
 # exported on 7 December 2026 by SaveAs2, read-only.
-$selftest = Join-Path $here "selftest"
-$minimal = Join-Path $selftest "selftest-minimal.docx"
+$selftestDir = Join-Path $here "selftest"
+$minimal = Join-Path $selftestDir "selftest-minimal.docx"
 $ways = [ordered]@{}
 "self-test (at most $SelfTestTimeout s each)"
 [void](Invoke-File "selftest-blank" $wordJob "" -limit $SelfTestTimeout)
@@ -347,9 +347,9 @@ foreach ($way in @(
   $e = Invoke-File $way.key $wordJob $minimal -method $way.method -readWrite $way.rw -limit $SelfTestTimeout
   $ways[$way.key] = @{ ok = $e.wrote_pdf -and -not ($e.timeout -or $e.error); method = $way.method; rw = $way.rw }
 }
-[void](Invoke-File "selftest-full-export" $wordJob (Join-Path $selftest "selftest-full.docx") -limit $SelfTestTimeout)
+[void](Invoke-File "selftest-full-export" $wordJob (Join-Path $selftestDir "selftest-full.docx") -limit $SelfTestTimeout)
 [void](Invoke-File "selftest-extended-block-saveas" $wordJob (Join-Path $docx "extended-block.docx") -method "saveas" -limit $SelfTestTimeout)
-[void](Invoke-File "selftest-pptx" $pptJob (Join-Path $selftest "selftest.pptx") -limit $SelfTestTimeout)
+[void](Invoke-File "selftest-pptx" $pptJob (Join-Path $selftestDir "selftest.pptx") -limit $SelfTestTimeout)
 
 $chosen = $null
 foreach ($k in $ways.Keys) { if ($ways[$k].ok) { $chosen = $ways[$k]; break } }
