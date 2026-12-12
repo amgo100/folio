@@ -1653,6 +1653,11 @@ impl<'db> PauseIndex<'db> {
             }
         }
         let mut out = AfterPause::new();
+        // In the order of the paragraphs, so that paragraphs that share a
+        // location, as a drawing's labels may (#1276), merge the same way
+        // whatever order the pauses came in.
+        let mut first: Vec<(usize, usize)> = first.into_iter().collect();
+        first.sort_unstable();
         for (i, from) in first {
             let paragraph = &self.paragraphs[i];
             let mut before: HashMap<folio_component::SourceRef, usize> = HashMap::new();
@@ -1674,11 +1679,14 @@ impl<'db> PauseIndex<'db> {
             if after.is_empty() {
                 continue;
             }
-            let skip = after
-                .into_iter()
-                .map(|node| (node, before.get(&node).copied().unwrap_or(0)))
-                .collect();
-            out.insert(paragraph.location, PausedText { skip });
+            // A node that two paragraphs of one location share is left out
+            // from the earlier of its places.
+            let text = out.entry(paragraph.location).or_default();
+            for node in after {
+                let n = before.get(&node).copied().unwrap_or(0);
+                let entry = text.skip.entry(node).or_insert(n);
+                *entry = (*entry).min(n);
+            }
         }
         out
     }

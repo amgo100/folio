@@ -110,6 +110,15 @@ pub(super) fn drawings(
 fn boxed(mut alone: Alone, location: Location) -> Alone {
     let mut own = folio_component::Fragment::new(alone.size).with_location(location);
     own.first_baseline = alone.baseline;
+    // Its last line's baseline: that of the last run of text it holds.
+    fn last_run(items: &EcoVec<(Point, FragmentItem)>) -> Option<Abs> {
+        items.iter().rev().find_map(|(at, item)| match item {
+            FragmentItem::Text(_) => Some(at.y),
+            FragmentItem::Group(inner) => last_run(&inner.items).map(|y| at.y + y),
+            _ => None,
+        })
+    }
+    own.last_baseline = last_run(&alone.items).unwrap_or(alone.baseline);
     own.items = std::mem::take(&mut alone.items);
     alone.items = EcoVec::from([(Point::zero(), FragmentItem::Group(own))]);
     alone
