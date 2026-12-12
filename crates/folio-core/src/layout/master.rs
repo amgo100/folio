@@ -662,7 +662,7 @@ pub(super) fn length(style: &ComputedStyle, props: &Properties, name: &str) -> A
 /// `padding`: one length for every side, or two to four in CSS order
 /// (vertical and horizontal; top, horizontal and bottom; top, right,
 /// bottom and left). Negative lengths count as zero.
-fn padding(value: Option<&Value>) -> Sides<Abs> {
+pub(crate) fn padding(value: Option<&Value>) -> Sides<Abs> {
     let lengths: Vec<Abs> = match value {
         Some(Value::Length(l)) => vec![*l],
         Some(Value::Array(items)) => items
@@ -694,7 +694,7 @@ fn padding(value: Option<&Value>) -> Sides<Abs> {
 /// they are lengths: start is the left in a language written left to right
 /// and the right in one written right to left, by the block's `lang`
 /// (D-733-1, D-733-3). Negative lengths count as zero.
-fn logical(
+pub(crate) fn logical(
     mut sides: Sides<Abs>,
     start: Option<&Value>,
     end: Option<&Value>,

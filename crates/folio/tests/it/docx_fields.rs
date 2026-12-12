@@ -399,3 +399,30 @@ fn a_labelled_footnote_shows_its_mark_once() {
     );
     assert!(notes.contains(r#"w:name="fn_a""#), "{notes}");
 }
+
+#[test]
+fn a_reference_to_a_written_section_is_a_field_to_its_heading() {
+    // #1251: the label of a written section is its heading's bookmark.
+    let world = world(
+        "#section(class: \"box\")[= Forces\n\nText.] <sec:box>\n\n\
+         See @sec:box, on #ref(<sec:box>, form: \"page\").\n",
+    );
+    let parts = compile(&world, "exam");
+    let fields = instructions(&parts.document);
+    assert!(
+        fields.contains(&r"REF sec_box \n \h \* MERGEFORMAT".to_owned()),
+        "{fields:?}"
+    );
+    assert!(
+        fields.contains(&r"PAGEREF sec_box \h \* MERGEFORMAT".to_owned()),
+        "{fields:?}"
+    );
+    let bookmark = parts.document.find(r#"w:name="sec_box""#).unwrap();
+    let forces = parts.document.find(">Forces<").unwrap();
+    assert!(bookmark < forces, "the bookmark is at the heading");
+    assert!(
+        text(&parts.document).contains("See Section\u{a0}1, on page\u{a0}1."),
+        "{}",
+        text(&parts.document)
+    );
+}

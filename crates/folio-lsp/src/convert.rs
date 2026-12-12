@@ -218,14 +218,29 @@ pub(crate) struct Uris<'a> {
     /// The URIs the client opened files under, by project path; the
     /// diagnostics of an open file go under the URI the client knows it by.
     pub open: &'a HashMap<String, lsp::Uri>,
+    /// The roots in the world of the packages read from outside the
+    /// project, with their directories on disk (#1178).
+    pub packages: &'a [(String, PathBuf)],
 }
 
 impl Uris<'_> {
     pub(crate) fn get(&self, path: &str) -> Option<lsp::Uri> {
-        match self.open.get(path) {
-            Some(uri) => Some(uri.clone()),
-            None => path_to_uri(&self.root.join(path)),
+        if let Some(uri) = self.open.get(path) {
+            return Some(uri.clone());
         }
+        // A file of a package outside the project is in its directory.
+        for (root, dir) in self.packages {
+            if let Some(rest) = path.strip_prefix(root.as_str())
+                && (rest.is_empty() || rest.starts_with('/'))
+            {
+                let file = rest
+                    .split('/')
+                    .filter(|part| !part.is_empty())
+                    .fold(dir.clone(), |dir, part| dir.join(part));
+                return path_to_uri(&file);
+            }
+        }
+        path_to_uri(&self.root.join(path))
     }
 }
 

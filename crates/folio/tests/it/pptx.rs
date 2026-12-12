@@ -1740,3 +1740,19 @@ fn a_slide_body_in_one_column_set_takes_powerpoints_columns() {
         "{messages:?}"
     );
 }
+
+#[test]
+fn a_reference_to_a_written_section_shows_its_heading_s_number() {
+    // #1251: a label on a written section names its heading.
+    let world = world(
+        &format!("{MASTER}heading {{ numbering: \"1\"; }}\n"),
+        "== Motion\n\n#section(class: \"box\")[=== Notes\n\nn] <notes>\n\nSee @notes.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages.iter().all(|m| !m.contains("notes")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("Section\u{a0}0.1.1<"), "{slide}");
+}
