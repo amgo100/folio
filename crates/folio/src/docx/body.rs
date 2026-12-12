@@ -104,8 +104,12 @@ impl<'a> Cx<'a> {
         self.enclosing.push(block);
         super::numbering::enter(self, block);
         let start = self.drafts.len();
+        let anchored = super::backdrop::anchored(self, block);
+        if anchored {
+            self.backgrounds.insert(block.location);
+        }
         self.block_inner(block);
-        super::backdrop::note(self, block, start);
+        super::backdrop::note(self, block, start, anchored);
         super::numbering::leave(self, block);
         // The body's walk ends with its root, before any furniture's.
         if self.enclosing.len() == 1 {

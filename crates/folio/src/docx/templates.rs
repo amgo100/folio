@@ -382,14 +382,33 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         // fill's colour, as far from the text less its own width, that
         // the fill reaches, as Folio draws the box: not a strip as tall as
         // the text (#1074).
-        let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
-            side(stroke, padding).or_else(|| padding_side(fill, padding))
+        // A backdrop of rectangles along the box's edges is its borders
+        // ([`super::backdrop::edges`]), each as far from the text as the
+        // rectangle's inner side.
+        let edges = match block.part {
+            None => super::backdrop::edges(cx, block).unwrap_or_default(),
+            Some(_) => Default::default(),
         };
+        let edge = |edge: super::backdrop::Edge, padding: Abs| {
+            edge.map(|(thickness, color)| FrameSide {
+                border: Border {
+                    width: (thickness.to_pt() * 8.0).round() as u32,
+                    color,
+                },
+                space: (padding - thickness).to_pt().round().clamp(0.0, 31.0) as u32,
+            })
+        };
+        let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs, e| {
+            side(stroke, padding)
+                .or_else(|| edge(e, padding))
+                .or_else(|| padding_side(fill, padding))
+        };
+        let [top, left, bottom, right] = edges;
         let borders = ParagraphBorders {
-            top: padded(&boxed.border.top, boxed.padding.top),
-            left: padded(&boxed.border.left, boxed.padding.left),
-            bottom: padded(&boxed.border.bottom, boxed.padding.bottom),
-            right: padded(&boxed.border.right, boxed.padding.right),
+            top: padded(&boxed.border.top, boxed.padding.top, top),
+            left: padded(&boxed.border.left, boxed.padding.left, left),
+            bottom: padded(&boxed.border.bottom, boxed.padding.bottom, bottom),
+            right: padded(&boxed.border.right, boxed.padding.right, right),
         };
         if borders == ParagraphBorders::default() && fill.is_none() {
             continue;
@@ -410,7 +429,10 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         if borders != ParagraphBorders::default() {
             format.borders = Some(borders);
         }
-        if fill.is_some() {
+        // An element whose backdrop Word anchors has its background at
+        // the back of the backdrop's group, which Word would draw below
+        // shading; its padding's hairlines keep the frame's geometry.
+        if fill.is_some() && !(block.part.is_none() && cx.backgrounds.contains(&block.location)) {
             format.shading = Some(fill);
         }
         break;

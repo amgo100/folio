@@ -212,6 +212,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         grid: grid::Grid::default(),
         paragraph_at: None,
         backdrops: Vec::new(),
+        backgrounds: Default::default(),
         pictures: Vec::new(),
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
@@ -588,6 +589,9 @@ struct Cx<'a> {
     /// The elements with backdrops the walk wrote, which [`body::finish`]
     /// anchors behind their text ([`backdrop`]).
     backdrops: Vec<backdrop::Decorated<'a>>,
+    /// The elements whose backdrop Word anchors, whose background is a
+    /// shape at the back of the backdrop's group, not shading ([`backdrop`]).
+    backgrounds: HashSet<Location>,
     /// The backdrops written as pictures where they could not be shapes,
     /// for the export report.
     pictures: Vec<folio_ooxml::shapes::Fallback>,

@@ -770,9 +770,46 @@
           <a:chExt cx="0" cy="0"/>
         </a:xfrm>
       </p:grpSpPr>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="2" name="aside backdrop"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="609600" y="3019438"/>
+            <a:ext cx="10972800" cy="459867"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="10972800" cy="459867"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="3" name="shape.bar"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="38100" cy="459867"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:solidFill>
+              <a:srgbClr val="1F5FA8"/>
+            </a:solidFill>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="2" name="Content"/>
+          <p:cNvPr id="4" name="Content"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
@@ -782,8 +819,8 @@
         </p:nvSpPr>
         <p:spPr>
           <a:xfrm>
-            <a:off x="841248" y="2048904"/>
-            <a:ext cx="10509504" cy="4137012"/>
+            <a:off x="841248" y="2917838"/>
+            <a:ext cx="10509504" cy="3268078"/>
           </a:xfrm>
         </p:spPr>
         <p:txBody>
@@ -791,6 +828,16 @@
             <a:normAutofit/>
           </a:bodyPr>
           <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>A car turning a corner on a level road relies on friction between its tyres and the road to provide the centripetal force.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:buNone/>
@@ -807,7 +854,7 @@
         <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
           <p:grpSp>
             <p:nvGrpSpPr>
-              <p:cNvPr id="3" name="callout"/>
+              <p:cNvPr id="5" name="callout"/>
               <p:cNvGrpSpPr/>
               <p:nvPr/>
             </p:nvGrpSpPr>
@@ -821,7 +868,7 @@
             </p:grpSpPr>
             <p:grpSp>
               <p:nvGrpSpPr>
-                <p:cNvPr descr="" id="4" name="callout backdrop"/>
+                <p:cNvPr descr="" id="6" name="callout backdrop"/>
                 <p:cNvGrpSpPr/>
                 <p:nvPr/>
               </p:nvGrpSpPr>
@@ -835,7 +882,7 @@
               </p:grpSpPr>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="5" name="shape.frame"/>
+                  <p:cNvPr id="7" name="shape.frame"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
@@ -894,7 +941,7 @@
               </p:sp>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="6" name="shape.tab"/>
+                  <p:cNvPr id="8" name="shape.tab"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
@@ -938,7 +985,7 @@
             </p:grpSp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="7" name="TextBox 6"/>
+                <p:cNvPr id="9" name="TextBox 8"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
@@ -1303,7 +1350,7 @@
             </p:sp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="8" name="TextBox 7"/>
+                <p:cNvPr id="10" name="TextBox 9"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
@@ -1356,7 +1403,7 @@
         <mc:Fallback>
           <p:grpSp>
             <p:nvGrpSpPr>
-              <p:cNvPr id="3" name="callout"/>
+              <p:cNvPr id="5" name="callout"/>
               <p:cNvGrpSpPr/>
               <p:nvPr/>
             </p:nvGrpSpPr>
@@ -1370,7 +1417,7 @@
             </p:grpSpPr>
             <p:grpSp>
               <p:nvGrpSpPr>
-                <p:cNvPr descr="" id="4" name="callout backdrop"/>
+                <p:cNvPr descr="" id="6" name="callout backdrop"/>
                 <p:cNvGrpSpPr/>
                 <p:nvPr/>
               </p:nvGrpSpPr>
@@ -1384,7 +1431,7 @@
               </p:grpSpPr>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="5" name="shape.frame"/>
+                  <p:cNvPr id="7" name="shape.frame"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
@@ -1443,7 +1490,7 @@
               </p:sp>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="6" name="shape.tab"/>
+                  <p:cNvPr id="8" name="shape.tab"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
@@ -1487,7 +1534,7 @@
             </p:grpSp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="7" name="TextBox 6"/>
+                <p:cNvPr id="9" name="TextBox 8"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
@@ -1669,7 +1716,7 @@
             </p:sp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="8" name="TextBox 7"/>
+                <p:cNvPr id="10" name="TextBox 9"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
@@ -1720,6 +1767,178 @@
           </p:grpSp>
         </mc:Fallback>
       </mc:AlternateContent>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr id="11" name="keypoint"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="609600" y="2150504"/>
+            <a:ext cx="10972800" cy="767334"/>
+            <a:chOff x="609600" y="2150504"/>
+            <a:chExt cx="10972800" cy="767334"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:grpSp>
+          <p:nvGrpSpPr>
+            <p:cNvPr descr="" id="12" name="keypoint backdrop"/>
+            <p:cNvGrpSpPr/>
+            <p:nvPr/>
+          </p:nvGrpSpPr>
+          <p:grpSpPr>
+            <a:xfrm>
+              <a:off x="609600" y="2150504"/>
+              <a:ext cx="10972800" cy="767334"/>
+              <a:chOff x="0" y="0"/>
+              <a:chExt cx="10972800" cy="767334"/>
+            </a:xfrm>
+          </p:grpSpPr>
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="13" name="shape.fold"/>
+              <p:cNvSpPr/>
+              <p:nvPr/>
+            </p:nvSpPr>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="10845800" y="0"/>
+                <a:ext cx="127000" cy="127000"/>
+              </a:xfrm>
+              <a:custGeom>
+                <a:avLst/>
+                <a:gdLst/>
+                <a:ahLst/>
+                <a:cxnLst/>
+                <a:rect b="b" l="0" r="r" t="0"/>
+                <a:pathLst>
+                  <a:path h="127000" stroke="0" w="127000">
+                    <a:moveTo>
+                      <a:pt x="0" y="0"/>
+                    </a:moveTo>
+                    <a:lnTo>
+                      <a:pt x="127000" y="0"/>
+                    </a:lnTo>
+                    <a:lnTo>
+                      <a:pt x="127000" y="127000"/>
+                    </a:lnTo>
+                    <a:close/>
+                  </a:path>
+                </a:pathLst>
+              </a:custGeom>
+              <a:solidFill>
+                <a:srgbClr val="1F5FA8"/>
+              </a:solidFill>
+              <a:ln>
+                <a:noFill/>
+              </a:ln>
+            </p:spPr>
+          </p:sp>
+        </p:grpSp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="14" name="TextBox 13"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="609600" y="2150504"/>
+              <a:ext cx="10972800" cy="767334"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:solidFill>
+              <a:srgbClr val="E8EEF7"/>
+            </a:solidFill>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="332867" wrap="square">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr indent="0" marL="0">
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr lang="en-GB" sz="1000">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="+mn-lt"/>
+                  <a:ea typeface="+mn-ea"/>
+                  <a:cs typeface="+mn-cs"/>
+                </a:rPr>
+                <a:t>The speed stays the same; the velocity does not.</a:t>
+              </a:r>
+              <a:endParaRPr lang="en-GB" sz="1000">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="+mn-lt"/>
+                <a:ea typeface="+mn-ea"/>
+                <a:cs typeface="+mn-cs"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="15" name="TextBox 14"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="711200" y="2226704"/>
+              <a:ext cx="10769600" cy="256667"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="square">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr indent="0" marL="0">
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr b="1" lang="en-GB" sz="1000">
+                  <a:solidFill>
+                    <a:srgbClr val="1F5FA8"/>
+                  </a:solidFill>
+                  <a:latin typeface="+mn-lt"/>
+                  <a:ea typeface="+mn-ea"/>
+                  <a:cs typeface="+mn-cs"/>
+                </a:rPr>
+                <a:t>Key point</a:t>
+              </a:r>
+              <a:endParaRPr b="1" lang="en-GB" sz="1000">
+                <a:solidFill>
+                  <a:srgbClr val="1F5FA8"/>
+                </a:solidFill>
+                <a:latin typeface="+mn-lt"/>
+                <a:ea typeface="+mn-ea"/>
+                <a:cs typeface="+mn-cs"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+      </p:grpSp>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>

@@ -1041,6 +1041,92 @@ fn backdrops() {
     }
 }
 
+/// Block decorations in Office (#1228): in Word, an element's background
+/// at the back of its backdrop's group rather than shading, and a
+/// backdrop of rectangles along the box's edges as borders; in
+/// PowerPoint, a backdrop left out of a table's cell with a warning.
+#[test]
+fn backdrops_in_office() {
+    let docx = |style: &str, text: &str| {
+        let w = world(style, text);
+        let built = folio::compile(&w, Target::Docx, None).unwrap();
+        let messages: Vec<String> = built
+            .diagnostics
+            .iter()
+            .map(|d| d.message.to_string())
+            .collect();
+        let bytes = built.output.expect("a DOCX file");
+        (
+            zip_part(&bytes, "word/document.xml"),
+            zip_part(&bytes, "word/styles.xml"),
+            messages,
+        )
+    };
+    const FRAME: &str = "render example { backdrop: shape(rect((0%, 0%), (100%, 100%)), class: \"frame\"); }\n\
+                         example > backdrop shape.frame { stroke: 1pt #ff0000; }\n\
+                         example { padding: 6pt; background: #00ff00; }\n";
+    // The background is a shape at the back of the group, not shading,
+    // which Word would draw over the group.
+    let (document, styles, _) = docx(FRAME, EXAMPLE);
+    let background = document.find(r#"name="example background""#);
+    let frame = document.find(r#"name="shape.frame""#);
+    assert!(background.is_some() && background < frame, "{document}");
+    assert!(!styles.contains(r#"w:fill="00FF00""#), "{styles}");
+    assert!(!document.contains(r#"w:fill="00FF00""#), "{document}");
+    // Where Word anchors no backdrop, the background stays shading.
+    let in_cell = format!(
+        "{EXAMPLE}\n#grid(column-tracks: (1fr, 1fr))[\n  #cell[#example(title: [Cup])[A cup.]]\n  #cell[Beside it.]\n]\n"
+    );
+    let (document, styles, _) = docx(FRAME, &in_cell);
+    assert_eq!(
+        document.matches(r#"name="example background""#).count(),
+        1,
+        "{document}"
+    );
+    assert!(
+        styles.contains(r#"w:fill="00FF00""#) || document.contains(r#"w:fill="00FF00""#),
+        "{styles}"
+    );
+
+    // A bar along the box's left edge is the paragraphs' left border, as
+    // far from the text as the bar's inner side; no group is written.
+    const BAR: &str = "render example { backdrop: shape(rect((0%, 0%), (0% + 2pt, 100%)), class: \"bar\"); }\n\
+                       example > backdrop shape.bar { stroke: none; fill: #0000ff; }\n\
+                       example { padding: 6pt; }\n";
+    let (document, styles, _) = docx(BAR, EXAMPLE);
+    assert!(!document.contains("<wpg:wgp>"), "{document}");
+    assert!(
+        styles.contains(r#"<w:left w:val="single" w:sz="16" w:space="4" w:color="0000FF"/>"#),
+        "{styles}"
+    );
+    // One that stops short of the corners, or has a line, is shapes.
+    for bar in [
+        BAR.replace("(0% + 2pt, 100%)", "(0% + 2pt, 90%)"),
+        BAR.replace("stroke: none", "stroke: 1pt #000000"),
+        BAR.replace(
+            "example { padding: 6pt; }",
+            "example { padding: 6pt; border: 1pt solid #000000; }",
+        ),
+    ] {
+        let (document, _, _) = docx(&bar, EXAMPLE);
+        assert!(document.contains("<wpg:wgp>"), "{bar}\n{document}");
+    }
+
+    // PowerPoint holds a table cell's text in the cell, where no backdrop
+    // goes: it is left out with a warning once per build.
+    let w = world(FRAME, &in_cell);
+    let pptx = folio::compile(&w, Target::Pptx, None).unwrap();
+    let warned = pptx
+        .diagnostics
+        .iter()
+        .filter(|d| {
+            d.message
+                .starts_with("PowerPoint holds this element's text")
+        })
+        .count();
+    assert_eq!(warned, 1, "{:?}", pptx.diagnostics);
+}
+
 /// The text of a part of a zip package.
 fn zip_part(bytes: &[u8], name: &str) -> String {
     use std::io::Read;

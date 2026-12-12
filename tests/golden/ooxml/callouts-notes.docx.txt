@@ -446,7 +446,207 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:keepNext w:val="0"/>
+        <w:keepLines w:val="0"/>
+        <w:pageBreakBefore w:val="0"/>
+        <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblStyle w:val="keypoint"/>
+        <w:tblW w:type="dxa" w:w="6690"/>
+        <w:tblLook w:firstColumn="0" w:firstRow="0" w:lastColumn="0" w:lastRow="0" w:noHBand="1" w:noVBand="1" w:val="0600"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="6690"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:cantSplit/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6690"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal6"/>
+            </w:pPr>
+            <w:r>
+              <mc:AlternateContent>
+                <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
+                  <w:drawing>
+                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658244" simplePos="0">
+                      <wp:simplePos x="0" y="0"/>
+                      <wp:positionH relativeFrom="column">
+                        <wp:posOffset>-101600</wp:posOffset>
+                      </wp:positionH>
+                      <wp:positionV relativeFrom="paragraph">
+                        <wp:posOffset>-76200</wp:posOffset>
+                      </wp:positionV>
+                      <wp:extent cx="4248000" cy="767334"/>
+                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                      <wp:wrapNone/>
+                      <wp:docPr descr="" id="4" name="keypoint backdrop"/>
+                      <wp:cNvGraphicFramePr/>
+                      <a:graphic>
+                        <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
+                          <wpg:wgp>
+                            <wpg:cNvGrpSpPr/>
+                            <wpg:grpSpPr>
+                              <a:xfrm>
+                                <a:off x="0" y="0"/>
+                                <a:ext cx="4248000" cy="767334"/>
+                                <a:chOff x="0" y="0"/>
+                                <a:chExt cx="4248000" cy="767334"/>
+                              </a:xfrm>
+                            </wpg:grpSpPr>
+                            <wps:wsp>
+                              <wps:cNvPr id="5" name="keypoint background"/>
+                              <wps:cNvSpPr/>
+                              <wps:spPr>
+                                <a:xfrm>
+                                  <a:off x="0" y="0"/>
+                                  <a:ext cx="4248000" cy="767334"/>
+                                </a:xfrm>
+                                <a:prstGeom prst="rect">
+                                  <a:avLst/>
+                                </a:prstGeom>
+                                <a:solidFill>
+                                  <a:srgbClr val="E8EEF7"/>
+                                </a:solidFill>
+                                <a:ln>
+                                  <a:noFill/>
+                                </a:ln>
+                              </wps:spPr>
+                              <wps:bodyPr/>
+                            </wps:wsp>
+                            <wps:wsp>
+                              <wps:cNvPr id="6" name="shape.fold"/>
+                              <wps:cNvSpPr/>
+                              <wps:spPr>
+                                <a:xfrm>
+                                  <a:off x="4121000" y="0"/>
+                                  <a:ext cx="127000" cy="127000"/>
+                                </a:xfrm>
+                                <a:custGeom>
+                                  <a:avLst/>
+                                  <a:gdLst/>
+                                  <a:ahLst/>
+                                  <a:cxnLst/>
+                                  <a:rect b="b" l="0" r="r" t="0"/>
+                                  <a:pathLst>
+                                    <a:path h="127000" stroke="0" w="127000">
+                                      <a:moveTo>
+                                        <a:pt x="0" y="0"/>
+                                      </a:moveTo>
+                                      <a:lnTo>
+                                        <a:pt x="127000" y="0"/>
+                                      </a:lnTo>
+                                      <a:lnTo>
+                                        <a:pt x="127000" y="127000"/>
+                                      </a:lnTo>
+                                      <a:close/>
+                                    </a:path>
+                                  </a:pathLst>
+                                </a:custGeom>
+                                <a:solidFill>
+                                  <a:srgbClr val="1F5FA8"/>
+                                </a:solidFill>
+                                <a:ln>
+                                  <a:noFill/>
+                                </a:ln>
+                              </wps:spPr>
+                              <wps:bodyPr/>
+                            </wps:wsp>
+                          </wpg:wgp>
+                        </a:graphicData>
+                      </a:graphic>
+                    </wp:anchor>
+                  </w:drawing>
+                </mc:Choice>
+                <mc:Fallback>
+                  <w:drawing>
+                    <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658244" simplePos="0">
+                      <wp:simplePos x="0" y="0"/>
+                      <wp:positionH relativeFrom="column">
+                        <wp:posOffset>-101600</wp:posOffset>
+                      </wp:positionH>
+                      <wp:positionV relativeFrom="paragraph">
+                        <wp:posOffset>-76200</wp:posOffset>
+                      </wp:positionV>
+                      <wp:extent cx="4248000" cy="767334"/>
+                      <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                      <wp:wrapNone/>
+                      <wp:docPr descr="" id="4" name="keypoint backdrop"/>
+                      <wp:cNvGraphicFramePr/>
+                      <a:graphic>
+                        <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                          <pic:pic>
+                            <pic:nvPicPr>
+                              <pic:cNvPr descr="" id="4" name="keypoint backdrop"/>
+                              <pic:cNvPicPr/>
+                            </pic:nvPicPr>
+                            <pic:blipFill>
+                              <a:blip r:embed="rId7">
+                                <a:extLst>
+                                  <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                    <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                                  </a:ext>
+                                </a:extLst>
+                              </a:blip>
+                              <a:stretch>
+                                <a:fillRect/>
+                              </a:stretch>
+                            </pic:blipFill>
+                            <pic:spPr>
+                              <a:xfrm>
+                                <a:off x="0" y="0"/>
+                                <a:ext cx="4248000" cy="767334"/>
+                              </a:xfrm>
+                              <a:prstGeom prst="rect">
+                                <a:avLst/>
+                              </a:prstGeom>
+                            </pic:spPr>
+                          </pic:pic>
+                        </a:graphicData>
+                      </a:graphic>
+                    </wp:anchor>
+                  </w:drawing>
+                </mc:Fallback>
+              </mc:AlternateContent>
+            </w:r>
+            <w:r>
+              <w:t xml:space="preserve">Key point</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:type="dxa" w:w="6690"/>
+          </w:tcPr>
+          <w:p>
+            <w:r>
+              <w:t xml:space="preserve">The speed stays the same; the velocity does not.</w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal7"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">A car turning a corner on a level road relies on friction between its tyres and the road to provide the centripetal force.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The same reasoning applies to a satellite in a circular orbit, where gravity provides the centripetal force.</w:t>
@@ -475,7 +675,7 @@
             </w:pPr>
             <w:r>
               <w:drawing>
-                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658244" simplePos="0">
+                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658247" simplePos="0">
                   <wp:simplePos x="0" y="0"/>
                   <wp:positionH relativeFrom="column">
                     <wp:posOffset>-101600</wp:posOffset>
@@ -483,23 +683,23 @@
                   <wp:positionV relativeFrom="paragraph">
                     <wp:posOffset>-114300</wp:posOffset>
                   </wp:positionV>
-                  <wp:extent cx="4248000" cy="1422108"/>
+                  <wp:extent cx="4248000" cy="6329578"/>
                   <wp:effectExtent b="0" l="0" r="0" t="0"/>
                   <wp:wrapNone/>
-                  <wp:docPr descr="" id="4" name="callout backdrop cut"/>
+                  <wp:docPr descr="" id="7" name="callout backdrop cut"/>
                   <wp:cNvGraphicFramePr/>
                   <a:graphic>
                     <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                       <pic:pic>
                         <pic:nvPicPr>
-                          <pic:cNvPr descr="" id="4" name="callout backdrop cut"/>
+                          <pic:cNvPr descr="" id="7" name="callout backdrop cut"/>
                           <pic:cNvPicPr/>
                         </pic:nvPicPr>
                         <pic:blipFill>
-                          <a:blip r:embed="rId7">
+                          <a:blip r:embed="rId9">
                             <a:extLst>
                               <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
                               </a:ext>
                             </a:extLst>
                           </a:blip>
@@ -510,7 +710,7 @@
                         <pic:spPr>
                           <a:xfrm>
                             <a:off x="0" y="0"/>
-                            <a:ext cx="4248000" cy="1422108"/>
+                            <a:ext cx="4248000" cy="6329578"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
                             <a:avLst/>
@@ -586,55 +786,6 @@
             </w:r>
           </w:p>
           <w:p>
-            <w:r>
-              <w:drawing>
-                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658245" simplePos="0">
-                  <wp:simplePos x="0" y="0"/>
-                  <wp:positionH relativeFrom="column">
-                    <wp:posOffset>-101600</wp:posOffset>
-                  </wp:positionH>
-                  <wp:positionV relativeFrom="paragraph">
-                    <wp:posOffset>0</wp:posOffset>
-                  </wp:positionV>
-                  <wp:extent cx="4248000" cy="6408445"/>
-                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                  <wp:wrapNone/>
-                  <wp:docPr descr="" id="5" name="callout backdrop cut"/>
-                  <wp:cNvGraphicFramePr/>
-                  <a:graphic>
-                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                      <pic:pic>
-                        <pic:nvPicPr>
-                          <pic:cNvPr descr="" id="5" name="callout backdrop cut"/>
-                          <pic:cNvPicPr/>
-                        </pic:nvPicPr>
-                        <pic:blipFill>
-                          <a:blip r:embed="rId9">
-                            <a:extLst>
-                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId10"/>
-                              </a:ext>
-                            </a:extLst>
-                          </a:blip>
-                          <a:stretch>
-                            <a:fillRect/>
-                          </a:stretch>
-                        </pic:blipFill>
-                        <pic:spPr>
-                          <a:xfrm>
-                            <a:off x="0" y="0"/>
-                            <a:ext cx="4248000" cy="6408445"/>
-                          </a:xfrm>
-                          <a:prstGeom prst="rect">
-                            <a:avLst/>
-                          </a:prstGeom>
-                        </pic:spPr>
-                      </pic:pic>
-                    </a:graphicData>
-                  </a:graphic>
-                </wp:anchor>
-              </w:drawing>
-            </w:r>
             <w:r>
               <w:t xml:space="preserve">Step </w:t>
             </w:r>
@@ -896,6 +1047,55 @@
           </w:p>
           <w:p>
             <w:r>
+              <w:drawing>
+                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658248" simplePos="0">
+                  <wp:simplePos x="0" y="0"/>
+                  <wp:positionH relativeFrom="column">
+                    <wp:posOffset>-101600</wp:posOffset>
+                  </wp:positionH>
+                  <wp:positionV relativeFrom="paragraph">
+                    <wp:posOffset>0</wp:posOffset>
+                  </wp:positionV>
+                  <wp:extent cx="4248000" cy="2691816"/>
+                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                  <wp:wrapNone/>
+                  <wp:docPr descr="" id="8" name="callout backdrop cut"/>
+                  <wp:cNvGraphicFramePr/>
+                  <a:graphic>
+                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                      <pic:pic>
+                        <pic:nvPicPr>
+                          <pic:cNvPr descr="" id="8" name="callout backdrop cut"/>
+                          <pic:cNvPicPr/>
+                        </pic:nvPicPr>
+                        <pic:blipFill>
+                          <a:blip r:embed="rId11">
+                            <a:extLst>
+                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId12"/>
+                              </a:ext>
+                            </a:extLst>
+                          </a:blip>
+                          <a:stretch>
+                            <a:fillRect/>
+                          </a:stretch>
+                        </pic:blipFill>
+                        <pic:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="0"/>
+                            <a:ext cx="4248000" cy="2691816"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                        </pic:spPr>
+                      </pic:pic>
+                    </a:graphicData>
+                  </a:graphic>
+                </wp:anchor>
+              </w:drawing>
+            </w:r>
+            <w:r>
               <w:t xml:space="preserve">Step </w:t>
             </w:r>
             <w:r>
@@ -947,55 +1147,6 @@
             </w:r>
           </w:p>
           <w:p>
-            <w:r>
-              <w:drawing>
-                <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658246" simplePos="0">
-                  <wp:simplePos x="0" y="0"/>
-                  <wp:positionH relativeFrom="column">
-                    <wp:posOffset>-101600</wp:posOffset>
-                  </wp:positionH>
-                  <wp:positionV relativeFrom="paragraph">
-                    <wp:posOffset>0</wp:posOffset>
-                  </wp:positionV>
-                  <wp:extent cx="4248000" cy="1022566"/>
-                  <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                  <wp:wrapNone/>
-                  <wp:docPr descr="" id="6" name="callout backdrop cut"/>
-                  <wp:cNvGraphicFramePr/>
-                  <a:graphic>
-                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
-                      <pic:pic>
-                        <pic:nvPicPr>
-                          <pic:cNvPr descr="" id="6" name="callout backdrop cut"/>
-                          <pic:cNvPicPr/>
-                        </pic:nvPicPr>
-                        <pic:blipFill>
-                          <a:blip r:embed="rId11">
-                            <a:extLst>
-                              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
-                                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId12"/>
-                              </a:ext>
-                            </a:extLst>
-                          </a:blip>
-                          <a:stretch>
-                            <a:fillRect/>
-                          </a:stretch>
-                        </pic:blipFill>
-                        <pic:spPr>
-                          <a:xfrm>
-                            <a:off x="0" y="0"/>
-                            <a:ext cx="4248000" cy="1022566"/>
-                          </a:xfrm>
-                          <a:prstGeom prst="rect">
-                            <a:avLst/>
-                          </a:prstGeom>
-                        </pic:spPr>
-                      </pic:pic>
-                    </a:graphicData>
-                  </a:graphic>
-                </wp:anchor>
-              </w:drawing>
-            </w:r>
             <w:r>
               <w:t xml:space="preserve">Step </w:t>
             </w:r>
@@ -1190,7 +1341,29 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="200" w:before="160"/>
+      <w:spacing w:after="80" w:before="0"/>
+    </w:pPr>
+    <w:rPr>
+      <w:b/>
+      <w:bCs/>
+      <w:color w:val="1F5FA8"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal7" w:type="paragraph">
+    <w:name w:val="Normal 7"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pBdr>
+        <w:top w:color="F2F2F2" w:space="4" w:sz="2" w:val="single"/>
+        <w:left w:color="1F5FA8" w:space="6" w:sz="24" w:val="single"/>
+        <w:bottom w:color="F2F2F2" w:space="4" w:sz="2" w:val="single"/>
+        <w:right w:color="F2F2F2" w:space="6" w:sz="2" w:val="single"/>
+      </w:pBdr>
+      <w:shd w:color="auto" w:fill="F2F2F2" w:val="clear"/>
+      <w:spacing w:after="160" w:before="160"/>
+      <w:ind w:left="180" w:right="125"/>
     </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">
@@ -1234,6 +1407,26 @@
       </w:tblBorders>
       <w:tblCellMar>
         <w:top w:type="dxa" w:w="180"/>
+        <w:left w:type="dxa" w:w="160"/>
+        <w:bottom w:type="dxa" w:w="120"/>
+        <w:right w:type="dxa" w:w="160"/>
+      </w:tblCellMar>
+    </w:tblPr>
+  </w:style>
+  <w:style w:styleId="keypoint" w:type="table">
+    <w:name w:val="keypoint"/>
+    <w:uiPriority w:val="59"/>
+    <w:tblPr>
+      <w:tblBorders>
+        <w:top w:val="nil"/>
+        <w:left w:val="nil"/>
+        <w:bottom w:val="nil"/>
+        <w:right w:val="nil"/>
+        <w:insideH w:val="nil"/>
+        <w:insideV w:val="nil"/>
+      </w:tblBorders>
+      <w:tblCellMar>
+        <w:top w:type="dxa" w:w="120"/>
         <w:left w:type="dxa" w:w="160"/>
         <w:bottom w:type="dxa" w:w="120"/>
         <w:right w:type="dxa" w:w="160"/>
@@ -1383,14 +1576,14 @@
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 544 bytes, sha256 c8b1989484f29696f3471e46ab7131a6a657b25b4ed290286c43dd54302a3ce9
 == word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-4130 bytes, sha256 981300556d8fd6bf859f0d8293f6fe84f1451bdf6335c5c2c45493d6a53a2a85
+2243 bytes, sha256 8998c285c4194563fb46f3df8b7bfed1bea85ac98174540618bf110b49f3339a
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-724 bytes, sha256 ef5b58560bb9d1763863f6511f687f73ee4ebe1eb3d093d486b819c040c8fc4e
+310 bytes, sha256 16ba5cda24e80d5a5afa4e568f70d5e2bb5b3222359db8aa42bda933525e9f6b
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-16330 bytes, sha256 dce4364891591f135880924c2c363365b7563f2dfbeb5b7ec7a4811641716c03
+16506 bytes, sha256 be72a30c3a37af358d6a2962295cdfbd81b4aba7e28db9b3a82cc1b7fc0bcab7
 == word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-388 bytes, sha256 5ed5adac0d28f4985515904a5ded1d343710acc638bc6c551936b66bb2e5846b
+724 bytes, sha256 af120c960c80d26ab87a34fbb406b53c45fd08c386a233716935043dcdc66bfa
 == word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-2990 bytes, sha256 79986822357dd4c83d3f2b071513edcb45f91feecef3f1c229dcae6674ba8d24
+7235 bytes, sha256 8684c9d12daccc6c2ff7ceede9d493241d049c7528c129fd1ea5c418d97cd9be
 == word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-725 bytes, sha256 f620fae54ac17c563df5f5bb7465e8b2f647e9fca23bb7fb42c8b71118547296
+768 bytes, sha256 41e465b0128bef4496c9452d84e02333a5c6bdf5bac5c205c0ee54fcf78df753
