@@ -819,6 +819,7 @@ impl<'a> Cx<'a> {
             },
             bold: run.bold.unwrap_or(false),
             italic: run.italic.unwrap_or(false),
+            hidden: false,
         };
         let mut pieces = Vec::new();
         for item in items {

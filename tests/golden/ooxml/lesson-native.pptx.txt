@@ -4030,7 +4030,7 @@
                 <a:noFill/>
                 <a:ln cap="flat" w="7620">
                   <a:solidFill>
-                    <a:srgbClr val="000000"/>
+                    <a:srgbClr val="C0392B"/>
                   </a:solidFill>
                   <a:prstDash val="solid"/>
                   <a:miter lim="800000"/>
@@ -4073,7 +4073,7 @@
                   </a:pathLst>
                 </a:custGeom>
                 <a:solidFill>
-                  <a:srgbClr val="000000"/>
+                  <a:srgbClr val="C0392B"/>
                 </a:solidFill>
                 <a:ln>
                   <a:noFill/>
@@ -4423,7 +4423,7 @@
                 <a:noFill/>
                 <a:ln cap="flat" w="7620">
                   <a:solidFill>
-                    <a:srgbClr val="000000"/>
+                    <a:srgbClr val="C0392B"/>
                   </a:solidFill>
                   <a:prstDash val="solid"/>
                   <a:miter lim="800000"/>
@@ -4466,7 +4466,7 @@
                   </a:pathLst>
                 </a:custGeom>
                 <a:solidFill>
-                  <a:srgbClr val="000000"/>
+                  <a:srgbClr val="C0392B"/>
                 </a:solidFill>
                 <a:ln>
                   <a:noFill/>

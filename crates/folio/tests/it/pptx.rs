@@ -1832,3 +1832,159 @@ fn a_drawing_s_picture_shows_what_each_step_shows() {
     assert_eq!(frame, frame_2);
     assert_eq!(frame, frame_3);
 }
+
+#[test]
+fn a_native_drawing_s_label_hides_what_its_step_hides() {
+    // #1262: text a step hides in a label of a native drawing keeps its
+    // place and shows nothing (SPEC §10.4).
+    let world = world(
+        &format!("{MASTER}draw {{ export-as: native; }}\n"),
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"A force.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [Force #uncover(\"2-\")[Hidden]])\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The label's runs: their text, and whether each shows.
+    let runs = |n: usize| -> Vec<(String, bool)> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let label = &slide[slide.find("name=\"arrow label\"").unwrap()..];
+        label[..label.find("</p:txBody>").unwrap()]
+            .split("<a:r>")
+            .skip(1)
+            .map(|run| {
+                let at = run.find("<a:t>").unwrap();
+                let text = &run[at + 5..run.find("</a:t>").unwrap()];
+                (text.to_owned(), !run[..at].contains("<a:noFill/>"))
+            })
+            .collect()
+    };
+    // The same text on both steps, so it stands in the same place; the
+    // first step shows none of what it hides.
+    assert_eq!(
+        runs(1),
+        [("Force ".to_owned(), true), ("Hidden".to_owned(), false)]
+    );
+    assert_eq!(
+        runs(2),
+        [("Force ".to_owned(), true), ("Hidden".to_owned(), true)]
+    );
+}
+
+#[test]
+fn a_native_drawing_takes_its_steps_alerts_and_restyles() {
+    // #1262: an `#alert` and a `:step` rule on a primitive change its shape
+    // on its step slide only (SPEC §10.2, §10.4).
+    let world = world(
+        &format!(
+            "{MASTER}draw {{ export-as: native; }}\n\
+             alert {{ emphasis-effect: color(#c0392b); }}\n\
+             arrow.late:step(3) {{ stroke-color: #2e8b57; }}\n"
+        ),
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"Two arrows.\")[\n\
+         \x20 #alert(\"2\")[#arrow((0, 0), (3, 0), class: \"early\")]\n\
+         \x20 #arrow((0, 0), (0, 3), class: \"late\")\n\
+         ]\n\n\
+         #pause Three steps.\n\n#pause End.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The colour of the line of the arrow `name` on slide `n`.
+    let colour = |n: usize, name: &str| -> String {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let at = slide.find(&format!("name=\"{name}\"")).unwrap();
+        let rest = &slide[at..];
+        let line = &rest[rest.find("<a:ln").unwrap()..];
+        let srgb = &line[line.find("<a:srgbClr val=\"").unwrap() + 16..];
+        srgb[..6].to_owned()
+    };
+    assert_ne!(colour(1, "arrow.early"), "C0392B");
+    assert_eq!(colour(2, "arrow.early"), "C0392B");
+    assert_ne!(colour(3, "arrow.early"), "C0392B");
+    assert_ne!(colour(2, "arrow.late"), "2E8B57");
+    assert_eq!(colour(3, "arrow.late"), "2E8B57");
+}
+
+#[test]
+fn a_drawing_s_picture_takes_its_steps_restyles() {
+    // #1262: a `:step` rule on a primitive of a drawing exported as a
+    // picture changes that step's picture only.
+    let world = world(
+        &format!("{MASTER}arrow.late:step(2) {{ stroke-color: #2e8b57; }}\n"),
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"An arrow.\")[\n\
+         \x20 #arrow((0, 0), (0, 3), class: \"late\")\n\
+         ]\n\n\
+         #pause Two steps.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let svg = |n: usize| -> String {
+        let rels = part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
+        let at = rels.find(".svg\"").expect("an SVG picture");
+        let start = rels[..at].rfind("../media/").unwrap();
+        part(&parts, &format!("ppt/{}", &rels[start + 3..at + 4])).to_owned()
+    };
+    assert!(!svg(1).to_lowercase().contains("2e8b57"));
+    assert!(svg(2).to_lowercase().contains("2e8b57"));
+}
+
+#[test]
+fn a_native_shape_takes_a_fill_its_step_gives_it() {
+    // #1262: a `:step` rule that gives an outline a fill adds a mark the
+    // other steps lack; the step's shape is filled, the others not.
+    let world = world(
+        &format!(
+            "{MASTER}draw {{ export-as: native; }}\n\
+             shape.box:step(2) {{ fill: #ff0000; }}\n"
+        ),
+        "== Boxes\n\n\
+         #draw(unit: 1cm, alt: \"A box.\")[\n\
+         \x20 #shape(rect((0, 0), (2, 1)), class: \"box\")\n\
+         ]\n\n\
+         #pause Two steps.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let filled = |n: usize| {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let at = slide.find("name=\"shape.box\"").unwrap();
+        let shape = &slide[at..at + slide[at..].find("</p:sp>").unwrap()];
+        shape.contains("<a:srgbClr val=\"FF0000\"/>")
+    };
+    assert!(!filled(1));
+    assert!(filled(2));
+}
+
+#[test]
+fn a_legend_a_step_leaves_out_has_no_frame() {
+    // A legend's frame, which layout draws for the legend's group, goes
+    // with the group on a step that leaves it out (#1262).
+    let world = world(
+        &format!("{MASTER}draw {{ export-as: native; }}\n"),
+        "== Paths\n\n\
+         #draw(unit: 1cm, alt: \"A line and its legend.\")[\n\
+         \x20 #path((0, 0), (4, 3))\n\
+         \x20 #only(\"2-\")[#group(legend: true)[\n\
+         \x20   #group[#path((0, 0), (1, 0)) #label((0, 0))[Measured]]\n\
+         \x20 ]]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The shapes (not groups of shapes) named `group`: the legend's frame.
+    let frames = |n: usize| {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<p:nvSpPr>")
+            .skip(1)
+            .filter(|shape| {
+                let head = &shape[..shape.find('>').unwrap()];
+                head.contains("name=\"group\"")
+            })
+            .count()
+    };
+    assert_eq!(frames(1), 0);
+    assert_eq!(frames(2), 1);
+}

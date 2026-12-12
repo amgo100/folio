@@ -602,7 +602,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         .filter(|f| matches!(f.kind, FreeKind::Native(_)))
         .map(|f| f.location)
         .collect();
-    let drawings: Drawings = match natives.is_empty() {
+    let mut drawings: Drawings = match natives.is_empty() {
         true => Drawings::new(),
         false => {
             let settled = folio_core::pipeline::settle(db, build).clone();
@@ -612,12 +612,36 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .map(|lines| {
                     natives
                         .iter()
-                        .filter_map(|l| Some((*l, lines.maths.drawing(*l)?.clone())))
+                        .filter_map(|l| Some(((*l, 0), lines.maths.drawing(*l)?.clone())))
                         .collect()
                 })
                 .unwrap_or_default()
         }
     };
+    // Those a step emphasises or restyles, with the paint its build gives
+    // them (SPEC §10.2, §10.4, #1262).
+    for free in deck_slides.iter().flat_map(|made| made.free.iter()) {
+        let FreeKind::Native(native) = &free.kind else {
+            continue;
+        };
+        if native.step == 0 || drawings.contains_key(&(free.location, native.step)) {
+            continue;
+        }
+        let Some(plain) = drawings.get(&(free.location, 0)).cloned() else {
+            continue;
+        };
+        let stepped = build.base(db).with_step(db, native.step);
+        let Some(from) = folio_core::layout::lines(db, stepped)
+            .as_ref()
+            .and_then(|lines| lines.maths.drawing(free.location).cloned())
+        else {
+            continue;
+        };
+        drawings.insert(
+            (free.location, native.step),
+            std::sync::Arc::new(restyle_drawing(&plain, &from, &native.restyled)),
+        );
+    }
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
     let measured = Measured { extents: &extents };
@@ -1935,6 +1959,8 @@ struct StepView {
     pauses: Vec<Location>,
     /// The elements its `:step` rules restyle, with their style on it.
     restyled: HashMap<Location, ComputedStyle>,
+    /// Its number, from 1.
+    number: u32,
 }
 
 impl StepView {
@@ -1964,6 +1990,7 @@ impl StepView {
             restyled: styles
                 .map(|s| s.restyled.iter().cloned().collect())
                 .unwrap_or_default(),
+            number: step,
         }
     }
 }
@@ -2023,11 +2050,26 @@ struct Native {
     /// drawing's layout puts them, so what is hidden keeps its place.
     unshown: HashSet<(Span, Location)>,
     /// Whether it is a drawing exported as a picture, not as shapes, which
-    /// is written so only because its step leaves part of it out (#1261).
+    /// is written so only because its step leaves part of it out or
+    /// restyles it (#1261, #1262).
     picture: bool,
+    /// The step its slide shows, where that step emphasises or restyles
+    /// some of its primitives (SPEC §10.2, §10.4); 0 otherwise.
+    step: u32,
+    /// Those primitives, by node and instance, which take their paint from
+    /// the drawing as that step's build resolves it.
+    restyled: HashSet<(Span, Location)>,
 }
 
 impl Native {
+    /// Itself, with no step where its step restyles none of it.
+    fn stepped(mut self) -> Self {
+        if self.restyled.is_empty() {
+            self.step = 0;
+        }
+        self
+    }
+
     /// A picture of it as its step shows it: the drawing as layout resolved
     /// it, without what the step leaves out or hides and their labels, in
     /// its own box (SPEC §9.4, §10.4).
@@ -2060,22 +2102,28 @@ impl Native {
     /// Its shapes, as layout resolved it, without what its step does not
     /// show. Whether shapes can express it is decided on the whole drawing,
     /// so that every step of a slide writes it the same way.
+    /// `plain` is the drawing as the build resolves it, `resolved` as its
+    /// step paints it (#1262); a step whose paint shapes cannot express is
+    /// reported and written as its picture.
     fn shapes(
         &self,
+        plain: &folio_core::layout::resolved::ResolvedDrawing,
         resolved: &folio_core::layout::resolved::ResolvedDrawing,
     ) -> Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback> {
         let whole =
-            crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels);
-        if self.unshown.is_empty() || whole.is_err() {
+            crate::office_shapes::native(plain, &self.name, self.id, &self.ids, &self.labels);
+        if whole.is_err() || (self.unshown.is_empty() && self.step == 0) {
             return whole.map(Box::new);
         }
-        let mut stepped = resolved.clone();
-        for item in stepped.items.make_mut() {
-            let key = (item.provenance.span, item.provenance.location);
-            item.hidden |= self.unshown.contains(&key);
-        }
-        crate::office_shapes::native(&stepped, &self.name, self.id, &self.ids, &self.labels)
-            .map(Box::new)
+        let without = |drawing: &folio_core::layout::resolved::ResolvedDrawing| {
+            let mut stepped = drawing.clone();
+            for item in stepped.items.make_mut() {
+                let key = (item.provenance.span, item.provenance.location);
+                item.hidden |= self.unshown.contains(&key);
+            }
+            crate::office_shapes::native(&stepped, &self.name, self.id, &self.ids, &self.labels)
+        };
+        without(resolved).map(Box::new)
     }
 }
 
@@ -3033,19 +3081,59 @@ impl<'a> Cx<'a> {
             labels,
             unshown,
             picture: false,
+            step: self.step.as_ref().map_or(0, |step| step.number),
+            restyled: self.restyled_items(drawing),
         }
+        .stepped()
+    }
+
+    /// The primitives of a drawing, by node and instance, that the step
+    /// being written emphasises or restyles, itself or through what holds
+    /// it (SPEC §10.2, §10.4).
+    fn restyled_items(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<(Span, Location)> {
+        let Some(step) = &self.step else {
+            return HashSet::new();
+        };
+        if step.restyled.is_empty() && step.alerted.is_empty() {
+            return HashSet::new();
+        }
+        drawing
+            .items
+            .iter()
+            .filter(|item| {
+                let mut at = Some(item.location);
+                for _ in 0..=self.parents.len() {
+                    let Some(here) = at else { break };
+                    if step.restyled.contains_key(&here) || step.alerted.contains_key(&here) {
+                        return true;
+                    }
+                    at = self.parents.get(&here).copied();
+                }
+                false
+            })
+            .map(|item| (item.span, item.location))
+            .collect()
     }
 
     /// The primitives of a drawing, by node and instance, that the step
     /// being written leaves out or hides (SPEC §10.4), as its PDF step page
     /// leaves them out.
     fn unshown(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<(Span, Location)> {
-        drawing
+        let hidden = |location: Location| !matches!(self.shown(location), Shown::Visible(_));
+        let items = drawing
             .items
             .iter()
-            .filter(|item| !matches!(self.shown(item.location), Shown::Visible(_)))
-            .map(|item| (item.span, item.location))
-            .collect()
+            .filter(|item| hidden(item.location))
+            .map(|item| (item.span, item.location));
+        // And the frame of a legend the step does not show, which layout
+        // draws as a primitive of the legend's group.
+        let legends = drawing
+            .items
+            .iter()
+            .filter_map(|item| item.legend.as_ref())
+            .filter(|slot| hidden(slot.legend.location))
+            .map(|slot| (slot.legend.span, slot.legend.location));
+        items.chain(legends).collect()
     }
 
     /// A label's paragraph as the shapes writer's runs and formulas, each
@@ -3079,10 +3167,13 @@ impl<'a> Cx<'a> {
                 },
                 bold: style.bold.or(full.bold).unwrap_or(false),
                 italic: style.italic.or(full.italic).unwrap_or(false),
+                hidden: style.hidden,
             }
         };
         let mut pieces = Vec::new();
         let mut formulas = math.into_iter().peekable();
+        // What the step hides keeps its place in the label's box and shows
+        // nothing (SPEC §10.4), as body text a step hides does (#1262).
         for (i, run) in runs.iter().enumerate() {
             while let Some(m) = formulas.next_if(|m| m.at <= i) {
                 pieces.push(Piece::Math {
@@ -3701,26 +3792,32 @@ impl<'a> Cx<'a> {
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
-                            let unshown = match drawing.native {
-                                true => HashSet::new(),
-                                false => self.unshown(drawing),
+                            let (unshown, restyled) = match drawing.native {
+                                true => (HashSet::new(), HashSet::new()),
+                                false => (self.unshown(drawing), self.restyled_items(drawing)),
                             };
                             let kind = match drawing.native {
                                 true => FreeKind::Native(Box::new(
                                     self.native(object, drawing, provenance, alt, fonts),
                                 )),
                                 // A picture of what its step shows, where
-                                // that is not all of it (#1261).
-                                false if !unshown.is_empty() => {
-                                    FreeKind::Native(Box::new(Native {
-                                        name: object.element.name.to_string(),
-                                        alt,
-                                        id: provenance,
-                                        ids: HashMap::new(),
-                                        labels: HashMap::new(),
-                                        unshown,
-                                        picture: true,
-                                    }))
+                                // that is not all of it or not as the other
+                                // steps show it (#1261, #1262).
+                                false if !unshown.is_empty() || !restyled.is_empty() => {
+                                    FreeKind::Native(Box::new(
+                                        Native {
+                                            name: object.element.name.to_string(),
+                                            alt,
+                                            id: provenance,
+                                            ids: HashMap::new(),
+                                            labels: HashMap::new(),
+                                            unshown,
+                                            picture: true,
+                                            step: self.step.as_ref().map_or(0, |s| s.number),
+                                            restyled,
+                                        }
+                                        .stepped(),
+                                    ))
                                 }
                                 false => FreeKind::Laid {
                                     alt,
@@ -4250,8 +4347,87 @@ fn innermost(
     inner.or_else(|| (fragment.location() == location).then_some((at, fragment.size)))
 }
 
-/// The drawings written as shapes, as layout resolved them, by location.
-type Drawings = HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>>;
+/// The drawings written as shapes, as layout resolved them, by location
+/// and step: step 0 as the build resolves them, and another with the paint
+/// that step's build gives the primitives it restyles (#1262).
+type Drawings =
+    HashMap<(Location, u32), std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>>;
+
+/// `plain` with each primitive of `restyled` as `stepped`, the drawing as a
+/// step's build resolves it, paints it: its style, its marks and its
+/// label's text from `stepped`, moved into `plain`'s box, so that the rest
+/// of the drawing and its frame stay as every step's (SPEC §10.4).
+fn restyle_drawing(
+    plain: &folio_core::layout::resolved::ResolvedDrawing,
+    stepped: &folio_core::layout::resolved::ResolvedDrawing,
+    restyled: &HashSet<(Span, Location)>,
+) -> folio_core::layout::resolved::ResolvedDrawing {
+    let mut out = plain.clone();
+    // Both measured from the start of the baseline, where each drawing's
+    // own origin lies at its offset.
+    let delta = folio_component::Point::new(
+        plain.offset.x - stepped.offset.x,
+        plain.offset.y - stepped.offset.y,
+    );
+    let mut labels = Vec::new();
+    for (index, item) in out.items.make_mut().iter_mut().enumerate() {
+        let key = (item.provenance.span, item.provenance.location);
+        if !restyled.contains(&key) {
+            continue;
+        }
+        let Some((theirs, from)) = stepped
+            .items
+            .iter()
+            .enumerate()
+            .find(|(_, i)| (i.provenance.span, i.provenance.location) == key)
+        else {
+            continue;
+        };
+        if item.hidden {
+            continue;
+        }
+        item.style = from.style.clone();
+        item.roles = from.roles.clone();
+        item.marks = from
+            .marks
+            .iter()
+            .map(|mark| {
+                let mut mark = mark.clone();
+                for segment in mark.path.0.make_mut() {
+                    match segment {
+                        folio_component::PathItem::MoveTo(p)
+                        | folio_component::PathItem::LineTo(p) => *p = *p + delta,
+                        folio_component::PathItem::CubicTo(a, b, c) => {
+                            *a = *a + delta;
+                            *b = *b + delta;
+                            *c = *c + delta;
+                        }
+                        folio_component::PathItem::ClosePath => {}
+                    }
+                }
+                mark
+            })
+            .collect();
+        labels.push((index, theirs));
+    }
+    // Its labels' text, its own and an axis's tick labels, each in order.
+    for (own, theirs) in labels {
+        let texts: Vec<_> = stepped
+            .labels
+            .iter()
+            .filter(|label| label.item == theirs)
+            .map(|label| label.items.clone())
+            .collect();
+        let mut texts = texts.into_iter();
+        for label in out.labels.make_mut().iter_mut().filter(|l| l.item == own) {
+            match texts.next() {
+                Some(text) => label.items = text,
+                None => break,
+            }
+        }
+    }
+    out
+}
 
 fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Frame {
     Frame {
@@ -4345,10 +4521,12 @@ fn place(
                         height: emu(size.height * scale.1),
                     }
                 });
-                let resolved = drawings.get(&location);
-                let shapes = resolved
+                let plain = drawings.get(&(location, 0));
+                let resolved = drawings.get(&(location, native.step)).or(plain);
+                let shapes = plain
+                    .zip(resolved)
                     .filter(|_| !native.picture)
-                    .map(|d| native.shapes(d));
+                    .map(|(plain, resolved)| native.shapes(plain, resolved));
                 match (own, shapes) {
                     (Some(frame), Some(Ok(drawing))) => {
                         slide.shapes.push(Shape::Drawing { frame, drawing });
@@ -4363,7 +4541,7 @@ fn place(
                         }
                         // A picture of what its step shows, where that is
                         // not all of it (#1261).
-                        if !native.unshown.is_empty()
+                        if (!native.unshown.is_empty() || native.step != 0)
                             && let (Some((frame, _, fragment)), Some(resolved)) = (laid, resolved)
                             && let Some(image) =
                                 native.stepped_picture(resolved, fragment, location, render)
