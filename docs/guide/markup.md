@@ -72,7 +72,9 @@ It is the section of the heading it starts with, at that heading's
 level, and it ends at its closing bracket, not at the next heading.
 Deeper headings inside it make sections inside it as usual; a heading of
 its level or higher inside it is warned of. Without a heading at its
-start, it is a section one level below the one around it. Headings are not numbered
+start, it is a section one level below the one around it. A label after
+its closing bracket names its heading, so a reference to it prints the
+heading's number. Headings are not numbered
 unless a stylesheet numbers them; the examples here do so with
 `heading { numbering: "1."; }`, which numbers them *1.*, *1.1.* and so on.
 

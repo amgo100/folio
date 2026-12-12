@@ -518,3 +518,41 @@ fn a_page_reference_in_a_supplement_shows_its_page() {
         "{shown:?}"
     );
 }
+
+#[test]
+fn a_written_section_is_referred_to_as_its_heading() {
+    // #1251: a label on a written section names the heading it starts
+    // with, for its number, title and page (SPEC §4.2).
+    let world = world(
+        "en",
+        NUMBERED,
+        "= Motion\n\n#section(class: \"two-col\")[== Notes\n\nn] <notes>\n\n\
+         See @notes, on #ref(<notes>, form: \"page\").\n",
+    );
+    let compiled = compile(&world);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(
+        paragraphs(&world).last().unwrap(),
+        "See Section~1.1, on page~1."
+    );
+    let resolution = folio::resolve(&world, Target::Pdf, None).unwrap().unwrap();
+    let notes = resolution.label("notes").unwrap();
+    assert_eq!(notes.element.to_string(), "heading");
+
+    // A written section without a heading has nothing numbered to show.
+    let world = self::world("en", NUMBERED, "#section[loose] <loose>\n\nSee @loose.\n");
+    let compiled = compile(&world);
+    let warning = |message: &str, at: &str| (Severity::Warning, message.into(), at.into());
+    assert_eq!(
+        located(&world, &compiled),
+        [warning(
+            "`<loose>` names a section that shows no heading, so the reference has no number \
+             to show",
+            "@loose"
+        )]
+    );
+}
