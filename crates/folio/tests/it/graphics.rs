@@ -650,16 +650,25 @@ fn a_template_drawing_keeps_pdf_ua() {
         EXAMPLE,
     );
     let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    // The runs a box holds, in the boxes it holds too, as a label's own
+    // box holds its text (#1276).
+    fn runs(fragment: &Fragment) -> usize {
+        fragment
+            .items
+            .iter()
+            .map(|(_, i)| match i {
+                FragmentItem::Text(_) => 1,
+                FragmentItem::Group(group) => runs(group),
+                _ => 0,
+            })
+            .sum()
+    }
     fn artifacts(fragment: &Fragment, out: &mut (usize, usize)) {
         for (_, item) in &fragment.items {
             if let FragmentItem::Group(group) = item {
                 if group.artifact {
                     out.0 += 1;
-                    out.1 += group
-                        .items
-                        .iter()
-                        .filter(|(_, i)| matches!(i, FragmentItem::Text(_)))
-                        .count();
+                    out.1 += runs(group);
                 } else {
                     artifacts(group, out);
                 }
@@ -805,16 +814,25 @@ fn template_labels() {
     // The label is drawn in the drawing, which is an artifact (D-960-1).
     let w = world(&template(""), EXAMPLE);
     let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    // The runs an artifact holds, in the boxes it holds too, as a label's
+    // own box holds its text (#1276).
+    fn nested_runs(fragment: &Fragment) -> usize {
+        fragment
+            .items
+            .iter()
+            .map(|(_, i)| match i {
+                FragmentItem::Text(_) => 1,
+                FragmentItem::Group(group) => nested_runs(group),
+                _ => 0,
+            })
+            .sum()
+    }
     fn artifact_runs(fragment: &Fragment) -> usize {
         fragment
             .items
             .iter()
             .map(|(_, item)| match item {
-                FragmentItem::Group(group) if group.artifact => group
-                    .items
-                    .iter()
-                    .filter(|(_, i)| matches!(i, FragmentItem::Text(_)))
-                    .count(),
+                FragmentItem::Group(group) if group.artifact => nested_runs(group),
                 FragmentItem::Group(group) => artifact_runs(group),
                 _ => 0,
             })

@@ -51,48 +51,71 @@ page 1 595.28 × 841.89, 7 line(s)
             shape (0.00, 257.95) M(294.44, -192.34) L(299.94, -192.34) stroke #1f5fa8ff 1.00 Butt Miter main.fol:8:4
             shape (0.00, 257.95) M(16.40, -16.73) L(297.19, -198.13) stroke #c0392bff 0.80 Butt Miter Dash { array: [2.4000000000000004pt, 1.6pt], phase: 0.0pt } main.fol:9:4
             shape (0.00, 257.95) M(16.40, -15.84) L(21.41, -19.11) L(26.43, -22.39) L(31.44, -25.67) L(36.46, -28.94) L(41.47, -32.22) L(46.48, -35.49) L(51.50, -38.77) L(56.51, -42.05) L(61.53, -45.32) L(66.54, -48.60) L(71.55, -51.87) L(76.57, -55.15) L(81.58, -58.43) L(86.60, -61.70) L(91.61, -64.98) L(96.63, -68.25) L(101.64, -71.53) L(106.65, -74.80) L(111.67, -78.08) L(116.68, -81.36) L(121.70, -84.63) L(126.71, -87.91) L(131.72, -91.18) L(136.74, -94.46) L(141.75, -97.74) L(146.77, -101.01) L(151.78, -104.29) L(156.79, -107.56) L(161.81, -110.84) L(166.82, -114.12) L(171.84, -117.39) L(176.85, -120.67) L(181.86, -123.94) L(186.88, -127.22) L(191.89, -130.50) L(196.91, -133.77) L(201.92, -137.05) L(206.94, -140.32) L(211.95, -143.60) L(216.96, -146.87) L(221.98, -150.15) L(226.99, -153.43) L(232.01, -156.70) L(237.02, -159.98) L(242.03, -163.25) L(247.05, -166.53) L(252.06, -169.81) L(257.08, -173.08) L(262.09, -176.36) L(267.10, -179.63) L(272.12, -182.91) L(277.13, -186.19) L(282.15, -189.46) L(287.16, -192.74) L(292.18, -196.01) L(297.19, -199.29) L(302.20, -202.56) L(307.22, -205.84) L(312.23, -209.12) L(317.25, -212.39) L(322.26, -215.67) L(327.27, -218.94) L(332.29, -222.22) L(337.30, -225.50) stroke #c0392bff 1.00 Butt Round main.fol:10:4
-            text (14.15, 254.93) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "0"
-            text (50.66, 254.93) SourceSerif4-Regular 9.00 w 11.70 3 glyph(s) "0.5"
-            text (94.38, 254.93) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "1"
-            text (130.89, 254.93) SourceSerif4-Regular 9.00 w 11.70 3 glyph(s) "1.5"
-            text (174.60, 254.93) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "2"
-            text (211.11, 254.93) SourceSerif4-Regular 9.00 w 11.70 3 glyph(s) "2.5"
-            text (254.83, 254.93) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "3"
-            text (291.34, 254.93) SourceSerif4-Regular 9.00 w 11.70 3 glyph(s) "3.5"
-            text (335.05, 254.93) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "4"
-            box (359.56, 239.63) 3.25 × 5.73 main.fol:7:2
-              text (0.00, 5.63) NewCMMath-Regular 9.00 w 3.25 1 glyph(s) "𝑡"
-            text (362.81, 245.27) SourceSerif4-Regular 9.00 w 7.16 3 glyph(s) " / "
-            box (369.97, 241.23) 3.55 × 4.13 main.fol:7:2
-              text (0.00, 4.03) NewCMMath-Regular 9.00 w 3.55 1 glyph(s) "s"
-            text (8.40, 245.27) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "0"
-            text (8.40, 223.87) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "2"
-            text (8.40, 202.48) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "4"
-            text (8.40, 181.08) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "6"
-            text (8.40, 159.69) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "8"
-            text (3.90, 138.30) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "10"
-            text (3.90, 116.90) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "12"
-            text (3.90, 95.51) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "14"
-            text (3.90, 74.12) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "16"
-            text (3.90, 52.72) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "18"
-            text (3.90, 31.33) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "20"
-            box (0.00, 5.35) 4.46 × 4.08 main.fol:7:2
-              text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
-            text (4.46, 9.32) SourceSerif4-Regular 9.00 w 7.16 3 glyph(s) " / "
-            box (11.63, 1.86) 21.17 × 7.56 main.fol:7:2
-              text (0.00, 7.46) NewCMMath-Regular 9.00 w 7.57 1 glyph(s) "m"
-              text (9.07, 7.46) NewCMMath-Regular 9.00 w 3.55 1 glyph(s) "s"
-              text (12.61, 4.20) NewCMMath-Regular 6.30 w 4.90 1 glyph(s) "−"
-              text (17.52, 4.20) NewCMMath-Regular 6.30 w 3.15 1 glyph(s) "1"
-            box (159.79, 156.74) 16.47 × 4.08 main.fol:7:2
-              text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
-              text (6.96, 3.98) NewCMMath-Regular 9.00 w 7.00 1 glyph(s) "="
-            box (176.26, 154.63) 30.25 × 6.84 main.fol:7:2
-              text (0.00, 6.09) NewCMMath-Regular 9.00 w 16.00 4 glyph(s) "4.85"
-              text (16.00, 6.09) NewCMMath-Regular 9.00 w 3.25 1 glyph(s) "𝑡"
-              text (21.25, 6.09) NewCMMath-Regular 9.00 w 7.00 1 glyph(s) "+"
-            box (206.51, 154.73) 25.00 × 6.19 main.fol:7:2
-              text (0.00, 5.99) NewCMMath-Regular 9.00 w 25.00 6 glyph(s) "0.0833"
+            box (14.15, 245.61) 4.50 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "0"
+            box (50.66, 245.61) 11.70 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 11.70 3 glyph(s) "0.5"
+            box (94.38, 245.61) 4.50 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "1"
+            box (130.89, 245.61) 11.70 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 11.70 3 glyph(s) "1.5"
+            box (174.60, 245.61) 4.50 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "2"
+            box (211.11, 245.61) 11.70 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 11.70 3 glyph(s) "2.5"
+            box (254.83, 245.61) 4.50 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "3"
+            box (291.34, 245.61) 11.70 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 11.70 3 glyph(s) "3.5"
+            box (335.05, 245.61) 4.50 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "4"
+            box (359.56, 235.94) 13.96 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              box (0.00, 3.69) 3.25 × 5.73 main.fol:7:2
+                text (0.00, 5.63) NewCMMath-Regular 9.00 w 3.25 1 glyph(s) "𝑡"
+              text (3.25, 9.32) SourceSerif4-Regular 9.00 w 7.16 3 glyph(s) " / "
+              box (10.41, 5.29) 3.55 × 4.13 main.fol:7:2
+                text (0.00, 4.03) NewCMMath-Regular 9.00 w 3.55 1 glyph(s) "s"
+            box (8.40, 235.94) 4.50 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "0"
+            box (8.40, 214.55) 4.50 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "2"
+            box (8.40, 193.15) 4.50 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "4"
+            box (8.40, 171.76) 4.50 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "6"
+            box (8.40, 150.37) 4.50 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 4.50 1 glyph(s) "8"
+            box (3.90, 128.97) 9.00 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "10"
+            box (3.90, 107.58) 9.00 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "12"
+            box (3.90, 86.19) 9.00 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "14"
+            box (3.90, 64.79) 9.00 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "16"
+            box (3.90, 43.40) 9.00 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "18"
+            box (3.90, 22.01) 9.00 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              text (0.00, 9.32) SourceSerif4-Regular 9.00 w 9.00 2 glyph(s) "20"
+            box (0.00, 0.00) 32.80 × 12.34 main.fol:7:2 baselines 9.32..12.34
+              box (0.00, 5.35) 4.46 × 4.08 main.fol:7:2
+                text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
+              text (4.46, 9.32) SourceSerif4-Regular 9.00 w 7.16 3 glyph(s) " / "
+              box (11.63, 1.86) 21.17 × 7.56 main.fol:7:2
+                text (0.00, 7.46) NewCMMath-Regular 9.00 w 7.57 1 glyph(s) "m"
+                text (9.07, 7.46) NewCMMath-Regular 9.00 w 3.55 1 glyph(s) "s"
+                text (12.61, 4.20) NewCMMath-Regular 6.30 w 4.90 1 glyph(s) "−"
+                text (17.52, 4.20) NewCMMath-Regular 6.30 w 3.15 1 glyph(s) "1"
+            box (159.79, 153.52) 71.72 × 9.00 main.fol:7:2 baselines 7.20..9.00
+              box (0.00, 3.22) 16.47 × 4.08 main.fol:7:2
+                text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
+                text (6.96, 3.98) NewCMMath-Regular 9.00 w 7.00 1 glyph(s) "="
+              box (16.47, 1.11) 30.25 × 6.84 main.fol:7:2
+                text (0.00, 6.09) NewCMMath-Regular 9.00 w 16.00 4 glyph(s) "4.85"
+                text (16.00, 6.09) NewCMMath-Regular 9.00 w 3.25 1 glyph(s) "𝑡"
+                text (21.25, 6.09) NewCMMath-Regular 9.00 w 7.00 1 glyph(s) "+"
+              box (46.72, 1.21) 25.00 × 6.19 main.fol:7:2
+                text (0.00, 5.99) NewCMMath-Regular 9.00 w 25.00 6 glyph(s) "0.0833"
         box (0.00, 353.18) 481.89 × 39.03 main.fol:13:1 baselines 14.29..35.51
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 481.89 102 glyph(s) "Draw the line of best fit through the measurements, and use its gradient to find the acceleration of the"
           text (0.00, 35.51) SourceSerif4-Regular 10.50 w 32.49 8 glyph(s) "trolley."
