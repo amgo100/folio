@@ -4213,8 +4213,6 @@ fn boxes(
     (out, extents)
 }
 
-/// Where the innermost fragment of `location` inside `fragment` stands
-/// from `at`, and its size; `None` where none inside it is of it.
 /// `fragment` with the innermost box of `location` in it drawing `items`
 /// instead of what it held: a drawing's box with what one step shows of it.
 fn with_drawing(
@@ -4238,6 +4236,8 @@ fn with_drawing(
     })
 }
 
+/// Where the innermost fragment of `location` inside `fragment` stands
+/// from `at`, and its size; `None` where none inside it is of it.
 fn innermost(
     fragment: &Fragment,
     location: Location,
@@ -4355,7 +4355,8 @@ fn place(
                         continue;
                     }
                     // No box of its own and nothing to say for it: nothing.
-                    (None, _) if native.alt.is_empty() => continue,
+                    // A picture goes on as the steps that show all of it do.
+                    (None, _) if native.alt.is_empty() && !native.picture => continue,
                     (_, outcome) => {
                         if let Some(Err(fallback)) = outcome {
                             render.pictures.push(fallback);

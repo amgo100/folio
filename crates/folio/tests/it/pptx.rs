@@ -1808,19 +1808,27 @@ fn a_drawing_s_picture_shows_what_each_step_shows() {
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
-    let picture = |n: usize| -> (String, String) {
+    // Each step's picture: its SVG's paths, and its frame.
+    let picture = |n: usize| -> (usize, String) {
         let rels = part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
-        let at = rels.find("../media/").expect("a picture");
-        let media = rels[at + 3..].split('"').next().unwrap().to_owned();
+        let at = rels.find(".svg\"").expect("an SVG picture");
+        let start = rels[..at].rfind("../media/").unwrap();
+        let media = &rels[start + 3..at + 4];
+        let svg = part(&parts, &format!("ppt/{media}"));
         let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
         let pic = &slide[slide.find("<p:pic>").unwrap()..];
         let frame = pic[pic.find("<a:off").unwrap()..pic.find("</a:xfrm>").unwrap()].to_owned();
-        (part(&parts, &format!("ppt/{media}")).to_owned(), frame)
+        (svg.matches("<path").count(), frame)
     };
     let (first, frame) = picture(1);
     let (second, frame_2) = picture(2);
     let (third, frame_3) = picture(3);
-    assert!(first != second && second != third && first != third);
+    // One arrow, then two, then three: each a line and a head.
+    assert!(
+        first > 0 && second > first && third > second,
+        "{first} {second} {third}"
+    );
+    assert_eq!(second - first, third - second);
     assert_eq!(frame, frame_2);
     assert_eq!(frame, frame_3);
 }
