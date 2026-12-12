@@ -1846,13 +1846,30 @@ fn a_native_drawing_s_label_hides_what_its_step_hides() {
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
-    let first = part(&parts, "ppt/slides/slide1.xml");
-    let second = part(&parts, "ppt/slides/slide2.xml");
-    assert!(
-        first.contains("Force") && !first.contains("Hidden"),
-        "{first}"
+    // The label's runs: their text, and whether each shows.
+    let runs = |n: usize| -> Vec<(String, bool)> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let label = &slide[slide.find("name=\"arrow label\"").unwrap()..];
+        label[..label.find("</p:txBody>").unwrap()]
+            .split("<a:r>")
+            .skip(1)
+            .map(|run| {
+                let at = run.find("<a:t>").unwrap();
+                let text = &run[at + 5..run.find("</a:t>").unwrap()];
+                (text.to_owned(), !run[..at].contains("<a:noFill/>"))
+            })
+            .collect()
+    };
+    // The same text on both steps, so it stands in the same place; the
+    // first step shows none of what it hides.
+    assert_eq!(
+        runs(1),
+        [("Force ".to_owned(), true), ("Hidden".to_owned(), false)]
     );
-    assert!(second.contains("Hidden"), "{second}");
+    assert_eq!(
+        runs(2),
+        [("Force ".to_owned(), true), ("Hidden".to_owned(), true)]
+    );
 }
 
 #[test]
@@ -1912,4 +1929,31 @@ fn a_drawing_s_picture_takes_its_steps_restyles() {
     };
     assert!(!svg(1).to_lowercase().contains("2e8b57"));
     assert!(svg(2).to_lowercase().contains("2e8b57"));
+}
+
+#[test]
+fn a_native_shape_takes_a_fill_its_step_gives_it() {
+    // #1262: a `:step` rule that gives an outline a fill adds a mark the
+    // other steps lack; the step's shape is filled, the others not.
+    let world = world(
+        &format!(
+            "{MASTER}draw {{ export-as: native; }}\n\
+             shape.box:step(2) {{ fill: #ff0000; }}\n"
+        ),
+        "== Boxes\n\n\
+         #draw(unit: 1cm, alt: \"A box.\")[\n\
+         \x20 #shape(rect((0, 0), (2, 1)), class: \"box\")\n\
+         ]\n\n\
+         #pause Two steps.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let filled = |n: usize| {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let at = slide.find("name=\"shape.box\"").unwrap();
+        let shape = &slide[at..at + slide[at..].find("</p:sp>").unwrap()];
+        shape.contains("<a:srgbClr val=\"FF0000\"/>")
+    };
+    assert!(!filled(1));
+    assert!(filled(2));
 }

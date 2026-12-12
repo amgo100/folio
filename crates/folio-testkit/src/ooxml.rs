@@ -180,6 +180,7 @@ pub fn sample_drawing() -> shapes::Drawing {
         color: Rgb(0x1F, 0x29, 0x37),
         bold: false,
         italic: false,
+        hidden: false,
     };
     let span = folio_syntax::Span::detached();
     let formula = folio_math::Formula::row(
