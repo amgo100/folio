@@ -83,8 +83,10 @@ pub(super) fn drawings(
         let labels: Vec<(usize, Option<Alone>)> = drawing_labels(drawing)
             .map(|index| {
                 let paragraph: Option<&TextParagraph> = text.paragraphs.get(index);
-                let alone =
-                    paragraph.and_then(|p| set_alone(p, props, &mut metrics, &maths, cache));
+                let alone = paragraph.and_then(|p| {
+                    let alone = set_alone(p, props, &mut metrics, &maths, cache)?;
+                    Some(boxed(alone, p.location))
+                });
                 (index, alone)
             })
             .collect();
@@ -99,6 +101,27 @@ pub(super) fn drawings(
         out.insert(location, laid);
     }
     Images(out)
+}
+
+/// A label set on its own lines in one box of its paragraph's instance,
+/// so that its glyphs stand in a box of their own on the page, as a
+/// paragraph's do: what the step pages leave out after a pause in it, the
+/// span map and the structure find it there (#1276).
+fn boxed(mut alone: Alone, location: Location) -> Alone {
+    let mut own = folio_component::Fragment::new(alone.size).with_location(location);
+    own.first_baseline = alone.baseline;
+    // Its last line's baseline: that of the last run of text it holds.
+    fn last_run(items: &EcoVec<(Point, FragmentItem)>) -> Option<Abs> {
+        items.iter().rev().find_map(|(at, item)| match item {
+            FragmentItem::Text(_) => Some(at.y),
+            FragmentItem::Group(inner) => last_run(&inner.items).map(|y| at.y + y),
+            _ => None,
+        })
+    }
+    own.last_baseline = last_run(&alone.items).unwrap_or(alone.baseline);
+    own.items = std::mem::take(&mut alone.items);
+    alone.items = EcoVec::from([(Point::zero(), FragmentItem::Group(own))]);
+    alone
 }
 
 /// A block's backdrop resolved in a box of `size`, its border box or a

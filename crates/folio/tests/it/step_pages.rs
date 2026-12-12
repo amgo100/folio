@@ -478,3 +478,30 @@ fn a_label_s_pause_leaves_out_only_its_own_text() {
     assert_eq!(texts[2].matches('G').count(), 1, "{texts:?}");
     assert_eq!(texts[3].matches('G').count(), 2, "{texts:?}");
 }
+
+/// Each label of a drawing is a box of its own, so a pause in one leaves
+/// out only its own text, even where another label of the same drawing
+/// shows the same node (#1276).
+#[test]
+fn a_label_s_pause_spares_another_label_of_its_drawing() {
+    let world = world(
+        "",
+        "#let v = [speed]\n\n\
+         #slide[\n\
+         #draw(unit: 1cm, alt: \"Two arrows.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [#v])\n\
+         \x20 #arrow((0, 0), (0, 3), label: [Force #pause #v])\n\
+         ]\n]\n",
+    );
+    let pages = folio::deck_pages(&world, Target::Pdf, variant("slides").as_ref())
+        .unwrap()
+        .unwrap();
+    let texts: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| page_text(&page.fragment).0)
+        .collect();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert_eq!(texts[0].matches("speed").count(), 1, "{texts:?}");
+    assert_eq!(texts[1].matches("speed").count(), 2, "{texts:?}");
+}

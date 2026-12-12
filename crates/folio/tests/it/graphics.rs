@@ -655,11 +655,7 @@ fn a_template_drawing_keeps_pdf_ua() {
             if let FragmentItem::Group(group) = item {
                 if group.artifact {
                     out.0 += 1;
-                    out.1 += group
-                        .items
-                        .iter()
-                        .filter(|(_, i)| matches!(i, FragmentItem::Text(_)))
-                        .count();
+                    out.1 += nested_runs(group);
                 } else {
                     artifacts(group, out);
                 }
@@ -810,11 +806,7 @@ fn template_labels() {
             .items
             .iter()
             .map(|(_, item)| match item {
-                FragmentItem::Group(group) if group.artifact => group
-                    .items
-                    .iter()
-                    .filter(|(_, i)| matches!(i, FragmentItem::Text(_)))
-                    .count(),
+                FragmentItem::Group(group) if group.artifact => nested_runs(group),
                 FragmentItem::Group(group) => artifact_runs(group),
                 _ => 0,
             })
@@ -1503,4 +1495,18 @@ fn two_legends_take_corners_of_their_own() {
     assert_eq!(runs.len(), 2);
     let apart = (runs[0].0 - runs[1].0).abs() > 10.0 || (runs[0].1 - runs[1].1).abs() > 10.0;
     assert!(apart, "{runs:?}");
+}
+
+/// The glyph runs a box holds, in the boxes it holds too, as a drawing's
+/// label holds its text in a box of its own (#1276).
+fn nested_runs(fragment: &Fragment) -> usize {
+    fragment
+        .items
+        .iter()
+        .map(|(_, item)| match item {
+            FragmentItem::Text(_) => 1,
+            FragmentItem::Group(group) => nested_runs(group),
+            _ => 0,
+        })
+        .sum()
 }
