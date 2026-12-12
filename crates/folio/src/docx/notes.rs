@@ -51,6 +51,20 @@ pub(super) struct State {
     taken: Vec<Taken>,
 }
 
+impl State {
+    /// The drafts of the notes written as text boxes in the margin, where
+    /// a drawing is its picture, as Word nests no text box in another:
+    /// those planned as boxes less those whose drafts hold a table, which
+    /// [`take`] leaves in the body (`table` tells a table's draft).
+    pub(super) fn boxed(&self, table: impl Fn(usize) -> bool) -> Vec<Range<usize>> {
+        self.boxes
+            .iter()
+            .filter(|b| !b.drafts.clone().any(&table))
+            .map(|b| b.drafts.clone())
+            .collect()
+    }
+}
+
 /// What a note becomes.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Plan {

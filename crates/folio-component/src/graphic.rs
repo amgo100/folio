@@ -15,6 +15,159 @@
 //! stylesheet rules address it (`plot gridline { .. }`). The core turns
 //! them into the built-in graphic primitives of §9.1, which stylesheets
 //! style and the core lays out as a drawing.
+//!
+//! What needs the styled font is the core's, after styling: labels are
+//! placed as a drawing's own are (a [`GraphicItem::side`] says which side a
+//! label prefers), and a group marked [`GraphicItem::legend`] is laid out as
+//! a legend in a corner of the drawing (SPEC §9.3).
+//!
+//! # Stability
+//!
+//! This interface is frozen for interface version 1
+//! ([`INTERFACE_VERSION`](crate::INTERFACE_VERSION), `folio-component =
+//! "1"`, SPEC §3.5). Within it, changes are additive only, and a generator
+//! written against version 1 keeps building and drawing the same:
+//!
+//! - A new method of [`GraphicCx`] comes with a default. Only
+//!   [`GraphicCx::sample`] and [`GraphicCx::measure`] are required, and the
+//!   core is the only implementor outside tests.
+//! - [`GeneratorDecl`], [`Graphic`], [`GraphicProblem`], [`GraphicItem`],
+//!   [`LabelText`] and [`AxisTitle`] are `#[non_exhaustive]` and built with
+//!   constructors and builder methods, so a new field comes with a default
+//!   that keeps what a generator drew before.
+//! - [`Primitive`], [`Geometry`], [`LabelPiece`], [`LabelSide`] and
+//!   [`AxisTitleForm`] are `#[non_exhaustive]` enums: match them with a
+//!   wildcard arm. Generators build their variants with literals, so a
+//!   variant's fields are frozen; anything more a primitive takes comes as
+//!   a field of [`GraphicItem`] (as [`GraphicItem::minor_ticks`] did) or as
+//!   a new variant.
+//! - A later call that lets a drawing adapt to its laid-out size (SPEC
+//!   §16.1) comes as a method of [`crate::Component`] with a default, which
+//!   does not raise the interface version.
+//! - [`Value`], which [`GraphicCx::property`] returns, belongs to the whole
+//!   component interface (SPEC §3.2) and is not part of this freeze; it is
+//!   not `#[non_exhaustive]`, so match it with a wildcard arm, as the
+//!   example does, to keep building when it gains a variant.
+//!
+//! # Example
+//!
+//! A generator for a bar chart, `bars`, whose children `bar(height: ..)`
+//! are its bars: a bar inside each child, so that the child's style and
+//! palette colour reach it, an axis across the heights, a legend of the
+//! bars and a title that prefers to stand above its point. It reads one
+//! property of its own, `bar-width`, which the component also declares as a
+//! property (`Declarations::properties`), as every property a generator
+//! reads must be. A legend's sample names its bar's child (`within`): drawn
+//! where the legend is, it takes that child's style and palette colour, and
+//! goes where a variant does not show the bar.
+//!
+//! ```
+//! use folio_component::{
+//!     AxisTitle, Geometry, GeneratorDecl, Graphic, GraphicCx, GraphicItem, Instance, LabelSide,
+//!     Name, Primitive, QualifiedName, Value,
+//! };
+//!
+//! /// The declaration, as `Declarations::generators` lists it.
+//! fn decl() -> GeneratorDecl {
+//!     GeneratorDecl::new(Name::new("bars").unwrap())
+//!         .reading([QualifiedName::new("bar-width").unwrap()])
+//! }
+//!
+//! /// What `Component::generate` returns for an instance of `bars`.
+//! fn draw(instance: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
+//!     let width = match cx.property(None, "bar-width") {
+//!         Some(Value::Number(w)) => w.get(),
+//!         Some(Value::Int(w)) => w as f64,
+//!         _ => 0.8,
+//!     };
+//!     let mut out = Graphic::new();
+//!     if instance.children().next().is_none() {
+//!         out.problem(None, "a bar chart needs at least one `bar`");
+//!         return out;
+//!     }
+//!     let (mut low, mut top): (f64, f64) = (0.0, 0.0);
+//!     let mut entries = Vec::new();
+//!     for (i, bar) in instance.children().enumerate() {
+//!         let height = match bar.field("height") {
+//!             Some(Value::Number(h)) => h.get(),
+//!             Some(Value::Int(h)) => *h as f64,
+//!             _ => {
+//!                 out.problem(Some(i), "a bar needs a `height`");
+//!                 continue;
+//!             }
+//!         };
+//!         low = low.min(height);
+//!         top = top.max(height);
+//!         let x = i as f64;
+//!         out.push(
+//!             GraphicItem::new(Primitive::Shape {
+//!                 geometry: Geometry::Rect((x, 0.0), (x + width, height)),
+//!             })
+//!             .within(i),
+//!         );
+//!         // An entry of the legend: a sample in the bar's style and its
+//!         // text, which the core sets in its styled font.
+//!         entries.push(GraphicItem::new(Primitive::Group {
+//!             items: [
+//!                 GraphicItem::new(Primitive::Shape {
+//!                     geometry: Geometry::Rect((0.0, 0.0), (1.0, 1.0)),
+//!                 })
+//!                 .within(i),
+//!                 GraphicItem::new(Primitive::Label {
+//!                     at: (0.0, 0.0),
+//!                     text: format!("Bar {}", i + 1).into(),
+//!                 }),
+//!             ]
+//!             .into_iter()
+//!             .collect(),
+//!         }));
+//!     }
+//!     let (low, top) = (low.floor(), top.ceil());
+//!     let ticks = (low as i64..=top as i64).map(|t| t as f64).collect();
+//!     out.push(GraphicItem::new(Primitive::Axis {
+//!         from: (-0.5, low),
+//!         to: (-0.5, top),
+//!         range: (low, top),
+//!         ticks,
+//!         title: Some(AxisTitle::new("h", Some("m".into()))),
+//!     }));
+//!     out.push(GraphicItem::new(Primitive::Group { items: entries.into_iter().collect() }).legend());
+//!     out.push(
+//!         GraphicItem::new(Primitive::Label {
+//!             at: (0.0, top),
+//!             text: "Heights".into(),
+//!         })
+//!         .side(LabelSide::Above),
+//!     );
+//!     out
+//! }
+//! #
+//! # // A stand-in for the core: `bar-width` is 0.5, and nothing is sampled
+//! # // or measured.
+//! # use folio_component::{Abs, Location, Part, Scalar, Size};
+//! # struct Cx;
+//! # impl GraphicCx for Cx {
+//! #     fn sample(&mut self, _: usize, _: &str, _: f64) -> Option<f64> { None }
+//! #     fn measure(&mut self, _: &str, _: Abs) -> Option<Size> { None }
+//! #     fn property(&self, _: Option<usize>, name: &str) -> Option<Value> {
+//! #         (name == "bar-width").then(|| Value::Number(Scalar::new(0.5)))
+//! #     }
+//! # }
+//! # let bar = |h: f64| {
+//! #     let mut bar = Instance::new(QualifiedName::new("bar").unwrap(), Location::DETACHED);
+//! #     bar.fields.push((Name::new("height").unwrap(), Value::Number(Scalar::new(h))));
+//! #     bar
+//! # };
+//! # let mut bars = Instance::new(QualifiedName::new("bars").unwrap(), Location::DETACHED);
+//! # bars.parts.push(Part::new(Name::new(folio_component::BODY).unwrap(), [bar(2.0), bar(3.5)]));
+//! # assert_eq!(decl().reads.len(), 1);
+//! # let graphic = draw(&bars, &mut Cx);
+//! # // Two bars, an axis, a legend and a title.
+//! # assert_eq!(graphic.items.len(), 5);
+//! # assert!(graphic.problems.is_empty());
+//! # assert!(graphic.items[3].legend);
+//! # assert_eq!(graphic.items[0].within, Some(0));
+//! ```
 
 use ecow::{EcoString, EcoVec};
 
@@ -162,6 +315,10 @@ pub struct GraphicItem {
     /// The child of the instance it is drawn inside, so that it takes the
     /// child's style (a series' line inside its `series`), by its place
     /// among the instance's children; `None` for the instance itself.
+    /// Inside a group ([`Primitive::Group`]) it is drawn where the group
+    /// is, but still takes that child's computed style and palette colour
+    /// (a legend's sample of a series), and is left out where a variant
+    /// does not show the child, hidden where it shows it as a space.
     pub within: Option<usize>,
     /// An element of the component it is wrapped in, so that rules address
     /// it by name (`gridline`); `None` for none. The element must be one
@@ -235,7 +392,8 @@ impl GraphicItem {
         self
     }
 
-    /// The same, drawn inside the instance's child `child`.
+    /// The same, drawn inside the instance's child `child`, or inside a
+    /// group, drawn where the group is with the child's style.
     pub fn within(mut self, child: usize) -> Self {
         self.within = Some(child);
         self
@@ -304,7 +462,10 @@ pub type GraphicPoint = (f64, f64);
 /// A graphic primitive of SPEC §9.1, in the drawing's own coordinates.
 ///
 /// It is `#[non_exhaustive]`: a `match` on it needs a `_` arm, so that a
-/// kind added later breaks no component.
+/// kind added later breaks no component. Generators build its variants with
+/// literals, so their fields are frozen for interface version 1: anything
+/// more a primitive takes comes as a field of [`GraphicItem`] or a new
+/// variant (see the module's Stability section).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum Primitive {
@@ -350,8 +511,9 @@ pub enum Primitive {
         points: EcoVec<GraphicPoint>,
     },
     /// Primitives drawn and styled together (`group`): a rule on the
-    /// group reaches what it holds (SPEC §9.2). The `within` of what it
-    /// holds is ignored: they are drawn where the group is.
+    /// group reaches what it holds (SPEC §9.2). What it holds is drawn
+    /// where the group is; an item with a `within` takes that child's
+    /// style instead of the group's ([`GraphicItem::within`]).
     Group {
         /// What it holds, in drawing order.
         items: EcoVec<GraphicItem>,
