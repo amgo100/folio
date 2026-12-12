@@ -189,6 +189,23 @@ impl Component for Shapes {
             })
             .minor_ticks([1.0, 2.0, 3.0, 4.0, 6.0, 7.0, 8.0, 9.0]),
         );
+        // A sample of each slab's line in a group of their own, drawn there
+        // with the slab's style (`within` in a group).
+        let samples = instance
+            .children()
+            .enumerate()
+            .map(|(i, _)| {
+                let y = -3.0 - i as f64 * 0.5;
+                GraphicItem::new(Primitive::Path {
+                    points: EcoVec::from([(0.0, y), (1.0, y)]),
+                    closed: false,
+                    smooth: false,
+                })
+                .within(i)
+                .class("sample")
+            })
+            .collect();
+        out.push(GraphicItem::new(Primitive::Group { items: samples }));
         Some(out)
     }
 }
@@ -494,4 +511,36 @@ fn a_generated_axis_has_minor_ticks_a_rule_shows() {
         compiled.diagnostics
     );
     assert!(colours(&world, None).contains(&minor));
+}
+
+#[test]
+fn an_item_in_a_group_takes_the_style_of_its_child() {
+    let first = Color::rgb(0x11, 0x11, 0x11);
+    let second = Color::rgb(0x22, 0x22, 0x22);
+    let ruled = Color::rgb(0x0c, 0x0c, 0x0c);
+    let count = |drawn: &[Color], c: Color| drawn.iter().filter(|d| **d == c).count();
+    // Each slab's colour is its bar's line, inside the slab, and its
+    // sample's, in the group: twice. The samples take each slab's palette
+    // colour by its place.
+    let sheet = format!("{SHEET}diagram {{ palette: #111111, #222222; }}\n");
+    let world = world(MANIFEST, MAIN, &sheet);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let drawn = colours(&world, None);
+    assert_eq!(count(&drawn, first), 2, "{drawn:?}");
+    assert_eq!(count(&drawn, second), 2, "{drawn:?}");
+    // And a rule on a slab: the answer's sample in its colour.
+    let sheet = format!("{sheet}diagram slab.answer {{ stroke-color: #0c0c0c; }}\n");
+    let world = self::world(MANIFEST, MAIN, &sheet);
+    let drawn = colours(&world, None);
+    assert_eq!(count(&drawn, ruled), 2, "{drawn:?}");
+    // A variant that hides the answer leaves its sample out, with it.
+    let sheet = format!("{sheet}@variant paper {{ slab.answer {{ display: none; }} }}\n");
+    let world = self::world(GROUPED, MAIN, &sheet);
+    assert_eq!(count(&colours(&world, Some("paper")), ruled), 0);
+    assert_eq!(count(&colours(&world, Some("scheme")), ruled), 2);
 }

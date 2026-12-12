@@ -248,7 +248,7 @@ impl Vm<'_> {
                 .within
                 .and_then(|i| children.get(i))
                 .map_or(span, |c| c.span);
-            let content = self.primitive(item, &namespace, at, 0)?;
+            let content = self.primitive(item, &namespace, at, &children, 0)?;
             match item.within.and_then(|i| held.get(i)) {
                 Some((i, _, _)) => theirs[*i].extend(content),
                 None => own.extend(content),
@@ -274,6 +274,7 @@ impl Vm<'_> {
         item: &GraphicItem,
         namespace: &Name,
         span: Span,
+        children: &[Element],
         depth: usize,
     ) -> EvalResult<Content> {
         let point = |(x, y): (f64, f64)| -> Value {
@@ -401,7 +402,16 @@ impl Vm<'_> {
                 }
                 let mut body = Content::new();
                 for inner in items {
-                    body.extend(self.primitive(inner, namespace, span, depth + 1)?);
+                    // An item drawn from one of the instance's children
+                    // (`within`) carries its span, so that the text stage
+                    // styles it as that child and leaves it out where the
+                    // child is (SPEC §3.2, #1255); a step that hides the
+                    // child hides it too.
+                    let at = inner
+                        .within
+                        .and_then(|i| children.get(i))
+                        .map_or(span, |c| c.span);
+                    body.extend(self.primitive(inner, namespace, at, children, depth + 1)?);
                 }
                 fields.push(("body", Value::Content(body)));
                 "group"

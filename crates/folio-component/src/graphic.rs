@@ -162,6 +162,10 @@ pub struct GraphicItem {
     /// The child of the instance it is drawn inside, so that it takes the
     /// child's style (a series' line inside its `series`), by its place
     /// among the instance's children; `None` for the instance itself.
+    /// Inside a group ([`Primitive::Group`]) it is drawn where the group
+    /// is, but still takes that child's computed style and palette colour
+    /// (a legend's sample of a series), and is left out where a variant
+    /// does not show the child, hidden where it shows it as a space.
     pub within: Option<usize>,
     /// An element of the component it is wrapped in, so that rules address
     /// it by name (`gridline`); `None` for none. The element must be one
@@ -210,7 +214,8 @@ impl GraphicItem {
         self
     }
 
-    /// The same, drawn inside the instance's child `child`.
+    /// The same, drawn inside the instance's child `child`, or inside a
+    /// group, drawn where the group is with the child's style.
     pub fn within(mut self, child: usize) -> Self {
         self.within = Some(child);
         self
@@ -281,8 +286,9 @@ pub enum Primitive {
         points: EcoVec<GraphicPoint>,
     },
     /// Primitives drawn and styled together (`group`): a rule on the
-    /// group reaches what it holds (SPEC §9.2). The `within` of what it
-    /// holds is ignored: they are drawn where the group is.
+    /// group reaches what it holds (SPEC §9.2). What it holds is drawn
+    /// where the group is; an item with a `within` takes that child's
+    /// style instead of the group's ([`GraphicItem::within`]).
     Group {
         /// What it holds, in drawing order.
         items: EcoVec<GraphicItem>,
