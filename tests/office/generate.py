@@ -2391,7 +2391,8 @@ def decorations() -> None:
 
 # --- The probe's self-test ------------------------------------------------
 #
-# probe-drawing.ps1 first exports these trivial files, so that a run shows
+# probe-drawing.ps1 first exports these trivial files (in selftest/, apart
+# from the fixtures the other probes open), so that a run shows
 # within minutes whether Word and PowerPoint export at all, and which way.
 # selftest-minimal.docx is packaged as every fixture here is (document,
 # styles and settings only); selftest-full.docx adds what Word writes and a
@@ -2411,8 +2412,8 @@ APP_PROPS = (
 
 def selftest() -> None:
     body = para(run("Self-test: one paragraph of text.")) + sect_pr(kind="nextPage")
-    docx_package(HERE / "docx" / "selftest-minimal.docx", body, docx_styles())
-    path = HERE / "docx" / "selftest-full.docx"
+    docx_package(HERE / "selftest" / "selftest-minimal.docx", body, docx_styles())
+    path = HERE / "selftest" / "selftest-full.docx"
     overrides = {
         "/word/document.xml": f"{WML}.document.main+xml",
         "/word/styles.xml": f"{WML}.styles+xml",
@@ -2446,7 +2447,7 @@ def selftest() -> None:
         "docProps/core.xml": CORE_PROPS,
         "docProps/app.xml": APP_PROPS,
     })
-    pptx_package(HERE / "pptx" / "selftest.pptx", [
+    pptx_package(HERE / "selftest" / "selftest.pptx", [
         (slide_xml(caption(2, "Self-test: one text box.")), [])])
 
 

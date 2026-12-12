@@ -1,8 +1,7 @@
 # Opens the DrawingML fixtures of issue #1142 in Word and PowerPoint
 # through COM: docx/drawingml-<panel>.docx, docx/decorations-<case>.docx
 # and pptx/drawingml.pptx. First it runs a self-test: it exports a blank
-# document and trivial generated files (docx/selftest-*.docx,
-# pptx/selftest.pptx) in several ways, so that a run shows within minutes
+# document and trivial generated files (selftest/) in several ways, so that a run shows within minutes
 # whether Word and PowerPoint export at all and which way works, and then
 # exports the fixtures the first way that worked (-SelfTest stops there).
 # For each fixture it exports a PDF, which measure.py reads,
@@ -241,7 +240,9 @@ $pptJob = {
     # presentation named after the PDF.
     Step "export PDF"
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $pres.SaveAs((Join-Path $out "$key.pdf"), 32)  # ppSaveAsPDF
+    # Its own failure, so that the round trip below is still read.
+    try { $pres.SaveAs((Join-Path $out "$key.pdf"), 32) }  # ppSaveAsPDF
+    catch { $info.pdf_error = "$($_.Exception.Message)" }
     $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
     $pres.Close()
     if ($key -notlike "selftest*") {
@@ -303,7 +304,7 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   if ($entry.timeout -or $entry.error) { Remove-Item -ErrorAction SilentlyContinue $pdf }
   # A way of exporting works only if it wrote a PDF.
   $wrote = (Test-Path $pdf) -and ((Get-Item $pdf).Length -gt 0)
-  if ($entry.export_seconds) { Write-Host "  exported in $($entry.export_seconds) s$(if (-not $wrote) { ', but wrote no PDF' })" }
+  if ($null -ne $entry.export_seconds) { Write-Host "  exported in $($entry.export_seconds) s$(if (-not $wrote) { ', but wrote no PDF' })" }
   # The entry is a dictionary (a timeout, a failed job) or the job's JSON.
   if ($entry -is [Collections.IDictionary]) { $entry["wrote_pdf"] = $wrote }
   else { $entry | Add-Member -Force -NotePropertyName wrote_pdf -NotePropertyValue $wrote }
@@ -322,11 +323,18 @@ if ($running) {
 }
 try {
 
+# Nothing an earlier run into the same directory left may pass for this run's.
+foreach ($pattern in "selftest-*", "drawingml-*", "decorations-*") {
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Out $pattern)
+}
+Remove-Item -ErrorAction SilentlyContinue $resultsPath
+
 # The self-test: does Word export at all, and which way? A blank document
 # (as a person would test it), one with a line of text, the minimal and the
 # full generated documents each way, and extended-block.docx, which Word
 # exported on 7 December 2026 by SaveAs2, read-only.
-$minimal = Join-Path $docx "selftest-minimal.docx"
+$selftest = Join-Path $here "selftest"
+$minimal = Join-Path $selftest "selftest-minimal.docx"
 $ways = [ordered]@{}
 "self-test (at most $SelfTestTimeout s each)"
 [void](Invoke-File "selftest-blank" $wordJob "" -limit $SelfTestTimeout)
@@ -339,9 +347,9 @@ foreach ($way in @(
   $e = Invoke-File $way.key $wordJob $minimal -method $way.method -readWrite $way.rw -limit $SelfTestTimeout
   $ways[$way.key] = @{ ok = $e.wrote_pdf -and -not ($e.timeout -or $e.error); method = $way.method; rw = $way.rw }
 }
-[void](Invoke-File "selftest-full-export" $wordJob (Join-Path $docx "selftest-full.docx") -limit $SelfTestTimeout)
+[void](Invoke-File "selftest-full-export" $wordJob (Join-Path $selftest "selftest-full.docx") -limit $SelfTestTimeout)
 [void](Invoke-File "selftest-extended-block-saveas" $wordJob (Join-Path $docx "extended-block.docx") -method "saveas" -limit $SelfTestTimeout)
-[void](Invoke-File "selftest-pptx" $pptJob (Join-Path $here "pptx\selftest.pptx") -limit $SelfTestTimeout)
+[void](Invoke-File "selftest-pptx" $pptJob (Join-Path $selftest "selftest.pptx") -limit $SelfTestTimeout)
 
 $chosen = $null
 foreach ($k in $ways.Keys) { if ($ways[$k].ok) { $chosen = $ways[$k]; break } }

@@ -583,15 +583,17 @@ def main() -> None:
         if "word_way" in probe:
             way = probe["word_way"]
             print("Word's way of exporting: "
-                  + (f"{way['method']}{', read-write' if way['read_write'] else ''}" if way
-                     else "none worked in the self-test"))
+                  + (f"{way['method']}{', read-write' if way['read_write'] else ''}"
+                     + (" (forced: none worked in the self-test)" if way.get("forced") else "")
+                     if way else "none worked in the self-test"))
         for key, entry in probe["files"].items():
             if "timeout" in entry:
                 print(f"  {key}: timeout after {entry['timeout']} s at {entry['step']}")
             elif "error" in entry:
                 print(f"  {key}: error {entry['error']}")
             elif key.startswith("selftest"):
-                print(f"  {key}: exported in {entry.get('export_seconds')} s")
+                print(f"  {key}: exported in {entry.get('export_seconds')} s"
+                      + ("" if entry.get("wrote_pdf") else ", but wrote no PDF"))
         print()
         for pdf in sorted(path.glob("*.pdf")):
             if pdf.name.startswith("selftest"):
