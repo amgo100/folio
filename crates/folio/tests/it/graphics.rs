@@ -1510,3 +1510,97 @@ fn nested_runs(fragment: &Fragment) -> usize {
         })
         .sum()
 }
+
+#[test]
+fn a_drawing_s_width_may_be_a_part_of_its_line() {
+    // D-1141-1 = A: a drawing's `width` is a length, a ratio or a number
+    // of line widths, as an image's is, its geometry scaled to it and its
+    // height keeping its shape. The body is 160mm wide.
+    let page = "page { page-size: 210mm 297mm; margin-inner: 25mm; margin-outer: 25mm; }\n";
+    let text = "#draw(unit: 1cm)[#shape(rect((0, 0), (4, 2)))]\n";
+    let span = |style: &str| {
+        let w = world(&format!("{page}{style}"), text);
+        assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+        let (shapes, _) = drawn(&w);
+        let points = &shapes[0].points;
+        let (x0, x1) = points
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+        let (y0, y1) = points
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+        (x1 - x0, y1 - y0)
+    };
+    let body = 160.0 * 72.0 / 25.4;
+    for (style, part) in [
+        ("draw { width: 100%; }", 1.0),
+        ("draw { width: 1/2; }", 0.5),
+        ("draw { width: 0.25; }", 0.25),
+    ] {
+        let (w, h) = span(style);
+        // The rectangle spans the drawing, its stroke aside.
+        assert!(
+            (w - body * part).abs() < 1.5,
+            "{style}: {w} {}",
+            body * part
+        );
+        assert!((h - w / 2.0).abs() < 1.5, "{style}: {w} {h}");
+    }
+}
+
+#[test]
+fn a_plot_s_width_may_be_its_line_and_office_gets_the_same_size() {
+    // D-1141-1 = A: `plot { width: 100%; }`, as SPEC §13.3 writes it,
+    // fills the line, its labels included, with no warning; a Word file
+    // gets the drawing at the size the PDF has.
+    let page = "page { page-size: 210mm 297mm; margin-inner: 25mm; margin-outer: 25mm; }\n";
+    let text = "#plot(x: (0, 4, \"t\", \"s\"), y: (0, 8, \"v\", \"m s^-1\"))[\n  \
+                #series(fn: t => 2 * t, domain: (0, 4))\n]\n";
+    let w = world(&format!("{page}plot {{ width: 100%; }}\n"), text);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let body = 160.0 * 72.0 / 25.4;
+    let shapes = drawn(&w).0;
+    let (x0, x1) = shapes
+        .iter()
+        .flat_map(|s| s.points.iter())
+        .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    assert!(x1 - x0 <= body + 0.5, "{} {body}", x1 - x0);
+    assert!(x1 - x0 > body * 0.8, "{} {body}", x1 - x0);
+    // In Word, a picture of the drawing's box: as wide as the line.
+    let built = folio::compile(&w, Target::Docx, None).unwrap();
+    let document = zip_part(&built.output.expect("a DOCX file"), "word/document.xml");
+    let cx: i64 = document
+        .split(r#"<wp:extent cx=""#)
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .expect(&document)
+        .parse()
+        .unwrap();
+    let emu = body * 12_700.0;
+    assert!((cx as f64 - emu).abs() < 12_700.0, "{cx} {emu}");
+}
+
+#[test]
+fn a_drawing_its_labels_keep_wider_than_its_part_warns() {
+    // D-1141-1: a part of the line too small for a drawing's labels keeps
+    // some geometry, and says so.
+    let text =
+        "#draw(unit: 1cm)[#path((0, 0), (4, 0), label: [A label far wider than its part])]\n";
+    let w = world("draw { width: 0.02; }", text);
+    let messages: Vec<String> = diagnostics(&w)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("wider than the part of its line")),
+        "{messages:?}"
+    );
+    let (shapes, _) = drawn(&w);
+    let (x0, x1) = shapes[0]
+        .points
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    assert!(x1 - x0 > 0.5, "{shapes:?}");
+}

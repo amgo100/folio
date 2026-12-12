@@ -51,7 +51,7 @@
       <w:r>
         <w:drawing>
           <wp:inline distB="0" distL="0" distR="0" distT="0">
-            <wp:extent cx="4743649" cy="3275961"/>
+            <wp:extent cx="6120000" cy="4193528"/>
             <wp:effectExtent b="0" l="0" r="0" t="0"/>
             <wp:docPr descr="Measured speeds of the trolley with their uncertainties, rising from 0.2 to 17 metres per second over 3.5 seconds; in the mark scheme, the line v = 4.9 t and the fitted line v = 4.85 t + 0.0833." id="1" name="Picture 1"/>
             <wp:cNvGraphicFramePr>
@@ -79,7 +79,7 @@
                   <pic:spPr>
                     <a:xfrm>
                       <a:off x="0" y="0"/>
-                      <a:ext cx="4743649" cy="3275961"/>
+                      <a:ext cx="6120000" cy="4193528"/>
                     </a:xfrm>
                     <a:prstGeom prst="rect">
                       <a:avLst/>
@@ -318,6 +318,6 @@
   </a:themeElements>
 </a:theme>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-29605 bytes, sha256 94ca51ef8daa991cf9e8c055d767ddd51dbb8fcdddcc226ac546de602bd5e35d
+34687 bytes, sha256 9d245e44172489169a15f6643adb67b62d18860a45395da5f57eaf681ec62700
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-24152 bytes, sha256 df0e9985e1290e5f12459520864824c1dc020ea619cfb8f2e51d1386909453d6
+24188 bytes, sha256 3ddfedcf8ed15dd415d4aa6c3cbb48cd8ea283187b8973dc1091b9e5aab1ec30

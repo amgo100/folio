@@ -775,8 +775,8 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="609600" y="1063310"/>
-            <a:ext cx="10972800" cy="3385498"/>
+            <a:off x="609600" y="342900"/>
+            <a:ext cx="10972800" cy="7451588"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -797,9 +797,9 @@
   <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-65450 bytes, sha256 c0056dab6c08b877062142751489f2c90b59551afda1bde75e9438dc3735f0f5
+127255 bytes, sha256 083cdf14fd166311f7dc4d59848cd16885f991fe549c69a7e4fc91d81eb6901b
 == ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-33134 bytes, sha256 092ad8879684ca4bf871f021c5e620bf5f9f95128a9b6afc2694792ec85e5639
+33166 bytes, sha256 5f9323ed0b591f7ac8a191ad5027f1b93d6316792fa10b6cbc8b553ce3982d52
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>

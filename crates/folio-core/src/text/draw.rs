@@ -27,7 +27,7 @@ use crate::style::{
 /// The width of a generated drawing, such as a plot, that `width` does not
 /// set, in centimetres; its height is two thirds of it unless `height` sets
 /// it.
-const GENERATED_WIDTH_CM: f64 = 8.0;
+pub(crate) const GENERATED_WIDTH_CM: f64 = 8.0;
 
 /// The most ticks one axis has; more are left out with a warning.
 const MAX_TICKS: usize = 200;
@@ -113,6 +113,10 @@ pub struct TextDrawing {
     pub width: Option<Abs>,
     /// The height its geometry spans, where `height` asks for one.
     pub height: Option<Abs>,
+    /// The part of its line's width its geometry spans, where `width` is a
+    /// ratio or a number of line widths (D-1141-1): layout sets `width` to
+    /// it, as it sizes an image so (SPEC §7.2, §9.2).
+    pub fraction: Option<LineFraction>,
     /// The ratio of its `y` unit to its `x` unit: `aspect`, 1 by default.
     pub aspect: Scalar,
     /// Its primitives, in document order: groups are flattened.
@@ -126,6 +130,17 @@ pub struct TextDrawing {
     /// Whether Office files get it as editable shapes (`export-as:
     /// native`, SPEC §9.4) rather than a picture.
     pub native: bool,
+}
+
+/// A drawing's `width` as a part of its line's width (D-1141-1), which
+/// layout resolves where it knows the line.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub struct LineFraction {
+    /// The part of the line's width.
+    pub of_line: Scalar,
+    /// The height, as a part of that width, where neither `height` nor the
+    /// geometry gives it: two thirds for a generated drawing.
+    pub height: Option<Scalar>,
 }
 
 /// A template's backdrop for a block (SPEC §5.3): primitives whose points
@@ -425,10 +440,28 @@ impl Collector<'_> {
             Some(Value::Length(l)) if *l > Abs::zero() => Some(*l),
             _ => None,
         };
+        // A length, or as an image's: a ratio or a number of line widths,
+        // which layout resolves against the drawing's line (D-1141-1).
+        let mut of_line = None;
         let width = match self.value(style, "width") {
             Some(Value::Length(l)) if *l > Abs::zero() => Some(*l),
             Some(Value::Auto) | None => None,
-            Some(Value::Length(_)) => {
+            Some(Value::Ratio(r)) if r.get() > 0.0 => {
+                of_line = Some(Scalar::new(r.get()));
+                None
+            }
+            Some(value) if number(value).is_some_and(|n| n > 0.0) => {
+                of_line = number(value).map(Scalar::new);
+                None
+            }
+            Some(Value::Length(_) | Value::Ratio(_)) => {
+                self.draw_warning(
+                    element.span,
+                    "a drawing's `width` must be above 0, so this one has no effect".into(),
+                );
+                None
+            }
+            Some(value) if number(value).is_some() => {
                 self.draw_warning(
                     element.span,
                     "a drawing's `width` must be above 0, so this one has no effect".into(),
@@ -438,16 +471,23 @@ impl Collector<'_> {
             Some(_) => {
                 self.draw_warning(
                     element.span,
-                    "a drawing's `width` is a length; a part of the line's width has no effect"
+                    "a drawing's `width` is a length, a ratio or a number of line widths, so \
+                     this one has no effect"
                         .into(),
                 );
                 None
             }
         };
         let mut height = size(self, "height");
+        let generated = self.is_generated(&element.name);
         // A generated drawing, such as a plot, has a size of its own: its
-        // geometry is in the units of its data (SPEC §13.3).
-        let width = if self.is_generated(&element.name) {
+        // geometry is in the units of its data (SPEC §13.3), two thirds as
+        // tall as it is wide unless `height` says otherwise.
+        let fraction = of_line.map(|of_line| LineFraction {
+            of_line,
+            height: (generated && height.is_none()).then(|| Scalar::new(2.0 / 3.0)),
+        });
+        let width = if generated && fraction.is_none() {
             let width = width.unwrap_or(Abs::cm(GENERATED_WIDTH_CM));
             height = Some(height.unwrap_or(width * (2.0 / 3.0)));
             Some(width)
@@ -471,6 +511,7 @@ impl Collector<'_> {
             unit,
             width,
             height,
+            fraction,
             aspect,
             items: items.into_iter().collect(),
             alt: match element.field("alt") {
@@ -565,6 +606,7 @@ impl Collector<'_> {
             unit: drawing.unit,
             width: None,
             height: None,
+            fraction: None,
             aspect: Scalar::new(1.0),
             items: items.into_iter().collect(),
             alt: None,
