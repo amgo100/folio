@@ -5012,10 +5012,10 @@
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="5021882" y="1267206"/>
-                <a:ext cx="2148237" cy="1664200"/>
+                <a:off x="5337773" y="1267206"/>
+                <a:ext cx="1516454" cy="1375910"/>
                 <a:chOff x="0" y="0"/>
-                <a:chExt cx="2148237" cy="1664200"/>
+                <a:chExt cx="1516454" cy="1375910"/>
               </a:xfrm>
             </p:grpSpPr>
             <p:sp>
@@ -5204,10 +5204,10 @@
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="5021882" y="1267206"/>
-                <a:ext cx="2148237" cy="1664200"/>
+                <a:off x="5337773" y="1267206"/>
+                <a:ext cx="1516454" cy="1375910"/>
                 <a:chOff x="0" y="0"/>
-                <a:chExt cx="2148237" cy="1664200"/>
+                <a:chExt cx="1516454" cy="1375910"/>
               </a:xfrm>
             </p:grpSpPr>
             <p:sp>
@@ -5751,10 +5751,10 @@
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="5021882" y="1267206"/>
-                <a:ext cx="2148237" cy="1664200"/>
+                <a:off x="5200973" y="1267206"/>
+                <a:ext cx="1790054" cy="1396992"/>
                 <a:chOff x="0" y="0"/>
-                <a:chExt cx="2148237" cy="1664200"/>
+                <a:chExt cx="1790054" cy="1396992"/>
               </a:xfrm>
             </p:grpSpPr>
             <p:sp>
@@ -5976,7 +5976,7 @@
               </p:nvSpPr>
               <p:spPr>
                 <a:xfrm>
-                  <a:off x="1097566" y="1410200"/>
+                  <a:off x="1097566" y="1080000"/>
                   <a:ext cx="692489" cy="254000"/>
                 </a:xfrm>
                 <a:prstGeom prst="rect">
@@ -6104,10 +6104,10 @@
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="5021882" y="1267206"/>
-                <a:ext cx="2148237" cy="1664200"/>
+                <a:off x="5200973" y="1267206"/>
+                <a:ext cx="1790054" cy="1396992"/>
                 <a:chOff x="0" y="0"/>
-                <a:chExt cx="2148237" cy="1664200"/>
+                <a:chExt cx="1790054" cy="1396992"/>
               </a:xfrm>
             </p:grpSpPr>
             <p:sp>
@@ -6322,7 +6322,7 @@
               </p:nvSpPr>
               <p:spPr>
                 <a:xfrm>
-                  <a:off x="1097566" y="1410200"/>
+                  <a:off x="1097566" y="1080000"/>
                   <a:ext cx="692489" cy="254000"/>
                 </a:xfrm>
                 <a:prstGeom prst="rect">

@@ -1056,6 +1056,47 @@ pub fn deck_pages<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Pages>
     }
 }
 
+/// The pages of slide `slide` (counted from 0) of a deck at step `step`, as
+/// [`deck_pages`] shows a step of it (SPEC §10.4): laid out from the build
+/// of that step, with what the step hides and the text after the pauses it
+/// has not reached left out. It reads the slide whatever its `animation`,
+/// and reports nothing, for a writer that places a step's content on a
+/// slide of its own, as the PPTX writer does (#1269). `None` where the
+/// build has no such slide or the step cannot be laid out.
+pub fn slide_step_pages(
+    db: &dyn Db,
+    build: Build<'_>,
+    slide: usize,
+    step: u32,
+) -> Option<Vec<Page>> {
+    let sequenced = crate::pipeline::sequence(db, build).as_ref()?;
+    let slides = sequenced.slides.as_ref()?;
+    let of = slides.slides.get(slide)?;
+    let at = step.clamp(1, of.steps.max(1));
+    let stepped = build.base(db).with_step(db, at);
+    let pages = pages(db, stepped).as_ref()?;
+    let tree = step_styled(db, stepped)?;
+    let range = slide_ranges(pages, slides).get(slide)?.clone();
+    let hidden = crate::pipeline::steps::hidden(of, at, &tree.root);
+    let state = of.state(at);
+    let after_pause = if state.pauses.is_empty() || range.is_empty() {
+        AfterPause::new()
+    } else {
+        PauseIndex::new(db, stepped).after(&state.pauses)
+    };
+    Some(
+        range
+            .map(|i| {
+                let mut page = pages.pages[i].clone();
+                if !hidden.is_empty() || !after_pause.is_empty() {
+                    page.fragment = hide(&page.fragment, &hidden, &after_pause);
+                }
+                page
+            })
+            .collect(),
+    )
+}
+
 /// The pages of a deck's steps ([`deck_pages`]): `Some(None)` for a build
 /// without slides, whose pages are its plain ones, and `None` for one that
 /// could not be laid out, a step of it included.

@@ -3627,7 +3627,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1184656"/>
-            <a:ext cx="10972800" cy="1880100"/>
+            <a:ext cx="10972800" cy="1591810"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -3648,9 +3648,9 @@
   <Relationship Id="rId3" Target="../media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-16833 bytes, sha256 5d09be298a546bdcf32360a558e2153ad2f3565f0a5081fa5eb1b82604824c77
+15207 bytes, sha256 3addcbf1114e4e2a14c48f2ef84391e0e60355dc131657b6e207db41e52650cb
 == ppt/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-1606 bytes, sha256 38d0bd175aa8237e76e6c420fc8ecce22bf1f6bf9dcff6210b9ee4370b7a0ffa
+1608 bytes, sha256 0cacb3bf93027d87d4d75bd21fb1305d899d098fa84b1b2269493c70ae36e607
 == ppt/slides/slide14.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -4030,7 +4030,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1184656"/>
-            <a:ext cx="10972800" cy="1880100"/>
+            <a:ext cx="10972800" cy="1612892"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -4051,9 +4051,9 @@
   <Relationship Id="rId3" Target="../media/image4.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-20665 bytes, sha256 20397485572a896ca1e9bc935a281b77715fe342157f714319c5ee02bc629ade
+19411 bytes, sha256 897e97a05757610181d248c9eaea888d3c48b83abd78e1abdd99376050db846a
 == ppt/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-4329 bytes, sha256 dc0379a35a47499fc05801882608f6820cc2569e301a77f50a1eb4397015002c
+4340 bytes, sha256 647bd7c5697ee90c92b5b66f246d5f56d0bb0398c3d421e3736ea7bdce5d899c
 == ppt/slides/slide15.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
