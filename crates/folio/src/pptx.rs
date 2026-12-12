@@ -2104,7 +2104,7 @@ impl Native {
     /// so that every step of a slide writes it the same way.
     /// `plain` is the drawing as the build resolves it, `resolved` as its
     /// step paints it (#1262); a step whose paint shapes cannot express is
-    /// written in the plain paint.
+    /// reported and written as its picture.
     fn shapes(
         &self,
         plain: &folio_core::layout::resolved::ResolvedDrawing,
@@ -2123,7 +2123,7 @@ impl Native {
             }
             crate::office_shapes::native(&stepped, &self.name, self.id, &self.ids, &self.labels)
         };
-        without(resolved).or_else(|_| without(plain)).map(Box::new)
+        without(resolved).map(Box::new)
     }
 }
 
@@ -4361,15 +4361,16 @@ fn restyle_drawing(
         plain.offset.y - stepped.offset.y,
     );
     let mut labels = Vec::new();
-    for item in out.items.make_mut() {
+    for (index, item) in out.items.make_mut().iter_mut().enumerate() {
         let key = (item.provenance.span, item.provenance.location);
         if !restyled.contains(&key) {
             continue;
         }
-        let Some(from) = stepped
+        let Some((theirs, from)) = stepped
             .items
             .iter()
-            .find(|i| (i.provenance.span, i.provenance.location) == key)
+            .enumerate()
+            .find(|(_, i)| (i.provenance.span, i.provenance.location) == key)
         else {
             continue;
         };
@@ -4398,15 +4399,22 @@ fn restyle_drawing(
                 mark
             })
             .collect();
-        if let (Some(own), Some(theirs)) = (item.label, from.label)
-            && let Some(text) = stepped.labels.get(theirs).map(|l| l.items.clone())
-        {
-            labels.push((own, text));
-        }
+        labels.push((index, theirs));
     }
-    for (own, text) in labels {
-        if let Some(label) = out.labels.make_mut().get_mut(own) {
-            label.items = text;
+    // Its labels' text, its own and an axis's tick labels, each in order.
+    for (own, theirs) in labels {
+        let texts: Vec<_> = stepped
+            .labels
+            .iter()
+            .filter(|label| label.item == theirs)
+            .map(|label| label.items.clone())
+            .collect();
+        let mut texts = texts.into_iter();
+        for label in out.labels.make_mut().iter_mut().filter(|l| l.item == own) {
+            match texts.next() {
+                Some(text) => label.items = text,
+                None => break,
+            }
         }
     }
     out
