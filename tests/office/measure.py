@@ -593,7 +593,8 @@ def main() -> None:
                 print(f"  {key}: error {entry['error']}")
             elif key.startswith("selftest"):
                 print(f"  {key}: exported in {entry.get('export_seconds')} s"
-                      + ("" if entry.get("wrote_pdf") else ", but wrote no PDF"))
+                      + ("" if entry.get("wrote_file", entry.get("wrote_pdf"))
+                         else ", but wrote no file"))
         print()
         for pdf in sorted(path.glob("*.pdf")):
             if pdf.name.startswith("selftest"):

@@ -157,8 +157,9 @@ $wordJob = {
       "saveas" { $doc.SaveAs2($pdf, 17) }  # wdFormatPDF
       "export" { $doc.ExportAsFixedFormat($pdf, 17) }  # wdExportFormatPDF
       "export-visible" {
-        # A Word with a window, as by hand.
+        # A Word with a window, the document's own included, as by hand.
         $word.Visible = $true
+        try { $doc.Windows(1).Visible = $true } catch {}
         $doc.ExportAsFixedFormat($pdf, 17)
       }
       "export-nopdfmaker" {
@@ -185,9 +186,14 @@ $wordJob = {
         # Background, Append, Range (all), OutputFileName, From, To, Item
         # (content), Copies, Pages, PageType (all), PrintToFile.
         $doc.PrintOut($false, $false, 0, $pdf, "", "", 0, 1, "", 0, $true)
-        # The spooler writes the file after PrintOut returns.
-        for ($i = 0; $i -lt 60 -and -not ((Test-Path $pdf) -and (Get-Item $pdf).Length -gt 0); $i++) {
+        # The spooler writes the file after PrintOut returns: wait until it
+        # is there and its size has stopped changing for a second.
+        $last = -1; $steady = 0
+        for ($i = 0; $i -lt 60 -and $steady -lt 2; $i++) {
           Start-Sleep -Milliseconds 500
+          $size = if (Test-Path $pdf) { (Get-Item $pdf).Length } else { -1 }
+          if ($size -gt 0 -and $size -eq $last) { $steady++ } else { $steady = 0 }
+          $last = $size
         }
       }
       default { throw "unknown way of exporting: $method" }
@@ -327,6 +333,11 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
     # it does only once Word is gone (the third run took 3 minutes a timeout).
     Stop-Office
     Stop-Job $job
+    if ($method -eq "print") {
+      # A print job left in the queue could write the file after it is removed.
+      Get-PrintJob -PrinterName "Microsoft Print to PDF" -ErrorAction SilentlyContinue |
+        Remove-PrintJob -ErrorAction SilentlyContinue
+    }
     $entry = [ordered]@{ timeout = $limit; step = $step; method = $method; read_write = $readWrite }
     Write-Host "  timeout after $limit s, at: $step"
   } elseif (Test-Path $json) {
@@ -344,15 +355,15 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   Start-Sleep -Seconds 2
   Stop-Office
   # A PDF that a killed or failed export may have left half written.
-  if ($entry.timeout -or $entry.error) { Remove-Item -ErrorAction SilentlyContinue $pdf }
-  # A way of exporting works only if it wrote a file (a PDF, or XPS).
   $xps = Join-Path $Out "$key.xps"
+  if ($entry.timeout -or $entry.error) { Remove-Item -ErrorAction SilentlyContinue $pdf, $xps }
+  # A way of exporting works only if it wrote a file (a PDF, or XPS).
   $wrote = ((Test-Path $pdf) -and ((Get-Item $pdf).Length -gt 0)) -or
            ((Test-Path $xps) -and ((Get-Item $xps).Length -gt 0))
-  if ($null -ne $entry.export_seconds) { Write-Host "  exported in $($entry.export_seconds) s$(if (-not $wrote) { ', but wrote no PDF' })" }
+  if ($null -ne $entry.export_seconds) { Write-Host "  exported in $($entry.export_seconds) s$(if (-not $wrote) { ', but wrote no file' })" }
   # The entry is a dictionary (a timeout, a failed job) or the job's JSON.
-  if ($entry -is [Collections.IDictionary]) { $entry["wrote_pdf"] = $wrote }
-  else { $entry | Add-Member -Force -NotePropertyName wrote_pdf -NotePropertyValue $wrote }
+  if ($entry -is [Collections.IDictionary]) { $entry["wrote_file"] = $wrote }
+  else { $entry | Add-Member -Force -NotePropertyName wrote_file -NotePropertyValue $wrote }
   $results.files[$key] = $entry
   Save-Results
   $entry
@@ -370,28 +381,62 @@ if ($running) {
 # self-test and put back after each job and at the end: PDFMaker's
 # LoadBehavior (Word may store a disconnect there) and Windows' default
 # printer (Word's ActivePrinter is it).
-$addinKeys = @(
-  "HKCU:\Software\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin",
-  "HKLM:\Software\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin",
-  "HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin")
-function Get-LoadBehavior {
+$watched = @(
+  @("HKCU:\Software\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
+  @("HKCU:\Software\Microsoft\Office\16.0\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
+  @("HKLM:\Software\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
+  @("HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
+  # Set when a default printer is chosen; it turns off "Let Windows manage
+  # my default printer".
+  @("HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Windows", "LegacyDefaultPrinterMode"))
+# Where Word lists add-ins it turned off after a crash, which a Word ended
+# mid-load could add to.
+$disabledKey = "HKCU:\Software\Microsoft\Office\16.0\Word\Resiliency\DisabledItems"
+function Get-RegState {
   $state = [ordered]@{}
-  foreach ($k in $addinKeys) {
-    $state[$k] = if (Test-Path $k) {
-      $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).LoadBehavior
+  foreach ($w in $watched) {
+    $k, $n = $w
+    $state["$k\$n"] = if (Test-Path $k) {
+      $v = (Get-ItemProperty $k -ErrorAction SilentlyContinue).$n
       if ($null -eq $v) { "key, no value" } else { $v }
     } else { "no key" }
   }
   $state
 }
+function Get-DisabledItems {
+  if (Test-Path $disabledKey) {
+    @((Get-Item $disabledKey).GetValueNames())
+  } else { @() }
+}
 function Get-DefaultPrinter {
   try { (Get-CimInstance Win32_Printer -Filter "Default=TRUE" -ErrorAction Stop).Name } catch { $null }
 }
-$addinsBefore = Get-LoadBehavior
+# PDFMaker's connection as a fresh Word reports it: wherever Office keeps
+# the state, this is what the user's next Word will do.
+function Get-PdfMakerConnected {
+  $job = Start-Job -ScriptBlock {
+    $word = New-Object -ComObject Word.Application
+    try {
+      @(foreach ($a in $word.COMAddIns) { if ($a.ProgID -like "PDFMaker*") { "$($a.ProgID): $($a.Connect)" } }) -join "; "
+    } finally { $word.Quit(0) }
+  }
+  $done = Wait-Job $job -Timeout 60
+  $state = if ($done) { try { "$(Receive-Job $job)" } catch { "could not read: $_" } } else { "could not read: Word did not answer in 60 s" }
+  Remove-Job $job -Force
+  Stop-Office
+  if ($state -eq "") { "no PDFMaker add-in" } else { $state }
+}
+$regBefore = Get-RegState
+$disabledBefore = Get-DisabledItems
 $printerBefore = Get-DefaultPrinter
-$results.settings_before = [ordered]@{ pdfmaker_load_behavior = $addinsBefore; default_printer = $printerBefore }
-Write-Host "PDFMaker LoadBehavior before: $(($addinsBefore.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
-Write-Host "default printer before: $printerBefore"
+$pdfmakerBefore = Get-PdfMakerConnected
+$results.settings_before = [ordered]@{
+  registry = $regBefore; word_disabled_items = $disabledBefore
+  default_printer = $printerBefore; pdfmaker_in_word = $pdfmakerBefore
+}
+Save-Results
+Write-Host "settings before: $(($regBefore.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
+Write-Host "  Word's disabled items: $($disabledBefore.Count); default printer: $printerBefore; PDFMaker in Word: $pdfmakerBefore"
 $restored = @()
 function Restore-Settings {
   try { Restore-SettingsNow } catch {
@@ -402,28 +447,41 @@ function Restore-Settings {
 function Restore-SettingsNow {
   # HKCU is the user's own: put back exactly what was there. HKLM needs an
   # administrator; a change there is only reported.
-  $now = Get-LoadBehavior
-  foreach ($k in $addinKeys) {
-    if ("$($now[$k])" -eq "$($addinsBefore[$k])") { continue }
+  $now = Get-RegState
+  foreach ($w in $watched) {
+    $k, $n = $w
+    $id = "$k\$n"
+    if ("$($now[$id])" -eq "$($regBefore[$id])") { continue }
     if ($k -like "HKCU:*") {
-      $was = $addinsBefore[$k]
+      $was = $regBefore[$id]
       if ($was -eq "no key") { Remove-Item $k -Recurse -Force }
-      elseif ($was -eq "key, no value") { Remove-ItemProperty $k -Name LoadBehavior -Force }
+      elseif ($was -eq "key, no value") { Remove-ItemProperty $k -Name $n -Force }
       else {
         # New-Item -Force would replace an existing key and its other values.
         if (-not (Test-Path $k)) { New-Item $k | Out-Null }
-        Set-ItemProperty $k -Name LoadBehavior -Value $was -Type DWord
+        Set-ItemProperty $k -Name $n -Value $was -Type DWord
       }
-      $msg = "restored $k LoadBehavior from $($now[$k]) to $was"
+      $msg = "restored $id from $($now[$id]) to $was"
     } else {
-      $msg = "CHANGED and not restored (needs an administrator): $k LoadBehavior $($addinsBefore[$k]) -> $($now[$k])"
+      $msg = "CHANGED and not restored (needs an administrator): $id $($regBefore[$id]) -> $($now[$id])"
     }
     Write-Host $msg; $script:restored += $msg
   }
+  foreach ($name in (Get-DisabledItems)) {
+    if ($disabledBefore -notcontains $name) {
+      Remove-ItemProperty $disabledKey -Name $name -Force
+      $msg = "removed $name, which Word added to its disabled items during the run"
+      Write-Host $msg; $script:restored += $msg
+    }
+  }
   $printer = Get-DefaultPrinter
-  if ($printerBefore -and $printer -ne $printerBefore) {
-    (New-Object -ComObject WScript.Network).SetDefaultPrinter($printerBefore)
-    $msg = "restored the default printer from $printer to $printerBefore"
+  if ($printer -ne $printerBefore) {
+    if ($printerBefore) {
+      (New-Object -ComObject WScript.Network).SetDefaultPrinter($printerBefore)
+      $msg = "restored the default printer from $printer to $printerBefore"
+    } else {
+      $msg = "CHANGED and not restored: the default printer is now $printer (there was none known before)"
+    }
     Write-Host $msg; $script:restored += $msg
   }
   $results.settings_restored = $script:restored
@@ -447,10 +505,16 @@ $selftestDir = Join-Path $here "selftest"
 $minimal = Join-Path $selftestDir "selftest-minimal.docx"
 $ways = [ordered]@{}
 "self-test (at most $SelfTestTimeout s each)"
-foreach ($way in "export-visible", "export-full", "export-nopdfmaker", "print", "xps") {
+$wayList = @("export-visible", "export-full", "export-nopdfmaker", "print", "xps", "export", "saveas")
+if (-not $printerBefore) {
+  # Printing sets Windows' default printer, which could not be put back.
+  $wayList = @($wayList | Where-Object { $_ -ne "print" })
+  "  (not printing: Windows' default printer is not known, so it could not be put back)"
+}
+foreach ($way in $wayList) {
   $e = Invoke-File "selftest-blank-$way" $wordJob "" -method $way -blankText $true -limit $SelfTestTimeout
   Restore-Settings
-  $ways[$way] = [bool]($e.wrote_pdf -and -not ($e.timeout -or $e.error))
+  $ways[$way] = [bool]($e.wrote_file -and -not ($e.timeout -or $e.error))
 }
 [void](Invoke-File "selftest-pptx" $pptJob (Join-Path $selftestDir "selftest.pptx") -limit $SelfTestTimeout)
 
@@ -459,7 +523,7 @@ foreach ($way in $ways.Keys) {
   if (-not $ways[$way]) { continue }
   $e = Invoke-File "selftest-minimal-$way" $wordJob $minimal -method $way -limit $SelfTestTimeout
   Restore-Settings
-  if ($e.wrote_pdf -and -not ($e.timeout -or $e.error)) { $chosen = @{ method = $way; rw = $false }; break }
+  if ($e.wrote_file -and -not ($e.timeout -or $e.error)) { $chosen = @{ method = $way; rw = $false }; break }
 }
 if ($chosen) {
   $results.word_way = [ordered]@{ method = $chosen.method; read_write = $false }
@@ -535,6 +599,11 @@ if ($runWord) {
   # the settings a way of exporting may have changed.
   Stop-Office
   Restore-Settings
+  $pdfmakerAfter = Get-PdfMakerConnected
+  $results.pdfmaker_in_word_after = $pdfmakerAfter
+  if ($pdfmakerAfter -ne $pdfmakerBefore) {
+    Write-Host "PDFMaker in Word is now '$pdfmakerAfter', was '$pdfmakerBefore': check File > Options > Add-ins"
+  } else { Write-Host "PDFMaker in Word as before: $pdfmakerBefore" }
   Save-Results
 }
 "wrote $Out"
