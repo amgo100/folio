@@ -651,13 +651,20 @@ pub(super) fn resolve(
         .filter(|(_, avoid, _)| *avoid)
         .flat_map(|(mark, _, _)| mark.obstacles())
         .collect();
-    // Legends stand in a corner of the area the drawing's marks cover,
-    // and the labels placed after them avoid them.
-    let area = marks_of(&worked, false)
+    // Legends stand in a corner of the box the drawing's axes enclose,
+    // clear of the axes and their ticks, where it has axes along the
+    // edges of one and the legend fits in it; else of the area the
+    // drawing's marks cover (SPEC §9.3, D-1138-2). The labels placed after
+    // them avoid them.
+    let marks_area = marks_of(&worked, false)
         .iter()
         .filter_map(|(mark, _, _)| mark.bounds())
         .reduce(|a, b| a.union(b))
         .unwrap_or(folio_draw::Rect::ZERO);
+    let area = Areas {
+        axes: axes_box(drawing, &worked),
+        marks: marks_area,
+    };
     let legends = legends(drawing, area, &obstacles, &mut worked, label);
     for legend in &legends {
         let r = legend.rect;
@@ -919,6 +926,60 @@ struct LaidLegend {
     first: usize,
 }
 
+/// Where a drawing's legends may stand ([`legends`]).
+#[derive(Copy, Clone)]
+struct Areas {
+    /// The box its axes enclose, inside them ([`axes_box`]), where a
+    /// legend that fits stands.
+    axes: Option<folio_draw::Rect>,
+    /// The area its marks cover, where any other stands.
+    marks: folio_draw::Rect,
+}
+
+/// The box a drawing's shown axes enclose, from their ends, less the reach
+/// of their ticks inside it and [`LEGEND_GAP`], where a legend stands
+/// clear of the axes, their ticks and their numbers (D-1138-2); `None`
+/// where the drawing has no axes, where an axis does not lie along an
+/// edge of the box they span (axes that cross inside it, or two panels'),
+/// or where the box has no room inside.
+fn axes_box(drawing: &TextDrawing, worked: &[Option<Worked>]) -> Option<folio_draw::Rect> {
+    let mut lines: Vec<(folio_draw::Point, folio_draw::Point)> = Vec::new();
+    let mut bounds: Option<folio_draw::Rect> = None;
+    let mut reach: f64 = 0.0;
+    for (item, w) in drawing.items.iter().zip(worked) {
+        let Some(Worked {
+            kind: Kind::Axis { from, to, ticks },
+            ..
+        }) = w
+        else {
+            continue;
+        };
+        if item.hidden {
+            continue;
+        }
+        let line = folio_draw::Rect::from_points(*from, *to);
+        bounds = Some(bounds.map_or(line, |b| b.union(line)));
+        lines.push((*from, *to));
+        for tick in ticks {
+            reach = reach.max(tick.length);
+        }
+    }
+    let b = bounds?;
+    // Each axis along an edge of the box: across it on its top or foot,
+    // or up it at its left or right.
+    let near = |a: f64, b: f64| (a - b).abs() < 0.5;
+    let on_edge = |(p, q): &(folio_draw::Point, folio_draw::Point)| {
+        (near(p.y, q.y) && (near(p.y, b.y0) || near(p.y, b.y1)))
+            || (near(p.x, q.x) && (near(p.x, b.x0) || near(p.x, b.x1)))
+    };
+    if !lines.iter().all(on_edge) {
+        return None;
+    }
+    let inset = reach + LEGEND_GAP;
+    (b.width() > 2.0 * inset && b.height() > 2.0 * inset)
+        .then(|| folio_draw::Rect::new(b.x0 + inset, b.y0 + inset, b.x1 - inset, b.y1 - inset))
+}
+
 /// The text of a legend's entry, set where the legend's block puts it.
 struct LegendText {
     item: usize,
@@ -939,13 +1000,14 @@ const LEGEND_GAP: f64 = 4.0;
 /// Lays out the legends of a drawing (SPEC §9.3): each a block of its
 /// entries, one per row, a sample of each primitive's look beside its
 /// text, inside the group's padding and framed by its line and fill, in
-/// the corner of `area` (the area the drawing's other marks cover) that
-/// `legend-position` names, or for `auto` the one whose block holds the
+/// the corner of `area` that `legend-position` names (the box the
+/// drawing's axes enclose where it fits there, else the area the
+/// drawing's other marks cover), or for `auto` the one whose block holds the
 /// least length of `obstacles` (top right, top left, bottom right, bottom
 /// left on a tie). Each primitive's work goes in `worked`.
 fn legends(
     drawing: &TextDrawing,
-    area: folio_draw::Rect,
+    areas: Areas,
     obstacles: &[(folio_draw::Point, folio_draw::Point, f64)],
     worked: &mut [Option<Worked>],
     label: &mut dyn FnMut(usize) -> Option<Alone>,
@@ -1017,6 +1079,13 @@ fn legends(
             + LEGEND_GAP * rows.len().saturating_sub(1) as f64;
         let w = pad.left.to_pt() + inner_w + pad.right.to_pt();
         let h = pad.top.to_pt() + inner_h + pad.bottom.to_pt();
+        // Inside the axes where it fits there, else in a corner of the
+        // marks' area, as a legend larger than the axes' box would stand
+        // over an axis.
+        let area = areas
+            .axes
+            .filter(|a| w <= a.width() && h <= a.height())
+            .unwrap_or(areas.marks);
         let corner = |c: LegendCorner| {
             let (x, y) = match c {
                 LegendCorner::TopLeft => (area.x0, area.y0),

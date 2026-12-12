@@ -63,6 +63,9 @@ pub const ERRORBAR: &str = "errorbar";
 /// A fit of a model to a data series, and the element that wraps its
 /// curve inside the series.
 pub const FIT: &str = "fit";
+/// The element that wraps a plot's legend: an entry for each series and
+/// fit that has a `name`.
+pub const LEGEND: &str = "legend";
 /// The property that sets a fit's equation beside its curve.
 pub const SHOW_EQUATION: &str = "show-equation";
 /// The property that places a plot's axes: `left-bottom`, `box` or
@@ -185,6 +188,9 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         // A histogram whose bars are frequency densities, the count over
         // the bin's width, rather than counts.
         FieldDecl::with_default(name("density"), FieldType::Bool, Value::Bool(false)),
+        // What the plot's legend calls the series; a series without one
+        // has no entry there.
+        optional("name", FieldType::Str),
     ]);
     // The line the generator draws joins the body.
     series.body = Body::Content(ContentKind::Blocks);
@@ -211,6 +217,9 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         ),
         optional("domain", FieldType::Array(Box::new(FieldType::Number))),
         FieldDecl::with_default(name("digits"), FieldType::Int, Value::Int(3)),
+        // What the plot's legend calls the fit; a fit without one has no
+        // entry there.
+        optional("name", FieldType::Str),
     ]);
     fit.body = Body::Content(ContentKind::Blocks);
 
@@ -221,6 +230,7 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         wrapper(GRIDLINE),
         wrapper(POINT),
         wrapper(ERRORBAR),
+        wrapper(LEGEND),
     ])
 }
 
