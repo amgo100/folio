@@ -917,27 +917,41 @@ impl<'a> Cx<'a> {
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
-                            // In a float's or a margin note's text box it
-                            // is a picture, as Word nests no text box in
-                            // another.
-                            items.push(
-                                match drawing.native
-                                    && !self
-                                        .enclosing
-                                        .iter()
-                                        .any(|b| b.float || super::notes::is_margin_note(b))
-                                {
-                                    true => Item::Native(Box::new(
-                                        self.native(object, drawing, provenance, alt),
-                                    )),
-                                    false => Item::Laid {
-                                        location: object.location,
-                                        alt,
+                            // In a text box, a float's that layout places
+                            // out of the flow or a margin note's, it is a
+                            // picture, as Word nests no text box in
+                            // another, and the export report says so. A
+                            // figure in the flow is no text box (#1242).
+                            let boxed = drawing.native
+                                && self.enclosing.iter().any(|b| {
+                                    super::notes::is_margin_note(b)
+                                        || b.float
+                                            && drawing::FloatKind::of(self.props, &b.style)
+                                                .is_some()
+                                });
+                            if boxed {
+                                self.pictures.push(folio_ooxml::shapes::Fallback {
+                                    element: object.element.name.to_string(),
+                                    uncovered: folio_ooxml::shapes::Uncovered {
+                                        reason: "it stands in a text box (a float out of the \
+                                                 flow or a margin note), and Word nests no \
+                                                 text box in another"
+                                            .into(),
                                         provenance,
-                                        cropped: false,
                                     },
+                                });
+                            }
+                            items.push(match drawing.native && !boxed {
+                                true => Item::Native(Box::new(
+                                    self.native(object, drawing, provenance, alt),
+                                )),
+                                false => Item::Laid {
+                                    location: object.location,
+                                    alt,
+                                    provenance,
+                                    cropped: false,
                                 },
-                            );
+                            });
                         }
                     }
                 }

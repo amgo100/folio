@@ -1196,3 +1196,45 @@ fn an_axis_with_too_many_minor_ticks_warns() {
         "{diagnostics:?}"
     );
 }
+
+/// A native drawing in a figure is shapes in Word where the figure stays
+/// in the flow; in one layout places out of it, a text box, it is a
+/// picture, and the export report says why (#1242).
+#[test]
+fn a_native_drawing_in_a_figure_is_shapes_unless_in_a_text_box() {
+    let text = "Before.\n\n#figure(caption: [A force.])[\n  \
+                #draw(unit: 1cm)[#arrow((0, 0), (2, 0))]\n]\n\nAfter.\n";
+    let document = |style: &str| {
+        let w = world(&format!("draw {{ export-as: native; }}\n{style}"), text);
+        let docx = folio::compile(&w, Target::Docx, None).unwrap();
+        let report = folio::export_report(
+            &w,
+            [folio::BuildKey {
+                variant: None,
+                version: None,
+                target: Target::Docx,
+            }],
+        )
+        .unwrap();
+        (
+            zip_part(&docx.output.expect("a DOCX file"), "word/document.xml"),
+            report[0]
+                .items
+                .iter()
+                .filter_map(|i| match &i.item {
+                    folio::ReportItem::Picture { reason, .. } => Some(reason.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+        )
+    };
+    let (flow, pictures) = document("figure { placement: here; }");
+    assert!(flow.contains("<wpg:wgp>"), "{flow}");
+    assert!(pictures.is_empty(), "{pictures:?}");
+    let (boxed, pictures) = document("figure { placement: top; }");
+    assert!(!boxed.contains("<wpg:wgp>"), "{boxed}");
+    assert!(
+        pictures.iter().any(|r| r.contains("text box")),
+        "{pictures:?}"
+    );
+}
