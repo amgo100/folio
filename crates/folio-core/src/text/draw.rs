@@ -27,7 +27,7 @@ use crate::style::{
 /// The width of a generated drawing, such as a plot, that `width` does not
 /// set, in centimetres; its height is two thirds of it unless `height` sets
 /// it.
-const GENERATED_WIDTH_CM: f64 = 8.0;
+pub(crate) const GENERATED_WIDTH_CM: f64 = 8.0;
 
 /// The most ticks one axis has; more are left out with a warning.
 const MAX_TICKS: usize = 200;
@@ -454,10 +454,26 @@ impl Collector<'_> {
                 of_line = number(value).map(Scalar::new);
                 None
             }
-            Some(_) => {
+            Some(Value::Length(_) | Value::Ratio(_)) => {
                 self.draw_warning(
                     element.span,
                     "a drawing's `width` must be above 0, so this one has no effect".into(),
+                );
+                None
+            }
+            Some(value) if number(value).is_some() => {
+                self.draw_warning(
+                    element.span,
+                    "a drawing's `width` must be above 0, so this one has no effect".into(),
+                );
+                None
+            }
+            Some(_) => {
+                self.draw_warning(
+                    element.span,
+                    "a drawing's `width` is a length, a ratio or a number of line widths, so \
+                     this one has no effect"
+                        .into(),
                 );
                 None
             }

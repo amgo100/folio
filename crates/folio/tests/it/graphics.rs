@@ -1579,3 +1579,28 @@ fn a_plot_s_width_may_be_its_line_and_office_gets_the_same_size() {
     let emu = body * 12_700.0;
     assert!((cx as f64 - emu).abs() < 12_700.0, "{cx} {emu}");
 }
+
+#[test]
+fn a_drawing_its_labels_keep_wider_than_its_part_warns() {
+    // D-1141-1: a part of the line too small for a drawing's labels keeps
+    // some geometry, and says so.
+    let text =
+        "#draw(unit: 1cm)[#path((0, 0), (4, 0), label: [A label far wider than its part])]\n";
+    let w = world("draw { width: 0.02; }", text);
+    let messages: Vec<String> = diagnostics(&w)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("wider than the part of its line")),
+        "{messages:?}"
+    );
+    let (shapes, _) = drawn(&w);
+    let (x0, x1) = shapes[0]
+        .points
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    assert!(x1 - x0 > 0.5, "{shapes:?}");
+}

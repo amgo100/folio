@@ -88,14 +88,26 @@ pub(super) fn drawings(
         )
         .0
     });
-    let wanted: Vec<(Location, &TextDrawing, Option<Abs>)> = found
+    /// How a drawing whose `width` is a part of its line is sized.
+    enum Fit {
+        /// Its whole box that wide.
+        Part(Abs),
+        /// At a generated drawing's own width, where it has no line.
+        Default,
+    }
+    let wanted: Vec<(Location, &TextDrawing, Option<Fit>)> = found
         .into_iter()
         .map(|(i, location, drawing)| {
             let line = slots.as_ref().and_then(|s| s.get(i)).map(|s| s.width);
-            let target = drawing.fraction.zip(line).map(|(fraction, line)| {
-                (line * fraction.of_line.get())
-                    .max(Abs::zero())
-                    .min(Abs::pt(MAX_SIDE))
+            let target = drawing.fraction.map(|fraction| match line {
+                Some(line) => Fit::Part(
+                    (line * fraction.of_line.get())
+                        .max(Abs::zero())
+                        .min(Abs::pt(MAX_SIDE)),
+                ),
+                // No line to take a part of: a generated drawing at its own
+                // width, as one without `width` is (SPEC §13.3).
+                None => Fit::Default,
             });
             (location, drawing, target)
         })
@@ -117,7 +129,8 @@ pub(super) fn drawings(
         drawings: Images::default(),
     };
     let cache = db.layout_cache();
-    for &(location, drawing, target) in &wanted {
+    for (location, drawing, target) in &wanted {
+        let (location, drawing) = (*location, *drawing);
         db.unwind_if_revision_cancelled();
         // Its labels set, whose lines come from the line-break cache; the
         // drawing is laid out again only where they or it changed (SPEC
@@ -141,20 +154,44 @@ pub(super) fn drawings(
         };
         let (laid, problems) = match target {
             None => lay(drawing),
+            Some(Fit::Default) => lay(&sized(drawing, Abs::cm(crate::text::GENERATED_WIDTH_CM))),
             // Its geometry as wide as the part, then narrowed by what its
-            // labels and lines add, which scaling leaves about the same.
-            Some(target) => {
+            // labels and lines add, which scaling leaves about the same;
+            // never to nothing.
+            Some(Fit::Part(target)) => {
+                let target = *target;
+                let least = (target * 0.1).max(Abs::pt(1.0));
                 let mut geometry = target;
                 let mut laid = lay(&sized(drawing, geometry));
-                for _ in 0..2 {
+                for _ in 0..3 {
                     let over = laid.0.metrics.width - target;
-                    if over.to_pt().abs() < 0.01 || geometry <= Abs::zero() {
+                    if over.to_pt().abs() < 0.01 {
                         break;
                     }
-                    geometry = (geometry - over).max(Abs::zero());
+                    let next = (geometry - over).max(least);
+                    if (next - geometry).to_pt().abs() < 0.01 {
+                        break;
+                    }
+                    geometry = next;
                     laid = lay(&sized(drawing, geometry));
                 }
-                laid
+                let (laid, mut problems) = laid;
+                if laid.metrics.width - target > Abs::pt(0.5) {
+                    let span = drawing
+                        .items
+                        .first()
+                        .map_or(folio_syntax::Span::detached(), |i| i.span);
+                    problems.push(Diagnostic::warning(
+                        span,
+                        eco_format!(
+                            "this drawing is {:.1}pt wider than the part of its line its \
+                             `width` gives it: its labels and lines leave its geometry too \
+                             little room",
+                            (laid.metrics.width - target).to_pt()
+                        ),
+                    ));
+                }
+                (laid, problems)
             }
         };
         for problem in problems {
