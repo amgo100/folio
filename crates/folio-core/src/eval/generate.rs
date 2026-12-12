@@ -141,6 +141,13 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
     }
 }
 
+/// The field the core gives a primitive of a generated group that is drawn
+/// from one of the instance's children (`GraphicItem::within`, #1255): the
+/// child's place among [`instance_children`] that the generator did not
+/// draw. It is the core's own, which no schema declares and no markup
+/// writes.
+pub(crate) const DRAWN_FROM: &str = "drawn-from";
+
 /// The children of a generated instance that a generator may read, with
 /// whether each stands in content for some variants
 /// ([`children`]), for the Style stage.
@@ -236,6 +243,9 @@ impl Vm<'_> {
                 .map_or(span, |c| c.span);
             self.warn(EvalError::warning(at, problem.message.clone()));
         }
+        // Each child the generator sees: its place among all the
+        // children, and its span.
+        let seen: Vec<(usize, Span)> = held.iter().map(|(i, c, _)| (*i, c.span)).collect();
         // The primitives of the instance, and of each child, in order.
         let mut own = Content::new();
         let mut theirs: Vec<Content> = vec![Content::new(); all.len()];
@@ -248,7 +258,7 @@ impl Vm<'_> {
                 .within
                 .and_then(|i| children.get(i))
                 .map_or(span, |c| c.span);
-            let content = self.primitive(item, &namespace, at, &children, 0)?;
+            let content = self.primitive(item, &namespace, at, &seen, 0)?;
             match item.within.and_then(|i| held.get(i)) {
                 Some((i, _, _)) => theirs[*i].extend(content),
                 None => own.extend(content),
@@ -274,7 +284,7 @@ impl Vm<'_> {
         item: &GraphicItem,
         namespace: &Name,
         span: Span,
-        children: &[Element],
+        children: &[(usize, Span)],
         depth: usize,
     ) -> EvalResult<Content> {
         let point = |(x, y): (f64, f64)| -> Value {
@@ -403,15 +413,23 @@ impl Vm<'_> {
                 let mut body = Content::new();
                 for inner in items {
                     // An item drawn from one of the instance's children
-                    // (`within`) carries its span, so that the text stage
-                    // styles it as that child and leaves it out where the
-                    // child is (SPEC §3.2, #1255); a step that hides the
-                    // child hides it too.
-                    let at = inner
-                        .within
-                        .and_then(|i| children.get(i))
-                        .map_or(span, |c| c.span);
-                    body.extend(self.primitive(inner, namespace, at, children, depth + 1)?);
+                    // (`within`) carries its span, so that a step that
+                    // hides the child hides it too, and the child's place
+                    // among all the children (`DRAWN_FROM`), by which the
+                    // text stage styles it as that child and leaves it out
+                    // where the variant does not show the child (SPEC
+                    // §3.2, #1255).
+                    let from = inner.within.and_then(|i| children.get(i));
+                    let at = from.map_or(span, |(_, s)| *s);
+                    let mut content = self.primitive(inner, namespace, at, children, depth + 1)?;
+                    if let Some((k, _)) = from
+                        && let Some(element) = content.last_element_mut()
+                    {
+                        element
+                            .fields
+                            .insert(DRAWN_FROM.into(), Value::Int(*k as i64));
+                    }
+                    body.extend(content);
                 }
                 fields.push(("body", Value::Content(body)));
                 "group"

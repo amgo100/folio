@@ -544,3 +544,16 @@ fn an_item_in_a_group_takes_the_style_of_its_child() {
     assert_eq!(count(&colours(&world, Some("paper")), ruled), 0);
     assert_eq!(count(&colours(&world, Some("scheme")), ruled), 2);
 }
+
+#[test]
+fn items_drawn_from_children_a_loop_made_tell_them_apart() {
+    let main = "#diagram[\n  #for h in (2, 3) [#slab(height: h)]\n]\n";
+    let sheet = format!("{SHEET}diagram {{ palette: #111111, #222222; }}\n");
+    let world = world(MANIFEST, main, &sheet);
+    let drawn = colours(&world, None);
+    let count = |c: Color| drawn.iter().filter(|d| **d == c).count();
+    // Each slab's bar and its sample: the two children share a span, but
+    // each sample takes its own child's colour.
+    assert_eq!(count(Color::rgb(0x11, 0x11, 0x11)), 2, "{drawn:?}");
+    assert_eq!(count(Color::rgb(0x22, 0x22, 0x22)), 2, "{drawn:?}");
+}
