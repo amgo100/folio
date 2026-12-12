@@ -74,13 +74,14 @@ pub(super) type Edge = Option<(Abs, folio_ooxml::theme::Rgb)>;
 /// colour and with no line, lying along one side of the box from corner
 /// to corner, inside it, as thick as a Word border can be (a whole number
 /// of eighths of a point, from a quarter to twelve points), each side
-/// once, on an element with no borders of its own. Read from the
+/// once, on an element with no borders of its own whose frame Word writes
+/// whole ([`super::templates::bordered`]). Read from the
 /// backdrop's geometry in ratios of the box and lengths, so it holds
 /// whatever size layout gives the box. Top, left, bottom, right.
 pub(super) fn edges(cx: &Cx<'_>, block: &TextBlock) -> Option<[Edge; 4]> {
     use folio_core::style::{BoxGeometry, BoxLen};
     let drawn = block.backdrop.as_ref()?;
-    if drawn.items.is_empty() || block.part.is_some() {
+    if drawn.items.is_empty() || block.part.is_some() || !super::templates::bordered(cx, block) {
         return None;
     }
     let boxed = folio_core::layout::BlockBox::of(
@@ -169,23 +170,29 @@ pub(super) fn edges(cx: &Cx<'_>, block: &TextBlock) -> Option<[Edge; 4]> {
     Some(sides)
 }
 
-/// Whether Word anchors an element's backdrop, decided before the element
-/// is written, as its background is then a shape at the back of the
-/// backdrop's group rather than shading: where it has one and is in the
-/// body's flow, not in a float's or a note's text box, nor a table's
-/// cell, where Word anchors no drawing of its own, and not written as a
-/// component's own output. A backdrop left out where Word cannot anchor
-/// it is warned of, once per build.
-pub(super) fn anchored(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
-    if block.part.is_some() || block.backdrop.is_none() {
-        return false;
-    }
-    // Drawn as the element's borders instead.
-    if edges(cx, block).is_some() {
-        return false;
+/// Where an element's backdrop goes in Word, decided before the element
+/// is written, as the background of one Word anchors is a shape at the
+/// back of the backdrop's group rather than shading.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(super) enum Placement {
+    /// It has none, or it is not a group: its element's borders
+    /// ([`edges`]), or a component's own output.
+    None,
+    /// In a float's or a note's text box, or a table's cell, where Word
+    /// anchors no drawing of its own: left out with a warning, unless the
+    /// element is written as a picture of its box, which shows it.
+    Boxed,
+    /// Anchored behind the element's text in the body's flow.
+    Anchored,
+}
+
+/// Where Word puts an element's backdrop ([`Placement`]).
+pub(super) fn placement(cx: &Cx<'_>, block: &TextBlock) -> Placement {
+    if block.part.is_some() || block.backdrop.is_none() || edges(cx, block).is_some() {
+        return Placement::None;
     }
     if cx.exports.is_some_and(|e| e.get(&block.location).is_some()) {
-        return false;
+        return Placement::None;
     }
     let boxed = block.float
         || cx.render.floats.open > 0
@@ -195,22 +202,18 @@ pub(super) fn anchored(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             super::notes::is_margin_note(b)
                 || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
         });
-    if boxed {
-        cx.warn_once(
-            "backdrop-boxed",
-            block.span,
-            "Word anchors no drawing in a float, a note or a table's cell, so this element's \
-             backdrop is left out of the Word file",
-        );
+    match boxed {
+        true => Placement::Boxed,
+        false => Placement::Anchored,
     }
-    !boxed
 }
 
 /// Notes an element written from `start` on whose backdrop Word anchors
-/// ([`anchored`]), unless it is written as a picture of its box, which
-/// shows its backdrop.
-pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize, anchored: bool) {
-    if !anchored {
+/// ([`placement`]), unless it is written as a picture of its box, which
+/// shows its backdrop; and warns, once per build, of one left out of a
+/// text box or a cell.
+pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize, placed: Placement) {
+    if placed == Placement::None {
         return;
     }
     let end = cx.drafts.len();
@@ -220,7 +223,19 @@ pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize, anch
             .iter()
             .any(|i| matches!(i, Item::Laid { location, .. } if *location == block.location))
     });
-    if !pictured && end > start {
+    if pictured {
+        return;
+    }
+    if placed == Placement::Boxed {
+        cx.warn_once(
+            "backdrop-boxed",
+            block.span,
+            "Word anchors no drawing in a float, a note or a table's cell, so this element's \
+             backdrop is left out of the Word file",
+        );
+        return;
+    }
+    if end > start {
         cx.backdrops.push(Decorated {
             block,
             drafts: start..end,
@@ -228,14 +243,16 @@ pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize, anch
     }
 }
 
-/// Warns, once per build, of a backdrop's slice left out of the Word file
-/// because its picture, the fallback of its group, cannot be made.
+/// Warns, once per build, of a backdrop's slice left out of the Word file,
+/// with the element's background drawn with it: where layout sets no box
+/// for the element, or the slice's picture, its group's fallback, cannot
+/// be made.
 fn skipped(cx: &mut Cx<'_>, block: &TextBlock) {
     cx.warn_once(
         "backdrop-skipped",
         block.span,
-        "the picture of this element's backdrop cannot be made, so a part of the backdrop (and \
-         the background drawn with it) is left out of the Word file",
+        "a part of this element's backdrop cannot be written to the Word file, so it is left out, \
+         with the background drawn with it",
     );
 }
 
@@ -303,6 +320,7 @@ pub(super) fn anchor(
             continue;
         };
         let Some(laid) = all.get(&block.location) else {
+            skipped(cx, block);
             continue;
         };
         // An element shown with a header and a body is a one-cell table:
@@ -370,13 +388,18 @@ pub(super) fn anchor(
                 }),
             };
             let Some(draft) = draft else {
-                cx.warn_once(
-                    "backdrop-unanchored",
-                    block.span,
-                    "no paragraph of this element starts on a page Folio breaks it onto, so the \
-                     backdrop of that page's part has nothing to anchor at and is left out of the \
-                     Word file",
-                );
+                let message = match k {
+                    0 => {
+                        "this element has no paragraph in the Word file to anchor its backdrop at, \
+                         so the backdrop is left out of it, with the background drawn with it"
+                    }
+                    _ => {
+                        "no paragraph of this element starts on a page Folio breaks it onto, so \
+                         the backdrop of that page's part has nothing to anchor at and is left \
+                         out of the Word file, with the background drawn with it"
+                    }
+                };
+                cx.warn_once("backdrop-unanchored", block.span, message);
                 continue;
             };
             after = draft;
@@ -388,6 +411,11 @@ pub(super) fn anchor(
             let fitted = if sliced { stacked } else { size };
             let Some((mut resolved, origin)) = folio_core::layout::resolve_backdrop(&drawn, fitted)
             else {
+                // A backdrop that draws nothing, over a background then
+                // drawn by none.
+                if boxed.background.is_some() {
+                    skipped(cx, block);
+                }
                 continue;
             };
             let origin = match sliced {

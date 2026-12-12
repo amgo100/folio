@@ -510,6 +510,38 @@ pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs) -> Option<FrameSide>
     })
 }
 
+/// Whether an element's frame is written whole as Word borders: as a
+/// one-cell table's, for a template of a header and a body
+/// ([`super::tables::framed`]), or as its paragraphs' ([`frame`]), for one
+/// of block properties only whose blocks inside frame or fill none of
+/// their own, as Word frames a paragraph by its innermost frame alone.
+pub(super) fn bordered(cx: &Cx<'_>, element: &TextBlock) -> bool {
+    fn framed_inside(cx: &Cx<'_>, block: &TextBlock) -> bool {
+        block.children.iter().any(|child| match child {
+            TextFlow::Block(inner) => {
+                let boxed =
+                    BlockBox::of(&inner.style, cx.props, inner.span, Abs::zero(), Abs::zero());
+                let sides = &boxed.border;
+                boxed.background.is_some()
+                    || sides.top.is_some()
+                    || sides.left.is_some()
+                    || sides.bottom.is_some()
+                    || sides.right.is_some()
+                    || framed_inside(cx, inner)
+            }
+            TextFlow::Paragraph(_) => false,
+        })
+    }
+    match cx.mapping(&element.location) {
+        Some(Mapping::Template(ExportClass::HeaderBody))
+            if template_header(element).is_some_and(|h| !h.children.is_empty()) =>
+        {
+            !nested(element, element.span, false)
+        }
+        _ => framed_as_block(cx, element) && !framed_inside(cx, element),
+    }
+}
+
 /// Whether an element's own block is exported as a template of block
 /// properties only: one of that class, or one of a header and a body whose
 /// header hiding emptied, which is no table ([`export`]).

@@ -1111,6 +1111,11 @@ fn backdrops_in_office() {
         let (document, _, _) = docx(&bar, EXAMPLE);
         assert!(document.contains("<wpg:wgp>"), "{bar}\n{document}");
     }
+    // So is one around a block that fills its own box, which Word frames
+    // by its own frame alone.
+    let nested = EXAMPLE.replace("[A ball falls.]", "[A ball falls.\n\n- It speeds up.\n]");
+    let (document, _, _) = docx(&format!("{BAR}list {{ background: #eeeeee; }}\n"), &nested);
+    assert!(document.contains("<wpg:wgp>"), "{document}");
 
     // PowerPoint holds a table cell's text in the cell, where no backdrop
     // goes: it is left out with a warning once per build.
