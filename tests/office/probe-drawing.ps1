@@ -333,11 +333,6 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
     # it does only once Word is gone (the third run took 3 minutes a timeout).
     Stop-Office
     Stop-Job $job
-    if ($method -eq "print") {
-      # A print job left in the queue could write the file after it is removed.
-      Get-PrintJob -PrinterName "Microsoft Print to PDF" -ErrorAction SilentlyContinue |
-        Remove-PrintJob -ErrorAction SilentlyContinue
-    }
     $entry = [ordered]@{ timeout = $limit; step = $step; method = $method; read_write = $readWrite }
     Write-Host "  timeout after $limit s, at: $step"
   } elseif (Test-Path $json) {
@@ -355,8 +350,14 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   Start-Sleep -Seconds 2
   Stop-Office
   # A PDF that a killed or failed export may have left half written.
+  if ($method -eq "print") {
+    # A print job left in the queue could write the file after it is removed.
+    Get-PrintJob -PrinterName "Microsoft Print to PDF" -ErrorAction SilentlyContinue |
+      Remove-PrintJob -ErrorAction SilentlyContinue
+  }
   $xps = Join-Path $Out "$key.xps"
-  if ($entry.timeout -or $entry.error) { Remove-Item -ErrorAction SilentlyContinue $pdf, $xps }
+  # A file the export did not finish: a later step's failure keeps it.
+  if ($null -eq $entry.export_seconds) { Remove-Item -ErrorAction SilentlyContinue $pdf, $xps }
   # A way of exporting works only if it wrote a file (a PDF, or XPS).
   $wrote = ((Test-Path $pdf) -and ((Get-Item $pdf).Length -gt 0)) -or
            ((Test-Path $xps) -and ((Get-Item $xps).Length -gt 0))
@@ -381,6 +382,12 @@ if ($running) {
 # self-test and put back after each job and at the end: PDFMaker's
 # LoadBehavior (Word may store a disconnect there) and Windows' default
 # printer (Word's ActivePrinter is it).
+# Nothing an earlier run into the same directory left may pass for this run's.
+foreach ($pattern in "selftest-*", "drawingml-*", "decorations-*") {
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Out $pattern)
+}
+Remove-Item -ErrorAction SilentlyContinue $resultsPath
+
 $watched = @(
   @("HKCU:\Software\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
   @("HKCU:\Software\Microsoft\Office\16.0\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
@@ -404,9 +411,8 @@ function Get-RegState {
   $state
 }
 function Get-DisabledItems {
-  if (Test-Path $disabledKey) {
-    @((Get-Item $disabledKey).GetValueNames())
-  } else { @() }
+  # A list even of none or one, which PowerShell would otherwise unroll.
+  if (Test-Path $disabledKey) { ,@((Get-Item $disabledKey).GetValueNames()) } else { ,@() }
 }
 function Get-DefaultPrinter {
   try { (Get-CimInstance Win32_Printer -Filter "Default=TRUE" -ErrorAction Stop).Name } catch { $null }
@@ -422,8 +428,10 @@ function Get-PdfMakerConnected {
   }
   $done = Wait-Job $job -Timeout 60
   $state = if ($done) { try { "$(Receive-Job $job)" } catch { "could not read: $_" } } else { "could not read: Word did not answer in 60 s" }
-  Remove-Job $job -Force
+  # Word first, as in Invoke-File: removing a job blocked in a COM call
+  # waits until Word is gone.
   Stop-Office
+  Remove-Job $job -Force
   if ($state -eq "") { "no PDFMaker add-in" } else { $state }
 }
 $regBefore = Get-RegState
@@ -445,6 +453,18 @@ function Restore-Settings {
   }
 }
 function Restore-SettingsNow {
+  # The default printer first: choosing one turns LegacyDefaultPrinterMode
+  # on, which the registry values below then put back.
+  $printer = Get-DefaultPrinter
+  if ($printer -ne $printerBefore) {
+    if ($printerBefore) {
+      (New-Object -ComObject WScript.Network).SetDefaultPrinter($printerBefore)
+      $msg = "restored the default printer from $printer to $printerBefore"
+    } else {
+      $msg = "CHANGED and not restored: the default printer is now $printer (there was none known before)"
+    }
+    Write-Host $msg; $script:restored += $msg
+  }
   # HKCU is the user's own: put back exactly what was there. HKLM needs an
   # administrator; a change there is only reported.
   $now = Get-RegState
@@ -474,26 +494,10 @@ function Restore-SettingsNow {
       Write-Host $msg; $script:restored += $msg
     }
   }
-  $printer = Get-DefaultPrinter
-  if ($printer -ne $printerBefore) {
-    if ($printerBefore) {
-      (New-Object -ComObject WScript.Network).SetDefaultPrinter($printerBefore)
-      $msg = "restored the default printer from $printer to $printerBefore"
-    } else {
-      $msg = "CHANGED and not restored: the default printer is now $printer (there was none known before)"
-    }
-    Write-Host $msg; $script:restored += $msg
-  }
   $results.settings_restored = $script:restored
 }
 
 try {
-
-# Nothing an earlier run into the same directory left may pass for this run's.
-foreach ($pattern in "selftest-*", "drawingml-*", "decorations-*") {
-  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Out $pattern)
-}
-Remove-Item -ErrorAction SilentlyContinue $resultsPath
 
 # The self-test: which way, if any, does Word export? Each way on a blank
 # document with a line of text, then the first that works, in the order
@@ -505,7 +509,9 @@ $selftestDir = Join-Path $here "selftest"
 $minimal = Join-Path $selftestDir "selftest-minimal.docx"
 $ways = [ordered]@{}
 "self-test (at most $SelfTestTimeout s each)"
-$wayList = @("export-visible", "export-full", "export-nopdfmaker", "print", "xps", "export", "saveas")
+# Without side effects first: the add-in's state, the default printer and
+# a format measure.py cannot read come last.
+$wayList = @("export-visible", "export-full", "export", "saveas", "export-nopdfmaker", "print", "xps")
 if (-not $printerBefore) {
   # Printing sets Windows' default printer, which could not be put back.
   $wayList = @($wayList | Where-Object { $_ -ne "print" })
@@ -600,6 +606,9 @@ if ($runWord) {
   Stop-Office
   Restore-Settings
   $pdfmakerAfter = Get-PdfMakerConnected
+  # Again, for anything the check's own Word changed (a Word ended while
+  # loading an add-in can add it to the disabled items).
+  Restore-Settings
   $results.pdfmaker_in_word_after = $pdfmakerAfter
   if ($pdfmakerAfter -ne $pdfmakerBefore) {
     Write-Host "PDFMaker in Word is now '$pdfmakerAfter', was '$pdfmakerBefore': check File > Options > Add-ins"
