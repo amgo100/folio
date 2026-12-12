@@ -2026,24 +2026,23 @@ struct Native {
 
 impl Native {
     /// Its shapes, as layout resolved it, without what its step does not
-    /// show.
+    /// show. Whether shapes can express it is decided on the whole drawing,
+    /// so that every step of a slide writes it the same way.
     fn shapes(
         &self,
         resolved: &folio_core::layout::resolved::ResolvedDrawing,
     ) -> Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback> {
-        let stepped;
-        let resolved = if self.unshown.is_empty() {
-            resolved
-        } else {
-            let mut drawing = resolved.clone();
-            for item in drawing.items.make_mut() {
-                let key = (item.provenance.span, item.provenance.location);
-                item.hidden |= self.unshown.contains(&key);
-            }
-            stepped = drawing;
-            &stepped
-        };
-        crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels)
+        let whole =
+            crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels);
+        if self.unshown.is_empty() || whole.is_err() {
+            return whole.map(Box::new);
+        }
+        let mut stepped = resolved.clone();
+        for item in stepped.items.make_mut() {
+            let key = (item.provenance.span, item.provenance.location);
+            item.hidden |= self.unshown.contains(&key);
+        }
+        crate::office_shapes::native(&stepped, &self.name, self.id, &self.ids, &self.labels)
             .map(Box::new)
     }
 }
@@ -2986,7 +2985,7 @@ impl<'a> Cx<'a> {
             let key = (item.span, item.location);
             ids.insert(key, self.id(item.span, item.location));
             // What the step being written does not show of the drawing
-            // (SPEC §10.4), as a picture of the step's page draws it.
+            // (SPEC §10.4), as its PDF step page leaves it out.
             if !matches!(self.shown(item.location), Shown::Visible(_)) {
                 unshown.insert(key);
             }
