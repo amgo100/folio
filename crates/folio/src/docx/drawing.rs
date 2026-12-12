@@ -34,6 +34,9 @@ pub(super) struct Render<'a> {
     pub(super) exported: Vec<Fragment>,
     /// The floats of the body.
     pub(super) floats: Floats,
+    /// Whether layout sets each float of the build out of the flow, as
+    /// [`out_of_flow`] asks it, once per float.
+    placed_out: std::cell::RefCell<HashMap<Location, bool>>,
     /// The answer spaces (SPEC §6.3), each by its first draft, the first
     /// draft of the Word table cell or text box it is in (0 for the body)
     /// and its provenance, which the text before it in that cell keeps
@@ -60,6 +63,7 @@ impl<'a> Render<'a> {
             outlines: folio_render::Outlines::default(),
             exported: Vec::new(),
             floats: Floats::default(),
+            placed_out: Default::default(),
             answers: Vec::new(),
             cells: Vec::new(),
             hidden: HashSet::new(),
@@ -413,6 +417,50 @@ pub(super) enum FloatKind {
         /// with the top of its paragraph (`wrap-align: anchor-line`).
         line: bool,
     },
+}
+
+/// How a block is written out of the flow, as a text box anchored where
+/// layout places it, or `None` where it is written in the flow (#1265):
+/// the one rule the walk ([`super::body`]), the anchoring of floats, the
+/// placing of notes, the plans of margin notes and the backdrops share.
+/// A float leaves the flow where it stands beside the text (`wrap`), or
+/// where layout sets it out of the flow: at the top or foot of the body,
+/// or on a page of floats. A float placed `here` or in the margin, a
+/// margin note, and a float that layout sets where it stands (`auto` on a
+/// page with room for it) are written in the flow, so what they hold is
+/// written as the body's own is: their notes and backdrops too (#1242).
+/// Where it stands (in another float, a note or a table's cell) is the
+/// caller's to judge.
+pub(super) fn out_of_flow(
+    cx: &super::Cx<'_>,
+    block: &folio_core::text::TextBlock,
+) -> Option<FloatKind> {
+    if !block.float || super::notes::is_margin_note(block) {
+        return None;
+    }
+    let kind = FloatKind::of(cx.props, &block.style)?;
+    if kind != FloatKind::Placed {
+        return Some(kind);
+    }
+    let render = &cx.render;
+    let known = render.placed_out.borrow().get(&block.location).copied();
+    let out = known.unwrap_or_else(|| {
+        // The last layout pass of the page-number fixpoint, which lays
+        // the build out for measurement (SPEC §2.3).
+        let settled = folio_core::pipeline::settle(render.db, render.build).clone();
+        let pass = render.build.pass_of(render.db, settled);
+        let out = folio_core::layout::pages(render.db, pass)
+            .as_ref()
+            .and_then(|pages| {
+                places(pages, &HashSet::from([block.location]))
+                    .get(&block.location)
+                    .map(|place| place.out)
+            })
+            .unwrap_or(false);
+        render.placed_out.borrow_mut().insert(block.location, out);
+        out
+    });
+    out.then_some(kind)
 }
 
 /// The side of the body a `wrap` float stands against.
