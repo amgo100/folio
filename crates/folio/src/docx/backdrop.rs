@@ -192,7 +192,7 @@ pub(super) fn placement(cx: &Cx<'_>, block: &TextBlock) -> Placement {
     if cx.exports.is_some_and(|e| e.get(&block.location).is_some()) {
         return Placement::None;
     }
-    let boxed = block.float
+    let boxed = super::drawing::out_of_flow(cx, block).is_some()
         || cx.render.floats.open > 0
         || !cx.render.cells.is_empty()
         || cx.note_style
