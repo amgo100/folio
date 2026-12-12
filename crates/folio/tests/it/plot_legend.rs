@@ -66,3 +66,32 @@ fn a_legend_lists_the_named_series() {
     );
     assert!(l.x < r.x && l.y > r.y, "{l:?} {r:?}");
 }
+
+/// A legend stands inside the box the axes enclose, clear of the axes and
+/// their numbers (D-1138-2): at the top left, its text is to the right of
+/// the y axis's numbers and below the top of the axis.
+#[test]
+fn a_legend_stands_inside_the_axes() {
+    let shown = texts(&world("#rule legend { legend-position: top-left; }"));
+    let rising = find(&shown, "Rising").unwrap();
+    // The y axis's numbers: the numbers in the leftmost column.
+    let all: Vec<Point> = shown
+        .iter()
+        .filter(|(t, _)| t.parse::<f64>().is_ok())
+        .map(|(_, p)| *p)
+        .collect();
+    let left = all.iter().map(|p| p.x.to_pt()).fold(f64::MAX, f64::min);
+    let numbers: Vec<Point> = all
+        .into_iter()
+        .filter(|p| p.x.to_pt() < left + 10.0)
+        .collect();
+    assert!(!numbers.is_empty(), "{shown:?}");
+    let right_of_numbers = numbers.iter().map(|p| p.x.to_pt()).fold(f64::MIN, f64::max);
+    let top_number = numbers.iter().map(|p| p.y.to_pt()).fold(f64::MAX, f64::min);
+    // Its text stands 24pt into its frame (padding, sample, gap), and the
+    // frame right of the y axis and its ticks, which stand right of the
+    // axis's numbers: not over them, as in a corner of everything drawn.
+    assert!(rising.x.to_pt() > right_of_numbers + 30.0, "{shown:?}");
+    // Below the top of the y axis, which reaches the "10".
+    assert!(rising.y.to_pt() > top_number, "{shown:?}");
+}
