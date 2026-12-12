@@ -1783,14 +1783,19 @@ fn a_native_drawing_shows_what_each_step_shows() {
     assert_eq!(arrows(1), ["arrow.first"]);
     assert_eq!(arrows(2), ["arrow.first", "arrow.second"]);
     assert_eq!(arrows(3), ["arrow.first", "arrow.second", "arrow.third"]);
-    // The first arrow is at the same place on every step.
+    // What `#uncover` hides keeps its space: the first arrow is at the
+    // same place on steps 2 and 3, in a frame of the same place and size.
+    // (Step 1 is laid out without what `#only` leaves out, as its PDF page
+    // is, so its frame may differ: #1269.)
     let at = |n: usize| {
         let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let group = &slide[slide.find("name=\"draw\"").unwrap()..];
+        let frame = group[group.find("<a:off").unwrap()..][..60].to_owned();
         let from = slide.find("name=\"arrow.first\"").unwrap();
         let rest = &slide[from..];
-        rest[rest.find("<a:off").unwrap()..][..60].to_owned()
+        (frame, rest[rest.find("<a:off").unwrap()..][..60].to_owned())
     };
-    assert_eq!(at(1), at(3));
+    assert_eq!(at(2), at(3));
 }
 
 #[test]
@@ -2056,29 +2061,28 @@ fn svg_paths(svg: &str) -> Vec<String> {
 fn a_drawing_s_picture_hides_a_formula_its_step_hides() {
     // #1269: a formula a step hides is left out of a label in the step's
     // picture, its space kept, as the step's PDF page draws it.
-    for label in ["[Force #uncover(\"2-\")[$m a$]]"] {
-        let world = world(
-            MASTER,
-            &format!(
-                "== Forces\n\n\
-                 #draw(unit: 1cm, alt: \"A force.\")[\n\
-                 \x20 #arrow((0, 0), (3, 0), label: {label})\n\
-                 ]\n"
-            ),
-        );
-        let (parts, messages) = compile(&world);
-        assert!(messages.is_empty(), "{label}: {messages:?}");
-        let svgs = step_svgs(&parts, 2);
-        let (first, second) = (svg_paths(&svgs[0]), svg_paths(&svgs[1]));
-        assert!(
-            first.len() < second.len(),
-            "{label}: {} {}",
-            first.len(),
-            second.len()
-        );
-        for path in &first {
-            assert!(second.contains(path), "{label}: {path}");
-        }
+    let label = "[Force #uncover(\"2-\")[$m a$]]";
+    let world = world(
+        MASTER,
+        &format!(
+            "== Forces\n\n\
+             #draw(unit: 1cm, alt: \"A force.\")[\n\
+             \x20 #arrow((0, 0), (3, 0), label: {label})\n\
+             ]\n"
+        ),
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{label}: {messages:?}");
+    let svgs = step_svgs(&parts, 2);
+    let (first, second) = (svg_paths(&svgs[0]), svg_paths(&svgs[1]));
+    assert!(
+        first.len() < second.len(),
+        "{label}: {} {}",
+        first.len(),
+        second.len()
+    );
+    for path in &first {
+        assert!(second.contains(path), "{label}: {path}");
     }
 }
 
@@ -2104,4 +2108,81 @@ fn a_drawing_s_picture_closes_up_label_text_its_step_leaves_out() {
     // "B" moves up to "A": not every glyph of step 1 stands where step 2
     // draws it.
     assert!(paths[0].iter().any(|path| !paths[1].contains(path)));
+}
+
+#[test]
+fn a_flattened_slide_s_step_pictures_show_what_each_step_shows() {
+    // #1269: the PPTX writer writes a slide per step whatever `animation`
+    // says, so a slide that PDF flattens still has each step's picture of
+    // what the step shows, and the build reports nothing of PDF's pages.
+    let world = world(
+        &format!("{MASTER}doc {{ animation: flatten; }}\n"),
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"Two arrows.\")[\n\
+         \x20 #arrow((0, 0), (2, 0))\n\
+         \x20 #only(\"2-\")[#arrow((0, 0), (0, 2))]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paths: Vec<_> = step_svgs(&parts, 2)
+        .iter()
+        .map(|svg| svg_paths(svg))
+        .collect();
+    assert!(
+        paths[0].len() < paths[1].len(),
+        "{} {}",
+        paths[0].len(),
+        paths[1].len()
+    );
+}
+
+#[test]
+fn a_step_s_slide_places_all_its_pictures_from_the_step_s_page() {
+    // #1269: on a slide whose steps change a drawing, every picture of a
+    // step is placed from the step's page, so what the step leaves out
+    // moves the pictures after it up together, and none overlaps another.
+    let world = world(
+        MASTER,
+        "== Forces\n\n\
+         #only(\"1\")[#draw(unit: 1cm, alt: \"Tall.\")[#arrow((0, 0), (0, 3))]]\n\n\
+         #draw(unit: 1cm, alt: \"Plain.\")[#arrow((0, 0), (3, 0))]\n\n\
+         #draw(unit: 1cm, alt: \"Changing.\")[\n\
+         \x20 #arrow((0, 0), (2, 0))\n\
+         \x20 #uncover(\"2-\")[#arrow((0, 0), (2, 1))]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The frames of a slide's pictures, by description: (y, height).
+    let frames = |n: usize| -> Vec<(String, i64, i64)> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        slide
+            .split("<p:pic>")
+            .skip(1)
+            .map(|pic| {
+                let descr = &pic[pic.find("descr=\"").unwrap() + 7..];
+                let descr = descr[..descr.find('"').unwrap()].to_owned();
+                let number = |from: &str, key: &str| -> i64 {
+                    let at = &pic[pic.find(from).unwrap()..];
+                    let at = &at[at.find(key).unwrap() + key.len()..];
+                    at[..at.find('"').unwrap()].parse().unwrap()
+                };
+                (
+                    descr,
+                    number("<a:off ", " y=\""),
+                    number("<a:ext ", "cy=\""),
+                )
+            })
+            .collect()
+    };
+    let second = frames(2);
+    let find = |name: &str| second.iter().find(|(d, ..)| d == name).cloned().unwrap();
+    let (_, plain_y, plain_h) = find("Plain.");
+    let (_, changing_y, _) = find("Changing.");
+    assert!(plain_y + plain_h <= changing_y, "{second:?}");
+    // And the plain drawing moved up with the rest on step 2.
+    let first = frames(1);
+    let (_, plain_first_y, _) = first.iter().find(|(d, ..)| d == "Plain.").cloned().unwrap();
+    assert!(plain_y < plain_first_y, "{first:?} {second:?}");
 }
