@@ -29,7 +29,7 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use ecow::{EcoString, eco_format};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, ExportBlock, ExportInline, Fragment, FragmentItem, ImageFormat, Location, Mapping, Value,
 };
@@ -2018,15 +2018,63 @@ struct Native {
     /// Its labels' text as runs and formulas, by paragraph; `None` for one
     /// the shapes writer cannot write.
     labels: HashMap<usize, Option<Vec<folio_ooxml::shapes::Piece>>>,
+    /// The primitives, by node and instance, that the step its slide shows
+    /// leaves out or hides (SPEC §10.4): not drawn, the rest where the
+    /// drawing's layout puts them, so what is hidden keeps its place.
+    unshown: HashSet<(Span, Location)>,
+    /// Whether it is a drawing exported as a picture, not as shapes, which
+    /// is written so only because its step leaves part of it out (#1261).
+    picture: bool,
 }
 
 impl Native {
-    /// Its shapes, as layout resolved it.
+    /// A picture of it as its step shows it: the drawing as layout resolved
+    /// it, without what the step leaves out or hides and their labels, in
+    /// its own box (SPEC §9.4, §10.4).
+    fn stepped_picture(
+        &self,
+        resolved: &folio_core::layout::resolved::ResolvedDrawing,
+        laid: &Fragment,
+        location: Location,
+        render: &mut Render<'_>,
+    ) -> Option<Image> {
+        let mut stepped = resolved.clone();
+        let mut gone = HashSet::new();
+        for (index, item) in stepped.items.make_mut().iter_mut().enumerate() {
+            let key = (item.provenance.span, item.provenance.location);
+            if !item.hidden && self.unshown.contains(&key) {
+                item.hidden = true;
+                gone.insert(index);
+            }
+        }
+        stepped.labels.retain(|label| !gone.contains(&label.item));
+        // The box layout laid it out in, as the steps that show all of it
+        // export it, with the drawing's own box drawing only this.
+        let items: EcoVec<_> = folio_core::layout::drawing_items(&stepped)
+            .into_iter()
+            .collect();
+        let fragment = with_drawing(laid, location, &items)?;
+        render.export(&fragment, &self.alt)
+    }
+
+    /// Its shapes, as layout resolved it, without what its step does not
+    /// show. Whether shapes can express it is decided on the whole drawing,
+    /// so that every step of a slide writes it the same way.
     fn shapes(
         &self,
         resolved: &folio_core::layout::resolved::ResolvedDrawing,
     ) -> Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback> {
-        crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels)
+        let whole =
+            crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels);
+        if self.unshown.is_empty() || whole.is_err() {
+            return whole.map(Box::new);
+        }
+        let mut stepped = resolved.clone();
+        for item in stepped.items.make_mut() {
+            let key = (item.provenance.span, item.provenance.location);
+            item.hidden |= self.unshown.contains(&key);
+        }
+        crate::office_shapes::native(&stepped, &self.name, self.id, &self.ids, &self.labels)
             .map(Box::new)
     }
 }
@@ -2964,6 +3012,7 @@ impl<'a> Cx<'a> {
     ) -> Native {
         let mut ids = HashMap::new();
         let mut paragraphs = Vec::new();
+        let unshown = self.unshown(drawing);
         for item in &drawing.items {
             let key = (item.span, item.location);
             ids.insert(key, self.id(item.span, item.location));
@@ -2982,7 +3031,21 @@ impl<'a> Cx<'a> {
             id,
             ids,
             labels,
+            unshown,
+            picture: false,
         }
+    }
+
+    /// The primitives of a drawing, by node and instance, that the step
+    /// being written leaves out or hides (SPEC §10.4), as its PDF step page
+    /// leaves them out.
+    fn unshown(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<(Span, Location)> {
+        drawing
+            .items
+            .iter()
+            .filter(|item| !matches!(self.shown(item.location), Shown::Visible(_)))
+            .map(|item| (item.span, item.location))
+            .collect()
     }
 
     /// A label's paragraph as the shapes writer's runs and formulas, each
@@ -3638,10 +3701,27 @@ impl<'a> Cx<'a> {
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
+                            let unshown = match drawing.native {
+                                true => HashSet::new(),
+                                false => self.unshown(drawing),
+                            };
                             let kind = match drawing.native {
                                 true => FreeKind::Native(Box::new(
                                     self.native(object, drawing, provenance, alt, fonts),
                                 )),
+                                // A picture of what its step shows, where
+                                // that is not all of it (#1261).
+                                false if !unshown.is_empty() => {
+                                    FreeKind::Native(Box::new(Native {
+                                        name: object.element.name.to_string(),
+                                        alt,
+                                        id: provenance,
+                                        ids: HashMap::new(),
+                                        labels: HashMap::new(),
+                                        unshown,
+                                        picture: true,
+                                    }))
+                                }
                                 false => FreeKind::Laid {
                                     alt,
                                     provenance,
@@ -4133,6 +4213,29 @@ fn boxes(
     (out, extents)
 }
 
+/// `fragment` with the innermost box of `location` in it drawing `items`
+/// instead of what it held: a drawing's box with what one step shows of it.
+fn with_drawing(
+    fragment: &Fragment,
+    location: Location,
+    items: &EcoVec<(folio_component::Point, FragmentItem)>,
+) -> Option<Fragment> {
+    for (index, (_, item)) in fragment.items.iter().enumerate() {
+        if let FragmentItem::Group(group) = item
+            && let Some(inner) = with_drawing(group, location, items)
+        {
+            let mut out = fragment.clone();
+            out.items.make_mut()[index].1 = FragmentItem::Group(inner);
+            return Some(out);
+        }
+    }
+    (fragment.location() == location).then(|| {
+        let mut out = fragment.clone();
+        out.items = items.clone();
+        out
+    })
+}
+
 /// Where the innermost fragment of `location` inside `fragment` stands
 /// from `at`, and its size; `None` where none inside it is of it.
 fn innermost(
@@ -4242,16 +4345,40 @@ fn place(
                         height: emu(size.height * scale.1),
                     }
                 });
-                match (own, drawings.get(&location).map(|d| native.shapes(d))) {
+                let resolved = drawings.get(&location);
+                let shapes = resolved
+                    .filter(|_| !native.picture)
+                    .map(|d| native.shapes(d));
+                match (own, shapes) {
                     (Some(frame), Some(Ok(drawing))) => {
                         slide.shapes.push(Shape::Drawing { frame, drawing });
                         continue;
                     }
                     // No box of its own and nothing to say for it: nothing.
-                    (None, _) if native.alt.is_empty() => continue,
+                    // A picture goes on as the steps that show all of it do.
+                    (None, _) if native.alt.is_empty() && !native.picture => continue,
                     (_, outcome) => {
                         if let Some(Err(fallback)) = outcome {
                             render.pictures.push(fallback);
+                        }
+                        // A picture of what its step shows, where that is
+                        // not all of it (#1261).
+                        if !native.unshown.is_empty()
+                            && let (Some((frame, _, fragment)), Some(resolved)) = (laid, resolved)
+                            && let Some(image) =
+                                native.stepped_picture(resolved, fragment, location, render)
+                        {
+                            slide.shapes.push(Shape::Picture {
+                                frame,
+                                picture: DeckPicture {
+                                    image,
+                                    width: frame.width,
+                                    height: frame.height,
+                                    alt: native.alt,
+                                    provenance: native.id,
+                                },
+                            });
+                            continue;
                         }
                         FreeKind::Laid {
                             alt: native.alt,
