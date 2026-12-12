@@ -1507,6 +1507,8 @@ fn completion_offers_what_fits_each_place() {
             }),
         );
         let list = response.response_result.expect("an answer");
+        // The editor asks again as each character is typed (#1245).
+        assert_eq!(list["isIncomplete"], true);
         version += 1;
         client.change(uri, version, [last, end, line, character], "");
         client.settle();

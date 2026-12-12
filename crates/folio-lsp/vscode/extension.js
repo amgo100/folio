@@ -18,11 +18,28 @@ let stylesBuild = {};
 let lastEditor;
 
 exports.activate = (context) => {
+  // The channel exists from the start, so a quiet server still shows in
+  // View → Output.
+  const output = vscode.window.createOutputChannel('Folio');
+  context.subscriptions.push(output);
   const config = vscode.workspace.getConfiguration('folio');
-  const command = config.get('path') || process.env.FOLIO_LSP_PATH || 'folio';
+  // `folio.path` wins over $FOLIO_LSP_PATH: say which was used, and what
+  // version it is, so that a stale setting is seen.
+  const setting = config.get('path');
+  const command = setting || process.env.FOLIO_LSP_PATH || 'folio';
+  const from = setting
+    ? 'the folio.path setting'
+    : process.env.FOLIO_LSP_PATH ? 'FOLIO_LSP_PATH' : 'the PATH';
+  output.appendLine(`Starting ${command} lsp (from ${from}).`);
+  require('child_process').execFile(command, ['--version'], (error, stdout) => {
+    output.appendLine(error
+      ? `Could not ask ${command} for its version: ${error.message}`
+      : `Version: ${stdout.trim()}`);
+  });
   client = new LanguageClient('folio', 'Folio',
     { command, args: ['lsp'], transport: TransportKind.stdio },
     {
+      outputChannel: output,
       // Sources, and the project files, whose saves the server reads.
       documentSelector: [
         { scheme: 'file', language: 'folio' },
