@@ -1792,3 +1792,35 @@ fn a_native_drawing_shows_what_each_step_shows() {
     };
     assert_eq!(at(1), at(3));
 }
+
+#[test]
+fn a_drawing_s_picture_shows_what_each_step_shows() {
+    // #1261: a drawing exported as a picture is a picture of what each
+    // step shows (SPEC §9.4, §10.4), in the same frame on every step.
+    let world = world(
+        MASTER,
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"Two arrows.\")[\n\
+         \x20 #arrow((0, 0), (2, 0))\n\
+         \x20 #only(\"2-\")[#arrow((0, 0), (0, 2))]\n\
+         \x20 #uncover(\"3-\")[#arrow((0, 0), (2, 2))]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let picture = |n: usize| -> (String, String) {
+        let rels = part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
+        let at = rels.find("../media/").expect("a picture");
+        let media = rels[at + 3..].split('"').next().unwrap().to_owned();
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let pic = &slide[slide.find("<p:pic>").unwrap()..];
+        let frame = pic[pic.find("<a:off").unwrap()..pic.find("</a:xfrm>").unwrap()].to_owned();
+        (part(&parts, &format!("ppt/{media}")).to_owned(), frame)
+    };
+    let (first, frame) = picture(1);
+    let (second, frame_2) = picture(2);
+    let (third, frame_3) = picture(3);
+    assert!(first != second && second != third && first != third);
+    assert_eq!(frame, frame_2);
+    assert_eq!(frame, frame_3);
+}
