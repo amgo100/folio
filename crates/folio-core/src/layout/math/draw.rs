@@ -36,8 +36,8 @@ use crate::pipeline::step_styled;
 use crate::span_map::source_ref;
 use crate::style::{BoxGeometry, BoxLen, BoxPoint};
 use crate::text::{
-    Collected, DrawItem, DrawKind, DrawLabel, HeadSpec, LabelAt, Look, Text, TextBackdrop,
-    TextDrawing, TextParagraph,
+    Collected, DrawItem, DrawKind, DrawLabel, DrawLegend, HeadSpec, LabelAt, LegendCorner, Look,
+    Text, TextBackdrop, TextDrawing, TextParagraph,
 };
 
 /// The drawings of a build's paragraphs laid out, by the location of their
@@ -204,6 +204,7 @@ pub fn resolve_backdrop(
                 classes: item.classes.clone(),
                 groups: EcoVec::new(),
                 hidden: false,
+                legend: None,
             })
         })
         .collect();
@@ -589,22 +590,70 @@ pub(super) fn resolve(
     label: &mut dyn FnMut(usize) -> Option<Alone>,
 ) -> (ResolvedDrawing, Vec<Diagnostic>) {
     let frame = frame(drawing);
-    let mut worked: Vec<Worked> = Vec::with_capacity(drawing.items.len());
+    let mut worked: Vec<Option<Worked>> = Vec::with_capacity(drawing.items.len());
     let mut labels: Vec<Pending> = Vec::new();
     let mut problems: Vec<Diagnostic> = Vec::new();
     for (index, item) in drawing.items.iter().enumerate() {
-        worked.push(draw_item(
+        // A legend's primitives are set in its block, once the rest of
+        // the drawing is known (SPEC §9.3).
+        if item.legend.is_some() {
+            worked.push(None);
+            continue;
+        }
+        worked.push(Some(draw_item(
             item,
             index,
             &frame,
             &mut labels,
             &mut problems,
             label,
-        ));
+        )));
     }
     // Labels avoid the drawing's lines (not its fills or hatching) and
     // each other (SPEC §9.3); a hidden primitive keeps its place, so its
     // marks count for the drawing's size but not as obstacles (§6.3).
+    let marks_of = |worked: &[Option<Worked>], hidden: bool| {
+        drawing
+            .items
+            .iter()
+            .zip(worked)
+            .filter(move |(item, _)| item.hidden == hidden)
+            .filter_map(|(_, w)| w.as_ref())
+            .flat_map(|w| w.marks.iter())
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let mut obstacles: Vec<(folio_draw::Point, folio_draw::Point, f64)> = marks_of(&worked, false)
+        .iter()
+        .filter(|(_, avoid, _)| *avoid)
+        .flat_map(|(mark, _, _)| mark.obstacles())
+        .collect();
+    // Legends stand in a corner of the area the drawing's marks cover,
+    // and the labels placed after them avoid them.
+    let area = marks_of(&worked, false)
+        .iter()
+        .filter_map(|(mark, _, _)| mark.bounds())
+        .reduce(|a, b| a.union(b))
+        .unwrap_or(folio_draw::Rect::ZERO);
+    let legends = legends(drawing, area, &obstacles, &mut worked, label);
+    for legend in &legends {
+        let r = legend.rect;
+        let corners = [
+            folio_draw::Point::new(r.x0, r.y0),
+            folio_draw::Point::new(r.x1, r.y0),
+            folio_draw::Point::new(r.x1, r.y1),
+            folio_draw::Point::new(r.x0, r.y1),
+        ];
+        for k in 0..4 {
+            obstacles.push((corners[k], corners[(k + 1) % 4], 0.0));
+        }
+        obstacles.push((corners[0], corners[2], 0.0));
+        obstacles.push((corners[1], corners[3], 0.0));
+    }
+    let worked: Vec<Worked> = worked
+        .into_iter()
+        .map(|w| w.expect("every primitive worked out"))
+        .collect();
     let visible = || {
         drawing
             .items
@@ -613,14 +662,21 @@ pub(super) fn resolve(
             .filter(|(item, _)| !item.hidden)
             .flat_map(|(_, w)| w.marks.iter())
     };
-    let obstacles: Vec<(folio_draw::Point, folio_draw::Point, f64)> = visible()
-        .filter(|(_, avoid, _)| *avoid)
-        .flat_map(|(mark, _, _)| mark.obstacles())
-        .collect();
     let requests: Vec<LabelRequest> = labels.iter().map(|l| l.request.clone()).collect();
     let placed = folio_draw::place_labels(&requests, &obstacles);
     let mut bounds: Option<folio_draw::Rect> = None;
     let mut grow = |r: folio_draw::Rect| bounds = Some(bounds.map_or(r, |b| b.union(r)));
+    for legend in &legends {
+        grow(legend.rect);
+        for (mark, _, _) in &legend.frame.marks {
+            if let Some(r) = mark.bounds() {
+                grow(r);
+            }
+        }
+        for text in &legend.texts {
+            grow(text.rect);
+        }
+    }
     let hidden = drawing
         .items
         .iter()
@@ -674,96 +730,148 @@ pub(super) fn resolve(
     }
     let (dx, dy) = (-bounds.x0, -bounds.y1);
     let at = |p: folio_draw::Point| Point::new(Abs::pt(p.x + dx), Abs::pt(p.y + dy));
-    let mut items: Vec<ResolvedItem> = drawing
-        .items
-        .iter()
-        .zip(worked)
-        .map(|(item, w)| {
-            let points = |ps: &[folio_draw::Point]| ps.iter().map(|p| at(*p)).collect();
-            let kind = match w.kind {
-                Kind::Shape(geometry) => ResolvedKind::Shape {
-                    geometry: match geometry {
-                        PageGeometry::Rect(a, b) => ResolvedGeometry::Rect(at(a), at(b)),
-                        PageGeometry::Circle(c, r) => ResolvedGeometry::Circle(at(c), Abs::pt(r)),
-                        PageGeometry::Ellipse(c, rx, ry) => {
-                            ResolvedGeometry::Ellipse(at(c), Abs::pt(rx), Abs::pt(ry))
-                        }
-                        PageGeometry::Polygon(ps) => ResolvedGeometry::Polygon(points(&ps)),
-                        PageGeometry::Polyline(ps) => ResolvedGeometry::Polyline(points(&ps)),
+    let resolve_item = |w: Worked,
+                        hidden: bool,
+                        groups: EcoVec<Location>,
+                        provenance: Provenance|
+     -> ResolvedItem {
+        let points = |ps: &[folio_draw::Point]| ps.iter().map(|p| at(*p)).collect();
+        let kind = match w.kind {
+            Kind::Shape(geometry) => ResolvedKind::Shape {
+                geometry: match geometry {
+                    PageGeometry::Rect(a, b) => ResolvedGeometry::Rect(at(a), at(b)),
+                    PageGeometry::Circle(c, r) => ResolvedGeometry::Circle(at(c), Abs::pt(r)),
+                    PageGeometry::Ellipse(c, rx, ry) => {
+                        ResolvedGeometry::Ellipse(at(c), Abs::pt(rx), Abs::pt(ry))
+                    }
+                    PageGeometry::Polygon(ps) => ResolvedGeometry::Polygon(points(&ps)),
+                    PageGeometry::Polyline(ps) => ResolvedGeometry::Polyline(points(&ps)),
+                },
+            },
+            Kind::Path {
+                points: ps,
+                closed,
+                smooth,
+            } => ResolvedKind::Path {
+                points: points(&ps),
+                closed,
+                smooth,
+            },
+            Kind::Arrow(ps) => ResolvedKind::Arrow {
+                points: points(&ps),
+            },
+            Kind::Label(p) => ResolvedKind::Label { at: at(p) },
+            Kind::Axis { from, to, ticks } => ResolvedKind::Axis {
+                from: at(from),
+                to: at(to),
+                ticks: ticks
+                    .into_iter()
+                    .map(|tick| ResolvedTick {
+                        at: at(tick.at),
+                        value: tick.value,
+                        minor: tick.minor,
+                        length: Abs::pt(tick.length),
+                        stroke: tick.stroke,
+                        label: None,
+                    })
+                    .collect(),
+            },
+        };
+        let (marks, roles) = if hidden {
+            (EcoVec::new(), EcoVec::new())
+        } else {
+            w.marks
+                .iter()
+                .filter_map(|(mark, _, role)| Some((lower(mark, dx, dy)?, *role)))
+                .unzip()
+        };
+        ResolvedItem {
+            kind,
+            style: w.style,
+            marks,
+            roles,
+            label: None,
+            groups,
+            provenance,
+            hidden,
+        }
+    };
+    // A legend's frame stands before its first primitive, so that it is
+    // drawn below its entries; `index` maps each primitive of the drawing
+    // to its place among the resolved items.
+    let mut frames: Vec<Option<(usize, Worked, Arc<DrawLegend>)>> = Vec::new();
+    let mut texts: Vec<LegendText> = Vec::new();
+    for legend in legends {
+        // A legend whose group draws no line or fill has no frame.
+        if !legend.frame.marks.is_empty() {
+            frames.push(Some((legend.first, legend.frame, legend.legend)));
+        }
+        texts.extend(legend.texts);
+    }
+    let mut items: Vec<ResolvedItem> = Vec::with_capacity(drawing.items.len() + frames.len());
+    let mut index = Vec::with_capacity(drawing.items.len());
+    for (i, (item, w)) in drawing.items.iter().zip(worked).enumerate() {
+        for slot in frames.iter_mut() {
+            if slot.as_ref().is_some_and(|(first, _, _)| *first == i)
+                && let Some((_, frame, legend)) = slot.take()
+            {
+                items.push(resolve_item(
+                    frame,
+                    legend.hidden,
+                    legend.groups.clone(),
+                    Provenance {
+                        location: legend.location,
+                        span: legend.span,
+                        element: folio_component::QualifiedName::new("group").expect("a name"),
+                        classes: EcoVec::new(),
                     },
-                },
-                Kind::Path {
-                    points: ps,
-                    closed,
-                    smooth,
-                } => ResolvedKind::Path {
-                    points: points(&ps),
-                    closed,
-                    smooth,
-                },
-                Kind::Arrow(ps) => ResolvedKind::Arrow {
-                    points: points(&ps),
-                },
-                Kind::Label(p) => ResolvedKind::Label { at: at(p) },
-                Kind::Axis { from, to, ticks } => ResolvedKind::Axis {
-                    from: at(from),
-                    to: at(to),
-                    ticks: ticks
-                        .into_iter()
-                        .map(|tick| ResolvedTick {
-                            at: at(tick.at),
-                            value: tick.value,
-                            minor: tick.minor,
-                            length: Abs::pt(tick.length),
-                            stroke: tick.stroke,
-                            label: None,
-                        })
-                        .collect(),
-                },
-            };
-            let (marks, roles) = if item.hidden {
-                (EcoVec::new(), EcoVec::new())
-            } else {
-                w.marks
-                    .iter()
-                    .filter_map(|(mark, _, role)| Some((lower(mark, dx, dy)?, *role)))
-                    .unzip()
-            };
-            ResolvedItem {
-                kind,
-                style: w.style,
-                marks,
-                roles,
-                label: None,
-                groups: item.groups.clone(),
-                provenance: Provenance {
-                    location: item.location,
-                    span: item.span,
-                    element: item.element.clone(),
-                    classes: item.classes.clone(),
-                },
-                hidden: item.hidden,
+                ));
             }
-        })
-        .collect();
+        }
+        index.push(items.len());
+        items.push(resolve_item(
+            w,
+            item.hidden,
+            item.groups.clone(),
+            Provenance {
+                location: item.location,
+                span: item.span,
+                element: item.element.clone(),
+                classes: item.classes.clone(),
+            },
+        ));
+    }
     let mut resolved_labels = EcoVec::new();
-    for (index, (pending, place)) in labels.into_iter().zip(&placed).enumerate() {
-        let owner = &mut items[pending.item];
+    for (n, (pending, place)) in labels.into_iter().zip(&placed).enumerate() {
+        let owner = &mut items[index[pending.item]];
         match (pending.tick, &mut owner.kind) {
             (Some(t), ResolvedKind::Axis { ticks, .. }) => {
                 if let Some(tick) = ticks.make_mut().get_mut(t) {
-                    tick.label = Some(index);
+                    tick.label = Some(n);
                 }
             }
-            _ => owner.label = Some(index),
+            _ => owner.label = Some(n),
         }
         resolved_labels.push(ResolvedLabel {
-            item: pending.item,
+            item: index[pending.item],
             paragraph: pending.paragraph,
             origin: Point::new(Abs::pt(place.rect.x0 + dx), Abs::pt(place.rect.y0 + dy)),
             size: folio_component::Size::new(pending.alone.size.width, pending.alone.size.height),
             free: place.free,
             items: pending.alone.items,
+        });
+    }
+    // A legend's texts stand where its block sets them.
+    for text in texts {
+        let n = resolved_labels.len();
+        items[index[text.item]].label = Some(n);
+        resolved_labels.push(ResolvedLabel {
+            item: index[text.item],
+            paragraph: text.paragraph,
+            origin: Point::new(Abs::pt(text.rect.x0 + dx), Abs::pt(text.rect.y0 + dy)),
+            size: folio_component::Size::new(text.alone.size.width, text.alone.size.height),
+            free: true,
+            items: text.alone.items,
         });
     }
     let resolved = ResolvedDrawing {
@@ -775,6 +883,326 @@ pub(super) fn resolve(
         decorative: drawing.decorative,
     };
     (resolved, problems)
+}
+
+/// A legend laid out (SPEC §9.3): its block on the page, its frame, the
+/// texts of its entries, and the first of its primitives, before which
+/// its frame is drawn.
+struct LaidLegend {
+    legend: Arc<DrawLegend>,
+    rect: folio_draw::Rect,
+    frame: Worked,
+    texts: Vec<LegendText>,
+    first: usize,
+}
+
+/// The text of a legend's entry, set where the legend's block puts it.
+struct LegendText {
+    item: usize,
+    paragraph: usize,
+    rect: folio_draw::Rect,
+    alone: Alone,
+}
+
+/// How wide a legend's sample is, in points.
+const SAMPLE_WIDTH: f64 = 16.0;
+
+/// The least height of a legend's row, in points.
+const ROW_HEIGHT: f64 = 8.0;
+
+/// The space between a legend's sample and its text, and between its rows.
+const LEGEND_GAP: f64 = 4.0;
+
+/// Lays out the legends of a drawing (SPEC §9.3): each a block of its
+/// entries, one per row, a sample of each primitive's look beside its
+/// text, inside the group's padding and framed by its line and fill, in
+/// the corner of `area` (the area the drawing's other marks cover) that
+/// `legend-position` names, or for `auto` the one whose block holds the
+/// least length of `obstacles` (top right, top left, bottom right, bottom
+/// left on a tie). Each primitive's work goes in `worked`.
+fn legends(
+    drawing: &TextDrawing,
+    area: folio_draw::Rect,
+    obstacles: &[(folio_draw::Point, folio_draw::Point, f64)],
+    worked: &mut [Option<Worked>],
+    label: &mut dyn FnMut(usize) -> Option<Alone>,
+) -> Vec<LaidLegend> {
+    // The legends in the order of their first primitives, each with its
+    // entries' primitives in order.
+    let mut found: Vec<(Arc<DrawLegend>, Vec<Vec<usize>>)> = Vec::new();
+    for (index, item) in drawing.items.iter().enumerate() {
+        let Some(slot) = &item.legend else {
+            continue;
+        };
+        let at = match found.iter().position(|(l, _)| Arc::ptr_eq(l, &slot.legend)) {
+            Some(at) => at,
+            None => {
+                found.push((slot.legend.clone(), Vec::new()));
+                found.len() - 1
+            }
+        };
+        let entries = &mut found[at].1;
+        if entries.len() <= slot.entry {
+            entries.resize(slot.entry + 1, Vec::new());
+        }
+        entries[slot.entry].push(index);
+    }
+    let unit = Frame::uniform(1.0);
+    let mut laid = Vec::new();
+    // Each legend placed is an obstacle to the next.
+    let mut obstacles = obstacles.to_vec();
+    for (legend, entries) in found {
+        let entries: Vec<Vec<usize>> = entries.into_iter().filter(|e| !e.is_empty()).collect();
+        // Each entry's text and its samples.
+        let mut rows = Vec::new();
+        for entry in &entries {
+            let mut texts = Vec::new();
+            let mut samples = Vec::new();
+            for &index in entry {
+                let item = &drawing.items[index];
+                // A text a variant hides keeps its place, as a hidden
+                // primitive does (SPEC §6.3), but is not drawn.
+                if let Some(l) = &item.label
+                    && let Some(alone) = label(l.paragraph)
+                {
+                    texts.push((index, l.paragraph, alone, item.hidden));
+                }
+                if !matches!(item.kind, DrawKind::Label { .. }) {
+                    samples.push(index);
+                }
+            }
+            let width: f64 = texts
+                .iter()
+                .map(|(_, _, a, _)| a.size.width.to_pt())
+                .sum::<f64>()
+                + LEGEND_GAP * texts.len().saturating_sub(1) as f64;
+            let height = texts
+                .iter()
+                .map(|(_, _, a, _)| a.size.height.to_pt())
+                .fold(ROW_HEIGHT, f64::max);
+            rows.push((texts, samples, width, height));
+        }
+        let pad = &legend.padding;
+        let samples = rows.iter().any(|(_, s, _, _)| !s.is_empty());
+        let lead = if samples {
+            SAMPLE_WIDTH + LEGEND_GAP
+        } else {
+            0.0
+        };
+        let inner_w = lead + rows.iter().map(|r| r.2).fold(0.0, f64::max);
+        let inner_h = rows.iter().map(|r| r.3).sum::<f64>()
+            + LEGEND_GAP * rows.len().saturating_sub(1) as f64;
+        let w = pad.left.to_pt() + inner_w + pad.right.to_pt();
+        let h = pad.top.to_pt() + inner_h + pad.bottom.to_pt();
+        let corner = |c: LegendCorner| {
+            let (x, y) = match c {
+                LegendCorner::TopLeft => (area.x0, area.y0),
+                LegendCorner::TopRight => (area.x1 - w, area.y0),
+                LegendCorner::BottomLeft => (area.x0, area.y1 - h),
+                LegendCorner::BottomRight => (area.x1 - w, area.y1 - h),
+            };
+            folio_draw::Rect::new(x, y, x + w, y + h)
+        };
+        let rect = match legend.position {
+            Some(c) => corner(c),
+            None => [
+                LegendCorner::TopRight,
+                LegendCorner::TopLeft,
+                LegendCorner::BottomRight,
+                LegendCorner::BottomLeft,
+            ]
+            .into_iter()
+            .map(corner)
+            .enumerate()
+            .map(|(order, r)| (folio_draw::crossings(r, &obstacles), order, r))
+            .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+            .map(|(_, _, r)| r)
+            .expect("four corners"),
+        };
+        // The frame: a rectangle of the group's look, its provenance the
+        // group's.
+        let mut no_labels = Vec::new();
+        let mut no_problems = Vec::new();
+        let synthetic = |kind: DrawKind, look: Look, of: &DrawItem| DrawItem {
+            kind,
+            look,
+            label: None,
+            span: of.span,
+            location: of.location,
+            element: of.element.clone(),
+            classes: of.classes.clone(),
+            groups: of.groups.clone(),
+            hidden: of.hidden,
+            legend: None,
+        };
+        let pt = |x: f64, y: f64| {
+            (
+                folio_component::Scalar::new(x),
+                folio_component::Scalar::new(-y),
+            )
+        };
+        let first = entries.iter().flatten().copied().min().unwrap_or(0);
+        let frame_item = synthetic(
+            DrawKind::Shape {
+                geometry: "rect".into(),
+                points: [pt(rect.x0, rect.y0), pt(rect.x1, rect.y1)]
+                    .into_iter()
+                    .collect(),
+                radii: (folio_component::Scalar::ZERO, folio_component::Scalar::ZERO),
+            },
+            legend.frame.clone(),
+            &drawing.items[first],
+        );
+        let frame = draw_item(
+            &frame_item,
+            first,
+            &unit,
+            &mut no_labels,
+            &mut no_problems,
+            &mut |_| None,
+        );
+        // The rows, top to bottom.
+        let mut texts = Vec::new();
+        let mut y = rect.y0 + pad.top.to_pt();
+        let x = rect.x0 + pad.left.to_pt();
+        for (row_texts, row_samples, _, height) in rows {
+            let mid = y + height / 2.0;
+            for index in row_samples {
+                let item = &drawing.items[index];
+                let (x0, x1) = (x, x + SAMPLE_WIDTH);
+                let kind = match &item.kind {
+                    // A shape is a swatch of its fill and line.
+                    DrawKind::Shape { .. } => {
+                        let half = (height * 0.35).min(4.0);
+                        DrawKind::Shape {
+                            geometry: "rect".into(),
+                            points: [pt(x0, mid - half), pt(x1, mid + half)]
+                                .into_iter()
+                                .collect(),
+                            radii: (folio_component::Scalar::ZERO, folio_component::Scalar::ZERO),
+                        }
+                    }
+                    DrawKind::Arrow { .. } => DrawKind::Arrow {
+                        points: [pt(x0, mid), pt(x1, mid)].into_iter().collect(),
+                    },
+                    // A line, or a point's symbol alone, across the sample.
+                    _ => DrawKind::Path {
+                        points: if item.look.stroke.is_none() {
+                            [pt((x0 + x1) / 2.0, mid)].into_iter().collect()
+                        } else {
+                            [pt(x0, mid), pt(x1, mid)].into_iter().collect()
+                        },
+                        closed: false,
+                        smooth: false,
+                    },
+                };
+                let mut look = item.look.clone();
+                // A line's symbol stands once, in its middle; a path with
+                // no line keeps its one point's symbol; a shape's swatch
+                // has none.
+                let symbol = match &item.kind {
+                    DrawKind::Shape { .. } => {
+                        look.symbol = None;
+                        None
+                    }
+                    _ if item.look.stroke.is_some() => look.symbol.take(),
+                    _ => None,
+                };
+                let sample = synthetic(kind, look, item);
+                let mut w = draw_item(
+                    &sample,
+                    index,
+                    &unit,
+                    &mut no_labels,
+                    &mut no_problems,
+                    &mut |_| None,
+                );
+                if let Some(kind) = symbol {
+                    let mut look = item.look.clone();
+                    look.symbol = Some(kind);
+                    let line = line_of(&look);
+                    let mut push = |role, mark, avoid| w.marks.push((mark, avoid, role));
+                    symbols(
+                        &[pt((x0 + x1) / 2.0, mid)],
+                        &unit,
+                        &look,
+                        line.as_ref(),
+                        &mut w.style,
+                        &mut push,
+                    );
+                }
+                worked[index] = Some(w);
+            }
+            let mut tx = x + lead;
+            for (index, paragraph, alone, hidden) in row_texts {
+                let (tw, th) = (alone.size.width.to_pt(), alone.size.height.to_pt());
+                let top = mid - th / 2.0;
+                let rect = folio_draw::Rect::new(tx, top, tx + tw, top + th);
+                tx += tw + LEGEND_GAP;
+                if worked[index].is_none() {
+                    // A label primitive: its place is its text's middle.
+                    worked[index] = Some(Worked {
+                        kind: Kind::Label(rect.center()),
+                        style: ResolvedStyle {
+                            stroke: None,
+                            fill: None,
+                            hatch: None,
+                            head: None,
+                            tail: None,
+                            symbol: None,
+                        },
+                        marks: Vec::new(),
+                    });
+                }
+                if !hidden {
+                    texts.push(LegendText {
+                        item: index,
+                        paragraph,
+                        rect,
+                        alone,
+                    });
+                }
+            }
+            y += height + LEGEND_GAP;
+        }
+        // A label primitive with no text, or one a variant hides, stands
+        // at the legend's corner.
+        for &index in entries.iter().flatten() {
+            if worked[index].is_none() {
+                worked[index] = Some(Worked {
+                    kind: Kind::Label(folio_draw::Point::new(rect.x0, rect.y0)),
+                    style: ResolvedStyle {
+                        stroke: None,
+                        fill: None,
+                        hatch: None,
+                        head: None,
+                        tail: None,
+                        symbol: None,
+                    },
+                    marks: Vec::new(),
+                });
+            }
+        }
+        let corners = [
+            folio_draw::Point::new(rect.x0, rect.y0),
+            folio_draw::Point::new(rect.x1, rect.y0),
+            folio_draw::Point::new(rect.x1, rect.y1),
+            folio_draw::Point::new(rect.x0, rect.y1),
+        ];
+        for k in 0..4 {
+            obstacles.push((corners[k], corners[(k + 1) % 4], 0.0));
+        }
+        obstacles.push((corners[0], corners[2], 0.0));
+        obstacles.push((corners[1], corners[3], 0.0));
+        laid.push(LaidLegend {
+            legend,
+            rect,
+            frame,
+            texts,
+            first,
+        });
+    }
+    laid
 }
 
 /// How the drawing's units map to the page: `unit` along `x` and `unit`
@@ -839,7 +1267,7 @@ fn page_height(drawing: &TextDrawing, ux: f64, uy: f64) -> f64 {
         top = top.max(y * uy + reach);
         bottom = bottom.min(y * uy - reach);
     };
-    for item in &drawing.items {
+    for item in drawing.items.iter().filter(|i| i.legend.is_none()) {
         match &item.kind {
             DrawKind::Shape {
                 geometry,
@@ -883,7 +1311,7 @@ fn extent(drawing: &TextDrawing, ratio: f64) -> (f64, f64) {
         y0 = y0.min(y);
         y1 = y1.max(y);
     };
-    for item in &drawing.items {
+    for item in drawing.items.iter().filter(|i| i.legend.is_none()) {
         match &item.kind {
             DrawKind::Shape {
                 geometry,
@@ -1550,6 +1978,7 @@ mod tests {
             classes: EcoVec::from(["force".into()]),
             groups: EcoVec::new(),
             hidden: false,
+            legend: None,
         }
     }
 

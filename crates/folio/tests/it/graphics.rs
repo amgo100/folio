@@ -1196,3 +1196,122 @@ fn an_axis_with_too_many_minor_ticks_warns() {
         "{diagnostics:?}"
     );
 }
+
+/// A drawing with a rising line and a legend of two entries.
+const LEGEND: &str = "#draw(unit: 1cm)[
+  #path((0, 0), (4, 3))
+  #group(legend: true)[
+    #group[#path((0, 0), (1, 0)) #label((0, 0))[Measured]]
+    #group[#shape(rect((0, 0), (1, 1))) #label((0, 0))[Model]]
+  ]
+]
+";
+
+#[test]
+fn a_legend_stands_in_the_freest_corner() {
+    let plain = world("", LEGEND);
+    assert!(diagnostics(&plain).is_empty(), "{:?}", diagnostics(&plain));
+    let (shapes, runs) = drawn(&plain);
+    // The line, the legend's frame, its two samples (a swatch drawn as a
+    // fill-less outline).
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    // The line rises to the top right, so the legend stands at the top
+    // left: its texts above the drawing's middle and left of it.
+    let line = &shapes[0];
+    let (lx0, lx1) = line
+        .points
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    let (ly0, ly1) = line
+        .points
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+    let (mx, my) = ((lx0 + lx1) / 2.0, (ly0 + ly1) / 2.0);
+    for (x, y) in &runs {
+        assert!(*x < mx && *y < my, "{runs:?} {mx} {my}");
+    }
+    // The two texts stand one above the other.
+    assert!((runs[0].0 - runs[1].0).abs() < 0.01, "{runs:?}");
+    assert!(runs[1].1 > runs[0].1, "{runs:?}");
+    // `legend-position` names a corner: bottom right.
+    let named = world("group { legend-position: bottom-right; }", LEGEND);
+    let (_, runs) = drawn(&named);
+    for (x, y) in &runs {
+        assert!(*x > mx && *y > my, "{runs:?} {mx} {my}");
+    }
+}
+
+#[test]
+fn a_legend_texts_take_their_styled_font_size() {
+    let small = world("", LEGEND);
+    let large = world("group label { font-size: 20pt; }", LEGEND);
+    let (_, small) = drawn(&small);
+    let (_, large) = drawn(&large);
+    let gap = |r: &[(f64, f64)]| r[1].1 - r[0].1;
+    assert!(gap(&large) > gap(&small) + 5.0, "{small:?} {large:?}");
+}
+
+#[test]
+fn a_label_prefers_its_own_side_unless_a_rule_names_one() {
+    let text = |side: &str| {
+        format!("#draw(unit: 1cm)[\n  #path((0, 0), (4, 0))\n  #label((2, 2){side})[Mid]\n]\n")
+    };
+    // The label's baseline, from the line's.
+    let y = |world: &World| {
+        let (shapes, runs) = drawn(world);
+        runs[0].1 - shapes[0].points[0].1
+    };
+    // Centred on its point by default; below it with `label-side: "below"`.
+    let centred = y(&world("", &text("")));
+    let below = world("", &text(", label-side: \"below\""));
+    assert!(diagnostics(&below).is_empty(), "{:?}", diagnostics(&below));
+    assert!(y(&below) > centred + 3.0, "{} {centred}", y(&below));
+    // A rule's `label-side` wins over the field.
+    let above = y(&world(
+        "label { label-side: above; }",
+        &text(", label-side: \"below\""),
+    ));
+    assert!(above < centred - 3.0, "{above} {centred}");
+}
+
+#[test]
+fn legend_samples_follow_their_primitive_kind() {
+    let text = "#draw(unit: 1cm)[
+  #path((0, 0), (4, 0))
+  #group(legend: true)[
+    #group[#path((0, 0), (1, 1), class: \"dots\") #label((0, 0))[Data]]
+    #group[#shape(rect((0, 0), (1, 1))) #label((0, 0))[Bar]]
+  ]
+]
+";
+    // Points with no line: the sample is their symbol alone; a rule's
+    // symbol reaches the shape too, whose swatch draws none.
+    let world = world(
+        "group { stroke: none; symbol: circle; } path.dots { stroke: none; }",
+        text,
+    );
+    assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
+    let (shapes, runs) = drawn(&world);
+    assert_eq!(runs.len(), 2);
+    // The line, the dots' symbol and the bar's swatch (its line drawn by
+    // the `stroke: none` group as none, so only a fill-less outline is
+    // absent): the line and one symbol at least.
+    let symbols = shapes.iter().filter(|s| s.fill != "None").count();
+    assert_eq!(symbols, 1, "{shapes:?}");
+}
+
+#[test]
+fn two_legends_take_corners_of_their_own() {
+    let text = "#draw(unit: 1cm)[
+  #path((0, 0), (4, 0))
+  #path((0, 3), (4, 3))
+  #group(legend: true)[#group[#path((0, 0), (1, 0)) #label((0, 0))[One]]]
+  #group(legend: true)[#group[#path((0, 0), (1, 0)) #label((0, 0))[Two]]]
+]
+";
+    let world = world("", text);
+    let (_, runs) = drawn(&world);
+    assert_eq!(runs.len(), 2);
+    let apart = (runs[0].0 - runs[1].0).abs() > 10.0 || (runs[0].1 - runs[1].1).abs() > 10.0;
+    assert!(apart, "{runs:?}");
+}

@@ -100,7 +100,7 @@ pub use self::furniture::{FurnitureDecl, Mark, PageView, RESERVED_FURNITURE};
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
 pub use self::graphic::{
     AxisTitle, AxisTitleForm, GeneratorDecl, Geometry, Graphic, GraphicCx, GraphicItem,
-    GraphicPoint, GraphicProblem, LabelPiece, LabelText, Primitive,
+    GraphicPoint, GraphicProblem, LabelPiece, LabelSide, LabelText, Primitive,
 };
 pub use self::image::{Image, ImageFormat, Orientation};
 pub use self::importer::{ImportError, ImporterDecl, RESERVED_FORMATS};
