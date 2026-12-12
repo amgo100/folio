@@ -25,16 +25,27 @@ targets = ["pdf", "docx", "pptx", "live"]
 
 pub(super) const STYLES: &str = "page { page-size: A5; }\n\
                       .two { columns: 2; column-gap: 4mm; column-rule: 0.4pt solid; }\n\
-                      .three { columns: 3; footnote-columns: per-column; }\n";
+                      .three { columns: 3; footnote-columns: per-column; }\n\
+                      .two heading { column-span: all; }\n\
+                      figure { min-height: 20mm; border: 0.4pt; }\n\
+                      figure.page-area { float-area: page; }\n";
 
-/// A two-column set long enough to break across pages, with a note, and a
-/// three-column set whose notes stand under its columns.
+/// A two-column set long enough to break across pages, with a heading
+/// that spans its columns, a figure floated in a column, one that spans the
+/// page (`float-area: page`, D-1127-1) and a note, and a three-column set
+/// whose notes stand under its columns.
 pub(super) fn notes() -> String {
     let mut out = String::from(
         "#doc(title: [Columns])\n\n#element set() {\n  kind: block\n  body: blocks\n}\n\n\
          Before the sets.\n\n#set(class: \"two\")[\n",
     );
     for p in 0..12 {
+        match p {
+            3 => out.push_str("= Across the columns\n\n"),
+            5 => out.push_str("#figure[][In a column.]\n\n"),
+            8 => out.push_str("#figure(class: \"page-area\")[][Across the page.]\n\n"),
+            _ => {}
+        }
         out.push_str(&format!(
             "Paragraph {p} of the set, long enough to take a few lines of a narrow column \
              on a small page.\n\n"
