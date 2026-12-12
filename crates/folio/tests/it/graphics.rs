@@ -1247,8 +1247,7 @@ fn a_native_drawing_in_a_figure_is_shapes_unless_in_a_text_box() {
 /// Word footnote, shapes (#1242).
 #[test]
 fn a_native_drawing_in_a_note_s_text_box_is_a_picture() {
-    let text = "Text.#footnote[A force: #draw(unit: 1cm)[#arrow((0, 0), (1, 0))]]\n";
-    let document = |style: &str| {
+    let document = |style: &str, text: &str| {
         let w = world(&format!("draw {{ export-as: native; }}\n{style}"), text);
         let docx = folio::compile(&w, Target::Docx, None).unwrap();
         let report = folio::export_report(
@@ -1280,10 +1279,18 @@ fn a_native_drawing_in_a_note_s_text_box_is_a_picture() {
                 .any(|i| matches!(&i.item, folio::ReportItem::Picture { reason, .. } if reason.contains("text box"))),
         )
     };
-    let (footnote, reported) = document("");
+    let text = "Text.#footnote[A force: #draw(unit: 1cm)[#arrow((0, 0), (1, 0))]]\n";
+    let (footnote, reported) = document("", text);
     assert!(footnote.contains("<wpg:wgp>"), "{footnote}");
     assert!(!reported);
-    let (boxed, reported) = document("footnote { docx-note: text-box; }");
-    assert!(!boxed.contains("<wpg:wgp>"), "{boxed}");
+    let boxed = "footnote { docx-note: text-box; }";
+    let (in_box, reported) = document(boxed, text);
+    assert!(!in_box.contains("<wpg:wgp>"), "{in_box}");
     assert!(reported);
+    // A note that holds a table stays in the body, its drawing shapes.
+    let text = "Text.#footnote[A force: #draw(unit: 1cm)[#arrow((0, 0), (1, 0))]\n\n\
+                #grid(column-tracks: (auto, 1fr))[\n#cell[A] #cell[B]\n]]\n";
+    let (kept, reported) = document(boxed, text);
+    assert!(kept.contains("<wpg:wgp>"), "{kept}");
+    assert!(!reported);
 }

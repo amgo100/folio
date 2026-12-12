@@ -1671,6 +1671,12 @@ pub(super) fn finish(
         }
         _ => Vec::new(),
     };
+    // The drafts of notes in text boxes in the margin.
+    let boxed_notes = cx.notes.boxed(|index| {
+        drafts
+            .get(index)
+            .is_some_and(|d| d.items.iter().any(|i| matches!(i, Item::Table(_))))
+    });
     let off_flow = |index: usize| {
         floats.body.is_some_and(|body| index >= body)
             || floated.iter().any(|drafts| drafts.contains(&index))
@@ -1851,7 +1857,7 @@ pub(super) fn finish(
                     // as Word nests no text box in another, and the export
                     // report says so (#1242).
                     let boxed = floated.iter().any(|drafts| drafts.contains(&index))
-                        || cx.notes.in_box(index);
+                        || boxed_notes.iter().any(|drafts| drafts.contains(&index));
                     let shapes = match boxed {
                         true => Some(Err(folio_ooxml::shapes::Fallback {
                             element: name.clone(),

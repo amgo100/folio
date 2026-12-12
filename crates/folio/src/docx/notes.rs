@@ -52,10 +52,16 @@ pub(super) struct State {
 }
 
 impl State {
-    /// Whether draft `index` is in a note's text box in the margin, where
-    /// a drawing is its picture, as Word nests no text box in another.
-    pub(super) fn in_box(&self, index: usize) -> bool {
-        self.boxes.iter().any(|b| b.drafts.contains(&index))
+    /// The drafts of the notes written as text boxes in the margin, where
+    /// a drawing is its picture, as Word nests no text box in another:
+    /// those planned as boxes less those whose drafts hold a table, which
+    /// [`take`] leaves in the body (`table` tells a table's draft).
+    pub(super) fn boxed(&self, table: impl Fn(usize) -> bool) -> Vec<Range<usize>> {
+        self.boxes
+            .iter()
+            .filter(|b| !b.drafts.clone().any(&table))
+            .map(|b| b.drafts.clone())
+            .collect()
     }
 }
 
