@@ -29,7 +29,7 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use ecow::{EcoString, EcoVec, eco_format};
+use ecow::{EcoString, eco_format};
 use folio_component::{
     Abs, ExportBlock, ExportInline, Fragment, FragmentItem, ImageFormat, Location, Mapping, Value,
 };
@@ -520,6 +520,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 ),
                 span: slide.span,
                 group: index,
+                step: cx.step.as_ref().map_or(0, |step| step.number),
             });
         }
         cx.step = None;
@@ -545,6 +546,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             fitting: Fitting::of(props, &styled.root.style, None),
             span: slide.span,
             group: index,
+            step: 0,
         });
         last_slide = 0;
     }
@@ -642,6 +644,55 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             std::sync::Arc::new(restyle_drawing(&plain, &from, &native.restyled)),
         );
     }
+    // The pictures of a slide's steps, from the step's pages as PDF lays
+    // them out (SPEC §10.4): what the step leaves out not there, what it
+    // hides, its pauses' text included, left out of the picture, and its
+    // alerts and `:step` rules applied (#1261, #1269).
+    let stepped: HashMap<(usize, u32), HashSet<Location>> = {
+        let mut stepped: HashMap<(usize, u32), HashSet<Location>> = HashMap::new();
+        for made in deck_slides.iter().filter(|made| made.step != 0) {
+            for free in &made.free {
+                if matches!(free.kind, FreeKind::Laid { .. } | FreeKind::Native(_)) {
+                    stepped
+                        .entry((made.group, made.step))
+                        .or_default()
+                        .insert(free.location);
+                }
+            }
+        }
+        stepped
+    };
+    let step_boxes: HashMap<(usize, u32), Boxes> = match stepped.is_empty() {
+        true => HashMap::new(),
+        false => {
+            let settled = folio_core::pipeline::settle(db, build).clone();
+            let pass = build.pass_of(db, settled);
+            match folio_core::layout::deck_pages(db, pass) {
+                Some(pages) => stepped
+                    .iter()
+                    .map(|(&(group, step), wanted)| {
+                        let mut on = pages.clone();
+                        on.pages = pages
+                            .pages
+                            .iter()
+                            .zip(&pages.labels)
+                            .filter(|(_, label)| {
+                                label.slide as usize == group + 1
+                                    && label.step == Some(step)
+                                    && label.sample.is_none()
+                            })
+                            .map(|(page, _)| page.clone())
+                            .collect();
+                        (
+                            (group, step),
+                            self::boxes(&on, wanted, &HashSet::new(), scale).0,
+                        )
+                    })
+                    .collect(),
+                None => HashMap::new(),
+            }
+        }
+    };
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
     let measured = Measured { extents: &extents };
@@ -664,6 +715,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 body_frame,
                 owners,
                 elsewhere,
+                step,
                 ..
             } = made;
             if out.body.is_some() {
@@ -679,7 +731,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 &mut out,
                 free,
                 body_frame,
-                &boxes,
+                (&boxes, step_boxes.get(&(group, step))),
                 &drawings,
                 scale,
                 &mut cx.render,
@@ -1032,6 +1084,8 @@ struct Draft {
     span: Span,
     /// The index of the source slide, whose steps are fitted together.
     group: usize,
+    /// The step of the slide it is, where the slide has several; else 0.
+    step: u32,
 }
 
 /// What a slide does with text too long for its body placeholder (SPEC
@@ -2049,19 +2103,12 @@ struct Native {
     /// leaves out or hides (SPEC §10.4): not drawn, the rest where the
     /// drawing's layout puts them, so what is hidden keeps its place.
     unshown: HashSet<(Span, Location)>,
-    /// Whether it is a drawing exported as a picture, not as shapes, which
-    /// is written so only because its step leaves part of it out, restyles
-    /// it or hides some of its labels' text (#1261, #1262, #1269).
-    picture: bool,
     /// The step its slide shows, where that step emphasises or restyles
     /// some of its primitives (SPEC §10.2, §10.4); 0 otherwise.
     step: u32,
     /// Those primitives, by node and instance, which take their paint from
     /// the drawing as that step's build resolves it.
     restyled: HashSet<(Span, Location)>,
-    /// What of its labels' text the step hides (SPEC §10.4), whose glyphs
-    /// a picture of the step leaves out (#1269).
-    hidden_text: HiddenText,
 }
 
 impl Native {
@@ -2071,42 +2118,6 @@ impl Native {
             self.step = 0;
         }
         self
-    }
-
-    /// A picture of it as its step shows it: the drawing as layout resolved
-    /// it, without what the step leaves out or hides and their labels, in
-    /// its own box (SPEC §9.4, §10.4).
-    fn stepped_picture(
-        &self,
-        resolved: &folio_core::layout::resolved::ResolvedDrawing,
-        laid: &Fragment,
-        location: Location,
-        render: &mut Render<'_>,
-    ) -> Option<Image> {
-        let mut stepped = resolved.clone();
-        let mut gone = HashSet::new();
-        for (index, item) in stepped.items.make_mut().iter_mut().enumerate() {
-            let key = (item.provenance.span, item.provenance.location);
-            if !item.hidden && self.unshown.contains(&key) {
-                item.hidden = true;
-                gone.insert(index);
-            }
-        }
-        stepped.labels.retain(|label| !gone.contains(&label.item));
-        // The text the step hides in the labels it shows: not drawn, the
-        // rest where it stood (#1269).
-        if !self.hidden_text.is_empty() {
-            for label in stepped.labels.make_mut() {
-                label.items = without_glyphs(&label.items, &self.hidden_text, Location::DETACHED);
-            }
-        }
-        // The box layout laid it out in, as the steps that show all of it
-        // export it, with the drawing's own box drawing only this.
-        let items: EcoVec<_> = folio_core::layout::drawing_items(&stepped)
-            .into_iter()
-            .collect();
-        let fragment = with_drawing(laid, location, &items)?;
-        render.export(&fragment, &self.alt)
     }
 
     /// Its shapes, as layout resolved it, without what its step does not
@@ -3090,78 +3101,10 @@ impl<'a> Cx<'a> {
             ids,
             labels,
             unshown,
-            picture: false,
             step: self.step.as_ref().map_or(0, |step| step.number),
             restyled: self.restyled_items(drawing),
-            hidden_text: self.hidden_text(drawing),
         }
         .stepped()
-    }
-
-    /// What of a drawing's labels' text the step being written hides
-    /// (SPEC §10.4): the instances it hides, the objects among them, and
-    /// the text after a pause it has not reached, by its nodes.
-    fn hidden_text(&self, drawing: &folio_core::text::TextDrawing) -> HiddenText {
-        let mut hidden = HiddenText::default();
-        if self.step.is_none() {
-            return hidden;
-        }
-        for paragraph in label_paragraphs(drawing).filter_map(|p| self.collected.paragraphs.get(p))
-        {
-            let paused = self.paused_from(paragraph);
-            for source in &paragraph.sources {
-                if source.location != Location::DETACHED
-                    && !matches!(self.shown(source.location), Shown::Visible(_))
-                {
-                    hidden.locations.insert(source.location);
-                }
-                if paused.is_some_and(|at| source.range.start >= at) {
-                    hidden
-                        .nodes
-                        .insert(folio_core::span_map::source_ref(source.span));
-                }
-            }
-            for object in &paragraph.objects {
-                if !matches!(self.shown(object.location), Shown::Visible(_))
-                    || paused.is_some_and(|at| object.at >= at)
-                {
-                    hidden.locations.insert(object.location);
-                }
-            }
-        }
-        hidden
-    }
-
-    /// The primitives of a drawing, by node and instance, whose labels hold
-    /// text the step being written leaves out (SPEC §10.4): a picture of
-    /// the step takes their labels as the step's build sets them, without
-    /// it.
-    fn absent_text(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<(Span, Location)> {
-        if self.step.is_none() {
-            return HashSet::new();
-        }
-        let absent = |location: Location| matches!(self.shown(location), Shown::Absent);
-        drawing
-            .items
-            .iter()
-            .filter(|item| {
-                let mut paragraphs = item.label.iter().map(|l| l.paragraph).collect::<Vec<_>>();
-                if let folio_core::text::DrawKind::Axis { ticks, .. } = &item.kind {
-                    paragraphs.extend(ticks.iter().filter_map(|(_, p)| *p));
-                }
-                paragraphs
-                    .into_iter()
-                    .filter_map(|p| self.collected.paragraphs.get(p))
-                    .any(|paragraph| {
-                        paragraph
-                            .sources
-                            .iter()
-                            .any(|s| s.location != Location::DETACHED && absent(s.location))
-                            || paragraph.objects.iter().any(|o| absent(o.location))
-                    })
-            })
-            .map(|item| (item.span, item.location))
-            .collect()
     }
 
     /// The primitives of a drawing, by node and instance, that the step
@@ -3869,47 +3812,10 @@ impl<'a> Cx<'a> {
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
-                            let (unshown, restyled, hidden_text) = match drawing.native {
-                                true => (HashSet::new(), HashSet::new(), HiddenText::default()),
-                                false => (
-                                    self.unshown(drawing),
-                                    // Labels whose text the step leaves out
-                                    // are set again by the step's build.
-                                    self.restyled_items(drawing)
-                                        .into_iter()
-                                        .chain(self.absent_text(drawing))
-                                        .collect::<HashSet<_>>(),
-                                    self.hidden_text(drawing),
-                                ),
-                            };
                             let kind = match drawing.native {
                                 true => FreeKind::Native(Box::new(
                                     self.native(object, drawing, provenance, alt, fonts),
                                 )),
-                                // A picture of what its step shows, where
-                                // that is not all of it or not as the other
-                                // steps show it (#1261, #1262).
-                                false
-                                    if !unshown.is_empty()
-                                        || !restyled.is_empty()
-                                        || !hidden_text.is_empty() =>
-                                {
-                                    FreeKind::Native(Box::new(
-                                        Native {
-                                            name: object.element.name.to_string(),
-                                            alt,
-                                            id: provenance,
-                                            ids: HashMap::new(),
-                                            labels: HashMap::new(),
-                                            unshown,
-                                            picture: true,
-                                            step: self.step.as_ref().map_or(0, |s| s.number),
-                                            restyled,
-                                            hidden_text,
-                                        }
-                                        .stepped(),
-                                    ))
-                                }
                                 false => FreeKind::Laid {
                                     alt,
                                     provenance,
@@ -4401,148 +4307,6 @@ fn boxes(
     (out, extents)
 }
 
-/// What of a drawing's labels' text a step hides ([`Cx::hidden_text`]).
-#[derive(Default)]
-struct HiddenText {
-    /// The element instances it hides: text, formulas and images.
-    locations: HashSet<Location>,
-    /// The text nodes after a pause it has not reached.
-    nodes: HashSet<folio_component::SourceRef>,
-}
-
-impl HiddenText {
-    fn is_empty(&self) -> bool {
-        self.locations.is_empty() && self.nodes.is_empty()
-    }
-}
-
-/// The paragraphs of a drawing's labels: its primitives' own and its axes'
-/// tick labels.
-fn label_paragraphs(drawing: &folio_core::text::TextDrawing) -> impl Iterator<Item = usize> + '_ {
-    drawing.items.iter().flat_map(|item| {
-        let ticks = match &item.kind {
-            folio_core::text::DrawKind::Axis { ticks, .. } => {
-                ticks.iter().filter_map(|(_, p)| *p).collect()
-            }
-            _ => Vec::new(),
-        };
-        item.label.iter().map(|l| l.paragraph).chain(ticks)
-    })
-}
-
-/// A label's items without what `hidden` hides, inside the box of the
-/// instance `around`: each glyph run split around the hidden glyphs, its
-/// pieces where they stood, and hidden boxes, formulas and images left out,
-/// so that what is hidden keeps its space (SPEC §10.4, #1269), as the step
-/// pages of PDF hide it.
-fn without_glyphs(
-    items: &EcoVec<(folio_component::Point, FragmentItem)>,
-    hidden: &HiddenText,
-    around: Location,
-) -> EcoVec<(folio_component::Point, FragmentItem)> {
-    let mut out = EcoVec::new();
-    for (at, item) in items {
-        match item {
-            FragmentItem::Text(run) => {
-                let shown: Vec<bool> = run
-                    .glyphs
-                    .iter()
-                    .enumerate()
-                    .map(|(i, glyph)| {
-                        let instance = match run.instance(i) {
-                            Location::DETACHED => around,
-                            instance => instance,
-                        };
-                        !hidden.locations.contains(&instance)
-                            && !hidden.nodes.contains(&glyph.source.0)
-                    })
-                    .collect();
-                if shown.iter().all(|s| *s) {
-                    out.push((*at, item.clone()));
-                    continue;
-                }
-                let piece = |from: usize, to: usize| {
-                    let mut piece = run.clone();
-                    piece.glyphs = run.glyphs[from..to].iter().cloned().collect();
-                    let mut instances = EcoVec::new();
-                    let mut last = None;
-                    for i in from..to {
-                        let instance = run.instance(i);
-                        if last != Some(instance) {
-                            instances.push((u32::try_from(i - from).unwrap_or(u32::MAX), instance));
-                            last = Some(instance);
-                        }
-                    }
-                    piece.instances = instances;
-                    piece
-                };
-                let mut x = Abs::zero();
-                let mut start: Option<(usize, Abs)> = None;
-                for (i, glyph) in run.glyphs.iter().enumerate() {
-                    if shown[i] && start.is_none() {
-                        start = Some((i, x));
-                    }
-                    if !shown[i]
-                        && let Some((from, from_x)) = start.take()
-                    {
-                        let offset = folio_component::Point::new(from_x, Abs::zero());
-                        out.push((*at + offset, FragmentItem::Text(piece(from, i))));
-                    }
-                    x += glyph.x_advance.at(run.size);
-                }
-                if let Some((from, from_x)) = start {
-                    let offset = folio_component::Point::new(from_x, Abs::zero());
-                    out.push((
-                        *at + offset,
-                        FragmentItem::Text(piece(from, run.glyphs.len())),
-                    ));
-                }
-            }
-            FragmentItem::Group(group) => {
-                let own = group.location();
-                if own != Location::DETACHED && hidden.locations.contains(&own) {
-                    continue;
-                }
-                let inner = if own == Location::DETACHED {
-                    around
-                } else {
-                    own
-                };
-                let mut group = group.clone();
-                group.items = without_glyphs(&group.items, hidden, inner);
-                out.push((*at, FragmentItem::Group(group)));
-            }
-            FragmentItem::Object(object) if hidden.locations.contains(&object.location) => {}
-            FragmentItem::Image(image) if hidden.locations.contains(&image.location) => {}
-            other => out.push((*at, other.clone())),
-        }
-    }
-    out
-}
-
-/// `fragment` with the innermost box of `location` in it drawing `items`
-/// instead of what it held: a drawing's box with what one step shows of it.
-fn with_drawing(
-    fragment: &Fragment,
-    location: Location,
-    items: &EcoVec<(folio_component::Point, FragmentItem)>,
-) -> Option<Fragment> {
-    for (index, (_, item)) in fragment.items.iter().enumerate() {
-        if let FragmentItem::Group(group) = item
-            && let Some(inner) = with_drawing(group, location, items)
-        {
-            let mut out = fragment.clone();
-            out.items.make_mut()[index].1 = FragmentItem::Group(inner);
-            return Some(out);
-        }
-    }
-    (fragment.location() == location).then(|| {
-        let mut out = fragment.clone();
-        out.items = items.clone();
-        out
-    })
-}
-
 /// Where the innermost fragment of `location` inside `fragment` stands
 /// from `at`, and its size; `None` where none inside it is of it.
 fn innermost(
@@ -4651,12 +4415,13 @@ fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Fram
 /// Places a slide's free content where Folio's layout of the slide puts it
 /// (D-92-2); what layout has no box for goes in the slide's body area: in
 /// the right half of it beside body text, else all of it, each item a
-/// share of the height.
+/// share of the height. A picture on a step's slide is of its box on the
+/// step's page, where `stepped` has it (SPEC §10.4).
 fn place(
     slide: &mut DeckSlide,
     free: Vec<Free>,
     body: Frame,
-    boxes: &Boxes,
+    (boxes, stepped): (&Boxes, Option<&Boxes>),
     drawings: &Drawings,
     scale: (f64, f64),
     render: &mut Render<'_>,
@@ -4701,7 +4466,14 @@ fn place(
             height: share,
             ..area
         };
-        let laid = boxes.get(&item.location).map(|(origin, size, fragment)| {
+        // A picture on a step's slide is of its box on the step's page.
+        let pictured = match item.kind {
+            FreeKind::Laid { .. } | FreeKind::Native(_) => stepped
+                .and_then(|stepped| stepped.get(&item.location))
+                .or_else(|| boxes.get(&item.location)),
+            _ => boxes.get(&item.location),
+        };
+        let laid = pictured.map(|(origin, size, fragment)| {
             let frame = frame_of(*origin, *size);
             let (count, seen) = sharing.get_mut(&item.location).expect("counted above");
             let part = frame.height / *count as i64;
@@ -4735,7 +4507,6 @@ fn place(
                 let resolved = drawings.get(&(location, native.step)).or(plain);
                 let shapes = plain
                     .zip(resolved)
-                    .filter(|_| !native.picture)
                     .map(|(plain, resolved)| native.shapes(plain, resolved));
                 match (own, shapes) {
                     (Some(frame), Some(Ok(drawing))) => {
@@ -4743,32 +4514,10 @@ fn place(
                         continue;
                     }
                     // No box of its own and nothing to say for it: nothing.
-                    // A picture goes on as the steps that show all of it do.
-                    (None, _) if native.alt.is_empty() && !native.picture => continue,
+                    (None, _) if native.alt.is_empty() => continue,
                     (_, outcome) => {
                         if let Some(Err(fallback)) = outcome {
                             render.pictures.push(fallback);
-                        }
-                        // A picture of what its step shows, where that is
-                        // not all of it (#1261).
-                        if (!native.unshown.is_empty()
-                            || native.step != 0
-                            || !native.hidden_text.is_empty())
-                            && let (Some((frame, _, fragment)), Some(resolved)) = (laid, resolved)
-                            && let Some(image) =
-                                native.stepped_picture(resolved, fragment, location, render)
-                        {
-                            slide.shapes.push(Shape::Picture {
-                                frame,
-                                picture: DeckPicture {
-                                    image,
-                                    width: frame.width,
-                                    height: frame.height,
-                                    alt: native.alt,
-                                    provenance: native.id,
-                                },
-                            });
-                            continue;
                         }
                         FreeKind::Laid {
                             alt: native.alt,

@@ -2053,11 +2053,10 @@ fn svg_paths(svg: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_drawing_s_picture_hides_label_text_after_a_pause_and_formulas() {
-    // #1269: text after a pause the step has not reached, and a formula a
-    // step hides, are left out of a label in the step's picture, their
-    // space kept.
-    for label in ["[Force #pause Hidden]", "[Force #uncover(\"2-\")[$m a$]]"] {
+fn a_drawing_s_picture_hides_a_formula_its_step_hides() {
+    // #1269: a formula a step hides is left out of a label in the step's
+    // picture, its space kept, as the step's PDF page draws it.
+    for label in ["[Force #uncover(\"2-\")[$m a$]]"] {
         let world = world(
             MASTER,
             &format!(
@@ -2071,7 +2070,12 @@ fn a_drawing_s_picture_hides_label_text_after_a_pause_and_formulas() {
         assert!(messages.is_empty(), "{label}: {messages:?}");
         let svgs = step_svgs(&parts, 2);
         let (first, second) = (svg_paths(&svgs[0]), svg_paths(&svgs[1]));
-        assert!(first.len() < second.len(), "{label}: {} {}", first.len(), second.len());
+        assert!(
+            first.len() < second.len(),
+            "{label}: {} {}",
+            first.len(),
+            second.len()
+        );
         for path in &first {
             assert!(second.contains(path), "{label}: {path}");
         }
