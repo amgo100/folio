@@ -4,15 +4,16 @@
 //! child that a stylesheet hides in some variants of the numbering group
 //! is marked as for some variants; a `:step` rule may not set a property a
 //! generator reads; and a selector on the instance does not see what the
-//! generator draws.
+//! generator draws; a generator's legend is laid out by the core in the
+//! styled font.
 
-use ecow::{EcoString, EcoVec};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio::{FragmentItem, Target, World, WorldBuilder};
 use folio_component::{
     AxisTitle, AxisTitleForm, Body, Color, Component, ComponentManifest, ComponentName,
     ContentKind, Declarations, ElementKind, ElementSchema, FieldDecl, FieldType, GeneratorDecl,
-    Geometry, Graphic, GraphicCx, GraphicItem, Instance, LabelText, Name, Paint, Primitive,
-    PropertyDecl, PropertyType, QualifiedName, Target as ComponentTarget, Value,
+    Geometry, Graphic, GraphicCx, GraphicItem, Instance, LabelSide, LabelText, Name, Paint,
+    Primitive, PropertyDecl, PropertyType, QualifiedName, Target as ComponentTarget, Value,
 };
 
 fn name(text: &str) -> Name {
@@ -188,6 +189,34 @@ impl Component for Shapes {
                 title: Some(AxisTitle::new("t", Some("s".into())).form(form)),
             })
             .minor_ticks([1.0, 2.0, 3.0, 4.0, 6.0, 7.0, 8.0, 9.0]),
+        );
+        // A legend of the bars, which the core lays out in a corner, and
+        // a label that prefers to stand below its point.
+        let entries = instance
+            .children()
+            .enumerate()
+            .map(|(i, _)| {
+                GraphicItem::new(Primitive::Group {
+                    items: EcoVec::from([
+                        GraphicItem::new(Primitive::Shape {
+                            geometry: Geometry::Rect((0.0, 0.0), (1.0, 1.0)),
+                        })
+                        .class("bar"),
+                        GraphicItem::new(Primitive::Label {
+                            at: (0.0, 0.0),
+                            text: eco_format!("Slab {}", i + 1),
+                        }),
+                    ]),
+                })
+            })
+            .collect();
+        out.push(GraphicItem::new(Primitive::Group { items: entries }).legend());
+        out.push(
+            GraphicItem::new(Primitive::Label {
+                at: (12.0, -4.0),
+                text: "Below".into(),
+            })
+            .side(LabelSide::Below),
         );
         Some(out)
     }
@@ -494,4 +523,48 @@ fn a_generated_axis_has_minor_ticks_a_rule_shows() {
         compiled.diagnostics
     );
     assert!(colours(&world, None).contains(&minor));
+}
+
+/// The baselines of the text runs whose glyphs come from the paragraphs
+/// of the legend's texts, on the first page.
+fn legend_texts(world: &World) -> Vec<(f64, f64)> {
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    let mut runs = Vec::new();
+    fn walk(fragment: &folio::Fragment, origin: folio::Point, runs: &mut Vec<(f64, f64, usize)>) {
+        for (at, item) in fragment.items.iter() {
+            let at = folio::Point::new(origin.x + at.x, origin.y + at.y);
+            match item {
+                FragmentItem::Text(run) => {
+                    runs.push((at.x.to_pt(), at.y.to_pt(), run.glyphs.len()))
+                }
+                FragmentItem::Group(inner) => walk(inner, at, runs),
+                _ => {}
+            }
+        }
+    }
+    walk(&pages.pages[0].fragment, folio::Point::zero(), &mut runs);
+    // "Slab 1" and "Slab 2": six glyphs each.
+    runs.iter()
+        .filter(|(_, _, n)| *n == 6)
+        .map(|(x, y, _)| (*x, *y))
+        .collect()
+}
+
+#[test]
+fn a_generated_legend_is_laid_out_in_the_styled_font() {
+    let world = world(MANIFEST, MAIN, SHEET);
+    let small = legend_texts(&world);
+    assert_eq!(small.len(), 2, "{small:?}");
+    // One entry above the other, the texts aligned.
+    assert!((small[0].0 - small[1].0).abs() < 0.01, "{small:?}");
+    assert!(small[1].1 > small[0].1, "{small:?}");
+    // A larger font in the stylesheet spaces the entries further apart,
+    // with no change to what the generator draws.
+    let sheet = format!("{SHEET}diagram group label {{ font-size: 24pt; }}\n");
+    let large = legend_texts(&self::world(MANIFEST, MAIN, &sheet));
+    assert_eq!(large.len(), 2, "{large:?}");
+    assert!(
+        large[1].1 - large[0].1 > small[1].1 - small[0].1 + 8.0,
+        "{small:?} {large:?}"
+    );
 }

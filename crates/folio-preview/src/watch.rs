@@ -1,6 +1,9 @@
-//! Watching the project directory with the operating system's file events.
+//! Watching the project directory with the operating system's file events,
+//! and the directories of the packages read from outside it (#1178).
 
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use notify::event::{AccessKind, AccessMode, EventKind, ModifyKind};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -8,9 +11,17 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 use crate::Error;
 use crate::engine::{Change, Handle};
 
-/// Watches a directory and everything under it, and tells the engine the
-/// paths that change. Dropping it stops watching.
-pub(crate) struct Watcher(#[allow(dead_code)] RecommendedWatcher);
+/// Watches a directory and everything under it, and the directories of the
+/// packages outside it that the engine names, and tells the engine the
+/// paths that change. Dropping the last clone stops watching.
+#[derive(Clone)]
+pub(crate) struct Watcher(Arc<Mutex<Watching>>);
+
+/// The watcher, and the package directories it watches beside the root.
+struct Watching {
+    watcher: RecommendedWatcher,
+    packages: BTreeSet<PathBuf>,
+}
 
 impl Watcher {
     /// Starts watching `root`.
@@ -40,7 +51,32 @@ impl Watcher {
         watcher
             .watch(root, RecursiveMode::Recursive)
             .map_err(|e| Error(format!("cannot watch `{}`: {e}", root.display())))?;
-        Ok(Self(watcher))
+        Ok(Self(Arc::new(Mutex::new(Watching {
+            watcher,
+            packages: BTreeSet::new(),
+        }))))
+    }
+
+    /// Watches exactly these package directories beside the root: those
+    /// it watched and no longer named are let go. Answers why a directory
+    /// cannot be watched, for each that cannot.
+    pub(crate) fn watch_packages(&self, dirs: impl IntoIterator<Item = PathBuf>) -> Vec<String> {
+        let dirs: BTreeSet<PathBuf> = dirs.into_iter().collect();
+        let Ok(mut watching) = self.0.lock() else {
+            return Vec::new();
+        };
+        let Watching { watcher, packages } = &mut *watching;
+        let mut errors = Vec::new();
+        for gone in packages.difference(&dirs) {
+            let _ = watcher.unwatch(gone);
+        }
+        for new in dirs.difference(packages) {
+            if let Err(e) = watcher.watch(new, RecursiveMode::Recursive) {
+                errors.push(format!("cannot watch the package `{}`: {e}", new.display()));
+            }
+        }
+        *packages = dirs;
+        errors
     }
 }
 

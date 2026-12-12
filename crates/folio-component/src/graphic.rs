@@ -180,6 +180,16 @@ pub struct GraphicItem {
     /// part `minor-tick` and hides unless a rule shows them (SPEC §9.1).
     /// Empty by default, and for any other primitive.
     pub minor_ticks: EcoVec<f64>,
+    /// The side of its anchor its label prefers (`label-side:`, SPEC §9.3), as
+    /// a primitive's label or a label primitive's text; `None` for the
+    /// kind's own. A `label-side` a rule sets wins over it.
+    pub side: Option<LabelSide>,
+    /// For a group ([`Primitive::Group`]), whether it is a legend
+    /// (`legend: true`, SPEC §9.3): the core lays what it holds out as a
+    /// block of entries, each a sample and a label, in a corner of the
+    /// drawing that `legend-position` names. `false` by default; any other
+    /// primitive marked so is drawn as an ordinary one, with a warning.
+    pub legend: bool,
     /// The primitive.
     pub primitive: Primitive,
 }
@@ -194,8 +204,23 @@ impl GraphicItem {
             class: None,
             label: None,
             minor_ticks: EcoVec::new(),
+            side: None,
+            legend: false,
             primitive,
         }
+    }
+
+    /// The same, its label preferring `side` of its anchor.
+    pub fn side(mut self, side: LabelSide) -> Self {
+        self.side = Some(side);
+        self
+    }
+
+    /// The same, as a legend: for a group of entries, each a group of a
+    /// sample primitive and a label.
+    pub fn legend(mut self) -> Self {
+        self.legend = true;
+        self
     }
 
     /// The same, with minor ticks at `values`, for an axis.
@@ -226,6 +251,50 @@ impl GraphicItem {
     pub fn class(mut self, class: impl Into<EcoString>) -> Self {
         self.class = Some(class.into());
         self
+    }
+}
+
+/// The side of its anchor a label prefers (SPEC §9.3), as `label-side`
+/// names it.
+///
+/// It is `#[non_exhaustive]`: a `match` on it needs a `_` arm.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum LabelSide {
+    /// Centred on the anchor.
+    Center,
+    /// Above it.
+    Above,
+    /// Below it.
+    Below,
+    /// To its left.
+    Left,
+    /// To its right.
+    Right,
+    /// Above and to the left.
+    AboveLeft,
+    /// Above and to the right.
+    AboveRight,
+    /// Below and to the left.
+    BelowLeft,
+    /// Below and to the right.
+    BelowRight,
+}
+
+impl LabelSide {
+    /// Its name, as the property and the field `label-side` write it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Center => "center",
+            Self::Above => "above",
+            Self::Below => "below",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::AboveLeft => "above-left",
+            Self::AboveRight => "above-right",
+            Self::BelowLeft => "below-left",
+            Self::BelowRight => "below-right",
+        }
     }
 }
 

@@ -1740,3 +1740,55 @@ fn a_slide_body_in_one_column_set_takes_powerpoints_columns() {
         "{messages:?}"
     );
 }
+
+#[test]
+fn a_reference_to_a_written_section_shows_its_heading_s_number() {
+    // #1251: a label on a written section names its heading.
+    let world = world(
+        &format!("{MASTER}heading {{ numbering: \"1\"; }}\n"),
+        "== Motion\n\n#section(class: \"box\")[=== Notes\n\nn] <notes>\n\nSee @notes.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages.iter().all(|m| !m.contains("notes")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("Section\u{a0}0.1.1<"), "{slide}");
+}
+
+#[test]
+fn a_native_drawing_shows_what_each_step_shows() {
+    // #1243: each step slide's group of shapes holds only what that step
+    // shows (SPEC §9.4, §10.4): a primitive left out by `#only` or hidden
+    // by `#uncover` is not drawn, and the rest stay where they were.
+    let world = world(
+        &format!("{MASTER}draw {{ export-as: native; }}\n"),
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"Two arrows.\")[\n\
+         \x20 #arrow((0, 0), (2, 0), class: \"first\")\n\
+         \x20 #only(\"2-\")[#arrow((0, 0), (0, 2), class: \"second\")]\n\
+         \x20 #uncover(\"3-\")[#arrow((0, 0), (2, 2), class: \"third\")]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let arrows = |n: usize| -> Vec<&str> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        ["arrow.first", "arrow.second", "arrow.third"]
+            .into_iter()
+            .filter(|name| slide.contains(&format!("name=\"{name}\"")))
+            .collect()
+    };
+    assert_eq!(arrows(1), ["arrow.first"]);
+    assert_eq!(arrows(2), ["arrow.first", "arrow.second"]);
+    assert_eq!(arrows(3), ["arrow.first", "arrow.second", "arrow.third"]);
+    // The first arrow is at the same place on every step.
+    let at = |n: usize| {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let from = slide.find("name=\"arrow.first\"").unwrap();
+        let rest = &slide[from..];
+        rest[rest.find("<a:off").unwrap()..][..60].to_owned()
+    };
+    assert_eq!(at(1), at(3));
+}
