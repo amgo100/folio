@@ -809,7 +809,26 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
     });
     let props = cx.props;
     let boxed = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
-    let frame = CellLook::of(&boxed);
+    let mut frame = CellLook::of(&boxed);
+    // A backdrop of rectangles along the box's edges is the table's
+    // borders ([`super::backdrop::edges`]), the padding the cell's margins
+    // within them.
+    if let Some([top, left, bottom, right]) = super::backdrop::edges(cx, block) {
+        let border = |edge: super::backdrop::Edge, margin: &mut u32| {
+            edge.map(|(thickness, color)| {
+                *margin = margin.saturating_sub(twips(thickness));
+                Line::new(
+                    (thickness.to_pt() * 8.0).round() as u32,
+                    color,
+                    LineStyle::Single,
+                )
+            })
+        };
+        frame.top = border(top, &mut frame.margins.top);
+        frame.left = border(left, &mut frame.margins.left);
+        frame.bottom = border(bottom, &mut frame.margins.bottom);
+        frame.right = border(right, &mut frame.margins.right);
+    }
     let head = CellLook::of(&BlockBox::of(
         &header.style,
         props,
@@ -828,7 +847,12 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         },
         margins: frame.margins,
         fill: None,
-        cell_fill: frame.fill,
+        // With a backdrop Word anchors, the background is a shape at the
+        // back of the backdrop's group, which Word would draw below the
+        // cell's fill ([`super::backdrop`]).
+        cell_fill: frame
+            .fill
+            .filter(|_| !cx.backgrounds.contains(&block.location)),
         header_rule: None,
     };
     // The header's cell: its own borders, background and padding.

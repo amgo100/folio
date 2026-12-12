@@ -382,6 +382,10 @@ pub struct Look {
     pub bold: bool,
     /// Italic.
     pub italic: bool,
+    /// Hidden: it keeps its place and shows nothing, as text a step hides
+    /// does (SPEC §10.4). Only a deck's step slides hide a label's text;
+    /// the Word writer, which has no steps, does not read it.
+    pub hidden: bool,
 }
 
 /// Why a drawing is written as a picture rather than as shapes.

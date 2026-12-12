@@ -119,7 +119,7 @@ pub use self::math::{
 pub use self::page::{
     FILL, FirstPages, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages, Regions,
     SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages, pages,
-    pages_through, paginate,
+    pages_through, paginate, slide_step_pages,
 };
 pub use self::paragraph::{
     Align, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput, ParagraphLayout,

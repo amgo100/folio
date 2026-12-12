@@ -382,14 +382,33 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         // fill's colour, as far from the text less its own width, that
         // the fill reaches, as Folio draws the box: not a strip as tall as
         // the text (#1074).
-        let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs| {
-            side(stroke, padding).or_else(|| padding_side(fill, padding))
+        // A backdrop of rectangles along the box's edges is its borders
+        // ([`super::backdrop::edges`]), each as far from the text as the
+        // rectangle's inner side.
+        let edges = match block.part {
+            None => super::backdrop::edges(cx, block).unwrap_or_default(),
+            Some(_) => Default::default(),
         };
+        let edge = |edge: super::backdrop::Edge, padding: Abs| {
+            edge.map(|(thickness, color)| FrameSide {
+                border: Border {
+                    width: (thickness.to_pt() * 8.0).round() as u32,
+                    color,
+                },
+                space: (padding - thickness).to_pt().round().clamp(0.0, 31.0) as u32,
+            })
+        };
+        let padded = |stroke: &Option<folio_component::Stroke>, padding: Abs, e| {
+            side(stroke, padding)
+                .or_else(|| edge(e, padding))
+                .or_else(|| padding_side(fill, padding))
+        };
+        let [top, left, bottom, right] = edges;
         let borders = ParagraphBorders {
-            top: padded(&boxed.border.top, boxed.padding.top),
-            left: padded(&boxed.border.left, boxed.padding.left),
-            bottom: padded(&boxed.border.bottom, boxed.padding.bottom),
-            right: padded(&boxed.border.right, boxed.padding.right),
+            top: padded(&boxed.border.top, boxed.padding.top, top),
+            left: padded(&boxed.border.left, boxed.padding.left, left),
+            bottom: padded(&boxed.border.bottom, boxed.padding.bottom, bottom),
+            right: padded(&boxed.border.right, boxed.padding.right, right),
         };
         if borders == ParagraphBorders::default() && fill.is_none() {
             continue;
@@ -410,7 +429,10 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         if borders != ParagraphBorders::default() {
             format.borders = Some(borders);
         }
-        if fill.is_some() {
+        // An element whose backdrop Word anchors has its background at
+        // the back of the backdrop's group, which Word would draw below
+        // shading; its padding's hairlines keep the frame's geometry.
+        if fill.is_some() && !(block.part.is_none() && cx.backgrounds.contains(&block.location)) {
             format.shading = Some(fill);
         }
         break;
@@ -486,6 +508,38 @@ pub(super) fn padding_side(fill: Option<Rgb>, padding: Abs) -> Option<FrameSide>
         },
         space: space.min(31.0) as u32,
     })
+}
+
+/// Whether an element's frame is written whole as Word borders: as a
+/// one-cell table's, for a template of a header and a body
+/// ([`super::tables::framed`]), or as its paragraphs' ([`frame`]), for one
+/// of block properties only whose blocks inside frame or fill none of
+/// their own, as Word frames a paragraph by its innermost frame alone.
+pub(super) fn bordered(cx: &Cx<'_>, element: &TextBlock) -> bool {
+    fn framed_inside(cx: &Cx<'_>, block: &TextBlock) -> bool {
+        block.children.iter().any(|child| match child {
+            TextFlow::Block(inner) => {
+                let boxed =
+                    BlockBox::of(&inner.style, cx.props, inner.span, Abs::zero(), Abs::zero());
+                let sides = &boxed.border;
+                boxed.background.is_some()
+                    || sides.top.is_some()
+                    || sides.left.is_some()
+                    || sides.bottom.is_some()
+                    || sides.right.is_some()
+                    || framed_inside(cx, inner)
+            }
+            TextFlow::Paragraph(_) => false,
+        })
+    }
+    match cx.mapping(&element.location) {
+        Some(Mapping::Template(ExportClass::HeaderBody))
+            if template_header(element).is_some_and(|h| !h.children.is_empty()) =>
+        {
+            !nested(element, element.span, false)
+        }
+        _ => framed_as_block(cx, element) && !framed_inside(cx, element),
+    }
 }
 
 /// Whether an element's own block is exported as a template of block

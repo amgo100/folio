@@ -29,7 +29,7 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use ecow::{EcoString, EcoVec, eco_format};
+use ecow::{EcoString, eco_format};
 use folio_component::{
     Abs, ExportBlock, ExportInline, Fragment, FragmentItem, ImageFormat, Location, Mapping, Value,
 };
@@ -142,6 +142,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         render: Render::new(db, build),
         mappings: folio_core::mapping::target_mappings(db, build).as_ref(),
         step: None,
+        changes: false,
         parents: HashMap::new(),
         hiding: 0,
         grouping: false,
@@ -339,6 +340,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The steps of each slide (SPEC §10.1, §10.4), and each element's
     // parent, for what a step shows of what an element holds.
     let step_styles = folio_core::pipeline::step_styles(db, build).clone();
+    // The slides a step of which changes a drawing on them (#1269).
+    let mut changed: HashSet<usize> = HashSet::new();
     if slides.slides.iter().any(|s| s.steps > 1) {
         cx.parents = folio_core::mapping::parents_of(root);
     }
@@ -520,9 +523,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 ),
                 span: slide.span,
                 group: index,
+                step: cx.step.as_ref().map_or(0, |step| step.number),
             });
         }
         cx.step = None;
+        if std::mem::take(&mut cx.changes) {
+            changed.insert(index);
+        }
     }
     // Notes after the last slide go with it: with each slide its steps
     // split into. Where no slide holds anything, they go on a slide of
@@ -545,6 +552,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             fitting: Fitting::of(props, &styled.root.style, None),
             span: slide.span,
             group: index,
+            step: 0,
         });
         last_slide = 0;
     }
@@ -602,7 +610,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         .filter(|f| matches!(f.kind, FreeKind::Native(_)))
         .map(|f| f.location)
         .collect();
-    let drawings: Drawings = match natives.is_empty() {
+    let mut drawings: Drawings = match natives.is_empty() {
         true => Drawings::new(),
         false => {
             let settled = folio_core::pipeline::settle(db, build).clone();
@@ -612,12 +620,93 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .map(|lines| {
                     natives
                         .iter()
-                        .filter_map(|l| Some((*l, lines.maths.drawing(*l)?.clone())))
+                        .filter_map(|l| Some(((*l, 0), lines.maths.drawing(*l)?.clone())))
                         .collect()
                 })
                 .unwrap_or_default()
         }
     };
+    // The slides a step of which changes a drawing on them place their
+    // free content from the step's pages as PDF shows them, and write their
+    // native drawings as the step's build resolves them (SPEC §10.4,
+    // #1262, #1269): what the step leaves out is not there, what it hides
+    // is left out of the pictures with its space kept, and its alerts and
+    // `:step` rules apply. Only those slides' steps are laid out.
+    let mut step_boxes: HashMap<(usize, u32), Boxes> = HashMap::new();
+    // And their text's blocks, so that each step's body starts below that
+    // step's own pictures (D-907-1, #1274).
+    let mut step_extents: HashMap<(usize, u32), Extents> = HashMap::new();
+    if deck_slides
+        .iter()
+        .any(|made| made.step != 0 && changed.contains(&made.group))
+    {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        let pass = build.pass_of(db, settled);
+        let plain = folio_core::layout::pages(db, pass).as_ref();
+        for made in deck_slides
+            .iter()
+            .filter(|made| made.step != 0 && changed.contains(&made.group))
+        {
+            let wanted: HashSet<Location> = made
+                .free
+                .iter()
+                .flat_map(|f| {
+                    let cells = match &f.kind {
+                        FreeKind::Table(_, cells) => cells.iter().map(|(_, _, l)| *l).collect(),
+                        _ => Vec::new(),
+                    };
+                    std::iter::once(f.location).chain(cells)
+                })
+                .collect();
+            // Where the step cannot be laid out, the slide keeps the
+            // build's own layout.
+            let (Some(plain), Some(pages)) = (
+                plain,
+                folio_core::layout::slide_step_pages(db, pass, made.group, made.step),
+            ) else {
+                continue;
+            };
+            let mut on = plain.clone();
+            on.pages = pages.into_iter().collect();
+            let wanted_extents: HashSet<Location> =
+                made.owners.iter().chain(&made.elsewhere).copied().collect();
+            step_boxes.insert(
+                (made.group, made.step),
+                self::boxes(&on, &wanted, &HashSet::new(), scale).0,
+            );
+            // Measured on the step build's own pages, before what the
+            // step hides is left out of them: a picture it hides keeps its
+            // space there, as on its PDF step page.
+            let at = pass.base(db).with_step(db, made.step);
+            if let Some(laid) = folio_core::layout::pages(db, at).as_ref() {
+                let measured: HashSet<Location> =
+                    wanted.iter().chain(&wanted_extents).copied().collect();
+                step_extents.insert(
+                    (made.group, made.step),
+                    self::boxes(laid, &HashSet::new(), &measured, scale).1,
+                );
+            }
+            let stepped = build.base(db).with_step(db, made.step);
+            if let (Some(lines), Some(step_text)) = (
+                folio_core::layout::lines(db, stepped).as_ref(),
+                collect_text(db, stepped).as_ref(),
+            ) {
+                for free in made
+                    .free
+                    .iter()
+                    .filter(|f| matches!(f.kind, FreeKind::Native(_)))
+                {
+                    if let (Some(drawing), Some(plain)) = (
+                        lines.maths.drawing(free.location),
+                        drawings.get(&(free.location, 0)),
+                    ) {
+                        let drawing = with_paragraphs_of(drawing, step_text, plain, collected);
+                        drawings.insert((free.location, made.step), std::sync::Arc::new(drawing));
+                    }
+                }
+            }
+        }
+    }
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
     let measured = Measured { extents: &extents };
@@ -629,8 +718,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let mut frame = first_frame;
         let mut steps = Vec::new();
         // The body starts below the pictures above all its text, on every
-        // step at the lowest place a step needs (D-907-1).
+        // step at the lowest place a step needs (D-907-1); on a slide whose
+        // steps change a drawing, each step below its own pictures, as its
+        // step page sets its text (#1274).
         let mut lifted: Option<Frame> = None;
+        let mut own_lifts: Vec<Lift> = Vec::new();
+        // Whether every step with a body has its own step layout.
+        let mut stepped = true;
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -640,33 +734,50 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 body_frame,
                 owners,
                 elsewhere,
+                step,
                 ..
             } = made;
+            let mut own_lift = Lift::Nothing;
             if out.body.is_some() {
                 let laid: Vec<Location> = free.iter().map(|f| f.location).collect();
-                if let Some(below) =
-                    below_pictures(body_frame, &owners, &laid, &cx.opened, measured, scale)
+                let measured = match step_extents.get(&(group, step)) {
+                    Some(extents) => Measured { extents },
+                    None => {
+                        stepped = false;
+                        measured
+                    }
+                };
+                own_lift = below_pictures(body_frame, &owners, &laid, &cx.opened, measured, scale);
+                if let Lift::Below(below) = own_lift
                     && lifted.is_none_or(|l| below.y > l.y)
                 {
                     lifted = Some(below);
                 }
             }
+            own_lifts.push(own_lift);
             place(
                 &mut out,
                 free,
                 body_frame,
-                &boxes,
-                &drawings,
+                (&boxes, step_boxes.get(&(group, step))),
+                (&drawings, step),
                 scale,
                 &mut cx.render,
             );
             steps.push((out, owners, elsewhere));
         }
         if let Some(lifted) = lifted {
+            // Fitted to the smallest frame a step gives its body.
             frame = lifted;
-            for (out, ..) in &mut steps {
+            for ((out, ..), own) in steps.iter_mut().zip(&own_lifts) {
                 if out.body.is_some() {
-                    out.body_frame = Some(lifted);
+                    // A step too cramped below its own pictures takes the
+                    // frame the others share, as before steps had their own.
+                    out.body_frame = match (stepped, own) {
+                        (true, Lift::Below(own)) => Some(*own),
+                        (true, Lift::Nothing) => out.body_frame,
+                        _ => Some(lifted),
+                    };
                 }
             }
         }
@@ -1008,6 +1119,8 @@ struct Draft {
     span: Span,
     /// The index of the source slide, whose steps are fitted together.
     group: usize,
+    /// The step of the slide it is, where the slide has several; else 0.
+    step: u32,
 }
 
 /// What a slide does with text too long for its body placeholder (SPEC
@@ -1150,6 +1263,19 @@ impl Measured<'_> {
     }
 }
 
+/// Where a slide's body starts relative to the pictures above its text
+/// ([`below_pictures`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Lift {
+    /// Nothing stands above the text: the body keeps its frame.
+    Nothing,
+    /// Below them, in this frame.
+    Below(Frame),
+    /// Pictures stand above the text, but leave the body too little room
+    /// below them: the body keeps its frame.
+    Cramped,
+}
+
 /// How far below the top of a block what is laid out there may start and
 /// still open it, such as a figure's padding above its picture: 12pt, in
 /// EMU.
@@ -1157,8 +1283,8 @@ const OPENS: i64 = 152_400;
 
 /// Where a slide's body starts below the pictures, tables and drawings
 /// layout sets above all its text, beside the body (D-907-1): its frame
-/// from the foot of the lowest of them to where it ends, or `None` where
-/// nothing is above the text, or what is leaves the body too little room.
+/// from the foot of the lowest of them to where it ends; or that nothing is
+/// above the text, or that what is leaves the body too little room.
 /// `laid` are the slide's free items, placed where layout puts them;
 /// `opened` the block each inline picture is in, which it opens where it
 /// stands at the block's top, as a figure's picture does its caption.
@@ -1169,7 +1295,7 @@ fn below_pictures(
     opened: &HashMap<Location, [Option<Location>; 2]>,
     measured: Measured<'_>,
     scale: (f64, f64),
-) -> Option<Frame> {
+) -> Lift {
     let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
     let laid: Vec<(Location, usize, Frame)> = laid
         .iter()
@@ -1179,7 +1305,7 @@ fn below_pictures(
     // The top of the text, on the first page it is on: below what is laid
     // out at the top of its block, such as the picture of a figure whose
     // caption is the text.
-    let (page, top) = owners
+    let top_of_text = owners
         .iter()
         .flat_map(|o| boxes(o).iter().map(move |(p, f)| (o, *p, *f)))
         .map(|(owner, page, f)| {
@@ -1199,7 +1325,10 @@ fn below_pictures(
             }
             (page, top)
         })
-        .min()?;
+        .min();
+    let Some((page, top)) = top_of_text else {
+        return Lift::Nothing;
+    };
     // Layout's positions on the slide, as `boxes` scales them.
     let x = |v: i64| (v as f64 * scale.0).round() as i64;
     let y = |v: i64| (v as f64 * scale.1).round() as i64;
@@ -1213,13 +1342,19 @@ fn below_pictures(
                 && x(f.x + f.width) > frame.x
         })
         .map(|(_, f)| y(f.y + f.height))
-        .max()?;
+        .max();
+    let Some(foot) = foot.filter(|foot| *foot > frame.y) else {
+        return Lift::Nothing;
+    };
     let end = frame.y + frame.height;
-    (foot > frame.y && end - foot > 2 * INSET_Y + 457_200).then_some(Frame {
-        y: foot,
-        height: end - foot,
-        ..frame
-    })
+    match end - foot > 2 * INSET_Y + 457_200 {
+        true => Lift::Below(Frame {
+            y: foot,
+            height: end - foot,
+            ..frame
+        }),
+        false => Lift::Cramped,
+    }
 }
 
 /// Fits a slide's body text to its placeholder (SPEC §11.3) and adds its
@@ -1838,6 +1973,9 @@ struct Cx<'a> {
     /// The step being written, for a slide split into a slide per step
     /// (SPEC §10.4).
     step: Option<StepView>,
+    /// Whether a step of the slide being written changes a drawing on it,
+    /// which then takes its place and look from the step's pages (#1269).
+    changes: bool,
     /// Each element's parent in the document tree, for what a step shows
     /// of what an element holds.
     parents: HashMap<Location, Location>,
@@ -1935,6 +2073,8 @@ struct StepView {
     pauses: Vec<Location>,
     /// The elements its `:step` rules restyle, with their style on it.
     restyled: HashMap<Location, ComputedStyle>,
+    /// Its number, from 1.
+    number: u32,
 }
 
 impl StepView {
@@ -1964,6 +2104,7 @@ impl StepView {
             restyled: styles
                 .map(|s| s.restyled.iter().cloned().collect())
                 .unwrap_or_default(),
+            number: step,
         }
     }
 }
@@ -2022,60 +2163,35 @@ struct Native {
     /// leaves out or hides (SPEC §10.4): not drawn, the rest where the
     /// drawing's layout puts them, so what is hidden keeps its place.
     unshown: HashSet<(Span, Location)>,
-    /// Whether it is a drawing exported as a picture, not as shapes, which
-    /// is written so only because its step leaves part of it out (#1261).
-    picture: bool,
 }
 
 impl Native {
-    /// A picture of it as its step shows it: the drawing as layout resolved
-    /// it, without what the step leaves out or hides and their labels, in
-    /// its own box (SPEC §9.4, §10.4).
-    fn stepped_picture(
-        &self,
-        resolved: &folio_core::layout::resolved::ResolvedDrawing,
-        laid: &Fragment,
-        location: Location,
-        render: &mut Render<'_>,
-    ) -> Option<Image> {
-        let mut stepped = resolved.clone();
-        let mut gone = HashSet::new();
-        for (index, item) in stepped.items.make_mut().iter_mut().enumerate() {
-            let key = (item.provenance.span, item.provenance.location);
-            if !item.hidden && self.unshown.contains(&key) {
-                item.hidden = true;
-                gone.insert(index);
-            }
-        }
-        stepped.labels.retain(|label| !gone.contains(&label.item));
-        // The box layout laid it out in, as the steps that show all of it
-        // export it, with the drawing's own box drawing only this.
-        let items: EcoVec<_> = folio_core::layout::drawing_items(&stepped)
-            .into_iter()
-            .collect();
-        let fragment = with_drawing(laid, location, &items)?;
-        render.export(&fragment, &self.alt)
-    }
-
     /// Its shapes, as layout resolved it, without what its step does not
     /// show. Whether shapes can express it is decided on the whole drawing,
     /// so that every step of a slide writes it the same way.
+    /// `plain` is the drawing as the build resolves it, `resolved` as the
+    /// step's build does on a slide a step of which changes it (#1262,
+    /// #1269); a step whose drawing shapes cannot express is reported and
+    /// written as its picture.
     fn shapes(
         &self,
+        plain: &folio_core::layout::resolved::ResolvedDrawing,
         resolved: &folio_core::layout::resolved::ResolvedDrawing,
     ) -> Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback> {
         let whole =
-            crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels);
-        if self.unshown.is_empty() || whole.is_err() {
+            crate::office_shapes::native(plain, &self.name, self.id, &self.ids, &self.labels);
+        if whole.is_err() || (self.unshown.is_empty() && std::ptr::eq(plain, resolved)) {
             return whole.map(Box::new);
         }
-        let mut stepped = resolved.clone();
-        for item in stepped.items.make_mut() {
-            let key = (item.provenance.span, item.provenance.location);
-            item.hidden |= self.unshown.contains(&key);
-        }
-        crate::office_shapes::native(&stepped, &self.name, self.id, &self.ids, &self.labels)
-            .map(Box::new)
+        let without = |drawing: &folio_core::layout::resolved::ResolvedDrawing| {
+            let mut stepped = drawing.clone();
+            for item in stepped.items.make_mut() {
+                let key = (item.provenance.span, item.provenance.location);
+                item.hidden |= self.unshown.contains(&key);
+            }
+            crate::office_shapes::native(&stepped, &self.name, self.id, &self.ids, &self.labels)
+        };
+        without(resolved).map(Box::new)
     }
 }
 
@@ -2712,6 +2828,9 @@ impl<'a> Cx<'a> {
             return;
         }
         if let Some(TableRole::Grid { header_rows }) = &block.table {
+            if block.part.is_none() && block.backdrop.is_some() && self.hiding == 0 {
+                self.backdrop_left_out(block);
+            }
             // A hidden table keeps its place by being left off the slide.
             if self.hiding > 0 {
                 self.away.push(block.location);
@@ -2819,6 +2938,15 @@ impl<'a> Cx<'a> {
                 location: block.location,
                 kind: FreeKind::Backdrop(Box::new(backdrop)),
             });
+        } else if block.part.is_none()
+            && self.owners.is_none()
+            && self.hiding == 0
+            && block.backdrop.is_some()
+        {
+            // In a table's cell, inside a grouped element or in the
+            // title, where its text is the cell's, the group's or the
+            // title placeholder's.
+            self.backdrop_left_out(block);
         }
         let element = block.element.name.as_str();
         let item = block.part.is_none()
@@ -3032,20 +3160,81 @@ impl<'a> Cx<'a> {
             ids,
             labels,
             unshown,
-            picture: false,
         }
+    }
+
+    /// The primitives of a drawing, by node and instance, that the step
+    /// being written emphasises or restyles, itself or through what holds
+    /// it (SPEC §10.2, §10.4).
+    fn restyled_items(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<(Span, Location)> {
+        let Some(step) = &self.step else {
+            return HashSet::new();
+        };
+        if step.restyled.is_empty() && step.alerted.is_empty() {
+            return HashSet::new();
+        }
+        drawing
+            .items
+            .iter()
+            .filter(|item| {
+                let mut at = Some(item.location);
+                for _ in 0..=self.parents.len() {
+                    let Some(here) = at else { break };
+                    if step.restyled.contains_key(&here) || step.alerted.contains_key(&here) {
+                        return true;
+                    }
+                    at = self.parents.get(&here).copied();
+                }
+                false
+            })
+            .map(|item| (item.span, item.location))
+            .collect()
+    }
+
+    /// Whether the step being written leaves out or hides some of a
+    /// drawing's labels' text, a formula or image in it included.
+    fn label_changes(&self, drawing: &folio_core::text::TextDrawing) -> bool {
+        let unshown = |location: Location| {
+            location != Location::DETACHED && !matches!(self.shown(location), Shown::Visible(_))
+        };
+        drawing
+            .items
+            .iter()
+            .flat_map(|item| {
+                let ticks = match &item.kind {
+                    folio_core::text::DrawKind::Axis { ticks, .. } => {
+                        ticks.iter().filter_map(|(_, p)| *p).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                item.label.iter().map(|l| l.paragraph).chain(ticks)
+            })
+            .filter_map(|p| self.collected.paragraphs.get(p))
+            .any(|paragraph| {
+                paragraph.sources.iter().any(|s| unshown(s.location))
+                    || paragraph.objects.iter().any(|o| unshown(o.location))
+            })
     }
 
     /// The primitives of a drawing, by node and instance, that the step
     /// being written leaves out or hides (SPEC §10.4), as its PDF step page
     /// leaves them out.
     fn unshown(&self, drawing: &folio_core::text::TextDrawing) -> HashSet<(Span, Location)> {
-        drawing
+        let hidden = |location: Location| !matches!(self.shown(location), Shown::Visible(_));
+        let items = drawing
             .items
             .iter()
-            .filter(|item| !matches!(self.shown(item.location), Shown::Visible(_)))
-            .map(|item| (item.span, item.location))
-            .collect()
+            .filter(|item| hidden(item.location))
+            .map(|item| (item.span, item.location));
+        // And the frame of a legend the step does not show, which layout
+        // draws as a primitive of the legend's group.
+        let legends = drawing
+            .items
+            .iter()
+            .filter_map(|item| item.legend.as_ref())
+            .filter(|slot| hidden(slot.legend.location))
+            .map(|slot| (slot.legend.span, slot.legend.location));
+        items.chain(legends).collect()
     }
 
     /// A label's paragraph as the shapes writer's runs and formulas, each
@@ -3079,10 +3268,13 @@ impl<'a> Cx<'a> {
                 },
                 bold: style.bold.or(full.bold).unwrap_or(false),
                 italic: style.italic.or(full.italic).unwrap_or(false),
+                hidden: style.hidden,
             }
         };
         let mut pieces = Vec::new();
         let mut formulas = math.into_iter().peekable();
+        // What the step hides keeps its place in the label's box and shows
+        // nothing (SPEC §10.4), as body text a step hides does (#1262).
         for (i, run) in runs.iter().enumerate() {
             while let Some(m) = formulas.next_if(|m| m.at <= i) {
                 pieces.push(Piece::Math {
@@ -3105,6 +3297,21 @@ impl<'a> Cx<'a> {
             });
         }
         Some(pieces)
+    }
+
+    /// Warns, once per build, of a backdrop left out of the deck: a
+    /// table's own, or an element's in a table's cell, inside a grouped
+    /// element or in the slide's title, where PowerPoint holds its text in
+    /// a cell, a group's shape or the title placeholder.
+    fn backdrop_left_out(&mut self, block: &TextBlock) {
+        self.warn_once(
+            "backdrop-left-out",
+            block.span,
+            "PowerPoint holds this element's text where no backdrop can go (a table, a \
+             table's cell, an element written as grouped shapes, or the slide's title), so its \
+             backdrop is left out of the PowerPoint file"
+                .into(),
+        );
     }
 
     /// An element's backdrop, with the provenance of what it draws.
@@ -3701,27 +3908,19 @@ impl<'a> Cx<'a> {
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
                             let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
-                            let unshown = match drawing.native {
-                                true => HashSet::new(),
-                                false => self.unshown(drawing),
-                            };
+                            // A step that changes it lays its slide out
+                            // anew (#1269).
+                            if self.step.is_some()
+                                && (!self.unshown(drawing).is_empty()
+                                    || !self.restyled_items(drawing).is_empty()
+                                    || self.label_changes(drawing))
+                            {
+                                self.changes = true;
+                            }
                             let kind = match drawing.native {
                                 true => FreeKind::Native(Box::new(
                                     self.native(object, drawing, provenance, alt, fonts),
                                 )),
-                                // A picture of what its step shows, where
-                                // that is not all of it (#1261).
-                                false if !unshown.is_empty() => {
-                                    FreeKind::Native(Box::new(Native {
-                                        name: object.element.name.to_string(),
-                                        alt,
-                                        id: provenance,
-                                        ids: HashMap::new(),
-                                        labels: HashMap::new(),
-                                        unshown,
-                                        picture: true,
-                                    }))
-                                }
                                 false => FreeKind::Laid {
                                     alt,
                                     provenance,
@@ -4213,29 +4412,6 @@ fn boxes(
     (out, extents)
 }
 
-/// `fragment` with the innermost box of `location` in it drawing `items`
-/// instead of what it held: a drawing's box with what one step shows of it.
-fn with_drawing(
-    fragment: &Fragment,
-    location: Location,
-    items: &EcoVec<(folio_component::Point, FragmentItem)>,
-) -> Option<Fragment> {
-    for (index, (_, item)) in fragment.items.iter().enumerate() {
-        if let FragmentItem::Group(group) = item
-            && let Some(inner) = with_drawing(group, location, items)
-        {
-            let mut out = fragment.clone();
-            out.items.make_mut()[index].1 = FragmentItem::Group(inner);
-            return Some(out);
-        }
-    }
-    (fragment.location() == location).then(|| {
-        let mut out = fragment.clone();
-        out.items = items.clone();
-        out
-    })
-}
-
 /// Where the innermost fragment of `location` inside `fragment` stands
 /// from `at`, and its size; `None` where none inside it is of it.
 fn innermost(
@@ -4250,8 +4426,50 @@ fn innermost(
     inner.or_else(|| (fragment.location() == location).then_some((at, fragment.size)))
 }
 
-/// The drawings written as shapes, as layout resolved them, by location.
-type Drawings = HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>>;
+/// The drawings written as shapes, as layout resolved them, by location
+/// and step: step 0 as the build resolves them, and on a slide a step of
+/// which changes a drawing, each step's as that step's build resolves
+/// them (#1262, #1269).
+type Drawings =
+    HashMap<(Location, u32), std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>>;
+
+/// `stepped`, a drawing as a step's build resolves it, with each label
+/// naming the paragraph of the build's own text (`collected`) that is the
+/// same paragraph as the one it names in the step's (`step_text`): the
+/// paragraph whose text, as the step shows it, its shapes write (#1269).
+/// Paragraphs pair by their element instance and node, in order where
+/// several share them; a label without a pair keeps its paragraph.
+fn with_paragraphs_of(
+    stepped: &folio_core::layout::resolved::ResolvedDrawing,
+    step_text: &Collected,
+    plain: &folio_core::layout::resolved::ResolvedDrawing,
+    collected: &Collected,
+) -> folio_core::layout::resolved::ResolvedDrawing {
+    let key = |paragraph: &CollectedParagraph| (paragraph.location, paragraph.span);
+    // The plain drawing's label paragraphs, by their key, in order.
+    let mut paragraphs: HashMap<_, Vec<usize>> = HashMap::new();
+    for label in &plain.labels {
+        if let Some(paragraph) = collected.paragraphs.get(label.paragraph) {
+            paragraphs
+                .entry(key(paragraph))
+                .or_default()
+                .push(label.paragraph);
+        }
+    }
+    let mut out = stepped.clone();
+    let mut seen: HashMap<_, usize> = HashMap::new();
+    for label in out.labels.make_mut() {
+        let Some(paragraph) = step_text.paragraphs.get(label.paragraph) else {
+            continue;
+        };
+        let n = seen.entry(key(paragraph)).or_default();
+        if let Some(own) = paragraphs.get(&key(paragraph)).and_then(|p| p.get(*n)) {
+            label.paragraph = *own;
+        }
+        *n += 1;
+    }
+    out
+}
 
 fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Frame {
     Frame {
@@ -4265,16 +4483,31 @@ fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Fram
 /// Places a slide's free content where Folio's layout of the slide puts it
 /// (D-92-2); what layout has no box for goes in the slide's body area: in
 /// the right half of it beside body text, else all of it, each item a
-/// share of the height.
+/// share of the height. A picture on a step's slide is of its box on the
+/// step's page, where `stepped` has it (SPEC §10.4).
 fn place(
     slide: &mut DeckSlide,
     free: Vec<Free>,
     body: Frame,
-    boxes: &Boxes,
-    drawings: &Drawings,
+    (boxes, stepped): (&Boxes, Option<&Boxes>),
+    (drawings, step): (&Drawings, u32),
     scale: (f64, f64),
     render: &mut Render<'_>,
 ) {
+    // A step's own boxes over the build's.
+    let plain_boxes = boxes;
+    let overlaid;
+    let boxes = match stepped {
+        Some(stepped) => {
+            overlaid = boxes
+                .iter()
+                .chain(stepped.iter())
+                .map(|(l, b)| (*l, b.clone()))
+                .collect::<Boxes>();
+            &overlaid
+        }
+        None => boxes,
+    };
     // Backdrops stand behind their elements' boxes, sharing them with
     // nothing, only where layout set the element on the slide.
     let (backdrops, free): (Vec<Free>, Vec<Free>) = free
@@ -4310,6 +4543,13 @@ fn place(
     }
     for (i, item) in free.into_iter().enumerate() {
         let location = item.location;
+        // What the build lays out but the step's pages do not, the step
+        // hides or leaves out: not drawn.
+        if stepped.is_some_and(|stepped| !stepped.contains_key(&location))
+            && plain_boxes.contains_key(&location)
+        {
+            continue;
+        }
         let cell = Frame {
             y: area.y + share * i as i64,
             height: share,
@@ -4345,40 +4585,21 @@ fn place(
                         height: emu(size.height * scale.1),
                     }
                 });
-                let resolved = drawings.get(&location);
-                let shapes = resolved
-                    .filter(|_| !native.picture)
-                    .map(|d| native.shapes(d));
+                let plain = drawings.get(&(location, 0));
+                let resolved = drawings.get(&(location, step)).or(plain);
+                let shapes = plain
+                    .zip(resolved)
+                    .map(|(plain, resolved)| native.shapes(plain, resolved));
                 match (own, shapes) {
                     (Some(frame), Some(Ok(drawing))) => {
                         slide.shapes.push(Shape::Drawing { frame, drawing });
                         continue;
                     }
                     // No box of its own and nothing to say for it: nothing.
-                    // A picture goes on as the steps that show all of it do.
-                    (None, _) if native.alt.is_empty() && !native.picture => continue,
+                    (None, _) if native.alt.is_empty() => continue,
                     (_, outcome) => {
                         if let Some(Err(fallback)) = outcome {
                             render.pictures.push(fallback);
-                        }
-                        // A picture of what its step shows, where that is
-                        // not all of it (#1261).
-                        if !native.unshown.is_empty()
-                            && let (Some((frame, _, fragment)), Some(resolved)) = (laid, resolved)
-                            && let Some(image) =
-                                native.stepped_picture(resolved, fragment, location, render)
-                        {
-                            slide.shapes.push(Shape::Picture {
-                                frame,
-                                picture: DeckPicture {
-                                    image,
-                                    width: frame.width,
-                                    height: frame.height,
-                                    alt: native.alt,
-                                    provenance: native.id,
-                                },
-                            });
-                            continue;
                         }
                         FreeKind::Laid {
                             alt: native.alt,

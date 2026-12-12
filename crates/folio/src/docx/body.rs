@@ -104,8 +104,12 @@ impl<'a> Cx<'a> {
         self.enclosing.push(block);
         super::numbering::enter(self, block);
         let start = self.drafts.len();
+        let placed = super::backdrop::placement(self, block);
+        if placed == super::backdrop::Placement::Anchored {
+            self.backgrounds.insert(block.location);
+        }
         self.block_inner(block);
-        super::backdrop::note(self, block, start);
+        super::backdrop::note(self, block, start, placed);
         super::numbering::leave(self, block);
         // The body's walk ends with its root, before any furniture's.
         if self.enclosing.len() == 1 {
@@ -124,7 +128,7 @@ impl<'a> Cx<'a> {
         let writes = |flow: &TextFlow| match flow {
             TextFlow::Paragraph(_) => true,
             TextFlow::Block(b) => {
-                !b.float
+                drawing::out_of_flow(self, b).is_none()
                     && !super::notes::is_margin_note(b)
                     && !matches!(b.element.name.as_str(), "footnote")
             }
@@ -234,13 +238,8 @@ impl<'a> Cx<'a> {
         // A float out of the flow, or beside it: its drafts become a text
         // box anchored where layout places it ([`finish`]). One inside a
         // float, a footnote or a margin note is part of what holds it.
-        let float = match own
-            && block.float
-            && self.render.floats.open == 0
-            && !self.note_style
-            && !super::notes::is_margin_note(block)
-        {
-            true => drawing::FloatKind::of(self.props, &block.style),
+        let float = match own && self.render.floats.open == 0 && !self.note_style {
+            true => drawing::out_of_flow(self, block),
             false => None,
         };
         let start = self.drafts.len();
@@ -819,6 +818,7 @@ impl<'a> Cx<'a> {
             },
             bold: run.bold.unwrap_or(false),
             italic: run.italic.unwrap_or(false),
+            hidden: false,
         };
         let mut pieces = Vec::new();
         for item in items {
@@ -1653,8 +1653,8 @@ pub(super) fn finish(
     let grid = std::mem::take(&mut cx.grid);
     let mut padder = super::grid::Padder::default();
     let mut in_table = 0;
-    // The floats anchored out of the flow, as [`anchor_floats`] chooses
-    // them; one that layout sets where it stands stays in the flow.
+    // The floats anchored out of the flow, as [`anchor_floats`] anchors
+    // them: those [`drawing::out_of_flow`] took, which layout places.
     let floated: Vec<std::ops::Range<usize>> = match pages {
         Some(pages) if !floats.list.is_empty() => {
             let locations: HashSet<Location> = floats.list.iter().map(|f| f.location).collect();
@@ -1662,10 +1662,7 @@ pub(super) fn finish(
             floats
                 .list
                 .iter()
-                .filter(|f| match places.get(&f.location) {
-                    Some(place) => !(f.kind == drawing::FloatKind::Placed && !place.out),
-                    None => false,
-                })
+                .filter(|f| places.contains_key(&f.location))
                 .map(|f| f.drafts.clone())
                 .collect()
         }
@@ -2266,11 +2263,12 @@ fn anchor_floats(
         .list
         .iter()
         .filter_map(|float| {
+            // Out of the flow by [`drawing::out_of_flow`], where layout
+            // places it and it writes something.
             let place = *places.get(&float.location)?;
-            match float.kind {
-                FloatKind::Placed if !place.out => None,
-                _ if blocks_of(float.drafts.clone()).is_empty() => None,
-                _ => Some((float, place)),
+            match blocks_of(float.drafts.clone()).is_empty() {
+                true => None,
+                false => Some((float, place)),
             }
         })
         .collect();

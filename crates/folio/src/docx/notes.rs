@@ -253,7 +253,8 @@ fn plan(
         margin: is_margin_note(note),
     };
     if !wants_footnote(cx, note) {
-        // A float's text box holds no text box: the note follows.
+        // A text box (a float out of the flow, [`super::drawing::out_of_flow`],
+        // or a note's) holds no text box: the note follows.
         if cx.render.floats.open > 0 {
             return Plan::After;
         }
@@ -752,16 +753,12 @@ fn places(
     };
     let lines = folio_core::layout::lines(cx.db, pass);
     let found = super::drawing::places(pages, &wanted);
-    // As [`super::body`] anchors floats: those layout sets out of the
-    // flow, or beside it.
+    // As [`super::body`] anchors floats: those out of the flow
+    // ([`super::drawing::out_of_flow`]) that layout places.
     let floated = floats
         .list
         .iter()
-        .filter(|f| {
-            found.get(&f.location).is_some_and(|place| {
-                !matches!(f.kind, super::drawing::FloatKind::Placed) || place.out
-            })
-        })
+        .filter(|f| found.contains_key(&f.location))
         .map(|f| f.location)
         .collect();
     let paragraphs = boxes
