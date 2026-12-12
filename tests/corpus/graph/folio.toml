@@ -1,0 +1,20 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/graph.fsty"]
+
+# SPEC §13.3: the plot example verbatim, as a question on a paper and its
+# mark scheme. The paper hides the answer line and the fit and shows graph
+# paper; the mark scheme shows them. The leak check keeps the answer out
+# of the paper (§6.4).
+[variants.exam]
+targets = ["pdf", "docx", "pptx"]
+
+[variants.markscheme]
+targets = ["pdf", "docx", "pptx"]
+
+[numbering-groups.paper]
+variants = ["exam", "markscheme"]
+shared-counters = ["heading", "figure"]

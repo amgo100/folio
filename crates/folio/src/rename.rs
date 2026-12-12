@@ -181,8 +181,9 @@ pub enum RenameError {
     /// The new name is not a label.
     Invalid(EcoString),
     /// The project already uses the new name: at a place, as `path:line`,
-    /// or, when `None`, as the label an element of a variant's document
-    /// has from a script.
+    /// where an element's label is written, or else where a reference or
+    /// rule names it; or, when `None`, as the label an element of a
+    /// variant's document has from a script.
     InUse(EcoString, Option<EcoString>),
     /// A build's document could not be evaluated, so the labels its
     /// scripts give are not known.
@@ -241,19 +242,32 @@ pub fn rename_label(world: &World, from: &str, to: &str) -> Result<Rename, Renam
     }
     let mut files: Vec<(EcoString, Edits)> = Vec::new();
     if from != to {
-        if let Some(at) = occurrences(world, to).into_iter().next() {
+        // Where the name is in use: where an element's label is written,
+        // or else where a script gives it to an element, or else a
+        // reference or rule that names it (#1244).
+        let taken = occurrences(world, to);
+        let place = |at: &Occurrence| {
             let line = world
                 .source(&at.path)
                 .map_or(0, |s| s.text()[..at.range.start].matches('\n').count() + 1);
-            return Err(RenameError::InUse(
-                to.into(),
-                Some(ecow::eco_format!("{}:{line}", at.path)),
-            ));
+            Some(ecow::eco_format!("{}:{line}", at.path))
+        };
+        let defined = taken
+            .iter()
+            .find(|o| matches!(o.kind, OccurrenceKind::Label | OccurrenceKind::Id));
+        if let Some(at) = defined {
+            return Err(RenameError::InUse(to.into(), place(at)));
         }
-        let (given, read) = document_labels(world)?;
-        if given.contains_key(to) {
+        let labels = document_labels(world);
+        if let Ok((given, _)) = &labels
+            && given.contains_key(to)
+        {
             return Err(RenameError::InUse(to.into(), None));
         }
+        if let Some(at) = taken.first() {
+            return Err(RenameError::InUse(to.into(), place(at)));
+        }
+        let (given, read) = labels?;
         let found = occurrences(world, from);
         // Every element that has the label, in every build, has it from a
         // place the rename edits: written in it or after it, in a file a
@@ -605,6 +619,15 @@ mod tests {
             rename(&world, "main.fol", 13, "b"),
             Err(RenameError::InUse(..))
         ));
+        // The refusal names where the label is written, not a reference
+        // before it (#1244).
+        let main = "See @b.\n\n#figure[A] <a>\n\n#figure[B] <b>\n";
+        let refs_first = world_of(&[("main.fol", main)]);
+        let at = main.find("<a>").unwrap() + 1;
+        assert_eq!(
+            rename(&refs_first, "main.fol", at, "b"),
+            Err(RenameError::InUse("b".into(), Some("main.fol:5".into())))
+        );
         // A reference that names nothing yet would start to resolve.
         assert!(matches!(
             rename(&world, "main.fol", 13, "c"),

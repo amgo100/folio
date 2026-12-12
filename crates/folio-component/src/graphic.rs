@@ -57,9 +57,9 @@
 //! bars and a title that prefers to stand above its point. It reads one
 //! property of its own, `bar-width`, which the component also declares as a
 //! property (`Declarations::properties`), as every property a generator
-//! reads must be. A legend's samples are drawn where the legend is, so they
-//! take the legend's style, not a bar's: the core does not yet give an item
-//! inside a group the style of one of the instance's children (SPEC §13.6).
+//! reads must be. A legend's sample names its bar's child (`within`): drawn
+//! where the legend is, it takes that child's style and palette colour, and
+//! goes where a variant does not show the bar.
 //!
 //! ```
 //! use folio_component::{
@@ -105,13 +105,14 @@
 //!             })
 //!             .within(i),
 //!         );
-//!         // An entry of the legend: a sample and its text, which the core
-//!         // sets in its styled font.
+//!         // An entry of the legend: a sample in the bar's style and its
+//!         // text, which the core sets in its styled font.
 //!         entries.push(GraphicItem::new(Primitive::Group {
 //!             items: [
 //!                 GraphicItem::new(Primitive::Shape {
 //!                     geometry: Geometry::Rect((0.0, 0.0), (1.0, 1.0)),
-//!                 }),
+//!                 })
+//!                 .within(i),
 //!                 GraphicItem::new(Primitive::Label {
 //!                     at: (0.0, 0.0),
 //!                     text: format!("Bar {}", i + 1).into(),
@@ -314,6 +315,10 @@ pub struct GraphicItem {
     /// The child of the instance it is drawn inside, so that it takes the
     /// child's style (a series' line inside its `series`), by its place
     /// among the instance's children; `None` for the instance itself.
+    /// Inside a group ([`Primitive::Group`]) it is drawn where the group
+    /// is, but still takes that child's computed style and palette colour
+    /// (a legend's sample of a series), and is left out where a variant
+    /// does not show the child, hidden where it shows it as a space.
     pub within: Option<usize>,
     /// An element of the component it is wrapped in, so that rules address
     /// it by name (`gridline`); `None` for none. The element must be one
@@ -387,7 +392,8 @@ impl GraphicItem {
         self
     }
 
-    /// The same, drawn inside the instance's child `child`.
+    /// The same, drawn inside the instance's child `child`, or inside a
+    /// group, drawn where the group is with the child's style.
     pub fn within(mut self, child: usize) -> Self {
         self.within = Some(child);
         self
@@ -505,8 +511,9 @@ pub enum Primitive {
         points: EcoVec<GraphicPoint>,
     },
     /// Primitives drawn and styled together (`group`): a rule on the
-    /// group reaches what it holds (SPEC §9.2). The `within` of what it
-    /// holds is ignored: they are drawn where the group is.
+    /// group reaches what it holds (SPEC §9.2). What it holds is drawn
+    /// where the group is; an item with a `within` takes that child's
+    /// style instead of the group's ([`GraphicItem::within`]).
     Group {
         /// What it holds, in drawing order.
         items: EcoVec<GraphicItem>,

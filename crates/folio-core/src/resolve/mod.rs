@@ -166,9 +166,12 @@ pub struct Labelled {
     pub label: EcoString,
     /// What it names.
     pub target: Target,
-    /// The element, or the equation whose line it names.
+    /// The element, or the equation whose line it names; for a written
+    /// section, the heading it starts with, which the label names (SPEC
+    /// §4.2).
     pub element: QualifiedName,
-    /// Where the label's element (or line) was made.
+    /// Where the label's element (or line) was made: for a written
+    /// section, the section, which holds the label.
     pub span: Span,
     /// Whether the variant replaces the element's content, showing it as
     /// `hidden`, `answer-space` or a placeholder (SPEC §6.3): a reference
@@ -1432,12 +1435,26 @@ impl Walk<'_> {
         if let Some(label) = &element.label
             && self.seen.insert(label.clone())
         {
-            self.label(
-                label.clone(),
-                Target::element(element.location),
-                element,
-                node,
-            );
+            // A written section is referred to as the heading it starts
+            // with (SPEC §4.2, #1251): its number, title and page.
+            match adopted_heading(element, node) {
+                Some((heading, heading_node)) => {
+                    let replaced = replaces(heading_node, self.props, self.ids.display);
+                    self.out.labels.push(Labelled {
+                        label: label.clone(),
+                        target: Target::element(heading.location),
+                        element: heading.name.clone(),
+                        span: element.span,
+                        replaced,
+                    });
+                }
+                None => self.label(
+                    label.clone(),
+                    Target::element(element.location),
+                    element,
+                    node,
+                ),
+            }
         }
         if numbered || element.label.is_some() {
             self.styles.insert(element.location, style.clone());
@@ -2095,6 +2112,23 @@ impl Walk<'_> {
     /// The text of a reference to a label that names something.
     fn reference_text(&mut self, r: &PendingRef, labelled: &Labelled) -> EcoString {
         let number = self.out.number(labelled.target).cloned();
+        if number.is_none() && is_builtin(&labelled.element, "section") {
+            self.report(
+                Diagnostic::warning(
+                    r.span,
+                    eco_format!(
+                        "`<{}>` names a section that shows no heading here, so the reference \
+                         has no number to show",
+                        r.label
+                    ),
+                )
+                .with_hint(
+                    "a written section is referred to as the heading it starts with: this one \
+                     starts with none, or this variant leaves its heading out",
+                ),
+            );
+            return UNRESOLVED.into();
+        }
         let Some(number) = number else {
             self.report(
                 Diagnostic::warning(
@@ -2622,4 +2656,34 @@ fn is_list(name: &QualifiedName) -> bool {
     ["list", "enum", "terms"]
         .iter()
         .any(|list| is_builtin(name, list))
+}
+
+/// The heading a written section starts with, and its styled node, as the
+/// variant shows them: what a reference to the section's label names
+/// (SPEC §4.2, #1251).
+fn adopted_heading<'a>(
+    element: &'a Element,
+    node: &'a StyledNode,
+) -> Option<(&'a Element, &'a StyledNode)> {
+    if !is_builtin(&element.name, "section") {
+        return None;
+    }
+    let Some(Value::Content(body)) = element.field(folio_component::BODY) else {
+        return None;
+    };
+    let first = body
+        .nodes()
+        .iter()
+        .find(|n| !matches!(n, Node::Rule(_) | Node::Space(_) | Node::Parbreak(_)))?;
+    let Node::Element(heading) = first else {
+        return None;
+    };
+    if !is_builtin(&heading.name, "heading") {
+        return None;
+    }
+    let heading_node = node
+        .children
+        .iter()
+        .find(|child| child.location == heading.location)?;
+    Some((heading, heading_node))
 }

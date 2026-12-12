@@ -224,8 +224,8 @@ pub struct Loader {
     aliases: BTreeMap<String, String>,
     font_cache: Option<FontCache>,
     /// The roots in the world of the packages read from outside the
-    /// project ([`Self::load_packages`]).
-    package_roots: BTreeSet<String>,
+    /// project ([`Self::load_packages`]), with their directories, resolved.
+    package_roots: BTreeMap<String, PathBuf>,
 }
 
 impl Loader {
@@ -244,7 +244,7 @@ impl Loader {
             links: BTreeMap::new(),
             aliases: BTreeMap::new(),
             font_cache: None,
-            package_roots: BTreeSet::new(),
+            package_roots: BTreeMap::new(),
         })
     }
 
@@ -479,7 +479,7 @@ impl Loader {
             .flat_map(|p| &p.files)
             .map(|f| f.path.as_str())
             .collect();
-        for root in &self.package_roots {
+        for root in self.package_roots.keys() {
             for path in world.paths_under(root) {
                 if !found.contains(path.as_str()) && remove(world, &path) {
                     changed.insert(path);
@@ -498,7 +498,10 @@ impl Loader {
         packages: Vec<OutsidePackage>,
         changed: &mut BTreeSet<String>,
     ) -> Result<(), WorldError> {
-        self.package_roots = packages.iter().map(|p| p.root.clone()).collect();
+        self.package_roots = packages
+            .iter()
+            .map(|p| (p.root.clone(), p.dir.clone()))
+            .collect();
         for package in packages {
             set_all(world, package.files, changed, &package.dir)?;
         }
@@ -569,8 +572,17 @@ impl Loader {
     ) -> Result<Update, LoadError> {
         let mut update = Update::default();
         let mut relative = BTreeSet::new();
+        // A path in the directory of a package outside the project reads
+        // the packages again (#1178).
+        let mut packages = false;
         for path in paths {
-            relative.extend(self.project_paths(path.as_ref()));
+            let path = path.as_ref();
+            if let Some(rel) = self.package_path(path) {
+                // A hidden file there is no file of the package.
+                packages |= !is_hidden(&rel);
+                continue;
+            }
+            relative.extend(self.project_paths(path));
         }
         // The project directory stands for every path in it.
         if relative.contains("") {
@@ -604,8 +616,71 @@ impl Loader {
             self.refresh(world, &rel, &mut update, warnings)?;
             done.push(rel);
         }
+        // Read again even after the manifest, which reads them again only
+        // where it declares others.
+        if packages {
+            update.changed.extend(self.load_packages(world, warnings)?);
+        }
         update.changed.extend(self.mark_outputs(world));
         Ok(update)
+    }
+
+    /// The directories of the packages read from outside the project, with
+    /// their roots in the world: what a front end watches beside the
+    /// project directory (#1178).
+    pub fn package_dirs(&self) -> impl Iterator<Item = (&str, &Path)> {
+        self.package_roots
+            .iter()
+            .map(|(root, dir)| (root.as_str(), dir.as_path()))
+    }
+
+    /// The path in the world of a file in the directory of a package read
+    /// from outside the project: `@school/house/lib.fol` for
+    /// `../house/lib.fol`. `None` for any other path.
+    pub fn package_path(&self, path: &Path) -> Option<String> {
+        if self.package_roots.is_empty() {
+            return None;
+        }
+        let path = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.root.join(path)
+        };
+        let resolved = path.canonicalize().ok().or_else(|| {
+            // A file that is gone: its directory resolved.
+            let dir = path.parent()?.canonicalize().ok()?;
+            Some(dir.join(path.file_name()?))
+        });
+        for path in [Some(path), resolved].into_iter().flatten() {
+            for (root, dir) in &self.package_roots {
+                if let Ok(rest) = path.strip_prefix(dir) {
+                    if rest.as_os_str().is_empty() {
+                        return Some(root.clone());
+                    }
+                    // A name that is not UTF-8 has no path in the world.
+                    return relative(rest).map(|rest| join(root, &rest));
+                }
+            }
+        }
+        None
+    }
+
+    /// Where a file of the world is on disk: under the project directory,
+    /// or, for a file of a package read from outside the project, under
+    /// the package's directory (#1178).
+    pub fn disk_path(&self, path: &str) -> PathBuf {
+        for (root, dir) in &self.package_roots {
+            if let Some(rest) = path.strip_prefix(root.as_str())
+                && (rest.is_empty() || rest.starts_with('/'))
+            {
+                return rest
+                    .split('/')
+                    .filter(|part| !part.is_empty())
+                    .fold(dir.clone(), |dir, part| dir.join(part));
+            }
+        }
+        path.split('/')
+            .fold(self.root.clone(), |dir, part| dir.join(part))
     }
 
     /// The project paths that an event's path stands for: its own, and
@@ -663,7 +738,7 @@ impl Loader {
             return Ok(());
         }
         // The files of a package outside the project hold these paths.
-        if self.package_roots.iter().any(|root| is_under(rel, root)) {
+        if self.package_roots.keys().any(|root| is_under(rel, root)) {
             return Ok(());
         }
         if rel.is_empty() {

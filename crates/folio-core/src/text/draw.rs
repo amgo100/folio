@@ -363,6 +363,21 @@ pub enum HeadSpec {
     Kind(HeadKind, Option<Abs>),
 }
 
+/// What a generated drawing's walk records of its instance's children
+/// (SPEC §3.2, #1255): each child it visits, and each primitive drawn from
+/// a child, which takes that child's style where it stands outside it,
+/// such as a legend's sample in a group.
+#[derive(Default)]
+pub(super) struct DrawnFrom {
+    /// Each child visited: its instance, its style, its place in the
+    /// palette and whether a variant hides it.
+    children: Vec<(Location, ComputedStyle, Option<usize>, bool)>,
+    /// Each primitive a generator's group drew from a child, by its index
+    /// among the drawing's primitives, with its element and the child's
+    /// instance as [`eval::DRAWN_FROM`] gives it.
+    items: Vec<(usize, Element, eval::Value)>,
+}
+
 impl Collector<'_> {
     /// Collects a `draw` element: a paragraph of the element whose one
     /// object is the drawing.
@@ -382,6 +397,7 @@ impl Collector<'_> {
             } else {
                 (Place::Sibling, None)
             };
+            let outer = std::mem::take(&mut self.drawn_from);
             self.draw_children(
                 body,
                 &mut kids,
@@ -393,6 +409,10 @@ impl Collector<'_> {
                 &EcoVec::new(),
                 None,
             );
+            let drawn = std::mem::replace(&mut self.drawn_from, outer);
+            if within.is_some() && !drawn.items.is_empty() {
+                items = self.drawn_from_children(items, drawn);
+            }
         }
         let style = &node.style;
         let unit = match element.field("unit") {
@@ -724,6 +744,19 @@ impl Collector<'_> {
                     _ if child.span == owner.span => Place::Off,
                     _ => Place::At(seen),
                 };
+                // One of the instance's children, whose style the primitives
+                // drawn from it take wherever they stand.
+                if let Place::At(n) = inner_place
+                    && enclosing.is_none()
+                    && child.span != owner.span
+                {
+                    self.drawn_from.children.push((
+                        node.location,
+                        node.style.clone(),
+                        Some(n),
+                        hidden,
+                    ));
+                }
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
                     let mut inner_groups = groups.clone();
@@ -787,9 +820,51 @@ impl Collector<'_> {
                 continue;
             }
             if let Some(item) = self.draw_item(child, node, index, hidden, groups) {
+                // A primitive a generator's group drew from one of the
+                // instance's children (`within` in a group).
+                if let Some(from) = child.field(eval::DRAWN_FROM) {
+                    self.drawn_from
+                        .items
+                        .push((out.len(), child.clone(), from.clone()));
+                }
                 out.push(item);
             }
         }
+    }
+
+    /// The primitives of a generated drawing, those a group drew from one of
+    /// the instance's children, such as a legend's sample, their line,
+    /// fill and symbol restyled from that child's computed style and
+    /// palette place (SPEC §3.2, #1255); their labels keep their own style.
+    /// One drawn from a child the variant does not show is left out, as the
+    /// child is, so that a legend does not tell of a series the variant
+    /// hides (§6.4); one drawn from a child the variant shows as a space is
+    /// hidden, with no label, as the child is.
+    fn drawn_from_children(&mut self, mut items: Vec<DrawItem>, drawn: DrawnFrom) -> Vec<DrawItem> {
+        let mut drop = vec![false; items.len()];
+        for (index, element, from) in drawn.items {
+            let Some(item) = items.get_mut(index) else {
+                continue;
+            };
+            let child = drawn
+                .children
+                .iter()
+                .find(|(l, ..)| eval::drawn_from(*l) == from);
+            match child {
+                Some((_, style, place, hidden)) => {
+                    item.look = self.look(&element, style, *place);
+                    // Hidden with the child, it has no label either.
+                    if *hidden {
+                        item.hidden = true;
+                        item.label = None;
+                    }
+                }
+                None => drop[index] = true,
+            }
+        }
+        let mut keep = drop.into_iter();
+        items.retain(|_| !keep.next().unwrap_or(false));
+        items
     }
 
     /// Makes the primitives a group with `legend: true` holds the entries
