@@ -237,11 +237,9 @@ pub(super) fn paragraph(cx: &mut Cx<'_>, index: usize, format: &mut ParagraphFor
 /// flow ([`super::drawing::out_of_flow`]) does not change how its lines
 /// stand.
 fn in_float(cx: &Cx<'_>) -> bool {
-    cx.enclosing.iter().any(|b| {
-        b.float
-            && !super::notes::is_margin_note(b)
-            && super::drawing::FloatKind::of(cx.props, &b.style).is_some()
-    })
+    cx.enclosing
+        .iter()
+        .any(|b| super::drawing::float_kind(cx, b).is_some())
 }
 
 /// The exact height of each of `n` lines that are `height` tall together.
