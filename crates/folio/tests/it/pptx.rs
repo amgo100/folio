@@ -2214,3 +2214,60 @@ fn a_native_axis_keeps_its_tick_labels_when_its_title_is_left_out() {
     assert_eq!(first, second);
     assert!(!part(&parts, "ppt/slides/slide1.xml").contains(">Time<"));
 }
+
+#[test]
+fn a_step_s_body_starts_below_the_step_s_own_pictures() {
+    // #1274: on a slide whose steps change a drawing, each step's body
+    // placeholder starts below that step's pictures, as its PDF step page
+    // sets the text (D-907-1): higher on the step that leaves out a tall
+    // drawing.
+    let world = world(
+        MASTER,
+        "== Growing\n\n\
+         #only(\"2\")[#draw(unit: 1cm, alt: \"Tall.\")[#arrow((0, 0), (0, 3))]]\n\n\
+         #draw(unit: 1cm, alt: \"Changing.\")[\n\
+         \x20 #arrow((0, 0), (2, 0))\n\
+         \x20 #uncover(\"2-\")[#arrow((0, 0), (2, 1))]\n\
+         ]\n\n\
+         The text below it.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let number = |s: &str, key: &str| -> i64 {
+        s.split(&format!(r#"{key}=""#))
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    // The body's top and the lowest picture's foot on a slide.
+    let place = |n: usize| -> (i64, i64) {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let body = &slide[slide
+            .find(r#"<p:ph idx="1"/>"#)
+            .expect("a body placeholder")..];
+        let own = body
+            .split("</p:spPr>")
+            .next()
+            .filter(|p| p.contains("<a:xfrm>"))
+            .unwrap_or_else(|| panic!("no frame of its own: {body}"));
+        let foot = slide
+            .split("<p:pic>")
+            .skip(1)
+            .map(|pic| number(pic, "y") + number(pic, "cy"))
+            .max()
+            .expect("a picture");
+        (number(own, "y"), foot)
+    };
+    let (body_1, foot_1) = place(1);
+    let (body_2, foot_2) = place(2);
+    assert!(foot_1 < foot_2, "{foot_1} {foot_2}");
+    // Each below its own step's picture, the first higher than the second.
+    assert!(body_1 >= foot_1 && body_2 >= foot_2, "{body_1} {body_2}");
+    assert!(body_1 < body_2, "{body_1} {body_2}");
+    assert!(
+        body_1 - foot_1 < foot_2 - foot_1,
+        "{body_1} {foot_1} {foot_2}"
+    );
+}

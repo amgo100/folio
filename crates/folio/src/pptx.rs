@@ -633,6 +633,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // is left out of the pictures with its space kept, and its alerts and
     // `:step` rules apply. Only those slides' steps are laid out.
     let mut step_boxes: HashMap<(usize, u32), Boxes> = HashMap::new();
+    // And their text's blocks, so that each step's body starts below that
+    // step's own pictures (D-907-1, #1274).
+    let mut step_extents: HashMap<(usize, u32), Extents> = HashMap::new();
     if deck_slides
         .iter()
         .any(|made| made.step != 0 && changed.contains(&made.group))
@@ -665,10 +668,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             };
             let mut on = plain.clone();
             on.pages = pages.into_iter().collect();
-            step_boxes.insert(
-                (made.group, made.step),
-                self::boxes(&on, &wanted, &HashSet::new(), scale).0,
-            );
+            let wanted_extents: HashSet<Location> =
+                made.owners.iter().chain(&made.elsewhere).copied().collect();
+            let (step_box, step_extent) = self::boxes(&on, &wanted, &wanted_extents, scale);
+            step_boxes.insert((made.group, made.step), step_box);
+            step_extents.insert((made.group, made.step), step_extent);
             let stepped = build.base(db).with_step(db, made.step);
             if let (Some(lines), Some(step_text)) = (
                 folio_core::layout::lines(db, stepped).as_ref(),
@@ -701,8 +705,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let mut frame = first_frame;
         let mut steps = Vec::new();
         // The body starts below the pictures above all its text, on every
-        // step at the lowest place a step needs (D-907-1).
+        // step at the lowest place a step needs (D-907-1); on a slide whose
+        // steps change a drawing, each step below its own pictures, as its
+        // step page sets its text (#1274).
         let mut lifted: Option<Frame> = None;
+        let mut own_lifts: Vec<Option<Frame>> = Vec::new();
+        let mut stepped = false;
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -715,15 +723,24 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 step,
                 ..
             } = made;
+            let mut own_lift = None;
             if out.body.is_some() {
                 let laid: Vec<Location> = free.iter().map(|f| f.location).collect();
-                if let Some(below) =
-                    below_pictures(body_frame, &owners, &laid, &cx.opened, measured, scale)
+                let measured = match step_extents.get(&(group, step)) {
+                    Some(extents) => {
+                        stepped = true;
+                        Measured { extents }
+                    }
+                    None => measured,
+                };
+                own_lift = below_pictures(body_frame, &owners, &laid, &cx.opened, measured, scale);
+                if let Some(below) = own_lift
                     && lifted.is_none_or(|l| below.y > l.y)
                 {
                     lifted = Some(below);
                 }
             }
+            own_lifts.push(own_lift);
             place(
                 &mut out,
                 free,
@@ -736,10 +753,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             steps.push((out, owners, elsewhere));
         }
         if let Some(lifted) = lifted {
+            // Fitted to the smallest frame a step gives its body.
             frame = lifted;
-            for (out, ..) in &mut steps {
+            for ((out, ..), own) in steps.iter_mut().zip(&own_lifts) {
                 if out.body.is_some() {
-                    out.body_frame = Some(lifted);
+                    out.body_frame = match stepped {
+                        true => own.or(out.body_frame),
+                        false => Some(lifted),
+                    };
                 }
             }
         }
