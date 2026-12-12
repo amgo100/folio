@@ -182,6 +182,8 @@ $wordJob = {
       default { throw "unknown way of exporting: $method" }
     }
     $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+    # Only now is the file whole; the probe keeps it whatever comes after.
+    Set-Content -Encoding ascii (Join-Path $dest "$key.exported") ""
     if ($key -like "selftest*") { throw "selftest-done" }
     Step "read shapes"
     $info.pages = $doc.ComputeStatistics(2)
@@ -270,9 +272,11 @@ $pptJob = {
     Step "export PDF"
     $clock = [Diagnostics.Stopwatch]::StartNew()
     # Its own failure, so that the round trip below is still read.
-    try { $pres.SaveAs((Join-Path $dest "$key.pdf"), 32) }  # ppSaveAsPDF
-    catch { $info.pdf_error = "$($_.Exception.Message)" }
-    $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+    try {
+      $pres.SaveAs((Join-Path $dest "$key.pdf"), 32)  # ppSaveAsPDF
+      $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+      Set-Content -Encoding ascii (Join-Path $dest "$key.exported") ""
+    } catch { $info.pdf_error = "$($_.Exception.Message)" }
     $pres.Close()
     if ($key -notlike "selftest*") {
       Step "reopen copy"
@@ -306,6 +310,7 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   $pdf = Join-Path $Out "$key.pdf"
   # Nothing of an earlier run into the same directory may pass for this one.
   Remove-Item -ErrorAction SilentlyContinue $progress, $json, $pdf, (Join-Path $Out "$key.xps"),
+    (Join-Path $Out "$key.exported"),
     (Join-Path $Out "$key.roundtrip.*"), (Join-Path $Out "$key.source.docx")
   $job = Start-Job -ScriptBlock $block -ArgumentList $common, $path, $Out, $key, $edit, $progress,
     $method, $readWrite, $blankText
@@ -334,13 +339,12 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   Stop-Office
   # A PDF that a killed or failed export may have left half written.
   $xps = Join-Path $Out "$key.xps"
-  # A file the export did not finish. A later step's failure or timeout
-  # keeps it: the job records the export's time, or its step is past it
-  # (in the deck's job, the PDF is the last export).
-  $pastExport = ($null -ne $entry.export_seconds) -or
-    ($step -match '^(read shapes|save copy|reopen copy|done)$' -and $block -eq $wordJob) -or
-    ($step -match '^(reopen copy|done)$')
-  if (-not $pastExport) { Remove-Item -ErrorAction SilentlyContinue $pdf, $xps }
+  # A file the export did not finish, which the job marks once it has: a
+  # later step's failure or timeout keeps it. The read-write way's scratch
+  # copy goes too.
+  $marker = Join-Path $Out "$key.exported"
+  if (-not (Test-Path $marker)) { Remove-Item -ErrorAction SilentlyContinue $pdf, $xps }
+  Remove-Item -ErrorAction SilentlyContinue $marker, (Join-Path $Out "$key.source.docx")
   # A way of exporting works only if it wrote a file (a PDF, or XPS).
   $wrote = ((Test-Path $pdf) -and ((Get-Item $pdf).Length -gt 0)) -or
            ((Test-Path $xps) -and ((Get-Item $xps).Length -gt 0))
@@ -361,12 +365,6 @@ if ($running) {
   Write-Host "Close Word and PowerPoint first ($(($running | ForEach-Object { $_.ProcessName }) -join ', ') running); the probe ends every Word and PowerPoint it finds when a job is done."
   exit 2
 }
-# Nothing an earlier run into the same directory left may pass for this run's.
-foreach ($pattern in "selftest-*", "drawingml-*", "decorations-*") {
-  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Out $pattern)
-}
-Remove-Item -ErrorAction SilentlyContinue $resultsPath
-
 # What a way of exporting may change outside the probe, read before the
 # self-test and put back after each job and at the end: PDFMaker's
 # LoadBehavior, should Word store a disconnect there.
@@ -375,9 +373,10 @@ $watched = @(
   @("HKCU:\Software\Microsoft\Office\16.0\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
   @("HKLM:\Software\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"),
   @("HKLM:\Software\WOW6432Node\Microsoft\Office\Word\Addins\PDFMaker.OfficeAddin", "LoadBehavior"))
-# Where Word lists add-ins it turned off after a crash, which a Word ended
-# mid-load could add to.
-$disabledKey = "HKCU:\Software\Microsoft\Office\16.0\Word\Resiliency\DisabledItems"
+# Where Word lists add-ins that failed or crashed, which a Word ended while
+# an add-in runs could add to; the probe ends Word after every job.
+$resiliency = "HKCU:\Software\Microsoft\Office\16.0\Word\Resiliency"
+$resiliencyKeys = @("DisabledItems", "StartupItems", "CrashingAddinList")
 function Get-RegState {
   $state = [ordered]@{}
   foreach ($w in $watched) {
@@ -390,8 +389,13 @@ function Get-RegState {
   $state
 }
 function Get-DisabledItems {
-  # A list even of none or one, which PowerShell would otherwise unroll.
-  if (Test-Path $disabledKey) { ,@((Get-Item $disabledKey).GetValueNames()) } else { ,@() }
+  # Each list's value names, as "list\name", a list even of none or one.
+  $names = @()
+  foreach ($sub in $resiliencyKeys) {
+    $k = Join-Path $resiliency $sub
+    if (Test-Path $k) { $names += @((Get-Item $k).GetValueNames() | ForEach-Object { "$sub\$_" }) }
+  }
+  ,$names
 }
 # PDFMaker's connection as a fresh Word reports it: wherever Office keeps
 # the state, this is what the user's next Word will do.
@@ -410,23 +414,17 @@ function Get-PdfMakerConnected {
   Remove-Job $job -Force
   if ($state -eq "") { "no PDFMaker add-in" } else { $state }
 }
-$regBefore = Get-RegState
-$disabledBefore = Get-DisabledItems
-$pdfmakerBefore = Get-PdfMakerConnected
-$results.settings_before = [ordered]@{
-  registry = $regBefore; word_disabled_items = $disabledBefore; pdfmaker_in_word = $pdfmakerBefore
-}
-Save-Results
-Write-Host "settings before: $(($regBefore.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
-Write-Host "  Word's disabled items: $($disabledBefore.Count); PDFMaker in Word: $pdfmakerBefore"
+$regBefore = $null
 $restored = @()
 function Restore-Settings {
+  if ($null -eq $script:regBefore) { return }  # nothing read yet, so nothing to put back
   foreach ($part in "Restore-Registry", "Restore-DisabledItems") {
     try { & $part } catch {
       $msg = "COULD NOT RESTORE ($part): $($_.Exception.Message); compare with settings_before in drawing.json"
       Write-Host $msg; $script:restored += $msg
     }
   }
+  $results.settings_restored = $script:restored
 }
 function Restore-Registry {
   # HKCU is the user's own: put back exactly what was there. HKLM needs an
@@ -453,18 +451,33 @@ function Restore-Registry {
   }
 }
 function Restore-DisabledItems {
-  foreach ($name in (Get-DisabledItems)) {
-    if ($disabledBefore -notcontains $name) {
-      Remove-ItemProperty $disabledKey -Name $name -Force
-      $msg = "removed $name, which Word added to its disabled items during the run"
+  foreach ($entry in (Get-DisabledItems)) {
+    if ($disabledBefore -notcontains $entry) {
+      $sub, $name = $entry -split "\\", 2
+      Remove-ItemProperty (Join-Path $resiliency $sub) -Name $name -Force
+      $msg = "removed $entry, which Word added to its resiliency lists during the run"
       Write-Host $msg; $script:restored += $msg
     }
   }
-  $results.settings_restored = $script:restored
 }
 
 try {
 
+# Nothing an earlier run into the same directory left may pass for this run's.
+foreach ($pattern in "selftest-*", "drawingml-*", "decorations-*") {
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $Out $pattern)
+}
+Remove-Item -ErrorAction SilentlyContinue $resultsPath
+
+$regBefore = Get-RegState
+$disabledBefore = Get-DisabledItems
+$pdfmakerBefore = Get-PdfMakerConnected
+$results.settings_before = [ordered]@{
+  registry = $regBefore; word_disabled_items = $disabledBefore; pdfmaker_in_word = $pdfmakerBefore
+}
+Save-Results
+Write-Host "settings before: $(($regBefore.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
+Write-Host "  Word's disabled items: $($disabledBefore.Count); PDFMaker in Word: $pdfmakerBefore"
 # The self-test: which way, if any, does Word export? Each way on a blank
 # document with a line of text, then the first that works, in the order
 # below (no side effects first), on selftest-minimal.docx. The third run
@@ -567,6 +580,7 @@ if ($runWord) {
   # Every Word and PowerPoint the probe started, whatever stopped it, and
   # the settings a way of exporting may have changed.
   Stop-Office
+  if ($null -ne $regBefore) {
   Restore-Settings
   $pdfmakerAfter = Get-PdfMakerConnected
   # Again, for anything the check's own Word changed (a Word ended while
@@ -576,6 +590,7 @@ if ($runWord) {
   if ($pdfmakerAfter -ne $pdfmakerBefore) {
     Write-Host "PDFMaker in Word is now '$pdfmakerAfter', was '$pdfmakerBefore': check File > Options > Add-ins"
   } else { Write-Host "PDFMaker in Word as before: $pdfmakerBefore" }
+  }
   Save-Results
 }
 "wrote $Out"

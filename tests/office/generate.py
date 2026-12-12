@@ -2395,58 +2395,11 @@ def decorations() -> None:
 # from the fixtures the other probes open), so that a run shows
 # within minutes whether Word and PowerPoint export at all, and which way.
 # selftest-minimal.docx is packaged as every fixture here is (document,
-# styles and settings only); selftest-full.docx adds what Word writes and a
-# blank document has: core and app properties and a theme.
-
-CORE_PROPS = (
-    f'{XML_DECL}<cp:coreProperties '
-    'xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
-    'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Probe self-test</dc:title>'
-    "</cp:coreProperties>"
-)
-APP_PROPS = (
-    f'{XML_DECL}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/'
-    'extended-properties"><Application>Folio test</Application></Properties>'
-)
-
+# styles and settings only).
 
 def selftest() -> None:
     body = para(run("Self-test: one paragraph of text.")) + sect_pr(kind="nextPage")
     docx_package(HERE / "selftest" / "selftest-minimal.docx", body, docx_styles())
-    path = HERE / "selftest" / "selftest-full.docx"
-    overrides = {
-        "/word/document.xml": f"{WML}.document.main+xml",
-        "/word/styles.xml": f"{WML}.styles+xml",
-        "/word/settings.xml": f"{WML}.settings+xml",
-        "/word/theme/theme1.xml": "application/vnd.openxmlformats-officedocument.theme+xml",
-        "/docProps/core.xml": "application/vnd.openxmlformats-package.core-properties+xml",
-        "/docProps/app.xml":
-            "application/vnd.openxmlformats-officedocument.extended-properties+xml",
-    }
-    package_rels = (
-        f'{XML_DECL}<Relationships xmlns="{PKG_RELS}">'
-        f'<Relationship Id="rId1" Type="{DOC_RELS}/officeDocument" Target="word/document.xml"/>'
-        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/'
-        'relationships/metadata/core-properties" Target="docProps/core.xml"/>'
-        f'<Relationship Id="rId3" Type="{DOC_RELS}/extended-properties" '
-        'Target="docProps/app.xml"/></Relationships>'
-    )
-    write_package(path, {
-        "[Content_Types].xml": content_types(
-            {"rels": "application/vnd.openxmlformats-package.relationships+xml",
-             "xml": "application/xml"}, overrides),
-        "_rels/.rels": package_rels,
-        "word/_rels/document.xml.rels": rels([("rId1", "styles", "styles.xml"),
-                                             ("rId2", "settings", "settings.xml"),
-                                             ("rId3", "theme", "theme/theme1.xml")]),
-        "word/document.xml": (
-            f"{XML_DECL}<w:document {W_NS}><w:body>{body}</w:body></w:document>"),
-        "word/styles.xml": docx_styles(),
-        "word/settings.xml": SETTINGS,
-        "word/theme/theme1.xml": THEME,
-        "docProps/core.xml": CORE_PROPS,
-        "docProps/app.xml": APP_PROPS,
-    })
     pptx_package(HERE / "selftest" / "selftest.pptx", [
         (slide_xml(caption(2, "Self-test: one text box.")), [])])
 

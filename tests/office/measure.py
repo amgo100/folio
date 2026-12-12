@@ -582,6 +582,9 @@ def main() -> None:
         probe = json.loads((path / "drawing.json").read_text(encoding="utf-8-sig"))
         if "word_way" in probe:
             way = probe["word_way"]
+            if way and way.get("method") == "xps":
+                print("Word exported to XPS only: its files are not measured here "
+                      "(measure.py reads PDFs; convert the .xps files first)")
             print("Word's way of exporting: "
                   + (f"{way['method']}{', read-write' if way['read_write'] else ''}"
                      + (" (forced: none worked in the self-test)" if way.get("forced") else "")
