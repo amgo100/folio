@@ -1621,3 +1621,63 @@ fn hover_documents_what_is_written() {
     assert!(hover(&main_uri, &main, "Newton's", 2).is_empty());
     client.shut_down();
 }
+
+/// A package declared by a path outside the project (#1178): diagnostics
+/// in its files are published at their paths on disk, and an open buffer
+/// of one of its files is what the server checks.
+#[test]
+fn a_package_outside_the_project_is_followed() {
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/packages");
+    let outer = tempfile::tempdir().unwrap();
+    let dir = outer.path().join("notes");
+    copy_dir(&corpus, &dir);
+    fs::rename(dir.join("house-style"), outer.path().join("house")).unwrap();
+    let manifest = fs::read_to_string(dir.join("folio.toml"))
+        .unwrap()
+        .replace("path = \"house-style\"", "path = \"../house\"");
+    fs::write(dir.join("folio.toml"), manifest).unwrap();
+    fs::remove_file(dir.join("folio.lock")).unwrap();
+    let lib_path = outer.path().join("house/lib.fol").canonicalize().unwrap();
+    let lib_uri = uri(&lib_path);
+    let lib = fs::read_to_string(&lib_path).unwrap();
+    let mut client = Client::start(&dir, |_| {});
+    client.settle();
+
+    // The editor's unsaved buffer of the package's file, with an error.
+    client.open(&lib_uri, &lib);
+    client.settle();
+    let lines = lib.split('\n').count() as u32 - 1;
+    client.change(
+        &lib_uri,
+        2,
+        [lines, 0, lines, 0],
+        "#element broken(x: wrongtype) {}\n",
+    );
+    client.settle();
+    let found = client
+        .diagnostics(&lib_uri)
+        .expect("published at the file on disk");
+    assert!(
+        found
+            .iter()
+            .any(|d| d["message"].as_str().unwrap().contains("wrongtype")),
+        "{found:#?}"
+    );
+    // No diagnostic goes to a path that does not exist.
+    let wrong = uri(&dir.join("@school/house/lib.fol"));
+    assert_eq!(client.diagnostics(&wrong), None);
+    // Closing the buffer, unsaved, goes back to the file on disk.
+    client.notify(
+        "textDocument/didClose",
+        json!({ "textDocument": { "uri": lib_uri } }),
+    );
+    client.settle();
+    let found = client.diagnostics(&lib_uri).unwrap_or_default();
+    assert!(
+        found
+            .iter()
+            .all(|d| !d["message"].as_str().unwrap().contains("wrongtype")),
+        "{found:#?}"
+    );
+    client.shut_down();
+}

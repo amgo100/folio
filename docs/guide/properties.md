@@ -82,7 +82,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `running-mark` | `auto`, `true`, `false`: the element sets a running mark, its first paragraph's text, for headers and footers; `auto` for headings and sections | `auto` | no | yes |
 | `trailer` | A render template's items set at the end of the block's first paragraphs, after an em; `align-end(..)` flush right, on a line of its own where it does not fit: `align-end("[" field(marks) "]")` | `none` | no | yes |
-| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0. A drawing takes a length: the width its geometry spans | `auto` | no | images and drawings only; a warning on other elements, at a rule that names the element or else at the element |
+| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0. A drawing's length is the width its geometry spans; its ratio or number is that part of its line's width for its whole box, labels and lines included, its geometry scaled to fit and its height keeping its shape | `auto` | no | images and drawings only; a warning on other elements, at a rule that names the element or else at the element |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
 | `rule-lines` | `none`, or a number of ruled lines after the content, not negative | `none` | no | yes |
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
@@ -207,6 +207,8 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 | `label-position` | `auto`, `start`, `middle`, `end`, or a ratio of the line's length: where along it a label stands. `auto` is the end of a line and a shape's middle | `auto` | yes | yes |
 | `label-side` | `auto`, `center`, `above`, `below`, `left`, `right`, `above-left`, `above-right`, `below-left`, `below-right`: the side of its anchor a label prefers | `auto` | yes | yes |
 | `label-gap` | A length: the space between a label and its anchor | `3pt` | yes | yes |
+| `tick-length` | A length: how far an axis's tick reaches on each side of it, set on its parts `axis > tick` and `axis > minor-tick` (minor ticks 1pt, and hidden, by default) | `2pt` | yes | yes |
+| `legend-position` | `auto` (the corner whose block meets the least of the drawing's lines), `top-left`, `top-right`, `bottom-left`, `bottom-right`: the corner of the drawing a legend (`group(legend: true)`) stands in, inside the box its axes enclose where it has axes, set on the legend's group | `auto` | yes | yes |
 | `height` | `auto`, or a length: the height a drawing's geometry spans, by scaling its unit | `auto` | no | yes |
 | `aspect` | `auto` (1), or a number: the ratio of a drawing's `y` unit to its `x` unit | `auto` | no | yes |
 | `palette` | `auto`, `none`, a colour or a list of colours (a token may hold the list): a primitive without a line colour of its own takes the entry for its place among its siblings | `auto` | yes | yes |
@@ -275,8 +277,12 @@ A component can add a group of its own, named after its namespace. A stylesheet 
 The multicol component sets an element's content in columns. Its properties apply to any block, and a set opens on an element whose `columns` is a number: below the text before it, part of the way down a page if need be, and up to the element's end. The columns follow the direction of the set's language, the first on the left in English and on the right in Arabic or Hebrew. They are filled in order, each as tall as the page allows, and the set continues in the first column of the next page; where a set ends on a page, its columns there are balanced, as short as they can be while they hold the rest of it.
 
 ```
-.two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt #7a7a7a; }
+section.two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt #7a7a7a; }
 ```
+
+With this rule, `#section(class: "two-col")[= Notes …]` sets the section of
+`= Notes` in two columns, up to its closing bracket (see
+[Markup](markup.md)).
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
@@ -290,12 +296,15 @@ The multicol component sets an element's content in columns. Its properties appl
 
 ## Plot
 
-The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. It adds one property of its own, read by its fits.
+The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. A series or fit with a `name` (`#series(.., name: "Measured")`) has an entry in the plot's legend, which a rule on `legend` styles, hides (`legend { display: none; }`) or places (`legend { legend-position: bottom-right; }`). It adds properties of its own: one its fits read, and two for its axes, whose ticks and minor ticks `tick-length` and `axis > minor-tick` style (see [Graphics](#graphics)).
 
 ```
 fit { stroke: 0.8pt dashed; show-equation: true; }
+plot { axis-style: box; axis-title-form: parentheses; }
 ```
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `plot.show-equation` | `true` to set a fit's equation beside its curve, in the axes' quantities, each coefficient to the fit's `digits` significant figures | `false` | no | yes |
+| `plot.axis-style` | Where a plot's axes stand: `left-bottom` (at the left and the foot), `box` (there, with the plot closed at its top and right) or `crossing` (through the origin where the ranges hold it) | `left-bottom` | no | yes |
+| `plot.axis-title-form` | How an axis title joins its quantity and unit: `slash` (`v / m s⁻¹`) or `parentheses` (`v (m s⁻¹)`) | `slash` | no | yes |

@@ -179,6 +179,50 @@ pub fn place_labels(requests: &[LabelRequest], obstacles: &[(Point, Point, f64)]
     placed
 }
 
+/// How much of `obstacles` (straight pieces of a drawing's lines, each with
+/// a clearance) lies inside `rect`, in length: what a legend's corner is
+/// scored by (SPEC §9.3), so that a line that grazes a corner counts for
+/// little and one that crosses it for much.
+pub fn crossings(rect: Rect, obstacles: &[(Point, Point, f64)]) -> f64 {
+    obstacles
+        .iter()
+        .map(|(a, b, clear)| {
+            let inner = rect.inflate(*clear, *clear);
+            clipped(*a, *b, inner).map_or(0.0, |(t0, t1)| (t1 - t0) * (*b - *a).hypot())
+        })
+        .sum()
+}
+
+/// The part of the segment from `a` to `b` inside `rect`, as the range of
+/// its parameter (Liang–Barsky clipping); `None` where none of it is.
+fn clipped(a: Point, b: Point, rect: Rect) -> Option<(f64, f64)> {
+    let d = b - a;
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    for (p, q) in [
+        (-d.x, a.x - rect.x0),
+        (d.x, rect.x1 - a.x),
+        (-d.y, a.y - rect.y0),
+        (d.y, rect.y1 - a.y),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                t0 = t0.max(r);
+            } else {
+                t1 = t1.min(r);
+            }
+            if t0 > t1 {
+                return None;
+            }
+        }
+    }
+    Some((t0, t1))
+}
+
 fn overlaps(a: Rect, b: Rect) -> bool {
     a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 }
@@ -216,6 +260,17 @@ fn segment_hits(a: Point, b: Point, rect: Rect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crossings_measure_the_length_of_line_inside() {
+        let rect = Rect::new(0.0, 0.0, 10.0, 10.0);
+        let across = (Point::new(-5.0, 5.0), Point::new(15.0, 5.0), 0.0);
+        let grazing = (Point::new(9.0, -5.0), Point::new(11.0, 1.0), 0.0);
+        let outside = (Point::new(20.0, 0.0), Point::new(30.0, 0.0), 0.0);
+        assert!((crossings(rect, &[across]) - 10.0).abs() < 1e-9);
+        assert!(crossings(rect, &[grazing]) < 1.0);
+        assert_eq!(crossings(rect, &[outside]), 0.0);
+    }
 
     fn request(anchor: Point, sides: Vec<Side>) -> LabelRequest {
         LabelRequest {

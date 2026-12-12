@@ -63,8 +63,17 @@ pub const ERRORBAR: &str = "errorbar";
 /// A fit of a model to a data series, and the element that wraps its
 /// curve inside the series.
 pub const FIT: &str = "fit";
+/// The element that wraps a plot's legend: an entry for each series and
+/// fit that has a `name`.
+pub const LEGEND: &str = "legend";
 /// The property that sets a fit's equation beside its curve.
 pub const SHOW_EQUATION: &str = "show-equation";
+/// The property that places a plot's axes: `left-bottom`, `box` or
+/// `crossing`, a property the plot reads in the Style stage (D-1139-2 = C).
+pub const AXIS_STYLE: &str = "axis-style";
+/// The property that joins an axis title's quantity and unit: `slash`
+/// (`v / m s⁻¹`) or `parentheses` (`v (m s⁻¹)`).
+pub const AXIS_TITLE_FORM: &str = "axis-title-form";
 
 /// The default stylesheet.
 const SHEET: &str = include_str!("plot.fsty");
@@ -98,9 +107,27 @@ impl Component for Plot {
         declarations.properties = EcoVec::from([
             // Whether a fit sets its equation beside its curve.
             PropertyDecl::new(name(SHOW_EQUATION), PropertyType::Bool, Value::Bool(false)),
+            // Where a plot's axes stand.
+            PropertyDecl::new(
+                name(AXIS_STYLE),
+                PropertyType::Keyword(EcoVec::from([
+                    name("left-bottom"),
+                    name("box"),
+                    name("crossing"),
+                ])),
+                Value::Keyword(name("left-bottom")),
+            ),
+            // How its axis titles join a quantity and its unit.
+            PropertyDecl::new(
+                name(AXIS_TITLE_FORM),
+                PropertyType::Keyword(EcoVec::from([name("slash"), name("parentheses")])),
+                Value::Keyword(name("slash")),
+            ),
         ]);
-        declarations.generators = EcoVec::from([GeneratorDecl::new(name(PLOT))
-            .reading([QualifiedName::new(SHOW_EQUATION).expect("a property name")])]);
+        declarations.generators = EcoVec::from([GeneratorDecl::new(name(PLOT)).reading(
+            [SHOW_EQUATION, AXIS_STYLE, AXIS_TITLE_FORM]
+                .map(|p| QualifiedName::new(p).expect("a property name")),
+        )]);
         declarations
     }
 
@@ -161,6 +188,9 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         // A histogram whose bars are frequency densities, the count over
         // the bin's width, rather than counts.
         FieldDecl::with_default(name("density"), FieldType::Bool, Value::Bool(false)),
+        // What the plot's legend calls the series; a series without one
+        // has no entry there.
+        optional("name", FieldType::Str),
     ]);
     // The line the generator draws joins the body.
     series.body = Body::Content(ContentKind::Blocks);
@@ -187,6 +217,9 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         ),
         optional("domain", FieldType::Array(Box::new(FieldType::Number))),
         FieldDecl::with_default(name("digits"), FieldType::Int, Value::Int(3)),
+        // What the plot's legend calls the fit; a fit without one has no
+        // entry there.
+        optional("name", FieldType::Str),
     ]);
     fit.body = Body::Content(ContentKind::Blocks);
 
@@ -197,6 +230,7 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         wrapper(GRIDLINE),
         wrapper(POINT),
         wrapper(ERRORBAR),
+        wrapper(LEGEND),
     ])
 }
 

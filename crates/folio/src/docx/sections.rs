@@ -387,7 +387,11 @@ fn sets_mark(cx: &Cx<'_>, block: &TextBlock) -> bool {
         Some(Value::Bool(sets)) => *sets,
         _ => {
             block.element.namespace.is_none()
-                && matches!(block.element.name.as_str(), "heading" | "section")
+                && match block.element.name.as_str() {
+                    "heading" => true,
+                    "section" => folio_core::model::section_sets_mark(block),
+                    _ => false,
+                }
         }
     }
 }

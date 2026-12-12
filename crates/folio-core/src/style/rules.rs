@@ -1215,6 +1215,12 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     out.extend(TEMPLATE_PARTS.iter().filter_map(|name| Name::new(name)));
     // A page's header and footer (SPEC §7.1).
     out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
+    // An axis's ticks (SPEC §9.1).
+    out.extend(
+        [super::TICK_PART, super::MINOR_TICK_PART]
+            .iter()
+            .filter_map(|name| Name::new(name)),
+    );
     out
 }
 

@@ -84,10 +84,11 @@ pub use crate::variants::select::SpaceKind;
 pub use folio_text::Cache;
 
 mod draw;
+pub(crate) use self::draw::GENERATED_WIDTH_CM;
 
 pub use self::draw::{
-    BackdropItem, DrawItem, DrawKind, DrawLabel, DrawPoint, HeadSpec, LabelAt, Look, TextBackdrop,
-    TextDrawing,
+    BackdropItem, DrawItem, DrawKind, DrawLabel, DrawLegend, DrawPoint, HeadSpec, LabelAt,
+    LegendCorner, LegendSlot, LineFraction, Look, TextBackdrop, TextDrawing,
 };
 
 /// The shaped paragraphs of a build, in document order: an element's body
@@ -644,6 +645,7 @@ fn collector<'a>(
         spaces,
         measuring: None,
         measured: Vec::new(),
+        drawn_from: draw::DrawnFrom::default(),
     }
 }
 
@@ -785,6 +787,10 @@ struct Collector<'a> {
     measuring: Option<Location>,
     /// The spaces collected, as [`Text::spaces`].
     measured: Vec<TextSpace>,
+    /// While a generated drawing is collected: the instance's children it
+    /// visits, by span, and the primitives drawn from one of them, which
+    /// take its style where they stand outside it (SPEC §3.2, #1255).
+    drawn_from: draw::DrawnFrom,
 }
 
 /// An element anchored in a paragraph whose content is blocks, and for a
@@ -1545,9 +1551,10 @@ impl Collector<'_> {
     /// previous owner.
     fn own(&mut self, element: &Element) -> Span {
         let previous = self.owner;
-        let made = ["paragraph", "list", "enum", "terms", "section"]
+        let made = ["paragraph", "list", "enum", "terms"]
             .iter()
-            .any(|name| is_builtin(&element.name, name));
+            .any(|name| is_builtin(&element.name, name))
+            || crate::model::is_made_section(element);
         if !made && !element.span.is_detached() {
             self.owner = element.span;
         }

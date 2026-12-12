@@ -68,9 +68,16 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .ref_key("section")
             .build(),
         // A heading and the blocks after it, up to the next heading of the
-        // same or a higher level.
-        element("section", Block, false)
-            .fields([FieldDecl::required(name("level"), FieldType::Int)])
+        // same or a higher level; or, written as `#section[..]`, its
+        // content, which takes its first heading's level, or is one level
+        // deeper than the section around it (D-1176-1 = B, D-1176-2 = A).
+        // The document model sets `level` either way.
+        element("section", Block, true)
+            .fields([FieldDecl::with_default(
+                name("level"),
+                FieldType::Int,
+                Value::None,
+            )])
             .body(content(Blocks))
             .build(),
         element("emph", ElementKind::Inline, true)
@@ -411,6 +418,7 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 optional("radius", FieldType::Number),
                 optional("radii", FieldType::Array(Box::new(FieldType::Number))),
                 optional("label", FieldType::Content),
+                side(),
             ])
             .positional(["geometry"])
             .build(),
@@ -422,37 +430,55 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 FieldDecl::with_default(name("closed"), FieldType::Bool, Value::Bool(false)),
                 FieldDecl::with_default(name("smooth"), FieldType::Bool, Value::Bool(false)),
                 optional("label", FieldType::Content),
+                side(),
             ])
             .build(),
         // An arrow from its first point to its last.
         element("arrow", Block, true)
-            .fields([points("points"), optional("label", FieldType::Content)])
+            .fields([
+                points("points"),
+                optional("label", FieldType::Content),
+                side(),
+            ])
             .build(),
         // Text or maths at a point: `#label((1, 2))[$v_0$]`.
         element("label", Block, true)
-            .fields([FieldDecl::required(
-                name("at"),
-                FieldType::Array(Box::new(FieldType::Number)),
-            )])
+            .fields([
+                FieldDecl::required(name("at"), FieldType::Array(Box::new(FieldType::Number))),
+                side(),
+            ])
             .positional(["at", "body"])
             .body(content(Inline))
             .build(),
         // An axis from its first point to its second, with ticks at the
         // values `ticks` lists, or every `step` across `range`, labelled
-        // with their values; `range` is the values at its ends, `0` to its
-        // length where it is not given.
+        // with their values, and unlabelled minor ticks at the values
+        // `minor` lists; `range` is the values at its ends, `0` to its
+        // length where it is not given. Its ticks are styled as its parts
+        // `tick` and `minor-tick`, minor ticks hidden by default.
         element("axis", Block, true)
             .fields([
                 points("points"),
                 optional("range", FieldType::Array(Box::new(FieldType::Number))),
                 optional("ticks", FieldType::Array(Box::new(FieldType::Number))),
                 optional("step", FieldType::Number),
+                optional("minor", FieldType::Array(Box::new(FieldType::Number))),
                 optional("label", FieldType::Content),
+                side(),
             ])
             .build(),
         // Primitives drawn and styled together: properties set on a group
-        // reach what it holds (SPEC §9.2).
-        element("group", Block, true).body(content(Blocks)).build(),
+        // reach what it holds (SPEC §9.2). With `legend: true`, what it
+        // holds are a legend's entries, each a group of a sample and a
+        // label, laid out in a corner of the drawing (SPEC §9.3).
+        element("group", Block, true)
+            .fields([FieldDecl::with_default(
+                name("legend"),
+                FieldType::Bool,
+                Value::Bool(false),
+            )])
+            .body(content(Blocks))
+            .build(),
     ]
 });
 
@@ -469,6 +495,31 @@ fn points(field: &str) -> FieldDecl {
 
 fn name(text: &str) -> Name {
     Name::new(text).expect("built-in names are identifiers")
+}
+
+/// The field `label-side` of a primitive: the side of its anchor its
+/// label prefers (SPEC §9.3), which the property `label-side` overrides
+/// where a rule sets it. It is not `side`, a layout hint of every element.
+fn side() -> FieldDecl {
+    optional(
+        "label-side",
+        FieldType::Choice(
+            [
+                "center",
+                "above",
+                "below",
+                "left",
+                "right",
+                "above-left",
+                "above-right",
+                "below-left",
+                "below-right",
+            ]
+            .into_iter()
+            .map(Into::into)
+            .collect(),
+        ),
+    )
 }
 
 fn optional(field: &str, ty: FieldType) -> FieldDecl {

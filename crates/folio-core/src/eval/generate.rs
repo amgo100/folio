@@ -141,6 +141,24 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
     }
 }
 
+/// The field the core gives a primitive of a generated group that is drawn
+/// from one of the instance's children (`GraphicItem::within`, #1255): the
+/// child's instance ([`drawn_from`]). It is the core's own, which no schema
+/// declares and no markup writes.
+pub(crate) const DRAWN_FROM: &str = "drawn-from";
+
+/// The value of [`DRAWN_FROM`] for a child: its instance, exactly.
+pub(crate) fn drawn_from(location: Location) -> Value {
+    Value::Array(
+        [
+            Value::Int(location.source.0 as i64),
+            Value::Int(location.instance as i64),
+        ]
+        .into_iter()
+        .collect(),
+    )
+}
+
 /// The children of a generated instance that a generator may read, with
 /// whether each stands in content for some variants
 /// ([`children`]), for the Style stage.
@@ -236,6 +254,9 @@ impl Vm<'_> {
                 .map_or(span, |c| c.span);
             self.warn(EvalError::warning(at, problem.message.clone()));
         }
+        // Each child the generator sees: its instance and its span.
+        let seen: Vec<(Location, Span)> =
+            held.iter().map(|(_, c, _)| (c.location, c.span)).collect();
         // The primitives of the instance, and of each child, in order.
         let mut own = Content::new();
         let mut theirs: Vec<Content> = vec![Content::new(); all.len()];
@@ -248,7 +269,7 @@ impl Vm<'_> {
                 .within
                 .and_then(|i| children.get(i))
                 .map_or(span, |c| c.span);
-            let content = self.primitive(item, &namespace, at, 0)?;
+            let content = self.primitive(item, &namespace, at, &seen, None, 0)?;
             match item.within.and_then(|i| held.get(i)) {
                 Some((i, _, _)) => theirs[*i].extend(content),
                 None => own.extend(content),
@@ -274,6 +295,8 @@ impl Vm<'_> {
         item: &GraphicItem,
         namespace: &Name,
         span: Span,
+        children: &[(Location, Span)],
+        from: Option<Location>,
         depth: usize,
     ) -> EvalResult<Content> {
         let point = |(x, y): (f64, f64)| -> Value {
@@ -318,6 +341,17 @@ impl Vm<'_> {
                     "ticks",
                     Value::Array(ticks.iter().map(|t| Value::Float((*t).into())).collect()),
                 ));
+                if !item.minor_ticks.is_empty() {
+                    fields.push((
+                        "minor",
+                        Value::Array(
+                            item.minor_ticks
+                                .iter()
+                                .map(|t| Value::Float((*t).into()))
+                                .collect(),
+                        ),
+                    ));
+                }
                 if let Some(title) = title {
                     let content =
                         self.axis_title(&title.quantity, title.unit.as_deref(), title.form, span)?;
@@ -390,9 +424,29 @@ impl Vm<'_> {
                 }
                 let mut body = Content::new();
                 for inner in items {
-                    body.extend(self.primitive(inner, namespace, span, depth + 1)?);
+                    // An item drawn from one of the instance's children
+                    // (`within`, or its group's) carries the child's span,
+                    // so that a step that hides the child hides it too,
+                    // and the child's instance (`DRAWN_FROM`), by which the
+                    // text stage styles it as that child and leaves it out
+                    // where the variant does not show the child (SPEC
+                    // §3.2, #1255).
+                    let own = inner.within.and_then(|i| children.get(i));
+                    let inner_from = own.map(|(l, _)| *l).or(from);
+                    let at = own.map_or(span, |(_, s)| *s);
+                    body.extend(self.primitive(
+                        inner,
+                        namespace,
+                        at,
+                        children,
+                        inner_from,
+                        depth + 1,
+                    )?);
                 }
                 fields.push(("body", Value::Content(body)));
+                if item.legend {
+                    fields.push(("legend", Value::Bool(true)));
+                }
                 "group"
             }
             _ => return Ok(Content::new()),
@@ -404,6 +458,34 @@ impl Vm<'_> {
                 span,
                 "a group of primitives takes no label, so this one is left out; label one of \
                  the primitives it holds",
+            ));
+        }
+        // Only a group is a legend.
+        if item.legend && name != "group" {
+            self.warn(EvalError::warning(
+                span,
+                eco_format!(
+                    "only a group of primitives is a legend, so this `{name}` is drawn as one \
+                     primitive"
+                ),
+            ));
+        }
+        if let Some(side) = item.side {
+            if name == "group" {
+                self.warn(EvalError::warning(
+                    span,
+                    "a group of primitives has no label, so its `label-side` is left out; give \
+                     it to the primitives it holds",
+                ));
+            } else {
+                fields.push(("label-side", Value::Str(side.name().into())));
+            }
+        }
+        // Minor ticks are an axis's alone.
+        if !item.minor_ticks.is_empty() && name != "axis" {
+            self.warn(EvalError::warning(
+                span,
+                eco_format!("only an axis has minor ticks, so those of this `{name}` are left out"),
             ));
         }
         if let Some(label) = &item.label
@@ -422,7 +504,13 @@ impl Vm<'_> {
         let unbounded = std::mem::replace(&mut self.unbounded_geometry, true);
         let content = self.builtin(name, fields, span);
         self.unbounded_geometry = unbounded;
-        let content = content?;
+        let mut content = content?;
+        if let Some(from) = from
+            && name != "group"
+            && let Some(element) = content.last_element_mut()
+        {
+            element.fields.insert(DRAWN_FROM.into(), drawn_from(from));
+        }
         let Some(wrapper) = &item.element else {
             return Ok(content);
         };

@@ -33,6 +33,9 @@ page 1 595.28 × 841.89, 4 line(s)
           shape (0.00, 183.19) M(18.06, -14.25) L(18.06, -18.25) M(44.81, -14.25) L(44.81, -18.25) M(71.55, -14.25) L(71.55, -18.25) M(98.29, -14.25) L(98.29, -18.25) M(125.03, -14.25) L(125.03, -18.25) M(151.77, -14.25) L(151.77, -18.25) M(178.52, -14.25) L(178.52, -18.25) M(205.26, -14.25) L(205.26, -18.25) M(232.00, -14.25) L(232.00, -18.25) stroke #1a1a1aff 0.60 Butt Miter main.fol:5:2
           shape (0.00, 183.19) M(18.06, -16.25) L(18.06, -167.43) stroke #1a1a1aff 0.60 Butt Miter main.fol:5:2
           shape (0.00, 183.19) M(20.06, -16.25) L(16.06, -16.25) M(20.06, -30.52) L(16.06, -30.52) M(20.06, -44.78) L(16.06, -44.78) M(20.06, -59.04) L(16.06, -59.04) M(20.06, -73.30) L(16.06, -73.30) M(20.06, -87.56) L(16.06, -87.56) M(20.06, -101.83) L(16.06, -101.83) M(20.06, -116.09) L(16.06, -116.09) M(20.06, -130.35) L(16.06, -130.35) M(20.06, -144.61) L(16.06, -144.61) M(20.06, -158.88) L(16.06, -158.88) stroke #1a1a1aff 0.60 Butt Miter main.fol:5:2
+          shape (0.00, 183.19) M(173.01, -41.01) L(238.84, -41.01) L(238.84, -22.25) L(173.01, -22.25) Z fill #ffffffff EvenOdd main.fol:5:2
+          shape (0.00, 183.19) M(173.01, -41.01) L(238.84, -41.01) L(238.84, -22.25) L(173.01, -22.25) Z stroke #b0b0b0ff 0.40 Butt Miter main.fol:5:2
+          shape (0.00, 183.19) M(177.01, -31.63) L(193.01, -31.63) stroke #1f5fa8ff 1.00 Butt Round main.fol:6:4
           shape (0.00, 183.19) M(18.06, -16.97) stroke #1f5fa8ff 1.00 Butt Round main.fol:6:4
           shape (0.00, 183.19) M(71.55, -50.48) stroke #1f5fa8ff 1.00 Butt Round main.fol:6:4
           shape (0.00, 183.19) M(125.03, -86.85) stroke #1f5fa8ff 1.00 Butt Round main.fol:6:4
@@ -51,38 +54,62 @@ page 1 595.28 × 841.89, 4 line(s)
           shape (0.00, 183.19) M(18.06, -16.97) L(71.55, -50.48) L(125.03, -86.85) L(178.52, -120.37) stroke #1f5fa8ff 1.00 Butt Round main.fol:6:4
           shape (0.00, 183.19) M(18.06, -16.68) L(178.52, -120.65) stroke #1f5fa8ff 0.80 Butt Miter Dash { array: [2.4000000000000004pt, 1.6pt], phase: 0.0pt } main.fol:7:4
           shape (0.00, 183.19) M(18.06, -16.25) L(21.41, -18.44) L(24.75, -20.62) L(28.09, -22.80) L(31.44, -24.99) L(34.78, -27.17) L(38.12, -29.36) L(41.46, -31.54) L(44.81, -33.72) L(48.15, -35.91) L(51.49, -38.09) L(54.83, -40.28) L(58.18, -42.46) L(61.52, -44.64) L(64.86, -46.83) L(68.21, -49.01) L(71.55, -51.20) L(74.89, -53.38) L(78.23, -55.56) L(81.58, -57.75) L(84.92, -59.93) L(88.26, -62.12) L(91.60, -64.30) L(94.95, -66.48) L(98.29, -68.67) L(101.63, -70.85) L(104.98, -73.04) L(108.32, -75.22) L(111.66, -77.40) L(115.00, -79.59) L(118.35, -81.77) L(121.69, -83.95) L(125.03, -86.14) L(128.37, -88.32) L(131.72, -90.51) L(135.06, -92.69) L(138.40, -94.87) L(141.75, -97.06) L(145.09, -99.24) L(148.43, -101.43) L(151.77, -103.61) L(155.12, -105.79) L(158.46, -107.98) L(161.80, -110.16) L(165.14, -112.35) L(168.49, -114.53) L(171.83, -116.71) L(175.17, -118.90) L(178.52, -121.08) L(181.86, -123.27) L(185.20, -125.45) L(188.54, -127.63) L(191.89, -129.82) L(195.23, -132.00) L(198.57, -134.18) L(201.92, -136.37) L(205.26, -138.55) L(208.60, -140.74) L(211.94, -142.92) L(215.29, -145.10) L(218.63, -147.29) L(221.97, -149.47) L(225.31, -151.66) L(228.66, -153.84) L(232.00, -156.02) stroke #c0392bff 1.00 Butt Round main.fol:8:4
-          text (15.81, 180.58) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "0"
-          text (39.06, 180.58) NewCM10-Regular 9.00 w 11.50 3 glyph(s) "0.5"
-          text (69.30, 180.58) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "1"
-          text (92.54, 180.58) NewCM10-Regular 9.00 w 11.50 3 glyph(s) "1.5"
-          text (122.78, 180.58) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "2"
-          text (146.02, 180.58) NewCM10-Regular 9.00 w 11.50 3 glyph(s) "2.5"
-          text (176.27, 180.58) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "3"
-          text (199.51, 180.58) NewCM10-Regular 9.00 w 11.50 3 glyph(s) "3.5"
-          text (229.75, 180.58) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "4"
-          box (247.84, 165.07) 3.25 × 5.73 main.fol:5:2
-            text (0.00, 5.63) NewCMMath-Regular 9.00 w 3.25 1 glyph(s) "𝑡"
-          text (251.08, 170.70) NewCM10-Regular 9.00 w 10.49 3 glyph(s) " / "
-          box (261.58, 166.67) 3.55 × 4.13 main.fol:5:2
-            text (0.00, 4.03) NewCMMath-Regular 9.00 w 3.55 1 glyph(s) "s"
-          text (10.06, 170.70) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "0"
-          text (10.06, 156.44) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "2"
-          text (10.06, 142.18) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "4"
-          text (10.06, 127.91) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "6"
-          text (10.06, 113.65) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "8"
-          text (5.56, 99.39) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "10"
-          text (5.56, 85.13) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "12"
-          text (5.56, 70.86) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "14"
-          text (5.56, 56.60) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "16"
-          text (5.56, 42.34) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "18"
-          text (5.56, 28.08) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "20"
-          box (0.00, 6.16) 4.46 × 4.08 main.fol:5:2
-            text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
-          text (4.46, 10.14) NewCM10-Regular 9.00 w 10.49 3 glyph(s) " / "
-          box (14.96, 2.68) 21.17 × 7.56 main.fol:5:2
-            text (0.00, 7.46) NewCMMath-Regular 9.00 w 7.57 1 glyph(s) "m"
-            text (9.07, 7.46) NewCMMath-Regular 9.00 w 3.55 1 glyph(s) "s"
-            text (12.61, 4.20) NewCMMath-Regular 6.30 w 4.90 1 glyph(s) "−"
-            text (17.52, 4.20) NewCMMath-Regular 6.30 w 3.15 1 glyph(s) "1"
+          box (15.81, 170.43) 4.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "0"
+          box (39.06, 170.43) 11.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 11.50 3 glyph(s) "0.5"
+          box (69.30, 170.43) 4.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "1"
+          box (92.54, 170.43) 11.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 11.50 3 glyph(s) "1.5"
+          box (122.78, 170.43) 4.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "2"
+          box (146.02, 170.43) 11.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 11.50 3 glyph(s) "2.5"
+          box (176.27, 170.43) 4.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "3"
+          box (199.51, 170.43) 11.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 11.50 3 glyph(s) "3.5"
+          box (229.75, 170.43) 4.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "4"
+          box (247.84, 160.56) 17.29 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            box (0.00, 4.51) 3.25 × 5.73 main.fol:5:2
+              text (0.00, 5.63) NewCMMath-Regular 9.00 w 3.25 1 glyph(s) "𝑡"
+            text (3.25, 10.14) NewCM10-Regular 9.00 w 10.49 3 glyph(s) " / "
+            box (13.74, 6.11) 3.55 × 4.13 main.fol:5:2
+              text (0.00, 4.03) NewCMMath-Regular 9.00 w 3.55 1 glyph(s) "s"
+          box (10.06, 160.56) 4.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "0"
+          box (10.06, 146.30) 4.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "2"
+          box (10.06, 132.03) 4.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "4"
+          box (10.06, 117.77) 4.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "6"
+          box (10.06, 103.51) 4.50 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 4.50 1 glyph(s) "8"
+          box (5.56, 89.25) 9.00 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "10"
+          box (5.56, 74.98) 9.00 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "12"
+          box (5.56, 60.72) 9.00 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "14"
+          box (5.56, 46.46) 9.00 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "16"
+          box (5.56, 32.20) 9.00 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "18"
+          box (5.56, 17.93) 9.00 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 9.00 2 glyph(s) "20"
+          box (0.00, 0.00) 36.13 × 12.75 main.fol:5:2 baselines 10.14..6.88
+            box (0.00, 6.17) 4.46 × 4.08 main.fol:5:2
+              text (0.00, 3.98) NewCMMath-Regular 9.00 w 4.46 1 glyph(s) "𝑣"
+            text (4.46, 10.14) NewCM10-Regular 9.00 w 10.49 3 glyph(s) " / "
+            box (14.96, 2.68) 21.17 × 7.56 main.fol:5:2
+              text (0.00, 7.46) NewCMMath-Regular 9.00 w 7.57 1 glyph(s) "m"
+              text (9.07, 7.46) NewCMMath-Regular 9.00 w 3.55 1 glyph(s) "s"
+              text (12.61, 4.20) NewCMMath-Regular 6.30 w 4.90 1 glyph(s) "−"
+              text (17.52, 4.20) NewCMMath-Regular 6.30 w 3.15 1 glyph(s) "1"
+          box (197.01, 145.18) 37.83 × 12.75 main.fol:5:2 baselines 10.14..10.14
+            text (0.00, 10.14) NewCM10-Regular 9.00 w 37.83 8 glyph(s) "Measured"
       box (0.00, 275.76) 481.89 × 19.16 main.fol:11:1 baselines 15.97..15.97
         text (0.00, 15.97) NewCM10-Regular 11.00 w 69.61 14 glyph(s) "After the plot."

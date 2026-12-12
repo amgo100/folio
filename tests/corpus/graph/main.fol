@@ -1,0 +1,13 @@
+#doc(title: [Velocity–time graph], subject: "A-level Physics, a question on measured data")
+
+= A trolley on a ramp
+
+A student releases a trolley from rest on a ramp and measures its speed every half second. The measurements, with their uncertainties, are plotted below.
+
+#plot(x: (0, 4, "t", "s"), y: (0, 20, "v", "m s^-1"), alt: "Measured speeds of the trolley with their uncertainties, rising from 0.2 to 17 metres per second over 3.5 seconds; in the mark scheme, the line v = 4.9 t and the fitted line v = 4.85 t + 0.0833.")[
+  #series(data: csv("assets/trolley.csv"), x: "t", y: "v", errors: "dv", class: "measured", name: "Measured")
+  #fit(of: "measured", model: "linear", name: "Best fit")
+  #series(fn: t => 4.9 * t, domain: (0, 4), class: "answer", name: "Model")
+] <fig:vt>
+
+Draw the line of best fit through the measurements, and use its gradient to find the acceleration of the trolley.

@@ -1043,6 +1043,21 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("label-gap", Length, pt(3.0), Layout);
+    // How far an axis's tick reaches on each side of it (SPEC §9.2): read
+    // on its parts `tick` and `minor-tick`, the latter 1pt in the base
+    // stylesheet.
+    prop("tick-length", Length, pt(2.0), Layout);
+    // The corner of the drawing a legend stands in (SPEC §9.3): `auto`
+    // for the one whose box meets the fewest of the drawing's lines.
+    prop(
+        "legend-position",
+        any_of([
+            Auto,
+            kw(&["top-left", "top-right", "bottom-left", "bottom-right"]),
+        ]),
+        Value::Auto,
+        Layout,
+    );
     // A list of colours that the primitives taking a colour from it get
     // in order (`:nth`, SPEC §9.2).
     prop(

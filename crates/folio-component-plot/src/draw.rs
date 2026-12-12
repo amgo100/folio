@@ -3,13 +3,15 @@
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    AxisTitle, Geometry, Graphic, GraphicCx, GraphicItem, GraphicPoint, Instance, LabelText, Name,
-    Primitive, Value,
+    AxisTitle, AxisTitleForm, Geometry, Graphic, GraphicCx, GraphicItem, GraphicPoint, Instance,
+    LabelText, Name, Primitive, Value,
 };
 
 use crate::bars::{self, Bar, BarRow, BarSeries, BarX};
 use crate::fits;
-use crate::{ERRORBAR, FIT, GRIDLINE, POINT, SERIES, SHOW_EQUATION};
+use crate::{
+    AXIS_STYLE, AXIS_TITLE_FORM, ERRORBAR, FIT, GRIDLINE, LEGEND, POINT, SERIES, SHOW_EQUATION,
+};
 
 /// The number of intervals a function is first sampled at, before the
 /// intervals where it bends are halved.
@@ -297,7 +299,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         (-0.5, categories.len() as f64 - 0.5)
     };
     // Functions are sampled over the x range to find the y range.
-    let mut sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = Vec::new();
+    let mut sampled: Vec<(usize, Refined)> = Vec::new();
     let mut domains: Vec<(f64, f64)> = Vec::new();
     for (i, points) in &found {
         if let Points::Function(domain) = points {
@@ -310,15 +312,24 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                      `data`",
                 );
             }
-            sampled.push((*i, first));
+            sampled.push((*i, Refined::plain(first)));
             domains.push((a, b));
         }
     }
+    // Each function's first samples, which set how far its line may run
+    // towards a pole and still shape the range (`steady`), and from which
+    // it is refined again where the range then shrinks.
+    let firsts = sampled.clone();
+    let caps: Vec<(usize, Option<(f64, f64)>)> = firsts
+        .iter()
+        .map(|(i, f)| (*i, pole_cap(&f.samples)))
+        .collect();
+    let cap = |i: &usize| caps.iter().find(|(j, _)| j == i).and_then(|c| c.1);
     // The y values of what stands within the x range, of the series that
-    // shape the range.
+    // shape the range; of a function, those that do not run to a pole.
     let in_x = |p: &&GraphicPoint| p.0 >= x0 && p.0 <= x1;
     let datum_in_x = |d: &&Datum| d.p.0 >= x0 && d.p.0 <= x1;
-    let y_values = |sampled: &[(usize, Vec<Option<GraphicPoint>>)]| -> Vec<f64> {
+    let y_values = |sampled: &[(usize, Refined)]| -> Vec<f64> {
         found
             .iter()
             .filter(|(i, _)| shaping(i))
@@ -335,7 +346,12 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 sampled
                     .iter()
                     .filter(|(i, _)| shaping(i))
-                    .flat_map(|(_, s)| s.iter().flatten().filter(in_x).map(|p| p.1)),
+                    .flat_map(|(i, s)| {
+                        steady(s, cap(i))
+                            .into_iter()
+                            .filter(|p| in_x(&p))
+                            .map(|p| p.1)
+                    }),
             )
             .collect()
     };
@@ -343,35 +359,43 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     // drawn in, as the x range and the y range of their first samples give
     // it, so that the y range then takes in the peaks between those
     // samples too. A larger final y range only makes the refinement finer
-    // than it needs to be.
+    // than it needs to be; a smaller one, where samples near a pole are
+    // left out of it, has the functions refined again in its frame.
     let provisional = range(&y, y_values(&sampled));
-    let view = View {
+    let view_of = |(lo, hi): (f64, f64)| View {
         x: (x0, x1 + (x1 - x0) * OVERHANG),
         shown: (x0, x1),
-        y: (
-            provisional.0,
-            provisional.1 + (provisional.1 - provisional.0) * OVERHANG,
-        ),
+        y: (lo, hi + (hi - lo) * OVERHANG),
         // Only a range the plot gives is a bound: an automatic one grows
         // to what the samples find.
         y_min: y.min,
         y_max: y.max,
     };
+    let view = view_of(provisional);
     // The series that shape the ranges first; then the others, which are
     // cut off at the ranges those set, so no more of them shows.
-    let mut sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = sampled
+    let mut sampled: Vec<(usize, Refined)> = sampled
         .into_iter()
         .zip(&domains)
         .map(|((i, first), domain)| {
             let first = if shaping(&i) {
-                refine(cx, i, first, *domain, &view)
+                refine(cx, i, first.samples, *domain, &view)
             } else {
                 first
             };
             (i, first)
         })
         .collect();
-    let (y0, y1) = range(&y, y_values(&sampled));
+    let (mut y0, mut y1) = range(&y, y_values(&sampled));
+    if y1 - y0 < provisional.1 - provisional.0 {
+        let view = view_of((y0, y1));
+        for (((i, samples), (_, first)), domain) in sampled.iter_mut().zip(&firsts).zip(&domains) {
+            if shaping(i) {
+                *samples = refine(cx, *i, first.samples.clone(), *domain, &view);
+            }
+        }
+        (y0, y1) = range(&y, y_values(&sampled));
+    }
     let cut = View {
         y: (y0, y1 + (y1 - y0) * OVERHANG),
         y_min: Some(y0),
@@ -380,7 +404,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     };
     for ((i, samples), domain) in sampled.iter_mut().zip(&domains) {
         if !shaping(i) {
-            *samples = refine(cx, *i, std::mem::take(samples), *domain, &cut);
+            *samples = refine(cx, *i, std::mem::take(samples).samples, *domain, &cut);
         }
     }
 
@@ -425,28 +449,93 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         out.push(GraphicItem::new(line([(x0, t), (x1, t)])).wrapped(gridline.clone()));
     }
 
-    // The axes, at the left and the foot.
-    out.push(GraphicItem::new(Primitive::Axis {
-        from: at((x0, y0)),
-        to: at((xe, y0)),
-        range: (x0, xe),
-        ticks: x_ticks.into_iter().collect(),
-        title: x.title.clone(),
-    }));
-    out.push(GraphicItem::new(Primitive::Axis {
-        from: at((x0, y0)),
-        to: at((x0, ye)),
-        range: (y0, ye),
-        ticks: y_ticks.into_iter().collect(),
-        title: y.title.clone(),
-    }));
+    // The axes, where `axis-style` places them: at the left and the foot
+    // (`left-bottom`), there with the plot closed by lines at its top and
+    // right (`box`), or through the origin where the ranges hold it
+    // (`crossing`); their titles joined as `axis-title-form` asks; minor
+    // ticks between the ticks, which a rule shows (`axis > minor-tick`).
+    let keyword = |name: &str| match cx.property(None, name) {
+        Some(Value::Keyword(k)) => Some(k.as_str().to_string()),
+        Some(Value::Str(k)) => Some(k.to_string()),
+        _ => None,
+    };
+    let style = keyword(AXIS_STYLE).unwrap_or_else(|| "left-bottom".into());
+    let form = keyword(AXIS_TITLE_FORM)
+        .and_then(|f| AxisTitleForm::from_name(&f))
+        .unwrap_or_default();
+    let (ox, oy) = match style.as_str() {
+        // An axis of categories has no origin: the y axis stays at its left.
+        "crossing" => (
+            if categories.is_empty() && x0 <= 0.0 && 0.0 < x1 {
+                0.0
+            } else {
+                x0
+            },
+            if y0 <= 0.0 && 0.0 < y1 { 0.0 } else { y0 },
+        ),
+        _ => (x0, y0),
+    };
+    // Axes that cross at the origin label it once: a tick at 0 is left out
+    // of an axis where the other runs on past the origin, through it.
+    let (mut x_ticks, mut y_ticks) = (x_ticks, y_ticks);
+    if style == "crossing" {
+        if ox == 0.0 && oy == 0.0 && y0 < 0.0 {
+            x_ticks.retain(|t| *t != 0.0);
+        }
+        // Where each runs on through the other, the y axis keeps the 0.
+        if ox == 0.0 && oy == 0.0 && x0 < 0.0 && y0 >= 0.0 {
+            y_ticks.retain(|t| *t != 0.0);
+        }
+    }
+    let x_minor = if categories.is_empty() {
+        minor_ticks(x0, x1)
+    } else {
+        Vec::new()
+    };
+    out.push(
+        GraphicItem::new(Primitive::Axis {
+            from: at((x0, oy)),
+            to: at((xe, oy)),
+            range: (x0, xe),
+            ticks: x_ticks.into_iter().collect(),
+            title: x.title.clone().map(|t| t.form(form)),
+        })
+        .minor_ticks(x_minor),
+    );
+    out.push(
+        GraphicItem::new(Primitive::Axis {
+            from: at((ox, y0)),
+            to: at((ox, ye)),
+            range: (y0, ye),
+            ticks: y_ticks.into_iter().collect(),
+            title: y.title.clone().map(|t| t.form(form)),
+        })
+        .minor_ticks(minor_ticks(y0, y1)),
+    );
+    if style == "box" {
+        // The top and right of the box: axes without ticks or titles, so
+        // that `plot axis` rules style them as the others. They meet the
+        // axes' ends, past the last ticks, so the corners close.
+        for (from, to, range) in [
+            ((x0, ye), (xe, ye), (x0, xe)),
+            ((xe, y0), (xe, ye), (y0, ye)),
+        ] {
+            out.push(GraphicItem::new(Primitive::Axis {
+                from: at(from),
+                to: at(to),
+                range,
+                ticks: EcoVec::new(),
+                title: None,
+            }));
+        }
+    }
 
     // The names of the categories, each below its place on the x axis
     // (`plot label.category`).
     for (k, name) in categories.iter().enumerate() {
         out.push(
             GraphicItem::new(Primitive::Label {
-                at: at((k as f64, y0)),
+                at: at((k as f64, oy)),
                 text: name.clone(),
             })
             .class("category"),
@@ -468,7 +557,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             Points::Function(_) => sampled
                 .iter()
                 .filter(|(j, _)| j == i)
-                .any(|(_, s)| s.iter().flatten().any(outside)),
+                .any(|(_, s)| s.samples.iter().flatten().any(outside)),
             Points::Bars(..) | Points::Histogram(_) => rects
                 .iter()
                 .filter(|r| r.series == *i)
@@ -485,7 +574,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     }
 
     // The fits, each a curve over its series' data, drawn after the series.
-    let fit_items = fit_curves(
+    let (fit_items, fits_drawn) = fit_curves(
         plot,
         &series,
         &found,
@@ -596,7 +685,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 let refined = sampled
                     .iter()
                     .find(|(j, _)| *j == i)
-                    .map(|(_, s)| s.as_slice())
+                    .map(|(_, s)| s.samples.as_slice())
                     .unwrap_or_default();
                 pieces(refined, (x0, x1), (y0, y1))
             }
@@ -614,6 +703,56 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     }
     for item in fit_items {
         out.push(item);
+    }
+
+    // The legend (SPEC §13.3): an entry for each series and fit that has a
+    // `name`, in the order they are written, each a sample that takes its
+    // style (its line and symbol, or a bar's swatch) labelled with the
+    // name, left out with it where a variant does not show it. The core
+    // sets it in a corner of the plot (`legend-position`, §9.3); its
+    // samples' geometry is the core's, not these points'.
+    // Only what the plot draws: a series or fit it leaves out with a
+    // warning (no data, too few points, no series of its class) has none.
+    // A fit's curve stands inside its series where only some variants show
+    // the series, so the fits are counted as `fit_curves` drew them.
+    let mut drawn: Vec<usize> = out.items.iter().filter_map(|item| item.within).collect();
+    drawn.extend(fits_drawn);
+    let mut entries = EcoVec::new();
+    for (i, child) in plot.children().enumerate() {
+        let element = child.name.name.as_str();
+        if (element != SERIES && element != FIT) || !drawn.contains(&i) {
+            continue;
+        }
+        let Some(Value::Str(name)) = child.field("name") else {
+            continue;
+        };
+        if name.trim().is_empty() {
+            continue;
+        }
+        let swatch = element == SERIES
+            && matches!(child.field("kind"), Some(Value::Str(k)) if k == "bar" || k == "histogram");
+        let primitive = match swatch {
+            true => Primitive::Shape {
+                geometry: Geometry::Rect(at((x0, y0)), at((x1, y1))),
+            },
+            false => Primitive::Path {
+                points: [at((x0, y0)), at((x1, y0))].into_iter().collect(),
+                closed: false,
+                smooth: false,
+            },
+        };
+        entries.push(
+            GraphicItem::new(primitive)
+                .within(i)
+                .label(LabelText::new().text(name.clone())),
+        );
+    }
+    if !entries.is_empty() {
+        out.push(
+            GraphicItem::new(Primitive::Group { items: entries })
+                .legend()
+                .wrapped(Name::new(LEGEND).expect("an identifier")),
+        );
     }
     out
 }
@@ -649,9 +788,12 @@ fn fit_curves(
     (xs, ys): ((f64, f64), (f64, f64)),
     at: &dyn Fn(GraphicPoint) -> GraphicPoint,
     out: &mut Graphic,
-) -> Vec<GraphicItem> {
+) -> (Vec<GraphicItem>, Vec<usize>) {
     let wrapper = Name::new(FIT).expect("an identifier");
     let mut items = Vec::new();
+    // The fits that draw a curve, by their place among the plot's
+    // children, whichever child their curve is drawn inside.
+    let mut drawn = Vec::new();
     for (fi, f) in plot
         .children()
         .enumerate()
@@ -821,9 +963,12 @@ fn fit_curves(
                 item = item.label(label.clone());
             }
             items.push(item);
+            if !drawn.contains(&fi) {
+                drawn.push(fi);
+            }
         }
     }
-    items
+    (items, drawn)
 }
 
 /// An axis from a plot's field: `(min, max)`, `(min, max, quantity)` or
@@ -1199,6 +1344,32 @@ fn ticks(lo: f64, hi: f64) -> Vec<f64> {
     out
 }
 
+/// The minor ticks of a range: between its ticks, fifths of a step of 1 or
+/// 5 times a power of ten and quarters of a step of 2, as graph paper
+/// divides them; none on a tick.
+fn minor_ticks(lo: f64, hi: f64) -> Vec<f64> {
+    let step = step(hi - lo);
+    // The step's leading digit: 1, 2 or 5.
+    let mut lead = step;
+    while lead >= 10.0 {
+        lead /= 10.0;
+    }
+    while lead < 1.0 {
+        lead *= 10.0;
+    }
+    let parts: i64 = if (lead - 2.0).abs() < 1e-9 { 4 } else { 5 };
+    let minor = step / parts as f64;
+    let first = (lo / minor - 1e-9).ceil() as i64;
+    let last = (hi / minor + 1e-9).floor() as i64;
+    if last - first > 2_000 {
+        return Vec::new();
+    }
+    (first..=last)
+        .filter(|k| k.rem_euclid(parts) != 0)
+        .map(|k| k as f64 * minor)
+        .collect()
+}
+
 /// A function sampled at evenly spaced points across `[a, b]`.
 fn uniform(cx: &mut dyn GraphicCx, at: usize, a: f64, b: f64) -> Vec<Option<GraphicPoint>> {
     (0..=FIRST_SAMPLES)
@@ -1208,6 +1379,156 @@ fn uniform(cx: &mut dyn GraphicCx, at: usize, a: f64, b: f64) -> Vec<Option<Grap
                 .filter(|y| y.is_finite())
                 .map(|y| (x, y))
         })
+        .collect()
+}
+
+/// How many times the typical spread of a function's values its line may
+/// reach from their median on its way to a pole and still shape the
+/// automatic y range.
+const POLE_REACH: f64 = 10.0;
+/// How much nearer to a gap one sample must be than another for its
+/// growth to show a pole.
+const POLE_NEARER: f64 = 16.0;
+/// How many times further from the median a sample that much nearer the
+/// gap must be: a pole's values grow without bound as they near it, while
+/// a curve that jumps to a value and leaves it, such as a decay switched on
+/// at a time, settles at that value.
+const POLE_GROWTH: f64 = 8.0;
+
+/// How a function's values are spread: the median of its first samples,
+/// which are evenly spread, and [`POLE_REACH`] times the median distance
+/// from it, the furthest a sample running to a pole may stray from the
+/// median and still shape the automatic y range. `None` for a function
+/// with no first sample.
+fn pole_cap(first: &[Option<GraphicPoint>]) -> Option<(f64, f64)> {
+    let median = |mut values: Vec<f64>| -> Option<f64> {
+        values.sort_by(f64::total_cmp);
+        values.get(values.len() / 2).copied()
+    };
+    let center = median(first.iter().flatten().map(|p| p.1).collect())?;
+    let distances: Vec<f64> = first
+        .iter()
+        .flatten()
+        .map(|p| (p.1 - center).abs())
+        .collect();
+    // Where most samples lie at the median (a curve flat but for an arm),
+    // the smallest distance any other lies from it.
+    let spread = median(distances.clone())?;
+    let spread = if spread > 0.0 {
+        spread
+    } else {
+        distances
+            .iter()
+            .copied()
+            .filter(|d| *d > 0.0)
+            .fold(f64::INFINITY, f64::min)
+    };
+    let spread = if spread.is_finite() { spread } else { 0.0 };
+    Some((center, spread * POLE_REACH))
+}
+
+/// The samples of a function that shape the automatic y range: all but
+/// those that run to a pole, so that a pole does not stretch the axis
+/// until the rest of the curve hugs it (`1/x` across 0). A gap in the
+/// line is a break (a jump, or a point where the function is undefined)
+/// or an interval that refinement left unsettled. On each side of a gap,
+/// the samples whose distance from the median grows towards it run to a
+/// pole where that distance grows without bound: [`POLE_GROWTH`] times
+/// from the first sample of the run [`POLE_NEARER`] times further from the
+/// gap to the nearest. Those of them further
+/// from the median than `spread` allows are left out. A step and a decay
+/// switched on at a jump settle at their values, a fast oscillation
+/// strays without growing, and a function that grows fast with no gap,
+/// such as `exp(x)`, has nothing to run to: they keep all their samples.
+fn steady(refined: &Refined, spread: Option<(f64, f64)>) -> Vec<GraphicPoint> {
+    let samples = &refined.samples;
+    let Some((center, cap)) = spread else {
+        return samples.iter().flatten().copied().collect();
+    };
+    let mut out_of_range = vec![false; samples.len()];
+    let at = |k: isize| {
+        usize::try_from(k)
+            .ok()
+            .and_then(|k| samples.get(k).copied().flatten())
+    };
+    // The gaps: the last sample before each and the first after it. A
+    // break straight after an unsettled interval is that interval's gap.
+    let unsettled = |k: usize| refined.unsettled.get(k).copied().unwrap_or(false);
+    let next_defined = |k: usize| {
+        (k + 1..samples.len())
+            .find(|&j| samples[j].is_some())
+            .map_or(samples.len() as isize, |j| j as isize)
+    };
+    let mut gaps: Vec<(isize, isize)> = Vec::new();
+    for (b, sample) in samples.iter().enumerate() {
+        if sample.is_none() {
+            if b == 0 || !unsettled(b - 1) {
+                gaps.push((b as isize - 1, next_defined(b)));
+            }
+        } else if unsettled(b) {
+            gaps.push((b as isize, next_defined(b)));
+        }
+    }
+    for (left, right) in gaps {
+        // Where the gap stands: between the samples either side of it.
+        // With a sample on one side only (an undefined end of the domain),
+        // as far beyond the nearest as the next lies from it: samples are
+        // halved towards such an end.
+        let beyond = |near: isize, step: isize| {
+            let p = at(near)?;
+            Some(at(near + step).map_or(p.0, |q| p.0 - (q.0 - p.0)))
+        };
+        let place = match (at(left), at(right)) {
+            (Some(p), Some(q)) => (p.0 + q.0) / 2.0,
+            (Some(_), None) => match beyond(left, -1) {
+                Some(x) => x,
+                None => continue,
+            },
+            (None, Some(_)) => match beyond(right, 1) {
+                Some(x) => x,
+                None => continue,
+            },
+            (None, None) => continue,
+        };
+        for (start, step) in [(left, -1_isize), (right, 1)] {
+            // The run: outwards while the distance from the median falls.
+            let mut run: Vec<(usize, GraphicPoint)> = Vec::new();
+            let mut k = start;
+            while let Some(p) = at(k) {
+                let size = (p.1 - center).abs();
+                if run
+                    .last()
+                    .is_some_and(|&(_, q): &(usize, GraphicPoint)| size >= (q.1 - center).abs())
+                {
+                    break;
+                }
+                run.push((k as usize, p));
+                k += step;
+            }
+            let Some(&(_, near)) = run.first() else {
+                continue;
+            };
+            let near_distance = (near.0 - place).abs();
+            let near_size = (near.1 - center).abs();
+            // Its growth from the first sample of the run that far from
+            // the gap: unbounded at a pole, little where the curve settles.
+            let pole = run
+                .iter()
+                .find(|&&(_, p)| (p.0 - place).abs() >= POLE_NEARER * near_distance)
+                .is_some_and(|&(_, p)| near_size >= POLE_GROWTH * (p.1 - center).abs());
+            if pole {
+                for &(k, p) in &run {
+                    if (p.1 - center).abs() > cap {
+                        out_of_range[k] = true;
+                    }
+                }
+            }
+        }
+    }
+    samples
+        .iter()
+        .zip(out_of_range)
+        .filter_map(|(p, out)| if out { None } else { *p })
         .collect()
 }
 
@@ -1301,10 +1622,10 @@ fn refine(
     first: Vec<Option<GraphicPoint>>,
     (a, b): (f64, f64),
     view: &View,
-) -> Vec<Option<GraphicPoint>> {
+) -> Refined {
     // A plot whose values are too large to draw takes no more samples.
     if !view.drawable() {
-        return first;
+        return Refined::plain(first);
     }
     // An interval not yet tested: the first ones, which the bound always
     // covers, and those that hold an end of the line, whose search ranks
@@ -1404,8 +1725,13 @@ fn refine(
         })
         .collect();
     let mut out = Vec::with_capacity(nodes.len());
+    let mut unsettled = Vec::with_capacity(nodes.len());
     for (k, node) in nodes.iter().enumerate() {
         out.push(node.y.map(|y| (node.x, y)));
+        // An interval still open after the last level, or when the samples
+        // ran out, has not settled: the function still strays there, as it
+        // does on its way to a pole.
+        unsettled.push(node.open.is_some() && node.y.is_some());
         // Two steps either side of one sample, one up and one down, are a
         // spike narrower than the last level, not two jumps: it is drawn.
         let spike =
@@ -1414,9 +1740,29 @@ fn refine(
         let after = jumps.get(k + 1).copied().flatten();
         if jumps[k].is_some() && !spike(before, jumps[k]) && !spike(jumps[k], after) {
             out.push(None);
+            unsettled.push(false);
         }
     }
-    out
+    Refined {
+        samples: out,
+        unsettled,
+    }
+}
+
+/// A function's samples after refinement, and for each whether the
+/// interval from it to the next has not settled ([`refine`]).
+#[derive(Debug, Clone, Default)]
+struct Refined {
+    samples: Vec<Option<GraphicPoint>>,
+    unsettled: Vec<bool>,
+}
+
+impl Refined {
+    /// Samples that were not refined: every interval settled.
+    fn plain(samples: Vec<Option<GraphicPoint>>) -> Self {
+        let unsettled = vec![false; samples.len()];
+        Self { samples, unsettled }
+    }
 }
 
 /// A sample of a function being refined.
@@ -1813,6 +2159,109 @@ mod tests {
         assert!(cx.1 <= FIRST_SAMPLES + 1 + MAX_REFINED);
     }
 
+    /// The y range of an axis, from the plot's second axis.
+    fn y_range(g: &Graphic) -> (f64, f64) {
+        g.items
+            .iter()
+            .filter_map(|i| match &i.primitive {
+                Primitive::Axis { range, .. } => Some(*range),
+                _ => None,
+            })
+            .nth(1)
+            .unwrap()
+    }
+
+    /// A pole does not stretch an automatic y range until the rest of the
+    /// curve hugs the axes: `1/x` across 0 keeps its arms readable, while
+    /// a function that grows fast with no break, `exp(x)`, keeps its whole
+    /// range, and so does a pole at an end of the domain no further than
+    /// the curve's own size allows.
+    #[test]
+    fn a_pole_leaves_the_range_readable() {
+        let p = |x: (f64, f64)| {
+            plot(
+                vec![("x", arr([n(x.0), n(x.1)]))],
+                vec![instance("series", vec![])],
+            )
+        };
+        let g = draw(&p((-1.0, 1.1)), &mut Funcs(vec![|x| 1.0 / x], 0));
+        let (lo, hi) = y_range(&g);
+        assert!(lo >= -50.0 && hi <= 50.0, "{lo} {hi}");
+        assert!(lo <= -5.0 && hi >= 5.0, "{lo} {hi}");
+        // Both arms are drawn, reaching the plot's edges.
+        assert_eq!(lines(&g).len(), 2);
+
+        // `exp(x)` on 0..10 grows to 22026 with no pole: its whole range.
+        fn exp(x: f64) -> f64 {
+            // e^x as (e^(x/16))^16, the inner power by its series.
+            let y = x / 16.0;
+            let (mut term, mut sum) = (1.0, 1.0);
+            for k in 1..30 {
+                term *= y / f64::from(k);
+                sum += term;
+            }
+            let mut out = sum;
+            for _ in 0..4 {
+                out *= out;
+            }
+            out
+        }
+        let g = draw(&p((0.0, 10.0)), &mut Funcs(vec![exp], 0));
+        assert!(y_range(&g).1 >= 22026.0, "{:?}", y_range(&g));
+
+        // A tall, narrow peak settles, so it keeps its top: 1 against a
+        // median value of about 0.02.
+        let g = draw(
+            &p((0.0, 1.0)),
+            &mut Funcs(vec![|x| 1.0 / (1.0 + 2500.0 * (x - 0.5) * (x - 0.5))], 0),
+        );
+        assert!(y_range(&g).1 >= 1.0, "{:?}", y_range(&g));
+
+        // A decay switched on at a jump settles at its value there: its
+        // whole height shapes the range.
+        let g = draw(
+            &p((-5.0, 5.0)),
+            &mut Funcs(vec![|t| if t < 0.0 { 0.0 } else { 10.0 * decay(t) }], 0),
+        );
+        assert!(y_range(&g).1 >= 10.0, "{:?}", y_range(&g));
+
+        // A pole on a curve far from zero: the arms reach as far as the
+        // curve's spread about its median allows, not ten times its
+        // distance from zero (3,000); the range starts at zero, as every
+        // automatic range does.
+        let g = draw(
+            &p((0.0, 1.0)),
+            &mut Funcs(vec![|x| 300.0 + 1.0 / (x - 0.5)], 0),
+        );
+        let (lo, hi) = y_range(&g);
+        assert!(lo >= 0.0 && hi <= 500.0, "{lo} {hi}");
+
+        // A fast oscillation that runs out of samples is no pole.
+        let g = draw(
+            &p((0.0, 10.0)),
+            &mut Funcs(vec![|x| decay(x) * sine(50.0 * x)], 0),
+        );
+        assert!(y_range(&g).1 >= 0.9, "{:?}", y_range(&g));
+
+        // At most two bounds of samples past the first, where the range
+        // shrinks and the function is refined again.
+        let mut cx = Funcs(vec![|x| 1.0 / x], 0);
+        let _ = draw(&p((-1.0, 1.1)), &mut cx);
+        assert!(cx.1 <= FIRST_SAMPLES + 1 + 2 * MAX_REFINED, "{}", cx.1);
+
+        // A curve flat but for an arm that runs to a pole: the arm shows.
+        let g = draw(
+            &p((0.0, 1.0)),
+            &mut Funcs(vec![|x| if x < 0.7 { 0.0 } else { 1.0 / (x - 0.7) }], 0),
+        );
+        let hi = y_range(&g).1;
+        assert!((10.0..=200.0).contains(&hi), "{hi}");
+
+        // `1/x` from 0: a pole at the end of the domain, capped too.
+        let g = draw(&p((0.0, 1.0)), &mut Funcs(vec![|x| 1.0 / x], 0));
+        assert!(y_range(&g).1 <= 100.0, "{:?}", y_range(&g));
+    }
+
     /// A jump between two values inside the plot breaks the line rather
     /// than join them with a line no function draws.
     #[test]
@@ -1990,6 +2439,22 @@ mod tests {
             sum += term;
         }
         sum
+    }
+
+    /// `e^-x` for the tests, without the platform's maths library.
+    fn decay(x: f64) -> f64 {
+        // e^(-x) as (e^(-x/64))^64, the inner power by its series.
+        let y = -x / 64.0;
+        let (mut term, mut sum) = (1.0, 1.0);
+        for k in 1..20 {
+            term *= y / f64::from(k);
+            sum += term;
+        }
+        let mut out = sum;
+        for _ in 0..6 {
+            out *= out;
+        }
+        out
     }
 
     fn libm_free_sqrt(x: f64) -> f64 {
@@ -2350,6 +2815,138 @@ mod tests {
         );
     }
 
+    /// A context whose plot has the properties it lists.
+    struct Props(Vec<(&'static str, Value)>);
+
+    impl GraphicCx for Props {
+        fn sample(&mut self, _: usize, _: &str, x: f64) -> Option<f64> {
+            Some(x)
+        }
+        fn measure(&mut self, text: &str, size: Abs) -> Option<Size> {
+            Some(Size::new(size * (text.len() as f64 * 0.5), size))
+        }
+        fn property(&self, child: Option<usize>, name: &str) -> Option<Value> {
+            if child.is_some() {
+                return None;
+            }
+            self.0
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.clone())
+        }
+    }
+
+    /// An axis as drawn: its ends, how many ticks, its title and its
+    /// minor ticks.
+    type Drawn = (
+        GraphicPoint,
+        GraphicPoint,
+        usize,
+        Option<AxisTitle>,
+        Vec<f64>,
+    );
+
+    fn axes(g: &Graphic) -> Vec<Drawn> {
+        let page = |g: &Graphic, p: GraphicPoint| data(g, &[p])[0];
+        g.items
+            .iter()
+            .filter_map(|i| match &i.primitive {
+                Primitive::Axis {
+                    from,
+                    to,
+                    ticks,
+                    title,
+                    ..
+                } => Some((
+                    page(g, *from),
+                    page(g, *to),
+                    ticks.len(),
+                    title.clone(),
+                    i.minor_ticks.to_vec(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `axis-style` places the axes: at the left and the foot, there with
+    /// the box closed, or through the origin; `axis-title-form` joins the
+    /// titles; the axes carry minor ticks between their ticks.
+    #[test]
+    fn axis_styles_and_title_forms() {
+        let p = plot(
+            vec![
+                ("x", arr([n(-2.0), n(4.0), s("t"), s("s")])),
+                ("y", arr([n(-1.0), n(2.0), s("v"), s("m s^-1")])),
+            ],
+            vec![instance("series", vec![])],
+        );
+        let keyword = |k: &str| Value::Keyword(Name::new(k).unwrap());
+
+        let g = draw(&p, &mut Props(vec![]));
+        let plain = axes(&g);
+        assert_eq!(plain.len(), 2);
+        // At the left and the foot, titles with a slash.
+        assert!((plain[0].0.1 - -1.0).abs() < 1e-9 && (plain[1].0.0 - -2.0).abs() < 1e-9);
+        assert_eq!(plain[0].3.as_ref().unwrap().form, AxisTitleForm::Slash);
+        // Minor ticks between the ticks: x by 1 in fifths, y by 0.5 in
+        // fifths, none on a tick.
+        assert!(
+            plain[0].4.contains(&0.2) && !plain[0].4.contains(&1.0),
+            "{:?}",
+            plain[0].4
+        );
+        assert!(
+            plain[1]
+                .4
+                .iter()
+                .all(|v| (v / 0.5 - (v / 0.5).round()).abs() > 1e-9)
+        );
+
+        let g = draw(
+            &p,
+            &mut Props(vec![
+                (AXIS_STYLE, keyword("crossing")),
+                (AXIS_TITLE_FORM, keyword("parentheses")),
+            ]),
+        );
+        let crossing = axes(&g);
+        // Through the origin.
+        assert!(
+            crossing[0].0.1.abs() < 1e-9 && crossing[1].0.0.abs() < 1e-9,
+            "{crossing:?}"
+        );
+        assert_eq!(
+            crossing[1].3.as_ref().unwrap().form,
+            AxisTitleForm::Parentheses
+        );
+        // The origin is labelled once: the x axis, which the y axis runs on
+        // through, has no tick at 0; the y axis keeps its 0.
+        assert_eq!(crossing[0].2, plain[0].2 - 1);
+        assert_eq!(crossing[1].2, plain[1].2);
+
+        let g = draw(&p, &mut Props(vec![(AXIS_STYLE, keyword("box"))]));
+        let boxed = axes(&g);
+        // Two more lines, without ticks or titles, at the top and right.
+        assert_eq!(boxed.len(), 4);
+        assert!(boxed[2..].iter().all(|a| a.2 == 0 && a.3.is_none()));
+        // They meet the ends of the axes: the top at the y axis's end, the
+        // right at the x axis's.
+        assert!((boxed[2].0.1 - boxed[1].1.1).abs() < 1e-9, "{boxed:?}");
+        assert!((boxed[3].0.0 - boxed[0].1.0).abs() < 1e-9, "{boxed:?}");
+    }
+
+    #[test]
+    fn minor_ticks_divide_the_steps() {
+        // A step of 1 in fifths, of 2 in quarters, of 5 in fifths.
+        assert_eq!(minor_ticks(0.0, 6.0).len(), 6 * 4);
+        assert_eq!(minor_ticks(0.0, 1.0).len(), 5 * 3);
+        let two = minor_ticks(0.0, 12.0);
+        assert!(two.contains(&0.5) && !two.contains(&2.0), "{two:?}");
+        let five = minor_ticks(0.0, 30.0);
+        assert!(five.contains(&1.0) && !five.contains(&5.0), "{five:?}");
+    }
+
     /// A context that shows the equations of fits.
     struct Show;
 
@@ -2453,6 +3050,123 @@ mod tests {
             "{:?}",
             g.problems
         );
+    }
+
+    /// A legend has an entry for each named series and fit the plot
+    /// draws, in order, drawn from it and labelled with its name.
+    #[test]
+    fn a_legend_of_named_series() {
+        let data = arr([
+            arr([s("t"), s("v")]),
+            arr([n(0.0), n(1.0)]),
+            arr([n(1.0), n(3.0)]),
+        ]);
+        let named = |mut i: Instance, name: &str| {
+            i.fields.push((Name::new("name").unwrap(), s(name)));
+            i
+        };
+        let mut measured = named(
+            instance(
+                "series",
+                vec![("data", data.clone()), ("x", s("t")), ("y", s("v"))],
+            ),
+            "Measured",
+        );
+        measured
+            .fields
+            .push((Name::new("class").unwrap(), arr([s("measured")])));
+        let unnamed = instance("series", vec![("fn", Value::None)]);
+        let bars = named(
+            instance(
+                "series",
+                vec![
+                    ("data", data),
+                    ("x", s("t")),
+                    ("y", s("v")),
+                    ("kind", s("bar")),
+                ],
+            ),
+            "Counts",
+        );
+        let fit = named(
+            instance("fit", vec![("of", s("measured")), ("model", s("linear"))]),
+            "Best fit",
+        );
+        // A fit of no series draws nothing, so it has no entry either.
+        let stray = named(
+            instance("fit", vec![("of", s("nosuch")), ("model", s("linear"))]),
+            "Stray",
+        );
+        let p = plot(
+            vec![("x", arr([n(0.0), n(2.0)])), ("y", arr([n(0.0), n(6.0)]))],
+            vec![measured, unnamed, bars, fit, stray],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        let legends: Vec<&GraphicItem> = g.items.iter().filter(|i| i.legend).collect();
+        assert_eq!(legends.len(), 1);
+        let legend = legends[0];
+        assert_eq!(legend.element.as_ref().map(|e| e.as_str()), Some(LEGEND));
+        let Primitive::Group { items } = &legend.primitive else {
+            panic!("a group: {legend:?}");
+        };
+        // An entry for each named series and fit, in order, drawn from it
+        // and labelled with its name; a bar series' sample is a swatch.
+        let entries: Vec<(Option<usize>, String, bool)> = items
+            .iter()
+            .map(|e| {
+                let text = match e.label.as_ref().map(|l| l.pieces.as_slice()) {
+                    Some([folio_component::LabelPiece::Text(t)]) => t.to_string(),
+                    other => panic!("a plain label: {other:?}"),
+                };
+                (
+                    e.within,
+                    text,
+                    matches!(e.primitive, Primitive::Shape { .. }),
+                )
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                (Some(0), "Measured".into(), false),
+                (Some(2), "Counts".into(), true),
+                (Some(3), "Best fit".into(), false),
+            ]
+        );
+
+        // A fit whose series only some variants show draws its curve
+        // inside the series, and still has its entry.
+        struct Some0;
+        impl GraphicCx for Some0 {
+            fn sample(&mut self, _: usize, _: &str, _: f64) -> Option<f64> {
+                None
+            }
+            fn measure(&mut self, text: &str, size: Abs) -> Option<Size> {
+                Some(Size::new(size * (text.len() as f64 * 0.5), size))
+            }
+            fn in_some_variants(&self, child: usize) -> bool {
+                child == 0
+            }
+        }
+        let g = draw(&p, &mut Some0);
+        let legend = g.items.iter().find(|i| i.legend).expect("a legend");
+        let Primitive::Group { items } = &legend.primitive else {
+            panic!("a group: {legend:?}");
+        };
+        let fits: Vec<Option<usize>> = items
+            .iter()
+            .filter(|e| matches!(e.primitive, Primitive::Path { .. }))
+            .map(|e| e.within)
+            .collect();
+        assert_eq!(fits, [Some(0), Some(3)], "{items:?}");
+
+        // A plot whose series have no name has no legend.
+        let p = plot(
+            vec![("x", arr([n(0.0), n(2.0)])), ("y", arr([n(0.0), n(6.0)]))],
+            vec![instance("series", vec![("fn", Value::None)])],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        assert!(!g.items.iter().any(|i| i.legend));
     }
 
     /// Rows of dictionaries name their errors by key.

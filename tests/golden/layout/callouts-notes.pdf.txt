@@ -1,198 +1,209 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 3 page(s)
-page 1 419.53 × 595.28, 18 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 19.83..469.23
-    box (0.00, 0.00) 334.49 × 472.58 main.fol:1:2 baselines 19.83..469.23
+page 1 419.53 × 595.28, 17 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 19.83..476.84
+    box (0.00, 0.00) 334.49 × 480.19 main.fol:1:2 baselines 19.83..476.84
       box (0.00, 0.00) 334.49 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
         text (0.00, 19.83) SourceSerif4-Bold 16.00 w 193.84 26 glyph(s) "Circular motion: key ideas"
-      box (0.00, 44.44) 334.49 × 428.14 main.fol:8:1 baselines 16.72..424.79
-        box (0.00, 0.00) 334.49 × 24.32 main.fol:8:1 baselines 16.72..16.72 keep penalty 10000
+      box (0.00, 44.44) 334.49 × 435.75 main.fol:18:1 baselines 16.72..432.40
+        box (0.00, 0.00) 334.49 × 24.32 main.fol:18:1 baselines 16.72..16.72 keep penalty 10000
           text (0.00, 16.72) SourceSerif4-Bold 13.00 w 95.50 15 glyph(s) "Circular motion"
-        box (0.00, 29.32) 334.49 × 40.42 main.fol:10:1 baselines 13.61..33.82
+        box (0.00, 29.32) 334.49 × 40.42 main.fol:20:1 baselines 13.61..33.82
           text (0.00, 13.61) SourceSerif4-Regular 10.00 w 334.49 75 glyph(s) "An object moving in a circle at a steady speed is accelerating, because the"
           text (0.00, 33.82) SourceSerif4-Regular 10.00 w 195.95 47 glyph(s) "direction of its velocity changes all the time."
-        box (0.00, 79.74) 334.49 × 178.00 main.fol:12:2 baselines 22.61..160.22
+        box (0.00, 79.74) 334.49 × 178.00 main.fol:22:2 baselines 22.61..160.22
           shape (-0.40, 178.40) M(4.40, -0.40) L(330.89, -0.40) L(334.89, -4.40) L(334.89, -168.40) L(330.89, -172.40) L(4.40, -172.40) L(0.40, -168.40) L(0.40, -4.40) Z fill #e8eef7ff EvenOdd styles/callouts.fsty:24:5
           shape (-0.40, 178.40) M(4.40, -0.40) L(330.89, -0.40) L(334.89, -4.40) L(334.89, -168.40) L(330.89, -172.40) L(4.40, -172.40) L(0.40, -168.40) L(0.40, -4.40) Z stroke #1f5fa8ff 0.80 Butt Miter styles/callouts.fsty:24:5
           shape (-0.40, 178.40) M(4.40, -175.40) L(117.47, -175.40) L(123.47, -182.40) L(4.40, -182.40) Z fill #1f5fa8ff EvenOdd styles/callouts.fsty:27:5
-          box (8.00, 9.00) 318.49 × 20.21 main.fol:12:2 baselines 13.61..13.61
+          box (8.00, 9.00) 318.49 × 20.21 main.fol:22:2 baselines 13.61..13.61
             text (0.00, 13.61) SourceSerif4-Bold 10.00 w 51.25 8 glyph(s) fill #1f5fa8ff "Remember"
-          box (8.00, 34.21) 318.49 × 60.63 main.fol:13:3 baselines 13.61..54.03
+          box (8.00, 34.21) 318.49 × 60.63 main.fol:23:3 baselines 13.61..54.03
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 318.49 73 glyph(s) "The resultant force on an object in uniform circular motion points to the"
             text (0.00, 33.82) SourceSerif4-Regular 10.00 w 318.49 75 glyph(s) "centre of the circle. It does not do work on the object, so its speed stays"
             text (0.00, 54.03) SourceSerif4-Regular 10.00 w 42.98 9 glyph(s) "the same."
-          box (8.00, 99.84) 318.49 × 67.16 main.fol:15:3 baselines 13.61..60.38
-            box (15.00, 0.00) 303.49 × 20.39 main.fol:15:3 baselines 13.61..13.61
-              box (0.00, 0.00) 303.49 × 20.39 main.fol:15:5 baselines 13.61..13.61
+          box (8.00, 99.84) 318.49 × 67.16 main.fol:25:3 baselines 13.61..60.38
+            box (15.00, 0.00) 303.49 × 20.39 main.fol:25:3 baselines 13.61..13.61
+              box (0.00, 0.00) 303.49 × 20.39 main.fol:25:5 baselines 13.61..13.61
                 text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
                 text (5.38, 13.61) SourceSerif4-Regular 10.00 w 137.31 32 glyph(s) "The centripetal acceleration is "
-                box (142.69, 9.19) 18.63 × 4.53 main.fol:15:37
+                box (142.69, 9.19) 18.63 × 4.53 main.fol:25:37
                   text (0.00, 4.42) NewCMMath-Regular 10.00 w 5.29 1 glyph(s) "𝑎"
                   text (8.07, 4.42) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
-                box (161.32, 3.80) 8.36 × 13.34 main.fol:15:37
+                box (161.32, 3.80) 8.36 × 13.34 main.fol:25:37
                   text (1.00, 5.87) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
                   text (4.47, 3.33) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
                   text (2.56, 13.26) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-                  shape (1.00, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:15:42
+                  shape (1.00, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:25:42
                 text (169.68, 13.61) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
-            box (15.00, 23.39) 303.49 × 20.39 main.fol:16:3 baselines 13.61..13.61
-              box (0.00, 0.00) 303.49 × 20.39 main.fol:16:5 baselines 13.61..13.61
+            box (15.00, 23.39) 303.49 × 20.39 main.fol:26:3 baselines 13.61..13.61
+              box (0.00, 0.00) 303.49 × 20.39 main.fol:26:5 baselines 13.61..13.61
                 text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
                 text (5.38, 13.61) SourceSerif4-Regular 10.00 w 96.71 23 glyph(s) "The resultant force is "
-                box (102.09, 6.81) 21.11 × 6.80 main.fol:16:28
+                box (102.09, 6.81) 21.11 × 6.80 main.fol:26:28
                   text (0.00, 6.80) NewCMMath-Regular 10.00 w 7.77 1 glyph(s) "𝐹"
                   text (10.55, 6.80) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
-                box (123.20, 3.80) 17.14 × 13.34 main.fol:16:28
+                box (123.20, 3.80) 17.14 × 13.34 main.fol:26:28
                   text (0.00, 9.81) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
                   text (9.78, 5.87) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
                   text (13.25, 3.33) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
                   text (11.34, 13.26) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-                  shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:16:35
+                  shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:26:35
                 text (140.34, 13.61) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
-            box (15.00, 46.77) 303.49 × 20.39 main.fol:17:3 baselines 13.61..13.61
-              box (0.00, 0.00) 303.49 × 20.39 main.fol:17:5 baselines 13.61..13.61
+            box (15.00, 46.77) 303.49 × 20.39 main.fol:27:3 baselines 13.61..13.61
+              box (0.00, 0.00) 303.49 × 20.39 main.fol:27:5 baselines 13.61..13.61
                 text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.38 2 glyph(s) "•\u{a0}"
                 text (5.38, 13.61) SourceSerif4-Regular 10.00 w 93.99 21 glyph(s) "The angular speed is "
-                box (99.37, 9.19) 19.66 × 4.53 main.fol:17:26
+                box (99.37, 9.19) 19.66 × 4.53 main.fol:27:26
                   text (0.00, 4.42) NewCMMath-Regular 10.00 w 6.32 1 glyph(s) "𝜔"
                   text (9.10, 4.42) NewCMMath-Regular 10.00 w 7.78 1 glyph(s) "="
-                box (119.03, 6.58) 5.47 × 10.56 main.fol:17:26
+                box (119.03, 6.58) 5.47 × 10.56 main.fol:27:26
                   text (1.00, 3.09) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
                   text (1.11, 10.48) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-                  shape (1.00, 4.33) M(0.00, 0.00) L(3.47, 0.00) L(3.47, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:17:35
+                  shape (1.00, 4.33) M(0.00, 0.00) L(3.47, 0.00) L(3.47, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:27:35
                 text (124.50, 13.61) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
-        box (0.00, 265.74) 334.49 × 40.42 main.fol:20:1 baselines 13.61..33.82
+        box (0.00, 265.74) 334.49 × 60.42 main.fol:30:2 baselines 19.61..44.82
+          shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 60.42) L(0.00, 60.42) Z fill #e8eef7ff NonZero main.fol:30:2
+          shape (324.49, 10.00) M(0.00, -10.00) L(10.00, -10.00) L(10.00, 0.00) Z fill #1f5fa8ff EvenOdd styles/callouts.fsty:42:5
+          box (8.00, 6.00) 318.49 × 20.21 main.fol:30:2 baselines 13.61..13.61
+            text (0.00, 13.61) SourceSerif4-Bold 10.00 w 44.00 9 glyph(s) fill #1f5fa8ff "Key point"
+          box (8.00, 31.21) 318.49 × 20.21 main.fol:31:3 baselines 13.61..13.61
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 211.73 48 glyph(s) "The speed stays the same; the velocity does not."
+        box (0.00, 334.16) 334.49 × 56.42 main.fol:34:2 baselines 22.61..42.82
+          shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 56.42) L(0.00, 56.42) Z fill #f2f2f2ff NonZero main.fol:34:2
+          shape (0.00, 56.42) M(0.00, -56.42) L(3.00, -56.42) L(3.00, 0.00) L(0.00, 0.00) Z fill #1f5fa8ff EvenOdd styles/callouts.fsty:51:13
+          box (9.00, 9.00) 319.49 × 40.42 main.fol:35:3 baselines 13.61..33.82
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 319.49 75 glyph(s) "A car turning a corner on a level road relies on friction between its tyres"
+            text (0.00, 33.82) SourceSerif4-Regular 10.00 w 199.56 46 glyph(s) "and the road to provide the centripetal force."
+        box (0.00, 398.58) 334.49 × 37.17 main.fol:38:1 baselines 13.61..33.82
           text (0.00, 13.61) SourceSerif4-Regular 10.00 w 334.49 76 glyph(s) "The same reasoning applies to a satellite in a circular orbit, where gravity"
           text (0.00, 33.82) SourceSerif4-Regular 10.00 w 134.33 31 glyph(s) "provides the centripetal force."
-        box (0.00, 316.16) 334.49 × 111.98 main.fol:22:2 baselines 22.61..108.63
-          shape (-0.40, 697.50) M(334.89, -585.52) L(334.89, -687.50) L(330.89, -691.50) L(4.40, -691.50) L(4.40, -691.50) L(0.40, -687.50) L(0.40, -687.50) L(0.40, -585.52) Z fill #e8eef7ff EvenOdd styles/callouts.fsty:24:5
-          shape (-0.40, 697.50) M(334.49, -585.52) L(334.49, -687.50) L(334.89, -687.50) L(334.61, -687.21) L(330.61, -691.21) L(330.89, -691.50) L(330.89, -691.10) L(4.40, -691.10) L(4.40, -691.10) L(4.40, -691.50) L(4.68, -691.21) L(0.68, -687.21) L(0.68, -687.21) L(0.40, -687.50) L(0.80, -687.50) L(0.80, -585.52) Z M(0.00, -585.52) L(0.00, -687.50) L(0.00, -687.66) L(0.12, -687.78) L(4.12, -691.78) L(4.23, -691.90) L(4.40, -691.90) L(330.89, -691.90) L(331.05, -691.90) L(331.17, -691.78) L(335.17, -687.78) L(335.29, -687.66) L(335.29, -687.50) L(335.29, -585.52) Z fill #1f5fa8ff NonZero styles/callouts.fsty:24:5
-          shape (-0.40, 697.50) M(4.40, -694.50) L(117.47, -694.50) L(123.47, -701.50) L(4.40, -701.50) Z fill #1f5fa8ff EvenOdd styles/callouts.fsty:27:5
-          box (8.00, 9.00) 318.49 × 20.21 main.fol:22:2 baselines 13.61..13.61
-            text (0.00, 13.61) SourceSerif4-Bold 10.00 w 84.18 16 glyph(s) fill #1f5fa8ff "Worked reasoning"
-          box (8.00, 34.21) 318.49 × 77.77 main.fol:24:5 baselines 13.61..74.42
+page 2 419.53 × 595.28, 23 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 19.36..494.86
+    box (0.00, 0.00) 334.49 × 498.39 main.fol:1:2 baselines 19.36..494.86
+      box (0.00, 0.00) 334.49 × 498.39 main.fol:18:1 baselines 19.36..494.86
+        box (0.00, 0.00) 334.49 × 498.39 main.fol:40:2 baselines 19.36..494.86
+          shape (-0.40, 710.75) M(334.89, -212.35) L(334.89, -700.75) L(330.89, -704.75) L(4.40, -704.75) L(4.40, -704.75) L(0.40, -700.75) L(0.40, -700.75) L(0.40, -212.35) Z fill #e8eef7ff EvenOdd styles/callouts.fsty:24:5
+          shape (-0.40, 710.75) M(334.49, -212.35) L(334.49, -700.75) L(334.89, -700.75) L(334.61, -700.46) L(330.61, -704.46) L(330.89, -704.75) L(330.89, -704.35) L(4.40, -704.35) L(4.40, -704.35) L(4.40, -704.75) L(4.68, -704.46) L(0.68, -700.46) L(0.68, -700.46) L(0.40, -700.75) L(0.80, -700.75) L(0.80, -212.35) Z M(0.00, -212.35) L(0.00, -700.75) L(0.00, -700.91) L(0.12, -701.03) L(4.12, -705.03) L(4.23, -705.15) L(4.40, -705.15) L(330.89, -705.15) L(331.05, -705.15) L(331.17, -705.03) L(335.17, -701.03) L(335.29, -700.91) L(335.29, -700.75) L(335.29, -212.35) Z fill #1f5fa8ff NonZero styles/callouts.fsty:24:5
+          shape (-0.40, 710.75) M(4.40, -707.75) L(117.47, -707.75) L(123.47, -714.75) L(4.40, -714.75) Z fill #1f5fa8ff EvenOdd styles/callouts.fsty:27:5
+          box (8.00, 9.00) 318.49 × 16.96 main.fol:40:2 baselines 10.36..10.36
+            text (0.00, 10.36) SourceSerif4-Bold 10.00 w 84.18 16 glyph(s) fill #1f5fa8ff "Worked reasoning"
+          box (8.00, 30.96) 318.49 × 81.02 main.fol:42:5 baselines 13.61..74.42
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 21.95 5 glyph(s) "Step "
             text (21.95, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "1"
             text (26.95, 13.61) SourceSerif4-Regular 10.00 w 291.54 66 glyph(s) ": write down what provides the centripetal force in the situation,"
             text (0.00, 33.82) SourceSerif4-Regular 10.00 w 298.34 70 glyph(s) "resolve the forces along the radius, and set their resultant equal to "
-            box (298.34, 24.01) 17.14 × 13.34 main.fol:24:149
+            box (298.34, 24.01) 17.14 × 13.34 main.fol:42:149
               text (0.00, 9.81) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
               text (9.78, 5.87) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
               text (13.25, 3.33) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
               text (11.34, 13.26) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:24:152
+              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:42:152
             text (315.49, 33.82) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
             text (0.00, 54.21) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
             text (0.00, 74.42) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."
-page 2 419.53 × 595.28, 24 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 10.36..501.25
-    box (0.00, 0.00) 334.49 × 504.60 main.fol:1:2 baselines 10.36..501.25
-      box (0.00, 0.00) 334.49 × 504.60 main.fol:8:1 baselines 10.36..501.25
-        box (0.00, 0.00) 334.49 × 504.60 main.fol:22:2 baselines 10.36..501.25
-          shape (-0.40, 585.52) M(334.89, -80.92) L(334.89, -585.52) L(0.40, -585.52) L(0.40, -585.52) L(0.40, -80.92) Z fill #e8eef7ff EvenOdd styles/callouts.fsty:24:5
-          shape (-0.40, 585.52) M(334.49, -80.92) L(334.49, -585.52) L(0.80, -585.52) L(0.80, -585.52) L(0.80, -80.92) Z M(0.00, -80.92) L(0.00, -585.52) L(335.29, -585.52) L(335.29, -80.92) Z fill #1f5fa8ff NonZero styles/callouts.fsty:24:5
-          box (8.00, 0.00) 318.49 × 77.77 main.fol:24:5 baselines 10.36..71.17
-            text (0.00, 10.36) SourceSerif4-Regular 10.00 w 21.95 5 glyph(s) "Step "
-            text (21.95, 10.36) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "2"
-            text (26.95, 10.36) SourceSerif4-Regular 10.00 w 291.54 66 glyph(s) ": write down what provides the centripetal force in the situation,"
-            text (0.00, 30.57) SourceSerif4-Regular 10.00 w 298.34 70 glyph(s) "resolve the forces along the radius, and set their resultant equal to "
-            box (298.34, 20.76) 17.14 × 13.34 main.fol:24:149
+          box (8.00, 116.98) 318.49 × 81.02 main.fol:42:5 baselines 13.61..74.42
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 21.95 5 glyph(s) "Step "
+            text (21.95, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "2"
+            text (26.95, 13.61) SourceSerif4-Regular 10.00 w 291.54 66 glyph(s) ": write down what provides the centripetal force in the situation,"
+            text (0.00, 33.82) SourceSerif4-Regular 10.00 w 298.34 70 glyph(s) "resolve the forces along the radius, and set their resultant equal to "
+            box (298.34, 24.01) 17.14 × 13.34 main.fol:42:149
               text (0.00, 9.81) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
               text (9.78, 5.87) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
               text (13.25, 3.33) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
               text (11.34, 13.26) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:24:152
-            text (315.49, 30.57) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
-            text (0.00, 50.96) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
-            text (0.00, 71.17) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."
-          box (8.00, 82.77) 318.49 × 81.02 main.fol:24:5 baselines 13.61..74.42
+              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:42:152
+            text (315.49, 33.82) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
+            text (0.00, 54.21) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
+            text (0.00, 74.42) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."
+          box (8.00, 202.99) 318.49 × 81.02 main.fol:42:5 baselines 13.61..74.42
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 21.95 5 glyph(s) "Step "
             text (21.95, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "3"
             text (26.95, 13.61) SourceSerif4-Regular 10.00 w 291.54 66 glyph(s) ": write down what provides the centripetal force in the situation,"
             text (0.00, 33.82) SourceSerif4-Regular 10.00 w 298.34 70 glyph(s) "resolve the forces along the radius, and set their resultant equal to "
-            box (298.34, 24.01) 17.14 × 13.34 main.fol:24:149
+            box (298.34, 24.01) 17.14 × 13.34 main.fol:42:149
               text (0.00, 9.81) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
               text (9.78, 5.87) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
               text (13.25, 3.33) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
               text (11.34, 13.26) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:24:152
+              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:42:152
             text (315.49, 33.82) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
             text (0.00, 54.21) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
             text (0.00, 74.42) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."
-          box (8.00, 168.78) 318.49 × 81.02 main.fol:24:5 baselines 13.61..74.42
+          box (8.00, 289.01) 318.49 × 81.02 main.fol:42:5 baselines 13.61..74.42
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 21.95 5 glyph(s) "Step "
             text (21.95, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "4"
             text (26.95, 13.61) SourceSerif4-Regular 10.00 w 291.54 66 glyph(s) ": write down what provides the centripetal force in the situation,"
             text (0.00, 33.82) SourceSerif4-Regular 10.00 w 298.34 70 glyph(s) "resolve the forces along the radius, and set their resultant equal to "
-            box (298.34, 24.01) 17.14 × 13.34 main.fol:24:149
+            box (298.34, 24.01) 17.14 × 13.34 main.fol:42:149
               text (0.00, 9.81) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
               text (9.78, 5.87) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
               text (13.25, 3.33) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
               text (11.34, 13.26) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:24:152
+              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:42:152
             text (315.49, 33.82) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
             text (0.00, 54.21) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
             text (0.00, 74.42) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."
-          box (8.00, 254.80) 318.49 × 81.02 main.fol:24:5 baselines 13.61..74.42
+          box (8.00, 375.03) 318.49 × 81.02 main.fol:42:5 baselines 13.61..74.42
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 21.95 5 glyph(s) "Step "
             text (21.95, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "5"
             text (26.95, 13.61) SourceSerif4-Regular 10.00 w 291.54 66 glyph(s) ": write down what provides the centripetal force in the situation,"
             text (0.00, 33.82) SourceSerif4-Regular 10.00 w 298.34 70 glyph(s) "resolve the forces along the radius, and set their resultant equal to "
-            box (298.34, 24.01) 17.14 × 13.34 main.fol:24:149
+            box (298.34, 24.01) 17.14 × 13.34 main.fol:42:149
               text (0.00, 9.81) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
               text (9.78, 5.87) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
               text (13.25, 3.33) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
               text (11.34, 13.26) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:24:152
+              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:42:152
             text (315.49, 33.82) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
             text (0.00, 54.21) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
             text (0.00, 74.42) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."
-          box (8.00, 340.82) 318.49 × 81.02 main.fol:24:5 baselines 13.61..74.42
+          box (8.00, 461.04) 318.49 × 37.35 main.fol:42:5 baselines 13.61..33.82
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 21.95 5 glyph(s) "Step "
             text (21.95, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "6"
             text (26.95, 13.61) SourceSerif4-Regular 10.00 w 291.54 66 glyph(s) ": write down what provides the centripetal force in the situation,"
             text (0.00, 33.82) SourceSerif4-Regular 10.00 w 298.34 70 glyph(s) "resolve the forces along the radius, and set their resultant equal to "
-            box (298.34, 24.01) 17.14 × 13.34 main.fol:24:149
+            box (298.34, 24.01) 17.14 × 13.34 main.fol:42:149
               text (0.00, 9.81) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
               text (9.78, 5.87) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
               text (13.25, 3.33) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
               text (11.34, 13.26) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:24:152
+              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:42:152
             text (315.49, 33.82) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
-            text (0.00, 54.21) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
-            text (0.00, 74.42) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."
-          box (8.00, 426.83) 318.49 × 77.77 main.fol:24:5 baselines 13.61..74.42
+page 3 419.53 × 595.28, 10 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 10.36..202.60
+    box (0.00, 0.00) 334.49 × 211.95 main.fol:1:2 baselines 10.36..202.60
+      box (0.00, 0.00) 334.49 × 211.95 main.fol:18:1 baselines 10.36..202.60
+        box (0.00, 0.00) 334.49 × 211.95 main.fol:40:2 baselines 10.36..202.60
+          shape (-0.40, 212.35) M(4.40, -0.40) L(330.89, -0.40) L(334.89, -4.40) L(334.89, -212.35) L(0.40, -212.35) L(0.40, -4.40) L(0.40, -4.40) L(4.40, -0.40) Z fill #e8eef7ff EvenOdd styles/callouts.fsty:24:5
+          shape (-0.40, 212.35) M(4.40, -0.80) L(330.89, -0.80) L(330.89, -0.40) L(330.61, -0.68) L(334.61, -4.68) L(334.89, -4.40) L(334.49, -4.40) L(334.49, -212.35) L(0.80, -212.35) L(0.80, -4.40) L(0.80, -4.40) L(0.40, -4.40) L(0.68, -4.68) L(4.68, -0.68) L(4.68, -0.68) L(4.40, -0.40) L(4.40, -0.80) Z M(4.40, 0.00) L(4.23, 0.00) L(4.12, -0.12) L(0.12, -4.12) L(0.00, -4.23) L(0.00, -4.40) L(0.00, -212.35) L(335.29, -212.35) L(335.29, -4.40) L(335.29, -4.40) L(335.29, -4.23) L(335.17, -4.12) L(331.17, -0.12) L(331.05, 0.00) L(330.89, 0.00) L(4.40, 0.00) Z fill #1f5fa8ff NonZero styles/callouts.fsty:24:5
+          box (8.00, 0.00) 318.49 × 37.17 main.fol:42:5 baselines 10.36..30.57
+            text (0.00, 10.36) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
+            text (0.00, 30.57) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."
+          box (8.00, 42.17) 318.49 × 81.02 main.fol:42:5 baselines 13.61..74.42
             text (0.00, 13.61) SourceSerif4-Regular 10.00 w 21.95 5 glyph(s) "Step "
             text (21.95, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "7"
             text (26.95, 13.61) SourceSerif4-Regular 10.00 w 291.54 66 glyph(s) ": write down what provides the centripetal force in the situation,"
             text (0.00, 33.82) SourceSerif4-Regular 10.00 w 298.34 70 glyph(s) "resolve the forces along the radius, and set their resultant equal to "
-            box (298.34, 24.01) 17.14 × 13.34 main.fol:24:149
+            box (298.34, 24.01) 17.14 × 13.34 main.fol:42:149
               text (0.00, 9.81) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
               text (9.78, 5.87) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
               text (13.25, 3.33) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
               text (11.34, 13.26) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:24:152
+              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:42:152
             text (315.49, 33.82) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
             text (0.00, 54.21) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
             text (0.00, 74.42) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."
-page 3 419.53 × 595.28, 4 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 10.36..71.17
-    box (0.00, 0.00) 334.49 × 80.52 main.fol:1:2 baselines 10.36..71.17
-      box (0.00, 0.00) 334.49 × 80.52 main.fol:8:1 baselines 10.36..71.17
-        box (0.00, 0.00) 334.49 × 80.52 main.fol:22:2 baselines 10.36..71.17
-          shape (-0.40, 80.92) M(4.40, -0.40) L(330.89, -0.40) L(334.89, -4.40) L(334.89, -80.92) L(0.40, -80.92) L(0.40, -4.40) L(0.40, -4.40) L(4.40, -0.40) Z fill #e8eef7ff EvenOdd styles/callouts.fsty:24:5
-          shape (-0.40, 80.92) M(4.40, -0.80) L(330.89, -0.80) L(330.89, -0.40) L(330.61, -0.68) L(334.61, -4.68) L(334.89, -4.40) L(334.49, -4.40) L(334.49, -80.92) L(0.80, -80.92) L(0.80, -4.40) L(0.80, -4.40) L(0.40, -4.40) L(0.68, -4.68) L(4.68, -0.68) L(4.68, -0.68) L(4.40, -0.40) L(4.40, -0.80) Z M(4.40, 0.00) L(4.23, 0.00) L(4.12, -0.12) L(0.12, -4.12) L(0.00, -4.23) L(0.00, -4.40) L(0.00, -80.92) L(335.29, -80.92) L(335.29, -4.40) L(335.29, -4.40) L(335.29, -4.23) L(335.17, -4.12) L(331.17, -0.12) L(331.05, 0.00) L(330.89, 0.00) L(4.40, 0.00) Z fill #1f5fa8ff NonZero styles/callouts.fsty:24:5
-          box (8.00, 0.00) 318.49 × 74.52 main.fol:24:5 baselines 10.36..71.17
-            text (0.00, 10.36) SourceSerif4-Regular 10.00 w 21.95 5 glyph(s) "Step "
-            text (21.95, 10.36) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "8"
-            text (26.95, 10.36) SourceSerif4-Regular 10.00 w 291.54 66 glyph(s) ": write down what provides the centripetal force in the situation,"
-            text (0.00, 30.57) SourceSerif4-Regular 10.00 w 298.34 70 glyph(s) "resolve the forces along the radius, and set their resultant equal to "
-            box (298.34, 20.76) 17.14 × 13.34 main.fol:24:149
+          box (8.00, 128.19) 318.49 × 77.77 main.fol:42:5 baselines 13.61..74.42
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 21.95 5 glyph(s) "Step "
+            text (21.95, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "8"
+            text (26.95, 13.61) SourceSerif4-Regular 10.00 w 291.54 66 glyph(s) ": write down what provides the centripetal force in the situation,"
+            text (0.00, 33.82) SourceSerif4-Regular 10.00 w 298.34 70 glyph(s) "resolve the forces along the radius, and set their resultant equal to "
+            box (298.34, 24.01) 17.14 × 13.34 main.fol:42:149
               text (0.00, 9.81) NewCMMath-Regular 10.00 w 8.78 1 glyph(s) "𝑚"
               text (9.78, 5.87) NewCMMath-Regular 7.00 w 3.47 1 glyph(s) "𝑣"
               text (13.25, 3.33) NewCMMath-Regular 5.00 w 2.50 1 glyph(s) "2"
               text (11.34, 13.26) NewCMMath-Regular 7.00 w 3.25 1 glyph(s) "𝑟"
-              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:24:152
-            text (315.49, 30.57) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
-            text (0.00, 50.96) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
-            text (0.00, 71.17) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."
+              shape (9.78, 7.11) M(0.00, 0.00) L(6.36, 0.00) L(6.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:42:152
+            text (315.49, 33.82) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
+            text (0.00, 54.21) SourceSerif4-Regular 10.00 w 318.49 70 glyph(s) "Check the units of every term before you substitute numbers, and state"
+            text (0.00, 74.42) SourceSerif4-Regular 10.00 w 155.66 37 glyph(s) "the direction of the resultant force."

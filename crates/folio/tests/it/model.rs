@@ -753,3 +753,153 @@ fn labels_in_slots_are_checked() {
         "{found:?}"
     );
 }
+
+/// A written section is the section of the heading it starts with, with
+/// that heading's level and its own fields, ending at its closing bracket;
+/// without a heading at its start it is one level deeper than the section
+/// around it; and a heading inside it of its level or a higher one is
+/// warned of and nests anyway (D-1176-1 = B, D-1176-2 = A).
+#[test]
+fn a_written_section_adopts_its_first_heading() {
+    assert_eq!(
+        tree(
+            "= A\na\n#section(class: \"two-col\")[== Notes\nn\n=== Deep\nd]\nafter\n\n\
+             #section[loose]\n\n== B\n#section[= Up\nu]\n"
+        ),
+        "\
+doc
+  section(level: 1)
+    heading(level: 1, body: [\"A\"])
+    paragraph(body: [\"a\"])
+    section(class: (\"two-col\",), level: 2)
+      heading(level: 2, body: [\"Notes\"])
+      paragraph(body: [\"n\"])
+      section(level: 3)
+        heading(level: 3, body: [\"Deep\"])
+        paragraph(body: [\"d\"])
+    paragraph(body: [\"after\"])
+    section(level: 2)
+      paragraph(body: [\"loose\"])
+    section(level: 2)
+      heading(level: 2, body: [\"B\"])
+  section(level: 1)
+    heading(level: 1, body: [\"Up\"])
+    paragraph(body: [\"u\"])
+"
+    );
+    // A heading of the section's level or a higher one inside it nests
+    // anyway, with a warning at the heading.
+    let main = "#section[== Notes\nn\n= Big\nb]\n";
+    let world = world(&[("main.fol", main)]);
+    let nested = folio::document(&world, Some(&name("exam")))
+        .unwrap()
+        .expect("the document evaluates");
+    assert_eq!(
+        nested.repr(),
+        "\
+doc
+  section(level: 2)
+    heading(level: 2, body: [\"Notes\"])
+    paragraph(body: [\"n\"])
+    section(level: 1)
+      heading(level: 1, body: [\"Big\"])
+      paragraph(body: [\"b\"])
+"
+    );
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+    let warned: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .filter(|m| m.starts_with("a heading of level 1 inside a section of level 2"))
+        .collect();
+    assert_eq!(warned.len(), 1, "{:?}", compiled.diagnostics);
+
+    // A written section without a heading directly in another is one
+    // level deeper than it, and is no heading to warn of; a written section
+    // keeps its fields inside another, which does not adopt it.
+    assert_eq!(
+        tree(
+            "= A\n#section[intro\n\n#section[more]]\n\n\
+             #section(class: \"box\")[#section(class: \"two-col\")[=== Notes\nn]]\n"
+        ),
+        "\
+doc
+  section(level: 1)
+    heading(level: 1, body: [\"A\"])
+    section(level: 2)
+      paragraph(body: [\"intro\"])
+      section(level: 3)
+        paragraph(body: [\"more\"])
+    section(class: (\"box\",), level: 2)
+      section(class: (\"two-col\",), level: 3)
+        heading(level: 3, body: [\"Notes\"])
+        paragraph(body: [\"n\"])
+"
+    );
+
+    // A heading inside written sections without a heading is warned of by
+    // the levels they end with, once.
+    let main = "= A\n#section[intro\n\n#section[more\n\n== X\nx]]\n\n\
+                = P\n== Q\n=== R\n#section[x\n\n#section[y\n\n==== D\nd]]\n";
+    let deep = self::world(&[("main.fol", main)]);
+    let compiled = folio::compile(&deep, Target::Pdf, Some(&name("exam"))).unwrap();
+    let warned: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .filter(|m| m.starts_with("a heading of level"))
+        .collect();
+    assert_eq!(
+        warned,
+        [
+            "a heading of level 2 inside a section of level 3 starts a section that is nested \
+             in it, as the section ends only at its closing bracket",
+            "a heading of level 4 inside a section of level 5 starts a section that is nested \
+             in it, as the section ends only at its closing bracket",
+        ],
+        "{:?}",
+        compiled.diagnostics
+    );
+
+    // A written section without a heading in a block that is no section is
+    // one level deeper than the section around that block, and its level
+    // is the model's whatever the call says.
+    assert_eq!(
+        tree("= A\n== B\n#styled(font-size: 9pt)[#section[x\n\n#section[y]]]\n"),
+        "\
+doc
+  section(level: 1)
+    heading(level: 1, body: [\"A\"])
+    section(level: 2)
+      heading(level: 2, body: [\"B\"])
+      styled(font-size: 9.0pt)
+        section(level: 3)
+          paragraph(body: [\"x\"])
+          section(level: 4)
+            paragraph(body: [\"y\"])
+"
+    );
+
+    // A level given in the call is the model's to set, and is warned of.
+    let given = self::world(&[("main.fol", "== B\n#section(level: 7)[x]\n")]);
+    let compiled = folio::compile(&given, Target::Pdf, Some(&name("exam"))).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.starts_with("a written section's `level`")),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let document = folio::document(&given, Some(&name("exam")))
+        .unwrap()
+        .expect("the document evaluates");
+    assert!(
+        document
+            .repr()
+            .contains("section(level: 3)\n      paragraph"),
+        "{}",
+        document.repr()
+    );
+}

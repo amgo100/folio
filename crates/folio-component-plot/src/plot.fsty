@@ -19,3 +19,7 @@ errorbar > path.cut-head { head: none; }
 plot label.category { label-side: below; }
 // A fit's curve is dashed and drawn even where its series has no line.
 fit { stroke: 0.8pt dashed; stroke-width: 0.8pt; dash: dashed; symbol: none; }
+// A legend lists the series and fits that have a `name`, framed in a
+// light line on white, so that it stands clear of the gridlines behind it.
+legend { stroke: 0.4pt #b0b0b0; fill: #ffffff; }
+legend > group { padding: 3pt 4pt; }

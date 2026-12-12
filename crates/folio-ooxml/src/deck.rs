@@ -1088,6 +1088,7 @@ fn label_body(label: &crate::shapes::Label) -> TextBody {
         color: Some(Color::Rgb(look.color)),
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
+        hidden: look.hidden,
         ..TextStyle::default()
     };
     let mut paragraph = Paragraph::new(Vec::new());

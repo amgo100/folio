@@ -30,5 +30,27 @@ render callout {
 callout > backdrop shape.frame { stroke: 0.8pt $accent; fill: $accent-tint; }
 callout > backdrop shape.tab { stroke: none; fill: $accent; }
 
+// A key point: a filled box with a folded corner. Its background is drawn
+// below its backdrop; in Word a shape at the back of the backdrop's group,
+// not shading, which Word would draw over the group (#1228).
+keypoint { background: $accent-tint; padding: 6pt 8pt 6pt 8pt; space-before: 8pt; space-after: 8pt; }
+keypoint header { font-weight: bold; color: $accent; }
+render keypoint {
+  header: field(title);
+  body: slot();
+  backdrop:
+    shape(polygon((100% - 10pt, 100%), (100%, 100%), (100%, 100% - 10pt)), class: "fold");
+}
+keypoint > backdrop shape.fold { stroke: none; fill: $accent; }
+
+// An aside: a bar down its left edge, a rectangle along the box's edge,
+// which Word writes as the paragraphs' left border (#1228).
+aside { background: #f2f2f2; padding: 4pt 6pt 4pt 9pt; space-before: 8pt; space-after: 8pt; }
+render aside {
+  body: slot();
+  backdrop: shape(rect((0%, 0%), (0% + 3pt, 100%)), class: "bar");
+}
+aside > backdrop shape.bar { stroke: none; fill: $accent; }
+
 // In PowerPoint, each callout starts a slide.
 @target pptx { doc { slide-break: callout; } }

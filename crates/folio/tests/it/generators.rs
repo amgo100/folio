@@ -4,15 +4,16 @@
 //! child that a stylesheet hides in some variants of the numbering group
 //! is marked as for some variants; a `:step` rule may not set a property a
 //! generator reads; and a selector on the instance does not see what the
-//! generator draws.
+//! generator draws; a generator's legend is laid out by the core in the
+//! styled font.
 
-use ecow::{EcoString, EcoVec};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio::{FragmentItem, Target, World, WorldBuilder};
 use folio_component::{
     AxisTitle, AxisTitleForm, Body, Color, Component, ComponentManifest, ComponentName,
     ContentKind, Declarations, ElementKind, ElementSchema, FieldDecl, FieldType, GeneratorDecl,
-    Geometry, Graphic, GraphicCx, GraphicItem, Instance, LabelText, Name, Paint, Primitive,
-    PropertyDecl, PropertyType, QualifiedName, Target as ComponentTarget, Value,
+    Geometry, Graphic, GraphicCx, GraphicItem, Instance, LabelSide, LabelText, Name, Paint,
+    Primitive, PropertyDecl, PropertyType, QualifiedName, Target as ComponentTarget, Value,
 };
 
 fn name(text: &str) -> Name {
@@ -179,13 +180,63 @@ impl Component for Shapes {
             Some(Value::Keyword(k)) if k.as_str() == "parentheses" => AxisTitleForm::Parentheses,
             _ => AxisTitleForm::Slash,
         };
-        out.push(GraphicItem::new(Primitive::Axis {
-            from: (0.0, -2.0),
-            to: (10.0, -2.0),
-            range: (0.0, 10.0),
-            ticks: EcoVec::from([0.0, 5.0, 10.0]),
-            title: Some(AxisTitle::new("t", Some("s".into())).form(form)),
-        }));
+        out.push(
+            GraphicItem::new(Primitive::Axis {
+                from: (0.0, -2.0),
+                to: (10.0, -2.0),
+                range: (0.0, 10.0),
+                ticks: EcoVec::from([0.0, 5.0, 10.0]),
+                title: Some(AxisTitle::new("t", Some("s".into())).form(form)),
+            })
+            .minor_ticks([1.0, 2.0, 3.0, 4.0, 6.0, 7.0, 8.0, 9.0]),
+        );
+        // A sample of each slab's line in a group of their own, drawn there
+        // with the slab's style (`within` in a group).
+        let samples = instance
+            .children()
+            .enumerate()
+            .map(|(i, _)| {
+                let y = 1.0 + i as f64 * 0.5;
+                GraphicItem::new(Primitive::Path {
+                    points: EcoVec::from([(14.0, y), (15.0, y)]),
+                    closed: false,
+                    smooth: false,
+                })
+                .within(i)
+                .class("sample")
+            })
+            .collect();
+        out.push(GraphicItem::new(Primitive::Group { items: samples }));
+        // A legend of the bars, its swatches in each slab's style, which
+        // the core lays out in a corner, and
+        // a label that prefers to stand below its point.
+        let entries = instance
+            .children()
+            .enumerate()
+            .map(|(i, _)| {
+                GraphicItem::new(Primitive::Group {
+                    items: EcoVec::from([
+                        GraphicItem::new(Primitive::Shape {
+                            geometry: Geometry::Rect((0.0, 0.0), (1.0, 1.0)),
+                        })
+                        .class("bar")
+                        .within(i),
+                        GraphicItem::new(Primitive::Label {
+                            at: (0.0, 0.0),
+                            text: eco_format!("Slab {}", i + 1),
+                        }),
+                    ]),
+                })
+            })
+            .collect();
+        out.push(GraphicItem::new(Primitive::Group { items: entries }).legend());
+        out.push(
+            GraphicItem::new(Primitive::Label {
+                at: (12.0, -4.0),
+                text: "Below".into(),
+            })
+            .side(LabelSide::Below),
+        );
         Some(out)
     }
 }
@@ -472,4 +523,137 @@ fn another_variants_style_diagnostics_stay_its_own() {
     };
     assert!(names("paper").is_empty(), "{:?}", names("paper"));
     assert!(!names("scheme").is_empty());
+}
+
+#[test]
+fn a_generated_axis_has_minor_ticks_a_rule_shows() {
+    let minor = Color::rgb(0x0a, 0x0b, 0x0c);
+    // Hidden by default.
+    let world = world(MANIFEST, MAIN, SHEET);
+    assert!(!colours(&world, None).contains(&minor));
+    // Shown and coloured by the axis's part, through the generator's
+    // element: `diagram minor-tick`.
+    let sheet = format!("{SHEET}diagram minor-tick {{ display: block; stroke-color: #0a0b0c; }}\n");
+    let world = self::world(MANIFEST, MAIN, &sheet);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert!(colours(&world, None).contains(&minor));
+}
+
+#[test]
+fn an_item_in_a_group_takes_the_style_of_its_child() {
+    let first = Color::rgb(0x11, 0x11, 0x11);
+    let second = Color::rgb(0x22, 0x22, 0x22);
+    let ruled = Color::rgb(0x0c, 0x0c, 0x0c);
+    let count = |drawn: &[Color], c: Color| drawn.iter().filter(|d| **d == c).count();
+    // Each slab's colour is its bar's line, inside the slab, its
+    // sample's, in a group, and its legend swatch's: three times. The samples take each slab's palette
+    // colour by its place.
+    let sheet = format!("{SHEET}diagram {{ palette: #111111, #222222; }}\n");
+    let world = world(MANIFEST, MAIN, &sheet);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let drawn = colours(&world, None);
+    assert_eq!(count(&drawn, first), 3, "{drawn:?}");
+    assert_eq!(count(&drawn, second), 3, "{drawn:?}");
+    // And a rule on a slab: the answer's sample in its colour.
+    let sheet = format!("{sheet}diagram slab.answer {{ stroke-color: #0c0c0c; }}\n");
+    let world = self::world(MANIFEST, MAIN, &sheet);
+    let drawn = colours(&world, None);
+    assert_eq!(count(&drawn, ruled), 3, "{drawn:?}");
+    // A variant that hides the answer leaves its sample out, with it.
+    let sheet = format!("{sheet}@variant paper {{ slab.answer {{ display: none; }} }}\n");
+    let world = self::world(GROUPED, MAIN, &sheet);
+    assert_eq!(count(&colours(&world, Some("paper")), ruled), 0);
+    assert_eq!(count(&colours(&world, Some("scheme")), ruled), 3);
+}
+
+#[test]
+fn items_drawn_from_children_a_loop_made_tell_them_apart() {
+    let main = "#diagram[\n  #for h in (2, 3) [#slab(height: h)]\n]\n";
+    let sheet = format!("{SHEET}diagram {{ palette: #111111, #222222; }}\n");
+    let world = world(MANIFEST, main, &sheet);
+    let drawn = colours(&world, None);
+    let count = |c: Color| drawn.iter().filter(|d| **d == c).count();
+    // Each slab's bar, sample and swatch: the two children share a span,
+    // but each sample and swatch takes its own child's colour.
+    assert_eq!(count(Color::rgb(0x11, 0x11, 0x11)), 3, "{drawn:?}");
+    assert_eq!(count(Color::rgb(0x22, 0x22, 0x22)), 3, "{drawn:?}");
+}
+
+#[test]
+fn a_hidden_first_child_takes_its_items_and_only_its_own() {
+    let main = "#diagram[\n  #slab(height: 3, class: \"answer\")\n  #slab(height: 2)\n]\n";
+    let other = Color::rgb(0x0d, 0x0d, 0x0d);
+    let ruled = Color::rgb(0x0c, 0x0c, 0x0c);
+    let sheet = format!(
+        "{SHEET}diagram slab {{ stroke-color: #0d0d0d; }}\n\
+         diagram slab.answer {{ stroke-color: #0c0c0c; }}\n\
+         @variant paper {{ slab.answer {{ display: none; }} }}\n"
+    );
+    let world = world(GROUPED, main, &sheet);
+    let count = |variant: &str, c: Color| {
+        colours(&world, Some(variant))
+            .iter()
+            .filter(|d| **d == c)
+            .count()
+    };
+    // The paper hides the answer, the first slab: its bar and its sample
+    // go, and the other slab's sample keeps that slab's colour.
+    assert_eq!(count("paper", ruled), 0);
+    assert_eq!(count("paper", other), 3);
+    assert_eq!(count("scheme", ruled), 3);
+    assert_eq!(count("scheme", other), 3);
+}
+
+/// The baselines of the text runs whose glyphs come from the paragraphs
+/// of the legend's texts, on the first page.
+fn legend_texts(world: &World) -> Vec<(f64, f64)> {
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    let mut runs = Vec::new();
+    fn walk(fragment: &folio::Fragment, origin: folio::Point, runs: &mut Vec<(f64, f64, usize)>) {
+        for (at, item) in fragment.items.iter() {
+            let at = folio::Point::new(origin.x + at.x, origin.y + at.y);
+            match item {
+                FragmentItem::Text(run) => {
+                    runs.push((at.x.to_pt(), at.y.to_pt(), run.glyphs.len()))
+                }
+                FragmentItem::Group(inner) => walk(inner, at, runs),
+                _ => {}
+            }
+        }
+    }
+    walk(&pages.pages[0].fragment, folio::Point::zero(), &mut runs);
+    // "Slab 1" and "Slab 2": six glyphs each.
+    runs.iter()
+        .filter(|(_, _, n)| *n == 6)
+        .map(|(x, y, _)| (*x, *y))
+        .collect()
+}
+
+#[test]
+fn a_generated_legend_is_laid_out_in_the_styled_font() {
+    let world = world(MANIFEST, MAIN, SHEET);
+    let small = legend_texts(&world);
+    assert_eq!(small.len(), 2, "{small:?}");
+    // One entry above the other, the texts aligned.
+    assert!((small[0].0 - small[1].0).abs() < 0.01, "{small:?}");
+    assert!(small[1].1 > small[0].1, "{small:?}");
+    // A larger font in the stylesheet spaces the entries further apart,
+    // with no change to what the generator draws.
+    let sheet = format!("{SHEET}diagram group label {{ font-size: 24pt; }}\n");
+    let large = legend_texts(&self::world(MANIFEST, MAIN, &sheet));
+    assert_eq!(large.len(), 2, "{large:?}");
+    assert!(
+        large[1].1 - large[0].1 > small[1].1 - small[0].1 + 8.0,
+        "{small:?} {large:?}"
+    );
 }

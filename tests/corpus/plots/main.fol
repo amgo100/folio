@@ -53,6 +53,16 @@ The extension of a spring is proportional to the load on it, so a line through t
 #figure(caption: [Extension of a spring against load.])[
 #plot(class: "spring", x: (0, 6, "F", "N"), y: (0, 12, "x", "cm"), alt: "Measured extensions rising in a straight line from the origin to 11 centimetres at 5.5 newtons, with the fitted line x = 1.97 F through the origin.")[
   #series(data: (("F", "x"), (1, 2.1), (2, 3.8), (3, 6.0), (4, 7.9), (5, 9.7), (5.5, 10.9)), x: "F", y: "x", class: "spring-data")
-  #fit(of: "spring-data", model: "proportional", domain: (0, 6))
+  #fit(of: "spring-data", model: "proportional", domain: (0, 5.5))
+]
+]
+
+= An oscillation
+
+A mass on a spring moves back and forth about its rest position, so its displacement is positive and negative in turn.
+
+#figure(caption: [Displacement of an oscillating mass.])[
+#plot(class: "oscillation", x: (0, 6, "t", "s"), y: (-3, 3, "x", "cm"), alt: "A cosine wave of amplitude 2.5 centimetres and period 3 seconds, starting at 2.5 centimetres and crossing the time axis at 0.75, 2.25, 3.75 and 5.25 seconds.")[
+  #series(fn: t => 2.5 * calc.cos(2 * calc.pi * t / 3))
 ]
 ]

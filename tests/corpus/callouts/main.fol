@@ -5,6 +5,16 @@
   body: blocks
 }
 
+#element keypoint(title: content = none) {
+  kind: block
+  body: blocks
+}
+
+#element aside() {
+  kind: block
+  body: blocks
+}
+
 = Circular motion
 
 An object moving in a circle at a steady speed is accelerating, because the direction of its velocity changes all the time.
@@ -15,6 +25,14 @@ An object moving in a circle at a steady speed is accelerating, because the dire
   - The centripetal acceleration is $a = v^2 / r$.
   - The resultant force is $F = m v^2 / r$.
   - The angular speed is $omega = v / r$.
+]
+
+#keypoint(title: [Key point])[
+  The speed stays the same; the velocity does not.
+]
+
+#aside[
+  A car turning a corner on a level road relies on friction between its tyres and the road to provide the centripetal force.
 ]
 
 The same reasoning applies to a satellite in a circular orbit, where gravity provides the centripetal force.

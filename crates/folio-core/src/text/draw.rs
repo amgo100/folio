@@ -27,7 +27,7 @@ use crate::style::{
 /// The width of a generated drawing, such as a plot, that `width` does not
 /// set, in centimetres; its height is two thirds of it unless `height` sets
 /// it.
-const GENERATED_WIDTH_CM: f64 = 8.0;
+pub(crate) const GENERATED_WIDTH_CM: f64 = 8.0;
 
 /// The most ticks one axis has; more are left out with a warning.
 const MAX_TICKS: usize = 200;
@@ -113,6 +113,10 @@ pub struct TextDrawing {
     pub width: Option<Abs>,
     /// The height its geometry spans, where `height` asks for one.
     pub height: Option<Abs>,
+    /// The part of its line's width its geometry spans, where `width` is a
+    /// ratio or a number of line widths (D-1141-1): layout sets `width` to
+    /// it, as it sizes an image so (SPEC §7.2, §9.2).
+    pub fraction: Option<LineFraction>,
     /// The ratio of its `y` unit to its `x` unit: `aspect`, 1 by default.
     pub aspect: Scalar,
     /// Its primitives, in document order: groups are flattened.
@@ -126,6 +130,17 @@ pub struct TextDrawing {
     /// Whether Office files get it as editable shapes (`export-as:
     /// native`, SPEC §9.4) rather than a picture.
     pub native: bool,
+}
+
+/// A drawing's `width` as a part of its line's width (D-1141-1), which
+/// layout resolves where it knows the line.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub struct LineFraction {
+    /// The part of the line's width.
+    pub of_line: Scalar,
+    /// The height, as a part of that width, where neither `height` nor the
+    /// geometry gives it: two thirds for a generated drawing.
+    pub height: Option<Scalar>,
 }
 
 /// A template's backdrop for a block (SPEC §5.3): primitives whose points
@@ -186,6 +201,53 @@ pub struct DrawItem {
     /// nothing and has no label, but keeps its place in the drawing's size
     /// (SPEC §6.3).
     pub hidden: bool,
+    /// The legend it stands in and its entry there, where a group with
+    /// `legend: true` holds it (SPEC §9.3): layout sets it in the legend's
+    /// block, not at its own geometry.
+    pub legend: Option<LegendSlot>,
+}
+
+/// A primitive's place in a legend.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct LegendSlot {
+    /// The legend.
+    pub legend: Arc<DrawLegend>,
+    /// Its entry, counted from 0 in the legend's order: the legend's
+    /// child that holds it.
+    pub entry: usize,
+}
+
+/// A legend (SPEC §9.3): a group with `legend: true`, whose entries layout
+/// sets as a block in a corner of the drawing.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct DrawLegend {
+    /// The group's element.
+    pub span: Span,
+    /// The group's instance.
+    pub location: Location,
+    /// The groups that hold it, outermost first.
+    pub groups: EcoVec<Location>,
+    /// How its frame looks: the group's own line and fill.
+    pub frame: Look,
+    /// Its padding, inside the frame: the group's `padding`.
+    pub padding: crate::layout::Sides<Abs>,
+    /// The corner it stands in: `legend-position`, `None` for `auto`.
+    pub position: Option<LegendCorner>,
+    /// Whether a variant hides it.
+    pub hidden: bool,
+}
+
+/// A corner of a drawing, as `legend-position` names it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum LegendCorner {
+    /// The top-left corner.
+    TopLeft,
+    /// The top-right corner.
+    TopRight,
+    /// The bottom-left corner.
+    BottomLeft,
+    /// The bottom-right corner.
+    BottomRight,
 }
 
 /// A point of a drawing, in its units.
@@ -230,6 +292,20 @@ pub enum DrawKind {
         range: DrawPoint,
         /// Its ticks: the value of each, and the paragraph of its number.
         ticks: EcoVec<(Scalar, Option<usize>)>,
+        /// The values of its minor ticks, which have no numbers.
+        minor: EcoVec<Scalar>,
+        /// How its ticks look: the style of its part `tick`; `None` where
+        /// that part shows nothing (`display: none`, `hidden` or
+        /// `answer-space`), so its ticks have no marks, only their numbers.
+        tick: Option<Box<Look>>,
+        /// How far its ticks reach on each side of it: the `tick-length` of
+        /// its part `tick`, whether or not that part draws them, which
+        /// places their numbers.
+        reach: Abs,
+        /// How its minor ticks look: the style of its part `minor-tick`;
+        /// `None` where it shows nothing, as it does by default, or the
+        /// axis has no minor ticks.
+        minor_tick: Option<Box<Look>>,
     },
 }
 
@@ -241,7 +317,8 @@ pub struct DrawLabel {
     pub paragraph: usize,
     /// Where along its primitive it stands: `label-position`.
     pub position: LabelAt,
-    /// The side it prefers: `label-side`, `None` for `auto`.
+    /// The side it prefers: the property `label-side`, else its
+    /// primitive's field `label-side`; `None` for `auto`.
     pub side: Option<Side>,
     /// How far it stands from its anchor: `label-gap`.
     pub gap: Abs,
@@ -284,6 +361,9 @@ pub struct Look {
     pub head: HeadSpec,
     /// The tail at its start.
     pub tail: HeadSpec,
+    /// How far a tick reaches on each side of its axis: `tick-length`,
+    /// read on an axis's parts `tick` and `minor-tick`.
+    pub tick_length: Abs,
 }
 
 /// A head or tail as a style asks for it.
@@ -296,6 +376,21 @@ pub enum HeadSpec {
     None,
     /// A head of a kind, and of a size where it is given.
     Kind(HeadKind, Option<Abs>),
+}
+
+/// What a generated drawing's walk records of its instance's children
+/// (SPEC §3.2, #1255): each child it visits, and each primitive drawn from
+/// a child, which takes that child's style where it stands outside it,
+/// such as a legend's sample in a group.
+#[derive(Default)]
+pub(super) struct DrawnFrom {
+    /// Each child visited: its instance, its style, its place in the
+    /// palette and whether a variant hides it.
+    children: Vec<(Location, ComputedStyle, Option<usize>, bool)>,
+    /// Each primitive a generator's group drew from a child, by its index
+    /// among the drawing's primitives, with its element and the child's
+    /// instance as [`eval::DRAWN_FROM`] gives it.
+    items: Vec<(usize, Element, eval::Value)>,
 }
 
 impl Collector<'_> {
@@ -317,6 +412,7 @@ impl Collector<'_> {
             } else {
                 (Place::Sibling, None)
             };
+            let outer = std::mem::take(&mut self.drawn_from);
             self.draw_children(
                 body,
                 &mut kids,
@@ -328,6 +424,10 @@ impl Collector<'_> {
                 &EcoVec::new(),
                 None,
             );
+            let drawn = std::mem::replace(&mut self.drawn_from, outer);
+            if within.is_some() && !drawn.items.is_empty() {
+                items = self.drawn_from_children(items, drawn);
+            }
         }
         let style = &node.style;
         let unit = match element.field("unit") {
@@ -340,10 +440,28 @@ impl Collector<'_> {
             Some(Value::Length(l)) if *l > Abs::zero() => Some(*l),
             _ => None,
         };
+        // A length, or as an image's: a ratio or a number of line widths,
+        // which layout resolves against the drawing's line (D-1141-1).
+        let mut of_line = None;
         let width = match self.value(style, "width") {
             Some(Value::Length(l)) if *l > Abs::zero() => Some(*l),
             Some(Value::Auto) | None => None,
-            Some(Value::Length(_)) => {
+            Some(Value::Ratio(r)) if r.get() > 0.0 => {
+                of_line = Some(Scalar::new(r.get()));
+                None
+            }
+            Some(value) if number(value).is_some_and(|n| n > 0.0) => {
+                of_line = number(value).map(Scalar::new);
+                None
+            }
+            Some(Value::Length(_) | Value::Ratio(_)) => {
+                self.draw_warning(
+                    element.span,
+                    "a drawing's `width` must be above 0, so this one has no effect".into(),
+                );
+                None
+            }
+            Some(value) if number(value).is_some() => {
                 self.draw_warning(
                     element.span,
                     "a drawing's `width` must be above 0, so this one has no effect".into(),
@@ -353,16 +471,23 @@ impl Collector<'_> {
             Some(_) => {
                 self.draw_warning(
                     element.span,
-                    "a drawing's `width` is a length; a part of the line's width has no effect"
+                    "a drawing's `width` is a length, a ratio or a number of line widths, so \
+                     this one has no effect"
                         .into(),
                 );
                 None
             }
         };
         let mut height = size(self, "height");
+        let generated = self.is_generated(&element.name);
         // A generated drawing, such as a plot, has a size of its own: its
-        // geometry is in the units of its data (SPEC §13.3).
-        let width = if self.is_generated(&element.name) {
+        // geometry is in the units of its data (SPEC §13.3), two thirds as
+        // tall as it is wide unless `height` says otherwise.
+        let fraction = of_line.map(|of_line| LineFraction {
+            of_line,
+            height: (generated && height.is_none()).then(|| Scalar::new(2.0 / 3.0)),
+        });
+        let width = if generated && fraction.is_none() {
             let width = width.unwrap_or(Abs::cm(GENERATED_WIDTH_CM));
             height = Some(height.unwrap_or(width * (2.0 / 3.0)));
             Some(width)
@@ -386,6 +511,7 @@ impl Collector<'_> {
             unit,
             width,
             height,
+            fraction,
             aspect,
             items: items.into_iter().collect(),
             alt: match element.field("alt") {
@@ -480,6 +606,7 @@ impl Collector<'_> {
             unit: drawing.unit,
             width: None,
             height: None,
+            fraction: None,
             aspect: Scalar::new(1.0),
             items: items.into_iter().collect(),
             alt: None,
@@ -659,6 +786,19 @@ impl Collector<'_> {
                     _ if child.span == owner.span => Place::Off,
                     _ => Place::At(seen),
                 };
+                // One of the instance's children, whose style the primitives
+                // drawn from it take wherever they stand.
+                if let Place::At(n) = inner_place
+                    && enclosing.is_none()
+                    && child.span != owner.span
+                {
+                    self.drawn_from.children.push((
+                        node.location,
+                        node.style.clone(),
+                        Some(n),
+                        hidden,
+                    ));
+                }
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
                     let mut inner_groups = groups.clone();
@@ -703,6 +843,7 @@ impl Collector<'_> {
                     let mut inner_kids = StyledChildren::new(node);
                     let mut inner_groups = groups.clone();
                     inner_groups.push(node.location);
+                    let start = out.len();
                     self.draw_children(
                         inner,
                         &mut inner_kids,
@@ -714,12 +855,114 @@ impl Collector<'_> {
                         &inner_groups,
                         None,
                     );
+                    if matches!(child.field("legend"), Some(eval::Value::Bool(true))) {
+                        self.legend(child, node, hidden, groups, &mut out[start..]);
+                    }
                 }
                 continue;
             }
             if let Some(item) = self.draw_item(child, node, index, hidden, groups) {
+                // A primitive a generator's group drew from one of the
+                // instance's children (`within` in a group).
+                if let Some(from) = child.field(eval::DRAWN_FROM) {
+                    self.drawn_from
+                        .items
+                        .push((out.len(), child.clone(), from.clone()));
+                }
                 out.push(item);
             }
+        }
+    }
+
+    /// The primitives of a generated drawing, those a group drew from one of
+    /// the instance's children, such as a legend's sample, their line,
+    /// fill and symbol restyled from that child's computed style and
+    /// palette place (SPEC §3.2, #1255); their labels keep their own style.
+    /// One drawn from a child the variant does not show is left out, as the
+    /// child is, so that a legend does not tell of a series the variant
+    /// hides (§6.4); one drawn from a child the variant shows as a space is
+    /// hidden, with no label, as the child is.
+    fn drawn_from_children(&mut self, mut items: Vec<DrawItem>, drawn: DrawnFrom) -> Vec<DrawItem> {
+        let mut drop = vec![false; items.len()];
+        for (index, element, from) in drawn.items {
+            let Some(item) = items.get_mut(index) else {
+                continue;
+            };
+            let child = drawn
+                .children
+                .iter()
+                .find(|(l, ..)| eval::drawn_from(*l) == from);
+            match child {
+                Some((_, style, place, hidden)) => {
+                    item.look = self.look(&element, style, *place);
+                    // Hidden with the child, it has no label either.
+                    if *hidden {
+                        item.hidden = true;
+                        item.label = None;
+                    }
+                }
+                None => drop[index] = true,
+            }
+        }
+        let mut keep = drop.into_iter();
+        items.retain(|_| !keep.next().unwrap_or(false));
+        items
+    }
+
+    /// Makes the primitives a group with `legend: true` holds the entries
+    /// of its legend (SPEC §9.3): each child of the group is an entry,
+    /// the primitives of a child group together. Those already in a
+    /// legend inside it stay in that one.
+    fn legend(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        hidden: bool,
+        groups: &EcoVec<Location>,
+        items: &mut [DrawItem],
+    ) {
+        let style = &node.style;
+        let position = match self.value(style, "legend-position") {
+            Some(Value::Keyword(k)) => match k.as_str() {
+                "top-left" => Some(LegendCorner::TopLeft),
+                "top-right" => Some(LegendCorner::TopRight),
+                "bottom-left" => Some(LegendCorner::BottomLeft),
+                "bottom-right" => Some(LegendCorner::BottomRight),
+                _ => None,
+            },
+            _ => None,
+        };
+        let legend = Arc::new(DrawLegend {
+            span: element.span,
+            location: node.location,
+            groups: groups.clone(),
+            frame: self.look(element, style, None),
+            padding: crate::layout::logical_padding(
+                crate::layout::padding_of(self.value(style, "padding")),
+                self.value(style, "padding-start"),
+                self.value(style, "padding-end"),
+                self.value(style, "lang"),
+            ),
+            position,
+            hidden: hidden || self.left_out(node.location),
+        });
+        // An entry is the legend's child that holds a primitive: the group
+        // just inside the legend, or the primitive itself.
+        let depth = groups.len() + 1;
+        let mut entries: Vec<Location> = Vec::new();
+        for item in items.iter_mut().filter(|item| item.legend.is_none()) {
+            let key = item.groups.get(depth).copied().unwrap_or(item.location);
+            let entry = match entries.iter().position(|e| *e == key) {
+                Some(entry) => entry,
+                None => {
+                    entries.push(key);
+                    entries.len() - 1
+                }
+            };
+            item.legend = Some(LegendSlot {
+                legend: legend.clone(),
+                entry,
+            });
         }
     }
 
@@ -830,10 +1073,46 @@ impl Collector<'_> {
                         (Scalar::new(v), paragraph)
                     })
                     .collect();
+                let mut minor: Vec<f64> = match element.field("minor") {
+                    Some(eval::Value::Array(values)) => {
+                        values.as_slice().iter().filter_map(eval_number).collect()
+                    }
+                    _ => Vec::new(),
+                };
+                if minor.len() > MAX_TICKS {
+                    minor.truncate(MAX_TICKS);
+                    self.too_many_ticks(element.span);
+                }
+                let minor: EcoVec<Scalar> = minor.into_iter().map(Scalar::new).collect();
+                // Each kind of tick in the style of its part (SPEC §9.1),
+                // which a part that shows nothing, or keeps only its space,
+                // draws no marks of.
+                let part_look = |this: &mut Self, name: &str| {
+                    let part = node.part(name)?;
+                    let shown = match this.value(&part.style, "display") {
+                        Some(Value::None) => false,
+                        Some(Value::Keyword(k)) => !matches!(k.as_str(), "hidden" | "answer-space"),
+                        _ => true,
+                    };
+                    shown.then(|| Box::new(this.look(element, &part.style, nth)))
+                };
+                let reach = node
+                    .part(crate::style::TICK_PART)
+                    .map_or(Abs::pt(2.0), |part| self.length(&part.style, "tick-length"));
+                let tick = part_look(self, crate::style::TICK_PART);
+                let minor_tick = if minor.is_empty() {
+                    None
+                } else {
+                    part_look(self, crate::style::MINOR_TICK_PART)
+                };
                 DrawKind::Axis {
                     points: ends,
                     range,
                     ticks,
+                    minor,
+                    tick,
+                    reach,
+                    minor_tick,
                 }
             }
             _ => return None,
@@ -865,6 +1144,7 @@ impl Collector<'_> {
             classes,
             groups: groups.clone(),
             hidden,
+            legend: None,
         })
     }
 
@@ -907,7 +1187,7 @@ impl Collector<'_> {
             span,
             eco_format!(
                 "this axis would have more than {MAX_TICKS} ticks, so the rest are left \
-                 out; make `step` larger or list fewer `ticks`"
+                 out; make `step` larger or list fewer `ticks` or `minor` ticks"
             ),
         );
     }
@@ -963,9 +1243,13 @@ impl Collector<'_> {
             Some(Value::Ratio(r)) => LabelAt::Along(Scalar::new(r.get().clamp(0.0, 1.0))),
             _ => LabelAt::Auto,
         };
+        // A `label-side` a rule sets wins over the primitive's own field.
         let side = match self.value(&style, "label-side") {
             Some(Value::Keyword(k)) => Side::from_name(k.as_str()),
-            _ => None,
+            _ => match element.field("label-side") {
+                Some(eval::Value::Str(s)) => Side::from_name(s.as_str()),
+                _ => None,
+            },
         };
         let gap = self.length(&style, "label-gap");
         Some(DrawLabel {
@@ -1183,6 +1467,7 @@ impl Collector<'_> {
             symbol_size,
             head,
             tail,
+            tick_length: self.length(style, "tick-length"),
         }
     }
 

@@ -51,7 +51,9 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
 use crate::project::Manifest;
-use crate::style::{NOTE_PART, NodeName, PropId, Properties, StyledNode, VECTOR_PART};
+use crate::style::{
+    MINOR_TICK_PART, NOTE_PART, NodeName, PropId, Properties, StyledNode, TICK_PART, VECTOR_PART,
+};
 
 /// What Select made of a document.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -882,13 +884,14 @@ pub(crate) fn is_block(element: &Element) -> bool {
 }
 
 /// Whether the document model made an element to hold content: a
-/// paragraph, a list or a section (SPEC §4.2).
+/// paragraph, a list or a section made from a heading, not one written
+/// with `#section[..]` (SPEC §4.2).
 fn made(element: &Element) -> bool {
     element.name.namespace.is_none()
-        && matches!(
+        && (matches!(
             element.name.name.as_str(),
-            "paragraph" | "list" | "enum" | "terms" | "section"
-        )
+            "paragraph" | "list" | "enum" | "terms"
+        ) || crate::model::is_made_section(element))
 }
 
 /// Whether fields hold no content but spaces, breaks and scoped rules.
@@ -1079,15 +1082,15 @@ fn replaced(element: &Element, body: Content) -> Element {
 
 /// The styled node of an element or part whose content a placeholder
 /// replaced: its own style, and none of the nodes of the content it held.
-/// The parts that hold the style of a formula's vectors and of a
-/// footnote's note stay, as they are not content.
+/// The parts that hold the style of a formula's vectors, of a footnote's
+/// note and of an axis's ticks stay, as they are not content.
 fn placeholder_node(node: &StyledNode) -> StyledNode {
     let children = node
         .children
         .iter()
         .filter(|child| {
             matches!(&child.name, NodeName::Part(name)
-                if name.as_str() == NOTE_PART || name.as_str() == VECTOR_PART)
+                if [NOTE_PART, VECTOR_PART, TICK_PART, MINOR_TICK_PART].contains(&name.as_str()))
         })
         .cloned()
         .collect();

@@ -119,7 +119,7 @@ pub use self::math::{
 pub use self::page::{
     FILL, FirstPages, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages, Regions,
     SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages, pages,
-    pages_through, paginate,
+    pages_through, paginate, slide_step_pages,
 };
 pub use self::paragraph::{
     Align, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput, ParagraphLayout,
@@ -701,6 +701,7 @@ fn paragraph_style(style: &ComputedStyle, props: &Properties) -> ParagraphStyle 
 }
 
 use self::master::length;
+pub(crate) use self::master::{logical as logical_padding, padding as padding_of};
 
 /// The codes of the layout diagnostics (SPEC §7.9,
 /// `docs/diagnostics-json.md`).
