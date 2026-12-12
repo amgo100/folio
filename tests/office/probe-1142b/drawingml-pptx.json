@@ -1,0 +1,4 @@
+﻿{
+    "app":  "PowerPoint 20527",
+    "error":  "Exception setting \"ExportAsFixedFormat\": Cannot convert the \"2\" value of type \"int\" to type \"Object\"."
+}

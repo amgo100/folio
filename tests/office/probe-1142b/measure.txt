@@ -1,0 +1,46 @@
+﻿drawingml-geometry: timeout at export PDF
+
+drawingml-groups: timeout at export PDF
+
+drawingml-line-ends-0.6: timeout at export PDF
+
+drawingml-line-ends-1.2: timeout at export PDF
+
+drawingml-line-ends-2.4: timeout at export PDF
+
+drawingml-strokes: timeout at export PDF
+
+drawingml-text-boxes: timeout at export PDF
+
+drawingml-text-math: timeout at export PDF
+
+decorations-D0: timeout at export PDF
+
+decorations-D1: timeout at export PDF
+
+decorations-D2: timeout at export PDF
+
+decorations-R1: timeout at export PDF
+
+decorations-R2: timeout at export PDF
+
+decorations-S1: timeout at export PDF
+
+decorations-S2: timeout at export PDF
+
+decorations-T1: timeout at export PDF
+
+decorations-T2: timeout at export PDF
+
+decorations-T3: timeout at export PDF
+
+decorations-T4: timeout at export PDF
+
+decorations-D1-insert-before: timeout at export PDF
+
+decorations-D1-lengthen: timeout at export PDF
+
+decorations-S1-delete-before: timeout at export PDF
+
+drawingml-pptx: Exception setting "ExportAsFixedFormat": Cannot convert the "2" value of type "int" to type "Object".
+
