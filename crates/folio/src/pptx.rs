@@ -2018,14 +2018,31 @@ struct Native {
     /// Its labels' text as runs and formulas, by paragraph; `None` for one
     /// the shapes writer cannot write.
     labels: HashMap<usize, Option<Vec<folio_ooxml::shapes::Piece>>>,
+    /// The primitives, by node and instance, that the step its slide shows
+    /// leaves out or hides (SPEC §10.4): not drawn, the rest where the
+    /// drawing's layout puts them, so what is hidden keeps its place.
+    unshown: HashSet<(Span, Location)>,
 }
 
 impl Native {
-    /// Its shapes, as layout resolved it.
+    /// Its shapes, as layout resolved it, without what its step does not
+    /// show.
     fn shapes(
         &self,
         resolved: &folio_core::layout::resolved::ResolvedDrawing,
     ) -> Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback> {
+        let stepped;
+        let resolved = if self.unshown.is_empty() {
+            resolved
+        } else {
+            let mut drawing = resolved.clone();
+            for item in drawing.items.make_mut() {
+                let key = (item.provenance.span, item.provenance.location);
+                item.hidden |= self.unshown.contains(&key);
+            }
+            stepped = drawing;
+            &stepped
+        };
         crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels)
             .map(Box::new)
     }
@@ -2964,9 +2981,15 @@ impl<'a> Cx<'a> {
     ) -> Native {
         let mut ids = HashMap::new();
         let mut paragraphs = Vec::new();
+        let mut unshown = HashSet::new();
         for item in &drawing.items {
             let key = (item.span, item.location);
             ids.insert(key, self.id(item.span, item.location));
+            // What the step being written does not show of the drawing
+            // (SPEC §10.4), as a picture of the step's page draws it.
+            if !matches!(self.shown(item.location), Shown::Visible(_)) {
+                unshown.insert(key);
+            }
             paragraphs.extend(item.label.as_ref().map(|l| l.paragraph));
             if let folio_core::text::DrawKind::Axis { ticks, .. } = &item.kind {
                 paragraphs.extend(ticks.iter().filter_map(|(_, p)| *p));
@@ -2982,6 +3005,7 @@ impl<'a> Cx<'a> {
             id,
             ids,
             labels,
+            unshown,
         }
     }
 
