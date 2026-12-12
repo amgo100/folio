@@ -19,6 +19,11 @@
 //! layout sets it, which holds only where Word paginates as Folio does. Either way Word neither
 //! grows nor shrinks a group, so a block that Word sets taller or shorter
 //! than Folio's layout does keeps a backdrop of Folio's size.
+//!
+//! The element's background is a rectangle at the back of each group, not
+//! shading, which Word draws over a group behind the text; and a backdrop
+//! of only rectangles along the box's edges is no group but the element's
+//! borders ([`edges`]), its background then shading (#1228).
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -60,25 +65,132 @@ pub(super) struct Decorated<'a> {
     pub(super) drafts: Range<usize>,
 }
 
-/// Notes an element written from `start` on with a backdrop, where Word
-/// can anchor one: in the body's flow, not in a float's or a note's text
-/// box, nor a table's cell, where Word anchors no drawing of its own, and
-/// not where the element is written as a picture, which shows its
-/// backdrop, or as a component's own output. A backdrop left out where
-/// Word cannot anchor it is warned of, once per build.
-pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize) {
-    if block.part.is_some() || block.backdrop.is_none() {
-        return;
+/// A side of a block's box that a rectangle of its backdrop draws along:
+/// the rectangle's thickness across the side and its colour.
+pub(super) type Edge = Option<(Abs, folio_ooxml::theme::Rgb)>;
+
+/// The sides of a block's box its backdrop draws as Word borders (SPEC
+/// §11.2): a backdrop of only rectangles, each filled with an opaque
+/// colour and with no line, lying along one side of the box from corner
+/// to corner, inside it, as thick as a Word border can be (a whole number
+/// of eighths of a point, from a quarter to twelve points), each side
+/// once, on an element with no borders of its own whose frame Word writes
+/// whole ([`super::templates::bordered`]). Read from the
+/// backdrop's geometry in ratios of the box and lengths, so it holds
+/// whatever size layout gives the box. Top, left, bottom, right.
+pub(super) fn edges(cx: &Cx<'_>, block: &TextBlock) -> Option<[Edge; 4]> {
+    use folio_core::style::{BoxGeometry, BoxLen};
+    let drawn = block.backdrop.as_ref()?;
+    if drawn.items.is_empty() || block.part.is_some() || !super::templates::bordered(cx, block) {
+        return None;
     }
-    let end = cx.drafts.len();
-    // Written as a picture of its box, or by its component.
-    let pictured = cx.drafts[start..end].iter().any(|d| {
-        d.items
-            .iter()
-            .any(|i| matches!(i, Item::Laid { location, .. } if *location == block.location))
-    });
-    if pictured || cx.exports.is_some_and(|e| e.get(&block.location).is_some()) {
-        return;
+    let boxed = folio_core::layout::BlockBox::of(
+        &block.style,
+        cx.props,
+        block.span,
+        Abs::zero(),
+        Abs::zero(),
+    );
+    let own = &boxed.border;
+    if own.top.is_some() || own.left.is_some() || own.bottom.is_some() || own.right.is_some() {
+        return None;
+    }
+    // A length at `ratio` of a side plus `length` points.
+    let at = |l: &BoxLen<Abs>, ratio: f64| l.ratio.get() == ratio;
+    // The two ends of a span along an axis, in order: from one corner to
+    // the other, or a band of a thickness at one end.
+    let full = |a: &BoxLen<Abs>, b: &BoxLen<Abs>| {
+        let (a, b) = if a.ratio.get() <= b.ratio.get() {
+            (a, b)
+        } else {
+            (b, a)
+        };
+        at(a, 0.0) && a.length == Abs::zero() && at(b, 1.0) && b.length == Abs::zero()
+    };
+    // The thickness of a band at the start of an axis (`end` 0) or its
+    // end (`end` 1): one bound at the end itself, the other the
+    // thickness in from it.
+    let band = |a: &BoxLen<Abs>, b: &BoxLen<Abs>, end: f64| {
+        let flush = |l: &BoxLen<Abs>| at(l, end) && l.length == Abs::zero();
+        let inner = match (flush(a), flush(b)) {
+            (true, false) => b,
+            (false, true) => a,
+            _ => return None,
+        };
+        if !at(inner, end) {
+            return None;
+        }
+        let t = if end == 0.0 {
+            inner.length
+        } else {
+            -inner.length
+        };
+        let eighths = t.to_pt() * 8.0;
+        ((2.0..=96.0).contains(&eighths.round()) && (eighths - eighths.round()).abs() < 1e-6)
+            .then_some(t)
+    };
+    let mut sides: [Edge; 4] = [None; 4];
+    for item in &drawn.items {
+        let look = &item.look;
+        let fill = look.fill.filter(|c| c.a == 255)?;
+        if item.element.namespace.is_some()
+            || item.element.name.as_str() != "shape"
+            || look.stroke.is_some()
+            || look.hatch.is_some()
+            || look.symbol.is_some()
+        {
+            return None;
+        }
+        let BoxGeometry::Rect((x0, y0), (x1, y1)) = &item.geometry else {
+            return None;
+        };
+        // `y` goes up from the foot: the top is at ratio 1.
+        let side = if full(y0, y1) {
+            match (band(x0, x1, 0.0), band(x0, x1, 1.0)) {
+                (Some(t), _) => (1, t),
+                (_, Some(t)) => (3, t),
+                _ => return None,
+            }
+        } else if full(x0, x1) {
+            match (band(y0, y1, 1.0), band(y0, y1, 0.0)) {
+                (Some(t), _) => (0, t),
+                (_, Some(t)) => (2, t),
+                _ => return None,
+            }
+        } else {
+            return None;
+        };
+        if sides[side.0].is_some() {
+            return None;
+        }
+        sides[side.0] = Some((side.1, folio_ooxml::theme::Rgb(fill.r, fill.g, fill.b)));
+    }
+    Some(sides)
+}
+
+/// Where an element's backdrop goes in Word, decided before the element
+/// is written, as the background of one Word anchors is a shape at the
+/// back of the backdrop's group rather than shading.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(super) enum Placement {
+    /// It has none, or it is not a group: its element's borders
+    /// ([`edges`]), or a component's own output.
+    None,
+    /// In a float's or a note's text box, or a table's cell, where Word
+    /// anchors no drawing of its own: left out with a warning, unless the
+    /// element is written as a picture of its box, which shows it.
+    Boxed,
+    /// Anchored behind the element's text in the body's flow.
+    Anchored,
+}
+
+/// Where Word puts an element's backdrop ([`Placement`]).
+pub(super) fn placement(cx: &Cx<'_>, block: &TextBlock) -> Placement {
+    if block.part.is_some() || block.backdrop.is_none() || edges(cx, block).is_some() {
+        return Placement::None;
+    }
+    if cx.exports.is_some_and(|e| e.get(&block.location).is_some()) {
+        return Placement::None;
     }
     let boxed = block.float
         || cx.render.floats.open > 0
@@ -88,7 +200,31 @@ pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize) {
             super::notes::is_margin_note(b)
                 || b.element.namespace.is_none() && b.element.name.as_str() == "footnote"
         });
-    if boxed {
+    match boxed {
+        true => Placement::Boxed,
+        false => Placement::Anchored,
+    }
+}
+
+/// Notes an element written from `start` on whose backdrop Word anchors
+/// ([`placement`]), unless it is written as a picture of its box, which
+/// shows its backdrop; and warns, once per build, of one left out of a
+/// text box or a cell.
+pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize, placed: Placement) {
+    if placed == Placement::None {
+        return;
+    }
+    let end = cx.drafts.len();
+    // Written as a picture of its box.
+    let pictured = cx.drafts[start..end].iter().any(|d| {
+        d.items
+            .iter()
+            .any(|i| matches!(i, Item::Laid { location, .. } if *location == block.location))
+    });
+    if pictured {
+        return;
+    }
+    if placed == Placement::Boxed {
         cx.warn_once(
             "backdrop-boxed",
             block.span,
@@ -103,6 +239,19 @@ pub(super) fn note<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, start: usize) {
             drafts: start..end,
         });
     }
+}
+
+/// Warns, once per build, of a backdrop's slice left out of the Word file,
+/// with the element's background drawn with it: where layout sets no box
+/// for the element, or the slice's picture, its group's fallback, cannot
+/// be made.
+fn skipped(cx: &mut Cx<'_>, block: &TextBlock) {
+    cx.warn_once(
+        "backdrop-skipped",
+        block.span,
+        "a part of this element's backdrop cannot be written to the Word file, so it is left out, \
+         with the background drawn with it",
+    );
 }
 
 /// The slices of each wanted element's box, in order: each its page,
@@ -169,6 +318,7 @@ pub(super) fn anchor(
             continue;
         };
         let Some(laid) = all.get(&block.location) else {
+            skipped(cx, block);
             continue;
         };
         // An element shown with a header and a body is a one-cell table:
@@ -235,7 +385,21 @@ pub(super) fn anchor(
                         })
                 }),
             };
-            let Some(draft) = draft else { continue };
+            let Some(draft) = draft else {
+                let message = match k {
+                    0 => {
+                        "this element has no paragraph in the Word file to anchor its backdrop at, \
+                         so the backdrop is left out of it, with the background drawn with it"
+                    }
+                    _ => {
+                        "no paragraph of this element starts on a page Folio breaks it onto, so \
+                         the backdrop of that page's part has nothing to anchor at and is left \
+                         out of the Word file, with the background drawn with it"
+                    }
+                };
+                cx.warn_once("backdrop-unanchored", block.span, message);
+                continue;
+            };
             after = draft;
             // The backdrop resolved for the slice: fitted to the slice with
             // `clone`; with `slice`, fitted to the slices stacked, moved up
@@ -245,6 +409,11 @@ pub(super) fn anchor(
             let fitted = if sliced { stacked } else { size };
             let Some((mut resolved, origin)) = folio_core::layout::resolve_backdrop(&drawn, fitted)
             else {
+                // A backdrop that draws nothing, over a background then
+                // drawn by none.
+                if boxed.background.is_some() {
+                    skipped(cx, block);
+                }
                 continue;
             };
             let origin = match sliced {
@@ -290,7 +459,7 @@ pub(super) fn anchor(
                 .collect();
             let mut provenance = |span, location| ids.get(&(span, location)).copied().unwrap_or(id);
             let mut label = |_: &folio_core::layout::resolved::ResolvedLabel| None;
-            let shapes = crate::office_shapes::drawing(
+            let mut shapes = crate::office_shapes::drawing(
                 &resolved,
                 size,
                 origin,
@@ -301,14 +470,48 @@ pub(super) fn anchor(
                     label: &mut label,
                 },
             );
-            // What the backdrop draws in the slice, of the primitives in
-            // `spans` or all of them.
-            let part = |keep: &dyn Fn(&folio_core::text::BackdropItem) -> bool| {
+            // The element's background, at the back of the group, as
+            // Word draws a group behind the text below the text's shading
+            // (SPEC §11.2): the slice's box filled.
+            if let Some(folio_component::Paint::Solid(color)) = &boxed.background {
+                shapes.items.insert(
+                    0,
+                    folio_ooxml::shapes::Item::Shape(folio_ooxml::shapes::Shape {
+                        name: format!("{} background", block.element.name),
+                        geometry: folio_ooxml::shapes::Geometry::Preset {
+                            kind: folio_ooxml::shapes::Preset::Rect,
+                            at: (0, 0),
+                            width: emu(size.width),
+                            height: emu(size.height),
+                        },
+                        fill: Some(folio_ooxml::shapes::Rgba::opaque(folio_ooxml::theme::Rgb(
+                            color.r, color.g, color.b,
+                        ))),
+                        line: None,
+                        provenance: id,
+                    }),
+                );
+            }
+            // What the backdrop draws in the slice, of the primitives
+            // `keep` keeps, over the background where `filled`.
+            let part = |keep: &dyn Fn(&folio_core::text::BackdropItem) -> bool, filled: bool| {
                 let backdrop = folio_core::text::TextBackdrop {
                     items: drawn.items.iter().filter(|i| keep(i)).cloned().collect(),
                     slice: drawn.slice,
                 };
                 let mut fragment = Fragment::new(size);
+                if filled && let Some(paint) = &boxed.background {
+                    fragment.push(
+                        Point::zero(),
+                        FragmentItem::shape(
+                            folio_component::Shape::filled(
+                                folio_component::Path::rect(size.width, size.height),
+                                paint.clone(),
+                            ),
+                            folio_core::span_map::source_ref(block.span),
+                        ),
+                    );
+                }
                 fragment.items.extend(match sliced {
                     true => folio_core::layout::backdrop_slice_items(
                         &backdrop,
@@ -339,7 +542,8 @@ pub(super) fn anchor(
                 // Of the primitives it holds, not the cut ones above it.
                 let uncut =
                     |i: &folio_core::text::BackdropItem| !cut.contains(&(i.span, i.location));
-                let Some(picture) = picture_of(cx, &part(&uncut)) else {
+                let Some(picture) = picture_of(cx, &part(&uncut, true)) else {
+                    skipped(cx, block);
                     continue;
                 };
                 let content = match folio_ooxml::shapes::coverage(&shapes) {
@@ -357,10 +561,18 @@ pub(super) fn anchor(
                 };
                 anchors.push(anchored_at(content, size, at_place, &name, id));
             }
-            if !cut.is_empty()
-                && let Some(picture) =
-                    picture_of(cx, &part(&|i| cut.contains(&(i.span, i.location))))
-            {
+            let cut_picture = match cut.is_empty() {
+                true => None,
+                false => {
+                    let picture =
+                        picture_of(cx, &part(&|i| cut.contains(&(i.span, i.location)), false));
+                    if picture.is_none() {
+                        skipped(cx, block);
+                    }
+                    picture
+                }
+            };
+            if let Some(picture) = cut_picture {
                 let name = format!("{name} cut");
                 anchors.push(anchored_at(
                     Floated::Picture(picture),

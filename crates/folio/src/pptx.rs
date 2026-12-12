@@ -2760,6 +2760,9 @@ impl<'a> Cx<'a> {
             return;
         }
         if let Some(TableRole::Grid { header_rows }) = &block.table {
+            if block.part.is_none() && block.backdrop.is_some() && self.hiding == 0 {
+                self.backdrop_left_out(block);
+            }
             // A hidden table keeps its place by being left off the slide.
             if self.hiding > 0 {
                 self.away.push(block.location);
@@ -2867,6 +2870,15 @@ impl<'a> Cx<'a> {
                 location: block.location,
                 kind: FreeKind::Backdrop(Box::new(backdrop)),
             });
+        } else if block.part.is_none()
+            && self.owners.is_none()
+            && self.hiding == 0
+            && block.backdrop.is_some()
+        {
+            // In a table's cell, inside a grouped element or in the
+            // title, where its text is the cell's, the group's or the
+            // title placeholder's.
+            self.backdrop_left_out(block);
         }
         let element = block.element.name.as_str();
         let item = block.part.is_none()
@@ -3196,6 +3208,21 @@ impl<'a> Cx<'a> {
             });
         }
         Some(pieces)
+    }
+
+    /// Warns, once per build, of a backdrop left out of the deck: a
+    /// table's own, or an element's in a table's cell, inside a grouped
+    /// element or in the slide's title, where PowerPoint holds its text in
+    /// a cell, a group's shape or the title placeholder.
+    fn backdrop_left_out(&mut self, block: &TextBlock) {
+        self.warn_once(
+            "backdrop-left-out",
+            block.span,
+            "PowerPoint holds this element's text where no backdrop can go (a table, a \
+             table's cell, an element written as grouped shapes, or the slide's title), so its \
+             backdrop is left out of the PowerPoint file"
+                .into(),
+        );
     }
 
     /// An element's backdrop, with the provenance of what it draws.
