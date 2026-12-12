@@ -9,7 +9,9 @@ use folio_component::{
 
 use crate::bars::{self, Bar, BarRow, BarSeries, BarX};
 use crate::fits;
-use crate::{AXIS_STYLE, AXIS_TITLE_FORM, ERRORBAR, FIT, GRIDLINE, POINT, SERIES, SHOW_EQUATION};
+use crate::{
+    AXIS_STYLE, AXIS_TITLE_FORM, ERRORBAR, FIT, GRIDLINE, LEGEND, POINT, SERIES, SHOW_EQUATION,
+};
 
 /// The number of intervals a function is first sampled at, before the
 /// intervals where it bends are halved.
@@ -701,6 +703,50 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     }
     for item in fit_items {
         out.push(item);
+    }
+
+    // The legend (SPEC §13.3): an entry for each series and fit that has a
+    // `name`, in the order they are written, each a sample that takes its
+    // style (its line and symbol, or a bar's swatch) labelled with the
+    // name, left out with it where a variant does not show it. The core
+    // sets it in a corner of the plot (`legend-position`, §9.3); its
+    // samples' geometry is the core's, not these points'.
+    let mut entries = EcoVec::new();
+    for (i, child) in plot.children().enumerate() {
+        let element = child.name.name.as_str();
+        if element != SERIES && element != FIT {
+            continue;
+        }
+        let Some(Value::Str(name)) = child.field("name") else {
+            continue;
+        };
+        if name.trim().is_empty() {
+            continue;
+        }
+        let swatch = element == SERIES
+            && matches!(child.field("kind"), Some(Value::Str(k)) if k == "bar" || k == "histogram");
+        let primitive = match swatch {
+            true => Primitive::Shape {
+                geometry: Geometry::Rect(at((x0, y0)), at((x1, y1))),
+            },
+            false => Primitive::Path {
+                points: [at((x0, y0)), at((x1, y0))].into_iter().collect(),
+                closed: false,
+                smooth: false,
+            },
+        };
+        entries.push(
+            GraphicItem::new(primitive)
+                .within(i)
+                .label(LabelText::new().text(name.clone())),
+        );
+    }
+    if !entries.is_empty() {
+        out.push(
+            GraphicItem::new(Primitive::Group { items: entries })
+                .legend()
+                .wrapped(Name::new(LEGEND).expect("an identifier")),
+        );
     }
     out
 }
@@ -2907,6 +2953,87 @@ mod tests {
     /// A fit draws its curve inside the series whose class it names,
     /// wrapped in a `fit`, with its equation where `show-equation` asks;
     /// a fit of no series is warned of.
+    #[test]
+    fn a_legend_of_named_series() {
+        let data = arr([
+            arr([s("t"), s("v")]),
+            arr([n(0.0), n(1.0)]),
+            arr([n(1.0), n(3.0)]),
+        ]);
+        let named = |mut i: Instance, name: &str| {
+            i.fields.push((Name::new("name").unwrap(), s(name)));
+            i
+        };
+        let measured = named(
+            instance(
+                "series",
+                vec![("data", data.clone()), ("x", s("t")), ("y", s("v"))],
+            ),
+            "Measured",
+        );
+        let unnamed = instance("series", vec![("fn", Value::None)]);
+        let bars = named(
+            instance(
+                "series",
+                vec![
+                    ("data", data),
+                    ("x", s("t")),
+                    ("y", s("v")),
+                    ("kind", s("bar")),
+                ],
+            ),
+            "Counts",
+        );
+        let fit = named(
+            instance("fit", vec![("of", s("measured")), ("model", s("linear"))]),
+            "Best fit",
+        );
+        let p = plot(
+            vec![("x", arr([n(0.0), n(2.0)])), ("y", arr([n(0.0), n(6.0)]))],
+            vec![measured, unnamed, bars, fit],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        let legends: Vec<&GraphicItem> = g.items.iter().filter(|i| i.legend).collect();
+        assert_eq!(legends.len(), 1);
+        let legend = legends[0];
+        assert_eq!(legend.element.as_ref().map(|e| e.as_str()), Some(LEGEND));
+        let Primitive::Group { items } = &legend.primitive else {
+            panic!("a group: {legend:?}");
+        };
+        // An entry for each named series and fit, in order, drawn from it
+        // and labelled with its name; a bar series' sample is a swatch.
+        let entries: Vec<(Option<usize>, String, bool)> = items
+            .iter()
+            .map(|e| {
+                let text = match e.label.as_ref().map(|l| l.pieces.as_slice()) {
+                    Some([folio_component::LabelPiece::Text(t)]) => t.to_string(),
+                    other => panic!("a plain label: {other:?}"),
+                };
+                (
+                    e.within,
+                    text,
+                    matches!(e.primitive, Primitive::Shape { .. }),
+                )
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                (Some(0), "Measured".into(), false),
+                (Some(2), "Counts".into(), true),
+                (Some(3), "Best fit".into(), false),
+            ]
+        );
+
+        // A plot whose series have no name has no legend.
+        let p = plot(
+            vec![("x", arr([n(0.0), n(2.0)])), ("y", arr([n(0.0), n(6.0)]))],
+            vec![instance("series", vec![("fn", Value::None)])],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        assert!(!g.items.iter().any(|i| i.legend));
+    }
+
     #[test]
     fn a_fit_of_a_series() {
         let data = arr([

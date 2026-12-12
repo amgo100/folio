@@ -318,6 +318,6 @@
   </a:themeElements>
 </a:theme>
 == word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-26531 bytes, sha256 7c959bb9f1d521b1960ed7ad68e80c28bdb63e0a450fd94ea2d0e34fa30607e7
+29534 bytes, sha256 4de6f0d4713e10299e13d2cba1f135b8795b7675209754c733934201e775fe58
 == word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-20815 bytes, sha256 9ce192303e24dfad8df2bce47684528caced79393cb0b11bcb0fee5a3339fe6a
+24152 bytes, sha256 673e9e22638ad7d41ccefb168c5afd3bc8db80886e95c3544b5d4511e8bef294

@@ -18,6 +18,11 @@ page 1 595.28 × 841.89, 7 line(s)
             shape (0.00, 257.95) M(16.40, -13.84) L(16.40, -17.84) M(56.51, -13.84) L(56.51, -17.84) M(96.63, -13.84) L(96.63, -17.84) M(136.74, -13.84) L(136.74, -17.84) M(176.85, -13.84) L(176.85, -17.84) M(216.96, -13.84) L(216.96, -17.84) M(257.08, -13.84) L(257.08, -17.84) M(297.19, -13.84) L(297.19, -17.84) M(337.30, -13.84) L(337.30, -17.84) stroke #1a1a1aff 0.60 Butt Miter main.fol:7:2
             shape (0.00, 257.95) M(16.40, -15.84) L(16.40, -242.61) stroke #1a1a1aff 0.60 Butt Miter main.fol:7:2
             shape (0.00, 257.95) M(18.40, -15.84) L(14.40, -15.84) M(18.40, -37.23) L(14.40, -37.23) M(18.40, -58.63) L(14.40, -58.63) M(18.40, -80.02) L(14.40, -80.02) M(18.40, -101.41) L(14.40, -101.41) M(18.40, -122.81) L(14.40, -122.81) M(18.40, -144.20) L(14.40, -144.20) M(18.40, -165.59) L(14.40, -165.59) M(18.40, -186.99) L(14.40, -186.99) M(18.40, -208.38) L(14.40, -208.38) M(18.40, -229.77) L(14.40, -229.77) stroke #1a1a1aff 0.60 Butt Miter main.fol:7:2
+            shape (0.00, 257.95) M(13.15, -242.91) L(80.73, -242.91) L(80.73, -191.89) L(13.15, -191.89) Z fill #ffffffff EvenOdd main.fol:7:2
+            shape (0.00, 257.95) M(13.15, -242.91) L(80.73, -242.91) L(80.73, -191.89) L(13.15, -191.89) Z stroke #b0b0b0ff 0.40 Butt Miter main.fol:7:2
+            shape (0.00, 257.95) M(23.65, -235.24) L(26.65, -232.24) M(23.65, -232.24) L(26.65, -235.24) stroke #1f5fa8ff 0.60 Butt Miter main.fol:8:4
+            shape (0.00, 257.95) M(17.15, -217.40) L(33.15, -217.40) stroke #c0392bff 0.80 Butt Miter Dash { array: [2.4000000000000004pt, 1.6pt], phase: 0.0pt } main.fol:9:4
+            shape (0.00, 257.95) M(17.15, -201.06) L(33.15, -201.06) stroke #c0392bff 1.00 Butt Round main.fol:10:4
             shape (0.00, 257.95) M(14.90, -19.48) L(17.90, -16.48) M(14.90, -16.48) L(17.90, -19.48) stroke #1f5fa8ff 0.60 Butt Miter main.fol:8:4
             shape (0.00, 257.95) M(55.01, -41.94) L(58.01, -38.94) M(55.01, -38.94) L(58.01, -41.94) stroke #1f5fa8ff 0.60 Butt Miter main.fol:8:4
             shape (0.00, 257.95) M(95.13, -71.89) L(98.13, -68.89) M(95.13, -68.89) L(98.13, -71.89) stroke #1f5fa8ff 0.60 Butt Miter main.fol:8:4
@@ -93,6 +98,9 @@ page 1 595.28 × 841.89, 7 line(s)
               text (21.25, 6.09) NewCMMath-Regular 9.00 w 7.00 1 glyph(s) "+"
             box (206.51, 154.73) 25.00 × 6.19 main.fol:7:2
               text (0.00, 5.99) NewCMMath-Regular 9.00 w 25.00 6 glyph(s) "0.0833"
+            text (37.15, 27.36) SourceSerif4-Regular 9.00 w 39.58 8 glyph(s) "Measured"
+            text (37.15, 43.70) SourceSerif4-Regular 9.00 w 27.57 7 glyph(s) "Best fit"
+            text (37.15, 60.04) SourceSerif4-Regular 9.00 w 25.16 5 glyph(s) "Model"
         box (0.00, 353.18) 481.89 × 39.03 main.fol:13:1 baselines 14.29..35.51
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 481.89 102 glyph(s) "Draw the line of best fit through the measurements, and use its gradient to find the acceleration of the"
           text (0.00, 35.51) SourceSerif4-Regular 10.50 w 32.49 8 glyph(s) "trolley."
