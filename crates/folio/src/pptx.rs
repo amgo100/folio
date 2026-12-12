@@ -2018,15 +2018,31 @@ struct Native {
     /// Its labels' text as runs and formulas, by paragraph; `None` for one
     /// the shapes writer cannot write.
     labels: HashMap<usize, Option<Vec<folio_ooxml::shapes::Piece>>>,
+    /// The primitives, by node and instance, that the step its slide shows
+    /// leaves out or hides (SPEC §10.4): not drawn, the rest where the
+    /// drawing's layout puts them, so what is hidden keeps its place.
+    unshown: HashSet<(Span, Location)>,
 }
 
 impl Native {
-    /// Its shapes, as layout resolved it.
+    /// Its shapes, as layout resolved it, without what its step does not
+    /// show. Whether shapes can express it is decided on the whole drawing,
+    /// so that every step of a slide writes it the same way.
     fn shapes(
         &self,
         resolved: &folio_core::layout::resolved::ResolvedDrawing,
     ) -> Result<Box<folio_ooxml::shapes::Drawing>, folio_ooxml::shapes::Fallback> {
-        crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels)
+        let whole =
+            crate::office_shapes::native(resolved, &self.name, self.id, &self.ids, &self.labels);
+        if self.unshown.is_empty() || whole.is_err() {
+            return whole.map(Box::new);
+        }
+        let mut stepped = resolved.clone();
+        for item in stepped.items.make_mut() {
+            let key = (item.provenance.span, item.provenance.location);
+            item.hidden |= self.unshown.contains(&key);
+        }
+        crate::office_shapes::native(&stepped, &self.name, self.id, &self.ids, &self.labels)
             .map(Box::new)
     }
 }
@@ -2976,9 +2992,15 @@ impl<'a> Cx<'a> {
     ) -> Native {
         let mut ids = HashMap::new();
         let mut paragraphs = Vec::new();
+        let mut unshown = HashSet::new();
         for item in &drawing.items {
             let key = (item.span, item.location);
             ids.insert(key, self.id(item.span, item.location));
+            // What the step being written does not show of the drawing
+            // (SPEC §10.4), as its PDF step page leaves it out.
+            if !matches!(self.shown(item.location), Shown::Visible(_)) {
+                unshown.insert(key);
+            }
             paragraphs.extend(item.label.as_ref().map(|l| l.paragraph));
             if let folio_core::text::DrawKind::Axis { ticks, .. } = &item.kind {
                 paragraphs.extend(ticks.iter().filter_map(|(_, p)| *p));
@@ -2994,6 +3016,7 @@ impl<'a> Cx<'a> {
             id,
             ids,
             labels,
+            unshown,
         }
     }
 
