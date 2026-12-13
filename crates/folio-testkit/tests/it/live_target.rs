@@ -192,7 +192,8 @@ fn the_outline_has_each_slides_speaker_notes() {
 #[test]
 fn the_outline_has_the_deck_sections() {
     // The lesson's headings outside its slides are its deck sections
-    // (D-1014-3); it has no speaker notes.
+    // (D-1014-3), and its `#speaker` elements its slides' speaker notes,
+    // a paragraph for each of their blocks (D-1014-4).
     let (world, slides) = lesson();
     let outline = live::outline(&world, Some(&slides)).unwrap().unwrap();
     assert_eq!(outline.slides.len(), 20);
@@ -203,6 +204,16 @@ fn the_outline_has_the_deck_sections() {
     );
     let firsts: Vec<usize> = outline.sections.iter().map(|s| s.first).collect();
     assert!(firsts.windows(2).all(|w| w[0] < w[1]), "{firsts:?}");
-    assert!(outline.slides.iter().all(|slide| slide.notes.is_empty()));
+    // The starter (slide 2) has two paragraphs of notes; four slides have
+    // notes in all.
+    assert_eq!(
+        outline.slides[1].notes,
+        [
+            "Take answers from three pairs before you reveal the question.",
+            "Most will say the speed is constant."
+        ]
+    );
+    let noted = outline.slides.iter().filter(|s| !s.notes.is_empty()).count();
+    assert_eq!(noted, 4);
     assert!(outline.slides.iter().any(|slide| slide.title.is_some()));
 }
