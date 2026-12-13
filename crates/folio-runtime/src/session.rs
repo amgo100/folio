@@ -209,6 +209,9 @@ pub struct Delivery {
 ///   values see their defaults ([`Session::seen_value`]), and get `Input`
 ///   with them when the step hides it and with its own once a step shows
 ///   it again, after the move's events.
+/// - Any move to another step or slide releases the pointer, so a drag
+///   ends with the step: the captured element gets `StepLeave` and no
+///   `Move` after it.
 ///
 /// Every delivery is recorded in order ([`Session::deliveries`]) until the
 /// host takes the log ([`Session::take_deliveries`]), which a long
@@ -641,18 +644,16 @@ impl Session {
         let mut revealed = Vec::new();
         if let Some((old, old_step)) = self.current {
             let leaving = old != slide;
-            // The focus and the pointer leave an element that the step
-            // entered hides, as they leave a slide.
-            let hidden = |id: Option<ElementId>| {
-                id.is_some_and(|id| self.placements[&id].is_hidden_on(step))
-            };
-            let (unfocus, release) = (hidden(self.focus), hidden(self.capture));
+            // The focus leaves an element that the step entered hides, as
+            // it leaves a slide; any move releases the pointer, ending a
+            // drag.
+            let unfocus = self
+                .focus
+                .is_some_and(|id| self.placements[&id].is_hidden_on(step));
             if leaving || unfocus {
                 self.move_focus(None, &mut events);
             }
-            if leaving || release {
-                self.capture = None;
-            }
+            self.capture = None;
             if leaving {
                 revealed = self.on_slide(old);
             }

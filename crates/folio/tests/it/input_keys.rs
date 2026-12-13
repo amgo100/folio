@@ -123,3 +123,20 @@ fn an_input_the_variant_hides_has_no_key() {
     // The input both show has one key in both.
     assert_eq!(keys(&w, Some("slides"))[0].1, notes[0].1);
 }
+
+#[test]
+fn a_variant_that_hides_an_earlier_slide_keeps_the_later_keys() {
+    let manifest = format!(
+        "{MANIFEST}\n[variants.slides]\ntargets = [\"pdf\"]\n\n[variants.notes]\ntargets = [\"pdf\"]\n"
+    );
+    let w = world(
+        &manifest,
+        "#let s() = slide[#stepper(\"n\", min: 0, max: 9)]\n\n\
+         #except-variant(\"slides\")[#s()]\n\n#s()\n\n#s()\n",
+    );
+    let slides = keys(&w, Some("slides"));
+    let notes = keys(&w, Some("notes"));
+    assert_eq!(slides.len(), 2);
+    assert_eq!(notes.len(), 3);
+    assert_eq!(slides[..], notes[1..]);
+}
