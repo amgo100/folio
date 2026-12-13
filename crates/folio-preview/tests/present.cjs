@@ -289,10 +289,11 @@ async function sync() {
   }
 }
 
-// Runs an animation in the audience view (#1306): waits until the view
-// has the table of slide <slide>'s animations, every frame of it, goes
-// there by typing its number and Enter, and steps forward <steps> times,
-// which starts the animation; then records each frame `animate.js` draws
+// Runs an animation in the audience view (#1306): goes to the slide before
+// slide <slide> (counted from 0) by typing its number and Enter, which has
+// the server sample the next slide's animations, waits until the view has
+// that table, every frame of it, goes to slide <slide> the same way and
+// steps forward <steps> times, which starts the animation; then records each frame `animate.js` draws
 // until the animation ends. It must play at 60 fps, never slower than 30
 // fps, the hard limit (SPEC §14.1): no frame more than two frames at 60 Hz
 // after the one before, and a frame drawn within half a frame. On an idle
@@ -312,6 +313,11 @@ async function animation() {
     const drawn = [];
     await a.exposeFunction('folioAnimated', (r) => drawn.push(r));
     await a.until((r) => r.slide === 0 && r.step === 1 && !r.holes, 'the first step without holes');
+    if (slide > 1) {
+      for (const key of String(slide)) await a.keyboard.press(key);
+      await a.keyboard.press('Enter');
+      await a.until((r) => r.slide === slide - 1 && r.step === 1, `slide ${slide}`);
+    }
     await a.waitForFunction((s) => {
       const table = animationTables.get(s);
       return !!table && table.animations.every((x) => x.lists.every((l) => l.slice(0, -1).every(Boolean)));

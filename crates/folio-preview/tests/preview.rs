@@ -2827,8 +2827,11 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     // timeline stands only when that changes: the server sends no frames.
     let presenter = present_corpus("dynamic");
     let mut ws = present_socket(&presenter);
-    // A window that draws animations asks for their tables.
+    // A window that draws animations asks for their tables, which are
+    // sampled once the deck is beside their slide.
     ws.send(Message::text(r#"{"type":"animations"}"#)).unwrap();
+    ws.send(Message::text(r#"{"type":"go","slide":2,"step":1,"seq":1}"#))
+        .unwrap();
     // The table: 60 frames a second of its 4 s, the drawing's place in the
     // slide's one step, and a binary message per frame but the last, the
     // final state, which the layout draws.
@@ -2880,7 +2883,7 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     assert_eq!(frames.last(), Some(&239));
 
     // Going there starts it: the views say it runs, once.
-    ws.send(Message::text(r#"{"type":"go","slide":3,"step":1,"seq":1}"#))
+    ws.send(Message::text(r#"{"type":"go","slide":3,"step":1,"seq":2}"#))
         .unwrap();
     let (views, page) = views_until(&mut ws, |v| {
         v["slide"] == 3 && v["animations"][0]["run"] == "running"
@@ -2923,7 +2926,7 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     }
     ws.get_mut().set_read_timeout(Some(TIMEOUT)).unwrap();
     // The pause key holds it, and says how long it had run.
-    ws.send(Message::text(r#"{"type":"pause","seq":2}"#))
+    ws.send(Message::text(r#"{"type":"pause","seq":3}"#))
         .unwrap();
     let (held, _) = views_until(&mut ws, |v| v["animations"][0]["run"] == "held");
     let elapsed = held["animations"][0]["elapsed"].as_u64().unwrap();

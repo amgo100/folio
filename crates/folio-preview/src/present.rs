@@ -141,8 +141,8 @@
 //!   arrives. Timelines change only on events, so the message is not sent
 //!   as they run: the window runs their clocks;
 //! - for each slide with animations that move, once, to a window that has
-//!   asked for them and as soon as they are sampled (#1306), the slide
-//!   shown first,
+//!   asked for them and as soon as they are sampled, when the deck first
+//!   shows the slide or one beside it (#1306), the slide shown first,
 //!   `{"type": "animation", "slide": s, "animations": [{"id": i, "from":
 //!   a, "to": b, "duration": d, "start": n | null, "frames": f, "steps":
 //!   [[p | null, ..], ..]}, ..]}`: each animation's number, its times in

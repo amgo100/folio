@@ -7,7 +7,8 @@
 //! ([`folio::live::Animations::timelines`]) when it starts, so that start
 //! conditions, the presenter's start and pause keys and `retrigger` reach
 //! them as they reach dynamic elements. A thread of its own samples each
-//! animation once, when the presentation starts ([`sample`]): its function
+//! animation once, when the deck comes to its slide or a slide beside it
+//! ([`sample`]): its function
 //! called at [`RATE`] times a second of its duration, from `from` to `to`,
 //! and its drawings drawn at each time as [`folio::live::Animations::paint`]
 //! draws them, laying nothing else out ([`folio::live::Animations::sample`]).
@@ -296,10 +297,14 @@ fn micros(duration: Duration) -> u64 {
 /// them.
 pub(crate) type Tables = Arc<Mutex<BTreeMap<usize, Arc<Table>>>>;
 
-/// Samples the animations of every slide that has one into `tables`, the
-/// slide nearest the one shown (`shown`, which the runtime's thread keeps)
-/// first, telling the windows of each table as it is made; stops early
-/// when `halt` is set.
+/// How often the sampling thread looks at where the deck is.
+const LOOK: Duration = Duration::from_millis(50);
+
+/// Samples the animations of each slide that has one into `tables` once
+/// the deck shows it or a slide beside it (`shown`, which the runtime's
+/// thread keeps), as the slides around the one shown are laid out ahead,
+/// so that sampling takes no time from the slides far from it; tells the
+/// windows of each table as it is made. Stops when `halt` is set.
 pub(crate) fn sample(
     world: &World,
     variant: Option<&Name>,
@@ -321,9 +326,12 @@ pub(crate) fn sample(
             return;
         }
         let at = shown.load(Ordering::Relaxed);
-        let Some(next) = (0..slides.len()).min_by_key(|&i| (slides[i].abs_diff(at), slides[i]))
+        let Some(next) = (0..slides.len())
+            .filter(|&i| slides[i].abs_diff(at) <= 1)
+            .min_by_key(|&i| (slides[i].abs_diff(at), slides[i]))
         else {
-            return;
+            std::thread::sleep(LOOK);
+            continue;
         };
         let slide = slides.remove(next);
         let Ok(Some(laid)) = live::slide(world, variant, slide) else {
