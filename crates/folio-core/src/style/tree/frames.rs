@@ -90,6 +90,7 @@ pub(super) fn states(
             states: EcoVec::new(),
         })
         .collect();
+    let mut lost = vec![false; out.len()];
     // One walk per state's place: the `k`th state of every animation
     // that has one, each in its final state's place.
     let most = sampled_states
@@ -130,12 +131,16 @@ pub(super) fn states(
                 let node = node_at_path(&restyled.root, &site.path, site.element.location)?;
                 Some((element.clone(), node.clone()))
             })();
-            if let Some(state) = found {
-                out[n].states.push(state);
+            // A state not found where it was styled leaves the animation
+            // without frames, as each frame is the state at its place.
+            match found {
+                Some(state) => out[n].states.push(state),
+                None => lost[n] = true,
             }
         }
     }
-    out.retain(|states| !states.states.is_empty());
+    let mut lost = lost.into_iter();
+    out.retain(|states| !lost.next().unwrap_or(false) && !states.states.is_empty());
     out.into_iter().collect()
 }
 

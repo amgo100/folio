@@ -642,3 +642,44 @@ fn an_animation_hidden_when_it_would_start_keeps_its_final_state() {
     );
     assert!(boxes[2].is_empty());
 }
+
+/// What Select warns of in an animation is warned of once, not once for
+/// each of its sampled states.
+#[test]
+fn a_warning_in_an_animation_is_given_once() {
+    let w = world(
+        "animate { animation-frames: 4; }\n",
+        "#animate(to: 2s, t => [\n  #draw(alt: \"A ball.\")[#shape(circle((t / 1s * 3, 0), 0.5)) \
+         #in-variant(\"typo\")[#shape(rect((0, 2), (1, 3)))]]\n])\n",
+    );
+    let warnings: Vec<String> = messages(&w, Severity::Warning)
+        .into_iter()
+        .filter(|m| m.contains("typo"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}
+
+/// A step leaves a primitive's label out of the sampled states with the
+/// primitive.
+#[test]
+fn a_step_hides_a_primitive_s_label_in_every_state() {
+    let w = world(
+        "animate { animation-frames: 2; }\n",
+        "#slide[\n#animate(to: 2s, start: on-step(1), t => [\n  \
+         #draw(alt: \"A ball.\")[#shape(circle((t / 1s * 3, 0), 0.5)) \
+         #only(\"2\")[#arrow((0, 2), (1, 2), label: [vee])]]\n])\n\n#pause\n\nMore.\n]\n",
+    );
+    let pages = folio::deck_pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(labels(&pages), ["1a", "1a-f1", "1a-f2", "1b"]);
+    let shows: Vec<bool> = pages
+        .pages
+        .iter()
+        .map(|p| {
+            seen(&p.fragment)
+                .text
+                .iter()
+                .any(|(t, _, _)| t.contains("vee"))
+        })
+        .collect();
+    assert_eq!(shows, [false, false, false, true]);
+}

@@ -691,9 +691,9 @@ fn lay_out(
     // Each other state drawn in the same box, for the frame pages of PDF
     // (SPEC §10.3), in the order sampled.
     if let Some(shared) = shared {
-        let frames: EcoVec<EcoVec<(Point, FragmentItem)>> = states[1..]
+        let frames: EcoVec<Arc<ResolvedDrawing>> = states[1..]
             .iter()
-            .map(|state| lower_drawing(resolve_in(state, label, Some(shared)).0).items)
+            .map(|state| Arc::new(resolve_in(state, label, Some(shared)).0))
             .collect();
         laid.frames = Some(Arc::new(LaidFrames {
             states: frames,
@@ -806,6 +806,46 @@ pub fn drawing_items(resolved: &ResolvedDrawing) -> Vec<(Point, FragmentItem)> {
         .into_iter()
         .map(|(at, item)| (at + shift, item))
         .collect()
+}
+
+/// What a sampled state of an animation draws, as [`LaidImage::items`]
+/// does, with the primitives written at `left_out` left out with their
+/// labels: those a step leaves out of the final state (SPEC §10.3).
+pub(in crate::layout) fn state_items(
+    state: &ResolvedDrawing,
+    left_out: &HashSet<folio_syntax::Span>,
+) -> EcoVec<(Point, FragmentItem)> {
+    if left_out.is_empty() {
+        return lower_drawing(state.clone()).items;
+    }
+    let mut state = state.clone();
+    for item in state.items.make_mut() {
+        if left_out.contains(&item.provenance.span) {
+            item.hidden = true;
+        }
+    }
+    let items = state.items.clone();
+    state.labels = state
+        .labels
+        .iter()
+        .filter(|label| items.get(label.item).is_none_or(|item| !item.hidden))
+        .cloned()
+        .collect();
+    lower_drawing(state).items
+}
+
+/// The sources of the primitives a resolved drawing shows.
+pub(in crate::layout) fn shown_spans(
+    drawing: &ResolvedDrawing,
+    out: &mut HashSet<folio_syntax::Span>,
+) {
+    out.extend(
+        drawing
+            .items
+            .iter()
+            .filter(|item| !item.hidden)
+            .map(|item| item.provenance.span),
+    );
 }
 
 /// A drawing's fragments, from the drawing resolved: each visible

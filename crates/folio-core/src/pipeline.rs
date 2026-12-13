@@ -121,8 +121,9 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     let doc = document(db, project, variant.clone(), build.version(db).clone()).as_ref()?;
     // The document with what generators draw, where they draw (SPEC §3.2).
     let root = styled.document.as_deref().unwrap_or(&doc.root);
+    let handout = crate::variants::select::is_handout(&styled.properties, &styled.root);
     let select = |root: &Element, node: &crate::style::StyledNode| {
-        crate::variants::select::select(
+        crate::variants::select::select_in(
             db,
             project.manifest(db),
             variant.as_ref(),
@@ -130,6 +131,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
             root,
             node,
             build.sample(db).unwrap_or(0),
+            handout,
         )
     };
     let selection = select(root, &styled.root);

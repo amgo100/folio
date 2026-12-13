@@ -72,7 +72,7 @@ use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
 use super::footnote::Carried;
 use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
-use super::math::LaidImage;
+use super::math::{LaidImage, shown_spans, state_items};
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
 use crate::component::ComponentHost;
@@ -1001,7 +1001,8 @@ fn slide_ranges(pages: &Pages, slides: &Slides) -> Vec<std::ops::Range<usize>> {
 }
 
 /// The label of a page of a deck (SPEC §10.1): `4` for the page of a slide
-/// with one step, `4a`, `4b` … `4z`, `4aa` for its step pages.
+/// with one step, `4a`, `4b` … `4z`, `4aa` for its step pages, `4-s1` for
+/// a sample page (§10.6) and `4b-f1` for a frame page (§10.3).
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct SlideLabel {
     /// The slide, counted from 1.
@@ -1407,6 +1408,8 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 .map(|lines| lines.maths.frames().collect())
                 .unwrap_or_default()
         };
+        // The plain build's, which show every primitive any step shows.
+        let all = framed_at(0);
         // An animation starts on the first step that shows it from the
         // step its `start` names, the first for any other start; one that
         // no such step shows has no frames and shows its final state.
@@ -1429,7 +1432,6 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                     }
                 }
             }
-            let all: HashMap<Location, &LaidImage> = framed_at(0);
             for (location, steps) in shown_on {
                 let named = all
                     .get(&location)
@@ -1479,12 +1481,9 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 } else {
                     build.base(db).with_step(db, key)
                 };
-                // The primitives each drawing shows on some step, which the
-                // states of this step leave out where its final state does.
-                let all: HashMap<Location, &LaidImage> = lines(db, build)
-                    .as_ref()
-                    .map(|lines| lines.maths.frames().collect())
-                    .unwrap_or_default();
+                // The primitives each drawing shows on some step (`all`),
+                // which the states of this step leave out where its final
+                // state does.
                 lines(db, stepped)
                     .as_ref()
                     .map(|lines| {
@@ -1493,11 +1492,14 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                             .frames()
                             .map(|(location, laid)| {
                                 let mut left_out = HashSet::new();
-                                if let Some(every) = all.get(&location) {
-                                    shape_sources(&every.items, &mut left_out);
+                                if let (Some(every), Some(here)) = (
+                                    all.get(&location).and_then(|all| all.drawing.as_ref()),
+                                    laid.drawing.as_ref(),
+                                ) {
+                                    shown_spans(every, &mut left_out);
                                     let mut shown = HashSet::new();
-                                    shape_sources(&laid.items, &mut shown);
-                                    left_out.retain(|source| !shown.contains(source));
+                                    shown_spans(here, &mut shown);
+                                    left_out.retain(|span| !shown.contains(span));
                                 }
                                 (location, Framed { laid, left_out })
                             })
@@ -1731,20 +1733,7 @@ fn framed_slides(db: &dyn Db, build: Build<'_>, plain: &Pages, slides: &Slides) 
 /// step but not this one, which its sampled states leave out too.
 struct Framed<'a> {
     laid: &'a LaidImage,
-    left_out: HashSet<folio_component::SourceRef>,
-}
-
-/// The sources of the shapes of `items`, at any depth.
-fn shape_sources(items: &[(Point, FragmentItem)], out: &mut HashSet<folio_component::SourceRef>) {
-    for (_, item) in items {
-        match item {
-            FragmentItem::Shape { source, .. } => {
-                out.insert(*source);
-            }
-            FragmentItem::Group(group) => shape_sources(&group.items, out),
-            _ => {}
-        }
-    }
+    left_out: HashSet<Span>,
 }
 
 /// The animations of `framed` whose drawings `fragment` shows: the boxes of
@@ -1789,11 +1778,8 @@ fn with_states(
         match state {
             Some((ascent, items, left_out)) => {
                 group.artifact = true;
-                group.items = items
+                group.items = state_items(items, left_out)
                     .iter()
-                    .filter(|(_, item)| {
-                        !matches!(item, FragmentItem::Shape { source, .. } if left_out.contains(source))
-                    })
                     .map(|(pos, item)| (Point::new(pos.x, ascent + pos.y), item.clone()))
                     .collect();
             }

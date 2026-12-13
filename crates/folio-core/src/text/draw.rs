@@ -442,14 +442,22 @@ impl Collector<'_> {
         // A state that draws nothing keeps its place among the states, as
         // a drawing of no primitives, so that each frame shows the state
         // sampled for it.
-        let nothing = Arc::new(TextDrawing {
-            items: EcoVec::new(),
-            alt: None,
-            ..drawing.clone()
-        });
+        let mut nothing: Option<Arc<TextDrawing>> = None;
         drawing.states = states
             .into_iter()
-            .map(|state| state.unwrap_or_else(|| nothing.clone()))
+            .map(|state| {
+                state.unwrap_or_else(|| {
+                    nothing
+                        .get_or_insert_with(|| {
+                            Arc::new(TextDrawing {
+                                items: EcoVec::new(),
+                                alt: None,
+                                ..drawing.clone()
+                            })
+                        })
+                        .clone()
+                })
+            })
             .collect();
         drawing.start = start;
         let style = &node.style;

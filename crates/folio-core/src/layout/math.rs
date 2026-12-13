@@ -24,6 +24,7 @@ use folio_math::tex::Locator;
 use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 
 mod draw;
+pub(super) use self::draw::{shown_spans, state_items};
 
 pub(super) use self::draw::label_paragraphs;
 pub(crate) use self::draw::redraw;
@@ -99,10 +100,10 @@ pub(super) struct LaidImage {
 /// each drawn in the box of the drawing that shows it (SPEC §10.3).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(super) struct LaidFrames {
-    /// What each state draws, as [`LaidImage::items`] does, in the order
-    /// sampled: the state at `from` first, then the frames before the last,
-    /// which is the final state.
-    pub states: EcoVec<EcoVec<(Point, FragmentItem)>>,
+    /// Each state resolved in the drawing's box, in the order sampled: the
+    /// state at `from` first, then the frames before the last, which is the
+    /// final state.
+    pub states: EcoVec<Arc<resolved::ResolvedDrawing>>,
     /// The step the animation's `start` names, `on-step(n)`; `None` for
     /// any other start.
     pub start: Option<u32>,
