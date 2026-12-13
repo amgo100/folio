@@ -80,6 +80,8 @@ pub(super) struct Made {
     pub placed: Placed,
     /// The alerts the step emphasises.
     pub alerted: Vec<Location>,
+    /// The step of the Folio slide it shows, from 1.
+    pub step: u32,
 }
 
 /// What the effects of a slide's elements are: the controls that hide and
@@ -776,7 +778,12 @@ fn joined(
                                 });
                                 fade(Class::Entrance)
                             }
-                            _ => effect(owner, Class::Entrance, controls),
+                            _ => effect(
+                                owner,
+                                Class::Entrance,
+                                (made[n].step, made[n + 1].step),
+                                controls,
+                            ),
                         };
                         animated.push(Animated {
                             target: Target::Shape(copy),
@@ -813,7 +820,8 @@ fn joined(
                                 Key::Shape(owner, _) => owner,
                                 _ => None,
                             };
-                            (*key, effect(element, class, controls))
+                            let steps = (made[n].step, made[n + 1].step);
+                            (*key, effect(element, class, steps, controls))
                         }
                         Action::Emphasis { key, from, to } => {
                             let Some(effect) = emphasis(*from, *to) else {
@@ -895,10 +903,36 @@ fn place_of(key: &Key, step: &Step<Key, Look, Emph>) -> (u8, i64, i64) {
     }
 }
 
-/// The effect an element comes in or goes out with: that of the nearest
-/// control that holds it, else Appear, PowerPoint's own default being a
+/// The effect an element comes in or goes out with on the click from
+/// step `steps.0` to step `steps.1`: that of the nearest control that
+/// holds it and shows or hides it on that click, as the live renderer
+/// plays it (SPEC §11.4), else Appear, PowerPoint's own default being a
 /// slide's split.
-fn effect(element: Option<Location>, class: Class, controls: &Controls<'_>) -> Effect {
+fn effect(
+    element: Option<Location>,
+    class: Class,
+    steps: (u32, u32),
+    controls: &Controls<'_>,
+) -> Effect {
+    let (from, to) = steps;
+    let changes = |c: &StepControl| {
+        let showing = matches!(
+            c.kind,
+            ControlKind::Pause
+                | ControlKind::Paused
+                | ControlKind::Only
+                | ControlKind::Uncover
+                | ControlKind::Steps
+                | ControlKind::Reveal
+        );
+        let (was, is) = (c.steps.contains(from), c.steps.contains(to));
+        showing
+            && match class {
+                Class::Entrance => !was && is,
+                Class::Exit => was && !is,
+                Class::Emphasis => false,
+            }
+    };
     let mut at = element;
     let mut found = None;
     for _ in 0..=controls.parents.len() {
@@ -906,7 +940,7 @@ fn effect(element: Option<Location>, class: Class, controls: &Controls<'_>) -> E
         if let Some(control) = controls
             .controls
             .iter()
-            .find(|c| same_element(c.location, here))
+            .find(|c| same_element(c.location, here) && changes(c))
         {
             found = Some(control);
             break;
@@ -1093,6 +1127,7 @@ mod tests {
             owners: vec![inner],
             placed: Placed::default(),
             alerted,
+            step: 1,
         };
         let look = Paragraph::new(vec![folio_ooxml::deck::DeckRun {
             text: "Text.".into(),
@@ -1132,5 +1167,62 @@ mod tests {
             })
             .collect();
         assert_eq!(since, [None, Some(2), Some(2), Some(4), Some(4)]);
+    }
+
+    #[test]
+    fn an_element_plays_the_effect_of_the_control_its_click_changes() {
+        use folio_component::{Name, SourceRef};
+        use folio_core::pipeline::steps::{Effects, StepSet};
+        let at = |n| Location {
+            source: SourceRef(n),
+            instance: 0,
+        };
+        let named = |name: &str| Named {
+            name: Name::new(name).unwrap(),
+            args: Default::default(),
+            duration: None,
+        };
+        let control = |kind, location, steps: StepSet, entrance: Option<Named>| StepControl {
+            kind,
+            location,
+            span: folio_syntax::Span::detached(),
+            steps,
+            effects: Effects {
+                entrance,
+                ..Effects::default()
+            },
+        };
+        // `#uncover("2-")[#alert("3")[x]]`, the uncover fading in.
+        let (uncover, alert) = (at(1), at(2));
+        let parents = HashMap::from([(alert, uncover)]);
+        let controls = [
+            control(
+                ControlKind::Uncover,
+                uncover,
+                StepSet {
+                    ranges: [(2, None)].into_iter().collect(),
+                },
+                Some(named("fade")),
+            ),
+            control(
+                ControlKind::Alert,
+                alert,
+                StepSet {
+                    ranges: [(3, Some(3))].into_iter().collect(),
+                },
+                None,
+            ),
+        ];
+        let controls = Controls {
+            controls: &controls,
+            parents: &parents,
+            text: Some(BLACK),
+        };
+        // The alert holds it nearest, but the uncover brings it in.
+        let entrance = super::effect(Some(alert), Class::Entrance, (1, 2), &controls);
+        assert_eq!(entrance.preset, Preset::Fade);
+        // On a click that changes no control holding it, it appears.
+        let none = super::effect(Some(alert), Class::Entrance, (2, 3), &controls);
+        assert_eq!(none.preset, Preset::Appear);
     }
 }
