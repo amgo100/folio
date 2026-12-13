@@ -345,3 +345,32 @@ fn an_edit_of_a_choices_options_keeps_the_chosen_one() {
     edit(&mut s, "choice", &fields(&["Earth", "Mars"]));
     assert_eq!(value(&s), Value::Str("Earth".into()));
 }
+
+#[test]
+fn a_choice_with_repeated_options_reaches_each() {
+    let options = ["A", "A", "B"].map(|o| Value::Str(o.into()));
+    let fields = [
+        ("name", Value::Str("c".into())),
+        ("options", Value::Array(options.into_iter().collect())),
+    ];
+    let mut s = session("choice", &fields);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        pointer(&mut s, PointerKind::Click, 50.);
+        seen.push(value(&s));
+    }
+    assert_eq!(seen, ["A", "B", "A"].map(|o| Value::Str(o.into())));
+}
+
+#[test]
+fn a_stepper_with_a_bad_step_steps_by_one() {
+    let fields = [
+        ("name", Value::Str("n".into())),
+        ("min", num(1.)),
+        ("max", num(9.)),
+        ("step", num(0.)),
+    ];
+    let mut s = session("stepper", &fields);
+    pointer(&mut s, PointerKind::Click, 80.);
+    assert_eq!(value(&s), num(2.));
+}

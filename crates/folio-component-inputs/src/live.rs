@@ -98,18 +98,20 @@ impl Live {
     /// range; a chosen option is found again by its text, and one no longer
     /// there gives way to the option the fields name.
     fn settle(&mut self, control: Control, fields: &Instance) {
-        if !self.moved
-            && matches!(
-                control,
-                Control::Slider | Control::Stepper | Control::Toggle
-            )
-        {
+        if !self.moved && !matches!(control, Control::Button) {
             self.value = Self::start(control, fields).value;
         } else {
             match control {
                 Control::Slider | Control::Stepper => self.value = snap(fields, self.value),
                 Control::Choice if self.value >= 0.0 => {
-                    match options(fields).iter().position(|o| hash(o) == self.key) {
+                    let options = options(fields);
+                    let kept = options
+                        .get(self.value as usize)
+                        .is_some_and(|o| hash(o) == self.key);
+                    if kept {
+                        return self.settle_drag(fields);
+                    }
+                    match options.iter().position(|o| hash(o) == self.key) {
                         Some(at) => self.value = at as f64,
                         None => {
                             self.value = -1.0;
@@ -120,6 +122,11 @@ impl Live {
                 _ => {}
             }
         }
+        self.settle_drag(fields);
+    }
+
+    /// A disabled control is not dragged.
+    fn settle_drag(&mut self, fields: &Instance) {
         if disabled(fields) {
             self.dragging = false;
         }
@@ -163,17 +170,27 @@ impl Live {
     }
 
     /// Changes the state in answer to an event.
+    ///
+    /// A control is moved once its published value changes, or a choice
+    /// goes to another option: a slider dragged away and back to where it
+    /// started still follows its fields.
     pub(crate) fn on_event(&mut self, control: Control, fields: &Instance, event: &Event) {
-        let before = self.value;
+        let (before, index) = (self.view(control, fields).values, self.value);
         self.handle(control, fields, event);
-        if self.value != before {
+        // A choice also counts as moved when it goes to another copy of a
+        // repeated option, which publishes the same text.
+        let to_another = matches!(control, Control::Choice) && self.value != index;
+        if to_another || self.view(control, fields).values != before {
             self.moved = true;
-            if let (Control::Choice, Some(option)) = (control, self.option(fields)) {
-                self.key = hash(&option);
-            }
+        }
+        if let (Control::Choice, Some(option)) = (control, self.option(fields))
+            && self.value >= 0.0
+        {
+            self.key = hash(&option);
         }
     }
 
+    /// Changes the state for one event, without marking it moved.
     fn handle(&mut self, control: Control, fields: &Instance, event: &Event) {
         match event {
             Event::Resize(size) => {
@@ -344,12 +361,17 @@ fn disabled(fields: &Instance) -> bool {
     matches!(fields.field("disabled"), Some(Value::Bool(true)))
 }
 
-/// A slider's or stepper's `step`, where it is greater than 0.
+/// A slider's or stepper's `step`, where it is greater than 0; 1 for a
+/// `step` that is not (which the lint reports), as a stepper's default.
 fn step(fields: &Instance) -> Option<f64> {
-    fields
-        .field("step")
-        .and_then(number)
-        .filter(|s| s.is_finite() && *s > 0.0)
+    match fields.field("step") {
+        None | Some(Value::None) => None,
+        Some(value) => Some(
+            number(value)
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .unwrap_or(1.0),
+        ),
+    }
 }
 
 /// The grid a value lies on: the control's `step`, or for a continuous

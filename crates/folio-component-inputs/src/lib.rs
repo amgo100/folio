@@ -29,7 +29,8 @@ use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
     ElementSchema, Event, FallbackPiece, FallbackWord, FieldDecl, FieldType, Instance,
     InstanceTree, LintDiagnostic, Name, PublishedValue, RuntimeBehaviour, RuntimeDecl,
-    RuntimeSignature, StateBlob, StaticFallback, Target, Value, ValueKind, View, published_value,
+    RuntimeSignature, StateBlob, StateDecl, StaticFallback, Target, Value, ValueKind, View,
+    published_value,
 };
 
 /// The component's name, which is also its namespace.
@@ -86,6 +87,12 @@ impl Component for Inputs {
             .map(|control| RuntimeDecl::input(name(control)))
             .collect();
         declarations.input_scopes = EcoVec::from([name(INPUTS)]);
+        // The states of each control's signature, which stylesheets
+        // address as pseudo-classes (`slider:dragging`, SPEC §3.2).
+        declarations.states = CONTROLS
+            .iter()
+            .map(|control| StateDecl::new(name(control), states(control)))
+            .collect();
         declarations
     }
 
@@ -174,13 +181,28 @@ pub enum Control {
     Button,
 }
 
+/// A control's states: `focused` and `disabled`, and `dragging` for a
+/// slider or a stepper.
+fn states(control: &str) -> Vec<Name> {
+    let mut states = vec![name("focused"), name("disabled")];
+    if matches!(control, SLIDER | STEPPER) {
+        states.push(name("dragging"));
+    }
+    states
+}
+
 impl RuntimeBehaviour for Control {
     fn signature(&self, fields: &Instance) -> RuntimeSignature {
-        let mut signature = RuntimeSignature::new()
-            .state(name("focused"))
-            .state(name("disabled"));
-        if matches!(self, Self::Slider | Self::Stepper) {
-            signature = signature.state(name("dragging"));
+        let element = match self {
+            Self::Slider => SLIDER,
+            Self::Stepper => STEPPER,
+            Self::Toggle => TOGGLE,
+            Self::Choice => CHOICE,
+            Self::Button => BUTTON,
+        };
+        let mut signature = RuntimeSignature::new();
+        for state in states(element) {
+            signature = signature.state(state);
         }
         let value = match self {
             Self::Slider | Self::Stepper => {
@@ -235,9 +257,15 @@ impl RuntimeBehaviour for Control {
     }
 
     fn on_event(&self, fields: &Instance, state: &mut StateBlob, event: &Event) {
-        let mut live = live::Live::decode(*self, fields, state);
+        let before = live::Live::decode(*self, fields, state);
+        let mut live = before;
         live.on_event(*self, fields, event);
-        *state = live.encode();
+        // An event that changes nothing leaves the blob as it is, even where
+        // a recompile has given the control new fields, so that the
+        // runtime sees no change.
+        if live != before {
+            *state = live.encode();
+        }
     }
 
     fn view(&self, fields: &Instance, state: &StateBlob) -> View {
