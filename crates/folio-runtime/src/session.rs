@@ -5,15 +5,17 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Event, Instance, Key, Name, Point, PointerKind, Rect, SessionTime, Value, View,
+    Event, Instance, Key, Name, Point, PointerKind, Rect, SessionTime, Value, View, published_value,
 };
 
 use crate::runtime::{Behaviour, ElementId, Runtime};
 
+mod mirror;
 mod triggers;
 
+pub use self::mirror::MirrorItem;
 use self::triggers::Triggers;
 pub use self::triggers::{Retrigger, Start, Timeline};
 
@@ -61,6 +63,16 @@ pub struct Placement {
     pub start: Option<Start>,
     /// What a repeated trigger does.
     pub retrigger: Retrigger,
+    /// The steps of its slide on which it is hidden (SPEC §10.6, "Hidden
+    /// inputs"), counted from 1: there it takes no pointer input and no
+    /// focus, and the elements that bind its values, and live regions,
+    /// see their defaults while it keeps its own. An element the variant
+    /// hides is not placed at all.
+    pub hidden: EcoVec<u32>,
+    /// Its name in the accessible mirror (SPEC §10.6), such as the plain
+    /// text of an input's `label`, or its `name` without one; `None` for
+    /// none.
+    pub label: Option<EcoString>,
 }
 
 impl Placement {
@@ -72,7 +84,30 @@ impl Placement {
             bindings: EcoVec::new(),
             start: None,
             retrigger: Retrigger::Restart,
+            hidden: EcoVec::new(),
+            label: None,
         }
+    }
+
+    /// The same, hidden on some steps of its slide.
+    pub fn hidden_on(mut self, steps: impl IntoIterator<Item = u32>) -> Self {
+        for step in steps {
+            if !self.hidden.contains(&step) {
+                self.hidden.push(step);
+            }
+        }
+        self
+    }
+
+    /// The same, with its name in the accessible mirror.
+    pub fn labelled(mut self, label: impl Into<EcoString>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Whether it is hidden on a step of its slide.
+    pub fn is_hidden_on(&self, step: u32) -> bool {
+        self.hidden.contains(&step)
     }
 
     /// The same, started by a start condition.
@@ -167,6 +202,14 @@ pub struct Delivery {
 ///   resumes the slide. `retrigger` decides whether a trigger reaches one
 ///   that is running or paused.
 ///
+/// - An element hidden on the step shown ([`Placement::hidden`], SPEC
+///   §10.6) takes no pointer input and no focus: Tab passes it, and a
+///   step that hides the focused element takes the focus away, before
+///   `StepLeave`. It keeps its own state, but the elements that bind its
+///   values see their defaults ([`Session::seen_value`]), and get `Input`
+///   with them when the step hides it and with its own once a step shows
+///   it again, after the move's events.
+///
 /// Every delivery is recorded in order ([`Session::deliveries`]) until the
 /// host takes the log ([`Session::take_deliveries`]), which a long
 /// session does from time to time. What the host reports is recorded too
@@ -182,6 +225,7 @@ pub struct Session {
     capture: Option<ElementId>,
     ticks: BTreeMap<ElementId, (SessionTime, Duration)>,
     published: BTreeMap<ElementId, EcoVec<(Name, Value)>>,
+    seen: BTreeMap<ElementId, EcoVec<(Name, Value)>>,
     deliveries: Vec<Delivery>,
     cut: u64,
     triggers: Triggers,
@@ -206,6 +250,7 @@ impl Session {
             capture: None,
             ticks: BTreeMap::new(),
             published: BTreeMap::new(),
+            seen: BTreeMap::new(),
             deliveries: Vec::new(),
             cut: 0,
             triggers: Triggers::default(),
@@ -250,7 +295,14 @@ impl Session {
         match self.current {
             Some((current, step)) if current == slide => {
                 if self.focus == Some(id) {
-                    events.push((id, Event::Focus(true)));
+                    if self.placements[&id].is_hidden_on(step) {
+                        self.focus = None;
+                    } else {
+                        events.push((id, Event::Focus(true)));
+                    }
+                }
+                if self.capture == Some(id) && self.placements[&id].is_hidden_on(step) {
+                    self.capture = None;
                 }
                 events.push((id, Event::StepEnter(step)));
             }
@@ -282,8 +334,11 @@ impl Session {
     ///
     /// An element kept with the behaviour of the same element of the same
     /// component, at the same version, keeps its state, its ticks and its
-    /// focus, with its new fields and place: editing a slide during a
-    /// lesson does not reset a running timer. A new element, or one whose
+    /// focus, with its new fields and place, its state brought within the
+    /// new fields by its behaviour's `settle` before any event the
+    /// recompile sends it, so that a value an edit clamped stays clamped
+    /// after a later edit: editing a slide during a lesson does not reset
+    /// a running timer. A new element, or one whose
     /// behaviour changed, starts in its behaviour's initial state; an
     /// element the edit removed is dropped. The presentation stays on its
     /// slide, at its step or the last that still exists; where its slide
@@ -344,6 +399,7 @@ impl Session {
                 self.placements.remove(&id);
                 self.ticks.remove(&id);
                 self.published.remove(&id);
+                self.seen.remove(&id);
             }
         }
         self.order = elements.iter().map(|e| e.id).collect();
@@ -364,6 +420,9 @@ impl Session {
                 .is_some_and(|b| b.same_as(&behaviour));
             if same {
                 self.runtime.update(id, behaviour, fields);
+                // The kept state, brought within the new fields before
+                // any event of the recompile reaches it.
+                self.runtime.settle(id);
             } else {
                 self.runtime.insert(id, behaviour, fields);
                 self.ticks.remove(&id);
@@ -396,9 +455,12 @@ impl Session {
                 events.push((id, Event::Resize(self.placements[&id].rect.size)));
             }
             let focused = self.focus == Some(id);
-            if focused && after.is_none() && !fresh.contains(&id) {
+            // Where it stands on the slide shown, but hidden on its step,
+            // it gives up the focus as if it had left.
+            let visible = after.filter(|&step| !self.placements[&id].is_hidden_on(step));
+            if focused && visible.is_none() && !fresh.contains(&id) {
                 events.push((id, Event::Focus(false)));
-            } else if focused && after.is_some() && fresh.contains(&id) {
+            } else if focused && visible.is_some() && fresh.contains(&id) {
                 events.push((id, Event::Focus(true)));
             }
             match (before, after) {
@@ -413,7 +475,7 @@ impl Session {
                 (None, Some(b)) => events.push((id, Event::StepEnter(b))),
                 _ => {}
             }
-            if after.is_none() {
+            if visible.is_none() {
                 if self.focus == Some(id) {
                     self.focus = None;
                 }
@@ -465,12 +527,10 @@ impl Session {
     fn bound_inputs(&self, id: ElementId) -> Vec<(ElementId, Event)> {
         let mut events = Vec::new();
         for binding in self.placements[&id].bindings.iter() {
-            let Some(view) = self.runtime.view(binding.source) else {
+            let Some(value) = self.seen_value(binding.source, binding.value.as_str()) else {
                 continue;
             };
-            let Some(value) = view.get(binding.value.as_str()) else {
-                continue;
-            };
+            let value = &value;
             let default = self
                 .runtime
                 .signature(binding.source)
@@ -578,12 +638,22 @@ impl Session {
             None => Some(1),
         };
         let mut events = VecDeque::new();
+        let mut revealed = Vec::new();
         if let Some((old, old_step)) = self.current {
             let leaving = old != slide;
-            if leaving {
+            // The focus and the pointer leave an element that the step
+            // entered hides, as they leave a slide.
+            let hidden = |id: Option<ElementId>| {
+                id.is_some_and(|id| self.placements[&id].is_hidden_on(step))
+            };
+            let (unfocus, release) = (hidden(self.focus), hidden(self.capture));
+            if leaving || unfocus {
                 self.move_focus(None, &mut events);
+            }
+            if leaving || release {
                 self.capture = None;
             }
+            revealed = self.on_slide(old);
             let elements = self.on_slide(old);
             events.extend(elements.iter().map(|&id| (id, Event::StepLeave(old_step))));
             if leaving {
@@ -598,6 +668,12 @@ impl Session {
         );
         if let Some(first) = entered {
             self.step_triggers(slide, first..=step, &mut events);
+        }
+        // What the binders of an element that the step hid or showed see
+        // changes, after the move's own events.
+        revealed.extend(self.on_slide(slide));
+        for id in revealed {
+            self.publish_seen(id, &mut events);
         }
         self.cascade(events);
         true
@@ -669,10 +745,14 @@ impl Session {
     /// the one before (Shift+Tab), round from the last to the first.
     pub fn tab(&mut self, backwards: bool) {
         self.log.inputs.push(HostInput::Tab { backwards });
-        let Some((slide, _)) = self.current else {
+        let Some((slide, step)) = self.current else {
             return;
         };
-        let elements = self.on_slide(slide);
+        let elements: Vec<ElementId> = self
+            .on_slide(slide)
+            .into_iter()
+            .filter(|id| !self.placements[id].is_hidden_on(step))
+            .collect();
         if elements.is_empty() {
             return;
         }
@@ -774,11 +854,12 @@ impl Session {
     /// The element under a point of the current slide: the last added
     /// whose box holds it.
     fn hit(&self, pos: Point) -> Option<ElementId> {
-        let (slide, _) = self.current?;
+        let (slide, step) = self.current?;
         self.order.iter().rev().copied().find(|id| {
             let placement = &self.placements[id];
             let rect = placement.rect;
             placement.slide == slide
+                && !placement.is_hidden_on(step)
                 && pos.x >= rect.origin.x
                 && pos.y >= rect.origin.y
                 && pos.x < rect.origin.x + rect.size.width
@@ -820,7 +901,23 @@ impl Session {
         queue: &mut VecDeque<(ElementId, Event)>,
     ) {
         let values = self.values(id);
-        for (name, value) in values.iter() {
+        self.publish_seen(id, queue);
+        self.press_triggers(id, before, &values, queue);
+        self.published.insert(id, values);
+    }
+
+    /// Records the values an element's binders see now
+    /// ([`Session::seen_value`]) and queues `Input` for the binders of
+    /// those that differ from what they saw: the element's defaults where
+    /// they saw nothing of it yet.
+    fn publish_seen(&mut self, id: ElementId, queue: &mut VecDeque<(ElementId, Event)>) {
+        let seen = self.seen_values(id);
+        let before = self
+            .seen
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| self.defaults(id));
+        for (name, value) in seen.iter() {
             if before.iter().any(|(n, v)| n == name && v == value) {
                 continue;
             }
@@ -838,8 +935,43 @@ impl Session {
                 }
             }
         }
-        self.press_triggers(id, before, &values, queue);
-        self.published.insert(id, values);
+        self.seen.insert(id, seen);
+    }
+
+    /// Whether an element is hidden where the presentation stands: on a
+    /// step of its slide, the slide shown, that hides it.
+    pub fn is_hidden(&self, id: ElementId) -> bool {
+        match (self.current, self.placements.get(&id)) {
+            (Some((slide, step)), Some(placement)) => {
+                placement.slide == slide && placement.is_hidden_on(step)
+            }
+            _ => false,
+        }
+    }
+
+    /// The values the binders of an element see now: its defaults while
+    /// it is hidden, and what it publishes otherwise.
+    fn seen_values(&self, id: ElementId) -> EcoVec<(Name, Value)> {
+        if self.is_hidden(id) {
+            self.defaults(id)
+        } else {
+            self.values(id)
+        }
+    }
+
+    /// A published value of an element as the elements that bind it and
+    /// the live regions that read it see it now (SPEC §10.6, "Hidden
+    /// inputs"): its default while the element is hidden on the step
+    /// shown, though the element keeps its own value, which applies again
+    /// once it is shown; `None` for an element or a value that the session
+    /// does not have, such as an input the variant hides, which regions
+    /// see at its default.
+    pub fn seen_value(&self, id: ElementId, value: &str) -> Option<Value> {
+        if !self.runtime.contains(id) {
+            return None;
+        }
+        let seen = self.seen_values(id);
+        published_value(&seen, value).cloned()
     }
 
     /// Delivers events in order and, for each value an element publishes

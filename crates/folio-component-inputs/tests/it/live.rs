@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use folio_component::{
-    Abs, Instance, Key, Location, Name, Point, PointerKind, QualifiedName, Rect, Scalar, Size,
-    Value, View,
+    Abs, Instance, Key, Location, Name, Point, PointerKind, QualifiedName, Rect, Role, Scalar,
+    Size, Value, View,
 };
 use folio_component_inputs::Inputs;
 use folio_runtime::{Behaviour, ElementId, Entry, Placement, Session, Slide};
@@ -316,6 +316,116 @@ fn an_edit_during_the_lesson_keeps_values_within_the_new_fields() {
     edit(&mut s, "slider", &fields);
     assert_eq!(value(&s), num(40.));
     assert!(view(&s).is("focused"));
+    // The clamped value is the slider's now: raising the greatest value
+    // again leaves it at 40, where the teacher last saw it.
+    fields[2] = ("max", num(80.));
+    edit(&mut s, "slider", &fields);
+    assert_eq!(value(&s), num(40.));
+}
+
+#[test]
+fn a_choice_whose_option_went_and_came_back_stays_on_the_fields_one() {
+    let options =
+        |list: &[&str]| Value::Array(list.iter().map(|o| Value::Str((*o).into())).collect());
+    let fields = |list: &[&str]| {
+        vec![
+            ("name", Value::Str("planet".into())),
+            ("options", options(list)),
+        ]
+    };
+    let mut s = session("choice", &fields(&["Earth", "Mars", "Moon"]));
+    s.tab(false);
+    s.key(Key::End);
+    edit(&mut s, "choice", &fields(&["Earth", "Mars"]));
+    assert_eq!(value(&s), Value::Str("Earth".into()));
+    // The option comes back, but the choice was settled on the first.
+    edit(&mut s, "choice", &fields(&["Earth", "Mars", "Moon"]));
+    assert_eq!(value(&s), Value::Str("Earth".into()));
+}
+
+#[test]
+fn a_hidden_slider_shows_its_default_to_binders_and_keeps_its_value() {
+    let mut s = Session::new([Slide::new(2)]);
+    let behaviour = Behaviour::new(Arc::new(Inputs::new()), name("slider")).unwrap();
+    s.add(
+        ElementId(1),
+        behaviour,
+        control("slider", &angle()),
+        Placement::new(0, rect()).hidden_on([2]),
+    );
+    s.start();
+    s.tab(false);
+    s.key(Key::End);
+    assert_eq!(s.seen_value(ElementId(1), "value"), Some(num(80.)));
+    // On step 2 the slider is hidden: regions see 45, its default.
+    s.forward();
+    assert_eq!(s.seen_value(ElementId(1), "value"), Some(num(45.)));
+    assert_eq!(value(&s), num(80.));
+    assert_eq!(s.focus(), None);
+    s.back();
+    assert_eq!(s.seen_value(ElementId(1), "value"), Some(num(80.)));
+}
+
+#[test]
+fn the_mirror_exposes_every_control_with_its_role_and_value() {
+    let text = |t: &str| Value::Str(t.into());
+    let controls: [(&str, Vec<(&str, Value)>, Role, Value); 5] = [
+        ("slider", angle(), Role::Slider, num(45.)),
+        (
+            "stepper",
+            vec![("name", text("n")), ("min", num(1.)), ("max", num(9.))],
+            Role::SpinButton,
+            num(1.),
+        ),
+        (
+            "toggle",
+            vec![("name", text("air"))],
+            Role::Switch,
+            Value::Bool(false),
+        ),
+        (
+            "choice",
+            vec![
+                ("name", text("planet")),
+                (
+                    "options",
+                    Value::Array([text("Earth"), text("Mars")].into_iter().collect()),
+                ),
+            ],
+            Role::RadioGroup,
+            text("Earth"),
+        ),
+        (
+            "button",
+            vec![("name", text("go"))],
+            Role::Button,
+            Value::Int(0),
+        ),
+    ];
+    let mut s = Session::new([Slide::new(1)]);
+    for (i, (element, fields, ..)) in controls.iter().enumerate() {
+        let behaviour = Behaviour::new(Arc::new(Inputs::new()), name(element)).unwrap();
+        s.add(
+            ElementId(i as u64),
+            behaviour,
+            control(element, fields),
+            Placement::new(0, rect()).labelled(*element),
+        );
+    }
+    s.start();
+    s.tab(false);
+    let mirror = s.mirror();
+    assert_eq!(mirror.len(), 5);
+    for (item, (element, _, role, value)) in mirror.iter().zip(&controls) {
+        assert_eq!(item.role, *role, "{element}");
+        assert_eq!(item.value.as_ref(), Some(value), "{element}");
+        assert_eq!(item.label.as_deref(), Some(*element));
+    }
+    assert_eq!(mirror[0].unit.as_deref(), Some("deg"));
+    assert_eq!(mirror[0].range, Some((10., 80.)));
+    assert!(mirror[0].focused && mirror[0].is("focused"));
+    assert_eq!(mirror[3].options.len(), 2);
+    assert_eq!(mirror[4].name, Some(name("presses")));
 }
 
 #[test]
