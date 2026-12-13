@@ -241,7 +241,12 @@ impl Regions {
                         span: r.site.span,
                         slide: r.region.slide,
                         location: r.location,
-                        reserved: r.reserved,
+                        heights: (1..=r.boxes.len())
+                            .map(|step| {
+                                let step = u32::try_from(step).unwrap_or(u32::MAX);
+                                Some(r.rect_on(step)?.size.height)
+                            })
+                            .collect(),
                         accepts_overflow: r.accepts_overflow,
                     };
                     (r.id(), placed)
@@ -262,15 +267,15 @@ impl Regions {
 
 /// A region rendered at some values: its box as layout sets it, with
 /// what it holds, positioned from the box's top-left corner, clipped to
-/// the height `reserve` gives it.
+/// the height of its box ([`LiveRegion::rect_on`]): the height `reserve`
+/// gives it, else that of its static rendering.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rendering {
     /// The region's box.
     pub fragment: Fragment,
-    /// Where the rendering was taller than the height `reserve` gives
-    /// the region, and was clipped to it, how tall it was. The overflow
-    /// check of the static build looks for this (SPEC §10.6); one it
-    /// missed is warned of in the presenter view, unless the region's
+    /// Where the rendering was taller than the region's box, and was
+    /// clipped to it, how tall it was. The overflow check of the static
+    /// build looks for this (SPEC §10.6); one it missed is warned of in the presenter view, unless the region's
     /// `overflow` accepts it ([`Rendering::warns`]).
     pub overflow: Option<Abs>,
     /// Whether the region's `overflow` accepts a rendering taller than
@@ -287,12 +292,14 @@ impl Rendering {
 }
 
 /// Where a region stands, as its sub-pipeline renders it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Placed {
     span: Span,
     slide: usize,
     location: Location,
-    reserved: Option<Abs>,
+    /// The height of its box on each step of its slide, from the first
+    /// ([`LiveRegion::rect_on`]); `None` on a step that hides it.
+    heights: Vec<Option<Abs>>,
     accepts_overflow: bool,
 }
 
@@ -341,7 +348,7 @@ impl RegionRenderer {
 
     /// The region at a step of its slide with its values and the seed of
     /// its randomness ([`folio_runtime::region_seed`]), clipped to the
-    /// height `reserve` gives it; `None` where it cannot be rendered: the
+    /// height of its box on that step; `None` where it cannot be rendered: the
     /// step does not show it, or the slide cannot be laid out.
     pub fn rendering(
         &mut self,
@@ -350,13 +357,16 @@ impl RegionRenderer {
         values: &[(Name, Value)],
         seed: u64,
     ) -> Option<Rendering> {
-        let &Placed {
-            span,
-            slide,
-            location,
-            reserved,
-            accepts_overflow,
-        } = self.regions.get(&region)?;
+        let placed = self.regions.get(&region)?;
+        let (span, slide, location, accepts_overflow) = (
+            placed.span,
+            placed.slide,
+            placed.location,
+            placed.accepts_overflow,
+        );
+        let height = usize::try_from(step.max(1) - 1)
+            .ok()
+            .and_then(|i| placed.heights.get(i).copied().flatten());
         // The other regions keep the values they rendered at last, so that
         // rendering one evaluates nothing of the others again.
         self.values.set(
@@ -383,7 +393,7 @@ impl RegionRenderer {
             Some(group.clone())
         })?;
         // Overflow that the static check missed is clipped to the box.
-        let (fragment, overflow) = match reserved {
+        let (fragment, overflow) = match height {
             Some(height) if group.size.height > height + Abs::pt(0.01) => (
                 folio_core::layout::clip_below(&group, height),
                 Some(group.size.height),

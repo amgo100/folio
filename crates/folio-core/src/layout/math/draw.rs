@@ -409,20 +409,58 @@ pub fn backdrop_slice(
     out
 }
 
-/// A fragment cut at `height` below its top (SPEC §10.6): what lies below
-/// that line left out, a shape that crosses it cut there, its stroke as
-/// the outline it paints, and anything else, such as a run of text, kept
-/// where its origin, a run's baseline, lies at or above it. The live
-/// runtime clips a live region's rendering to its reserved box so.
+/// A fragment cut at `height` below its top (SPEC §10.6): the live runtime
+/// clips a live region's rendering to its box so. Nothing it keeps paints
+/// below the line: a shape that crosses it is cut there, its stroke as the
+/// outline it paints; a run of text is kept only where its baseline, with
+/// room for its descenders, lies above the line; an image or an object only
+/// where its whole box does; and each group kept is no taller than the
+/// part of it above the line.
 pub fn clip_below(fragment: &Fragment, height: Abs) -> Fragment {
-    let mut out = Vec::new();
-    for (at, item) in fragment.items.iter().cloned() {
-        cut_item(at, item, None, Some(height.to_pt()), &mut out);
-    }
     let mut clipped = fragment.clone();
-    clipped.items = out.into_iter().collect();
+    clipped.items = clip_items(fragment, height.to_pt()).into_iter().collect();
     clipped.size.height = clipped.size.height.min(height);
     clipped
+}
+
+/// How far below its baseline a run of text may paint, as a part of its
+/// size: deeper than the descenders of the fonts Folio bundles.
+const DESCENT: f64 = 0.3;
+
+/// The items of `fragment` that paint above `bottom`, from its top.
+fn clip_items(fragment: &Fragment, bottom: f64) -> Vec<(Point, FragmentItem)> {
+    let mut out = Vec::new();
+    for (at, item) in fragment.items.iter().cloned() {
+        let y = at.y.to_pt();
+        match item {
+            FragmentItem::Group(group) => {
+                let inner = clip_items(&group, bottom - y);
+                if !inner.is_empty() {
+                    let mut kept = group;
+                    kept.items = inner.into_iter().collect();
+                    kept.size.height = kept.size.height.min(Abs::pt((bottom - y).max(0.0)));
+                    out.push((at, FragmentItem::Group(kept)));
+                }
+            }
+            FragmentItem::Shape { .. } => cut_item(at, item, None, Some(bottom), &mut out),
+            FragmentItem::Text(_) | FragmentItem::Object(_) | FragmentItem::Image(_) => {
+                // How far below its position the item paints.
+                let depth = match &item {
+                    FragmentItem::Text(run) => run.size.to_pt() * DESCENT,
+                    FragmentItem::Object(object) => object.size.height.to_pt(),
+                    FragmentItem::Image(image) => image.size.height.to_pt(),
+                    _ => f64::INFINITY,
+                };
+                if y + depth <= bottom {
+                    out.push((at, item));
+                }
+            }
+            // A kind of item to come is left out, as its extent is not
+            // known here.
+            _ => {}
+        }
+    }
+    out
 }
 
 /// `item` at `at`, cut to the band between `top` and `bottom` (either

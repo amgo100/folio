@@ -345,7 +345,12 @@ where
             .map(|r| {
                 let key = self.key(session, r, step);
                 let interval = match self.showing.get(&r.id) {
-                    Some(showing) if inputs_alike(r, &showing.key, &key) => BOUND_INTERVAL,
+                    // A rendering that failed is tried again a frame on.
+                    Some(showing)
+                        if showing.rendering.is_some() && inputs_alike(r, &showing.key, &key) =>
+                    {
+                        BOUND_INTERVAL
+                    }
                     _ => INPUT_INTERVAL,
                 };
                 (r.id, key, interval)

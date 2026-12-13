@@ -203,8 +203,10 @@ struct Runner {
 struct Seen {
     place: (usize, u32),
     views: Vec<(ElementId, View)>,
-    /// What each live region shown was rendered at.
-    regions: Vec<(RegionId, RenderKey)>,
+    /// What each live region shown was rendered at, and whether it was
+    /// rendered: a rendering that failed and is tried again repaints
+    /// once it renders.
+    regions: Vec<(RegionId, RenderKey, bool)>,
     focus: Option<ElementId>,
     mirror: Vec<MirrorItem>,
     /// How many elements wait for the start key, and whether the slide
@@ -314,9 +316,9 @@ impl Runner {
             }
             None => Vec::new(),
         };
-        let regions: Vec<(RegionId, RenderKey)> = rendered
+        let regions: Vec<(RegionId, RenderKey, bool)> = rendered
             .iter()
-            .map(|(id, key, _)| (*id, key.clone()))
+            .map(|(id, key, rendering)| (*id, key.clone(), rendering.is_some()))
             .collect();
         let focus = self.session.focus();
         let mirror = self.session.mirror();

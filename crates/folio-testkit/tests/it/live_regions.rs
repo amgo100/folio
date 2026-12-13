@@ -181,10 +181,16 @@ const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
 /// A slide whose region is short but at an angle of 47°, which the
 /// overflow check does not render, where it is far taller than its box.
 fn tall_at_47(style: &str) -> folio::World {
+    tall_at_47_reserving(style, "reserve: (100%, 2cm), ")
+}
+
+/// [`tall_at_47`] with `reserve` as the region's arguments before its
+/// function.
+fn tall_at_47_reserving(style: &str, reserve: &str) -> folio::World {
     let lines: String = (1..=30).map(|i| format!("Line {i}.\n\n")).collect();
     let text = format!(
         "#slide[\n  #slider(\"angle\", label: [Angle], min: 10, max: 80, step: 1, value: \
-         45)\n\n  #live(reserve: (100%, 2cm), (angle) => if angle == 47 [{lines}] else \
+         45)\n\n  #live({reserve}(angle) => if angle == 47 [{lines}] else \
          [Short.])\n]\n"
     );
     let mut world = folio::World::new(MANIFEST).unwrap();
@@ -221,6 +227,7 @@ fn overflow_the_check_missed_is_clipped_and_warned() {
     assert!(height > reserved * 3.0, "{height:?}");
     assert!(tall.warns());
     assert!(tall.fragment.size.height <= reserved);
+    assert_paints_within(&tall.fragment, 0.0, reserved.to_pt());
     assert!(texts(&tall.fragment).len() < 30, "what lies below is cut");
 
     // `overflow: clip` accepts it: clipped, without a warning.
@@ -233,6 +240,34 @@ fn overflow_the_check_missed_is_clipped_and_warned() {
         .unwrap();
     assert!(tall.overflow.is_some());
     assert!(!tall.warns());
+}
+
+#[test]
+fn a_region_without_a_reserved_height_is_clipped_to_its_static_box() {
+    let world = tall_at_47_reserving("live { overflow: clip; }", "");
+    let (_, regions) = dynamics_and_regions_of(&world, None);
+    let region = &regions.regions()[0];
+    let height = region.rect_on(1).expect("shown").size.height;
+    let mut renderer = regions.renderer(&world);
+    let tall = renderer
+        .rendering(region.id(), 1, &[(name("angle"), Value::Int(47))], 0)
+        .unwrap();
+    assert!(tall.overflow.expect("taller than its box") > height * 3.0);
+    assert_paints_within(&tall.fragment, 0.0, height.to_pt());
+}
+
+/// Checks that nothing in `fragment`, at `top` from the region's box, paints
+/// below `bottom`: no group is taller and no run of text sits lower.
+fn assert_paints_within(fragment: &folio_component::Fragment, top: f64, bottom: f64) {
+    assert!(top + fragment.size.height.to_pt() <= bottom + 0.01);
+    for (at, item) in fragment.items.iter() {
+        let y = top + at.y.to_pt();
+        match item {
+            FragmentItem::Group(inner) => assert_paints_within(inner, y, bottom),
+            FragmentItem::Text(run) => assert!(y <= bottom, "{:?} at {y}", run.text),
+            _ => {}
+        }
+    }
 }
 
 fn dynamics_and_regions_of(world: &folio::World, variant: Option<&Name>) -> (Dynamics, Regions) {
