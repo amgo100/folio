@@ -338,6 +338,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         None => fonts.refer(&merge(&body_style, &base)),
     };
     let title_master = fonts.refer(&merge(&title_style, &body_master_plain(&base)));
+    // The colour of body text that sets none on a slide master: the
+    // master's, or on Folio's own masters without one the theme's text
+    // colour. A template's placeholders set their own, unknown to Folio.
+    let on_template = template.is_some();
+    let body_text = |body: &TextStyle| match on_template {
+        true => None,
+        false => body.color.or(Some(Color::Scheme(ColorSlot::Dark1))),
+    };
     let slide_background = master_decl
         .filter(|_| template.is_none())
         .and_then(background);
@@ -678,6 +686,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 span: slide.span,
                 group: index,
                 step: cx.step.as_ref().map_or(0, |step| step.number),
+                text: body_text(slide_body),
             });
         }
         cx.step = None;
@@ -707,6 +716,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             span: slide.span,
             group: index,
             step: 0,
+            text: body_text(&body_master),
         });
         last_slide = 0;
     }
@@ -867,8 +877,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
-        let (first_frame, fitting, span, group) =
-            (first.body_frame, first.fitting, first.span, first.group);
+        let (first_frame, fitting, span, group, text) = (
+            first.body_frame,
+            first.fitting,
+            first.span,
+            first.group,
+            first.text,
+        );
         let mut frame = first_frame;
         let mut steps = Vec::new();
         // The body starts below the pictures above all its text, on every
@@ -881,6 +896,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let mut stepped = true;
         // The element of each shape each step places, for the planner.
         let mut placements = Vec::new();
+        // And the number of each step.
+        let mut numbers = Vec::new();
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -921,6 +938,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 &mut cx.render,
             );
             placements.push(placed);
+            numbers.push(step);
             steps.push((out, owners, elsewhere));
         }
         if let Some(lifted) = lifted {
@@ -964,15 +982,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .drain(start..)
                 .zip(owners_of)
                 .zip(placements)
-                .map(|((slide, owners), placed)| native::Made {
+                .zip(numbers)
+                .map(|(((slide, owners), placed), step)| native::Made {
                     slide,
                     owners,
                     placed,
+                    alerted: source.state(step).alerted,
                 })
                 .collect();
             let controls = native::Controls {
                 controls: &source.controls,
                 parents: &cx.parents,
+                text,
             };
             fitted.extend(native::join(made, &controls));
         }
@@ -1327,6 +1348,8 @@ struct Draft {
     group: usize,
     /// The step of the slide it is, where the slide has several; else 0.
     step: u32,
+    /// The colour of its body text that sets none, where Folio knows it.
+    text: Option<Color>,
 }
 
 /// What a slide does with text too long for its body placeholder (SPEC

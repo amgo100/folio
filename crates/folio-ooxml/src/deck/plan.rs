@@ -309,6 +309,29 @@ where
     L: Eq + Clone,
     E: Eq + Clone,
 {
+    plan_with(objects, steps, supports, &|_, _, _| true)
+}
+
+/// Whether the writer can write a change of an object's emphasis: the key,
+/// the emphasis it was in and how the click's step shows it. PowerPoint's
+/// emphasis effects are not all undone by another (nothing takes bolding
+/// away), so the writer may write some changes and not others.
+pub type Emphasises<'a, K, L, E> = &'a dyn Fn(&K, Option<&E>, &Seen<L, E>) -> bool;
+
+/// [`plan`], where `emphasises` says which changes of emphasis the writer
+/// can write, where [`Supports::emphasis`] says it writes any: one it
+/// cannot splits ([`Reason::Unsupported`]).
+pub fn plan_with<K, L, E>(
+    objects: &[Object<K>],
+    steps: &[Step<K, L, E>],
+    supports: Supports,
+    emphasises: Emphasises<'_, K, L, E>,
+) -> Plan<K, E>
+where
+    K: Eq + Hash + Clone,
+    L: Eq + Clone,
+    E: Eq + Clone,
+{
     let Some(first) = steps.first() else {
         return Plan { slides: Vec::new() };
     };
@@ -321,7 +344,7 @@ where
     let mut on = OnSlide::start(first, &kinds);
     for (index, pair) in steps.windows(2).enumerate() {
         let [before, now] = pair else { continue };
-        match click(objects, &kinds, &on, before, now, supports) {
+        match click(objects, &kinds, &on, (before, now), supports, emphasises) {
             Ok(actions) => {
                 advance(objects, &kinds, &mut on, now, &actions);
                 if let Some(slide) = slides.last_mut() {
@@ -364,9 +387,9 @@ fn click<K, L, E>(
     objects: &[Object<K>],
     kinds: &Kinds<'_, K>,
     on: &OnSlide<K, L, E>,
-    before: &Step<K, L, E>,
-    now: &Step<K, L, E>,
+    (before, now): (&Step<K, L, E>, &Step<K, L, E>),
     supports: Supports,
+    emphasises: Emphasises<'_, K, L, E>,
 ) -> Result<Vec<Action<K, E>>, Reason<K>>
 where
     K: Eq + Hash + Clone,
@@ -433,7 +456,8 @@ where
                 from: emphasis.clone(),
                 to: seen.emphasis.clone(),
             };
-            actions.push((object, action, supports.emphasis && group));
+            let writable = supports.emphasis && group && emphasises(key, emphasis.as_ref(), seen);
+            actions.push((object, action, writable));
         }
     }
     // A copy shows each of its objects as the step does, so they take no
@@ -790,6 +814,36 @@ mod tests {
             },
         );
         assert_eq!(planned.slides[1].split, Some(Reason::Unsupported("box")));
+    }
+
+    #[test]
+    fn an_emphasis_the_writer_cannot_undo_splits() {
+        // `emphasis-effect: bold` on and off: nothing takes bolding away.
+        let objects = vec![Object::shape("box")];
+        let steps = vec![
+            step(&[("box", seen(0, true, 0, None))]),
+            step(&[("box", seen(0, true, 0, Some("bold")))]),
+            step(&[("box", seen(0, true, 0, None))]),
+        ];
+        let writes = |_: &&str, from: Option<&&str>, to: &Seen<u8, &str>| {
+            from.is_none() && to.emphasis.is_some()
+        };
+        let planned = plan_with(&objects, &steps, Supports::ALL, &writes);
+        assert_eq!(
+            slides(&planned),
+            vec![
+                (
+                    1,
+                    None,
+                    vec![vec![Action::Emphasis {
+                        key: "box",
+                        from: None,
+                        to: Some("bold")
+                    }]]
+                ),
+                (3, Some(Reason::Unsupported("box")), vec![]),
+            ]
+        );
     }
 
     #[test]
