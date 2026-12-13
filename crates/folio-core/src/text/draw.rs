@@ -493,7 +493,12 @@ impl Collector<'_> {
         }
         let drawings = drawings
             .into_iter()
-            .map(|(drawing, drawing_node)| Arc::new(self.drawing_of(drawing, drawing_node)))
+            .map(|(drawing, drawing_node)| {
+                let outer = std::mem::replace(&mut self.in_state, true);
+                let drawn = Arc::new(self.drawing_of(drawing, drawing_node));
+                self.in_state = outer;
+                drawn
+            })
             .collect();
         Some((shown?, drawings))
     }
@@ -862,6 +867,11 @@ impl Collector<'_> {
         enclosing: Option<(Span, Place)>,
     ) {
         for child in content_elements(body) {
+            // In a sampled state, which Select has not seen, what it would
+            // leave out takes no place, as in the final state.
+            if self.in_state && !self.selects(child) {
+                continue;
+            }
             // Content for some variants, a step control or a styled span
             // holds siblings of the elements around it, which take their
             // places among them where the variant and the step show them
@@ -872,6 +882,9 @@ impl Collector<'_> {
                     _ => continue,
                 };
                 if let Some(node) = kids.element(child) {
+                    if self.unselected(node) {
+                        continue;
+                    }
                     let hidden = hidden || self.left_out(node.location);
                     let mut inner_kids = StyledChildren::new(node);
                     self.draw_children(
@@ -899,6 +912,9 @@ impl Collector<'_> {
             let Some(node) = kids.element(child) else {
                 continue;
             };
+            if self.unselected(node) {
+                continue;
+            }
             let seen = within
                 .filter(|owner| is_own(owner, child))
                 .map(|_| counts.of(&child.name));
@@ -1595,6 +1611,26 @@ impl Collector<'_> {
             tail,
             tick_length: self.length(style, "tick-length"),
         }
+    }
+
+    /// Whether Select would keep `child` of a sampled state of an
+    /// animation (SPEC §10.3), which it has not seen, as far as its
+    /// variant decides: not content for other variants.
+    fn selects(&self, child: &Element) -> bool {
+        if is_variant_block(child)
+            && let Some(eval::Value::Str(name)) = child.field("variant")
+        {
+            let this = self.build.variant(self.db).as_ref().map(|v| v.as_str());
+            let inside = is_builtin(&child.name, "in-variant");
+            return (this == Some(name.as_str())) == inside;
+        }
+        true
+    }
+
+    /// Whether Select would leave out an element of a sampled state of an
+    /// animation (SPEC §10.3), styled as `node`: `display: none`.
+    fn unselected(&self, node: &StyledNode) -> bool {
+        self.in_state && matches!(self.value(&node.style, "display"), Some(Value::None))
     }
 
     /// Whether `hidden` or `answer-space` leaves out the element instance

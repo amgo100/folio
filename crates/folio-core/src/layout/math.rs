@@ -89,6 +89,11 @@ pub(super) struct LaidImage {
     /// For a drawing, the drawing resolved, which `items` lower (SPEC
     /// §9.4); `None` for an image.
     pub drawing: Option<Arc<resolved::ResolvedDrawing>>,
+    /// For the drawing of an animation's state with sampled frames (SPEC
+    /// §10.3), its other states resolved in the same box, the state at
+    /// `from` first, for the writers that show each frame; empty for any
+    /// other drawing, and where the states keep boxes of their own.
+    pub states: EcoVec<Arc<resolved::ResolvedDrawing>>,
 }
 
 /// A formula laid out.
@@ -200,6 +205,17 @@ impl Maths {
     /// its fragments lower, which the DrawingML writer reads.
     pub fn drawing(&self, location: Location) -> Option<&Arc<resolved::ResolvedDrawing>> {
         self.drawings.0.get(&location)?.drawing.as_ref()
+    }
+
+    /// The other sampled states of the animation whose shown state is the
+    /// drawing at `location` (SPEC §10.3), each resolved in the box that
+    /// drawing has, the state at `from` first: what each frame shows.
+    /// Empty where it has no frames or its states keep boxes of their own.
+    pub fn drawing_states(&self, location: Location) -> &[Arc<resolved::ResolvedDrawing>] {
+        self.drawings
+            .0
+            .get(&location)
+            .map_or(&[], |laid| laid.states.as_slice())
     }
 
     /// The display at an index.
@@ -424,6 +440,7 @@ pub(super) fn laid_image(
         metrics,
         items,
         drawing: None,
+        states: EcoVec::new(),
     }
 }
 
@@ -498,6 +515,7 @@ pub(super) fn laid_slide(
         metrics,
         items,
         drawing: None,
+        states: EcoVec::new(),
     }
 }
 

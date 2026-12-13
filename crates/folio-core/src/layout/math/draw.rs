@@ -657,6 +657,8 @@ fn lay_out(
             own = union;
         }
     }
+    // The box every state is drawn in, for the writers that show each.
+    let mut shared = union;
     // The shown state's own box is in the union, which it is laid out in
     // again; where the union is its box, as it is.
     if union == own {
@@ -667,6 +669,7 @@ fn lay_out(
     // too large to draw keep boxes of their own.
     if union.is_some_and(|u| u.width() > MAX_SIDE || u.height() > MAX_SIDE) {
         union = None;
+        shared = None;
         let span = drawing
             .items
             .first()
@@ -682,7 +685,15 @@ fn lay_out(
     }
     let (resolved, mut own) = resolve_in(&states[0], label, union);
     problems.append(&mut own);
-    (lower_drawing(resolved), problems)
+    let mut laid = lower_drawing(resolved);
+    // Each other state in the same box, the state at `from` first.
+    if shared.is_some() {
+        laid.states = states[1..]
+            .iter()
+            .map(|state| Arc::new(resolve_in(state, label, shared).0))
+            .collect();
+    }
+    (laid, problems)
 }
 
 /// The shown state of an animation, `drawing`, then its other states,
@@ -764,6 +775,7 @@ fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
         metrics,
         items,
         drawing: Some(Arc::new(resolved)),
+        states: EcoVec::new(),
     }
 }
 

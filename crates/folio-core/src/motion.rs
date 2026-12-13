@@ -37,6 +37,15 @@ pub struct Animation {
     pub start: Start,
     /// The primitives of its drawings that move, grouped by how they move.
     pub tracks: EcoVec<Track>,
+    /// Whether its drawings only translate: every primitive of each moves
+    /// by one offset or stays, so that motion paths show it all. An
+    /// animation that is not, and has sampled frames, plays them in PPTX
+    /// as a flipbook (SPEC §10.3). A drawing that does not change at all
+    /// translates by nothing.
+    pub translates: bool,
+    /// The `draw` instances of its final state, in document order; empty
+    /// where it does not start on a step.
+    pub drawings: EcoVec<Location>,
 }
 
 /// What starts an animation (SPEC §10.3).
@@ -130,6 +139,8 @@ fn animation(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<Animati
             duration: Scalar::new(duration),
             start,
             tracks: EcoVec::new(),
+            translates: false,
+            drawings: EcoVec::new(),
         });
     }
     let project = build.project(db);
@@ -142,8 +153,8 @@ fn animation(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<Animati
         }
         sampled => sampled,
     };
-    let tracks = match sampled {
-        Sampled::Tracks(tracks) => tracks,
+    let (tracks, translates) = match sampled {
+        Sampled::Tracks(tracks, pure) => (tracks, *pure),
         Sampled::NeedsVariant => return None,
     };
     // The instances of the tree's final state, by the places the sampled
@@ -153,7 +164,7 @@ fn animation(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<Animati
         _ => return None,
     };
     let located = drawings(body);
-    let tracks = tracks
+    let tracks: EcoVec<Track> = tracks
         .iter()
         .filter_map(|track| {
             let drawing = located.get(track.drawing)?;
@@ -175,7 +186,9 @@ fn animation(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<Animati
         to: Scalar::new(to),
         duration: Scalar::new(duration),
         start,
+        translates,
         tracks,
+        drawings: located.iter().map(|d| d.draw.location).collect(),
     })
 }
 

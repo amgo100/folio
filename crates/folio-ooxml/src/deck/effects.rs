@@ -249,7 +249,7 @@ impl Built {
 pub(crate) fn write_timing(
     w: &mut XmlWriter,
     animation: &Animation,
-    motions: &[super::motion::Motion],
+    (motions, flipbooks): (&[super::motion::Motion], &[super::flipbook::Flipbook]),
     resolve: &dyn Fn(Target) -> Option<(u32, Built)>,
 ) {
     use super::motion::Begin;
@@ -263,8 +263,25 @@ pub(crate) fn write_timing(
             .filter_map(|m| resolve(m.target).map(|(id, built)| (m, id, built)))
             .collect()
     };
-    let starting = moving(0);
-    let clicks: Vec<(Vec<Clicked<'_>>, Vec<Moving<'_>>)> = animation
+    // And the flipbooks, with the shapes of their states: one whose
+    // states are not all on the slide plays nothing.
+    let flipping = |click: usize| -> Vec<Flipping<'_>> {
+        flipbooks
+            .iter()
+            .filter(|f| matches!(f.begin, Begin::Click(n) if n as usize == click))
+            .filter(|f| f.frames.len() > 1)
+            .filter_map(|f| {
+                let shapes = f
+                    .frames
+                    .iter()
+                    .map(|t| resolve(*t))
+                    .collect::<Option<Vec<_>>>()?;
+                Some((f, shapes))
+            })
+            .collect()
+    };
+    let starting = (moving(0), flipping(0));
+    let clicks: Vec<(Vec<Clicked<'_>>, Vec<Moving<'_>>, Vec<Flipping<'_>>)> = animation
         .clicks
         .iter()
         .enumerate()
@@ -273,11 +290,14 @@ pub(crate) fn write_timing(
                 .iter()
                 .filter_map(|a| resolve(a.target).map(|(id, built)| (a, id, built)))
                 .collect::<Vec<_>>();
-            (effects, moving(k + 1))
+            (effects, moving(k + 1), flipping(k + 1))
         })
-        .filter(|(effects, motions)| !effects.is_empty() || !motions.is_empty())
+        .filter(|(effects, motions, flipbooks)| {
+            !effects.is_empty() || !motions.is_empty() || !flipbooks.is_empty()
+        })
         .collect();
-    if clicks.is_empty() && starting.is_empty() {
+    let starts = !starting.0.is_empty() || !starting.1.is_empty();
+    if clicks.is_empty() && !starts {
         return;
     }
     // Build groups, numbered per shape in the order they first play: one
@@ -311,8 +331,9 @@ pub(crate) fn write_timing(
     );
     w.start("p:childTnLst", &[]);
     // Motion that starts with the slide: a group that starts as the main
-    // sequence begins, as the verified fixture writes it.
-    if !starting.is_empty() {
+    // sequence begins, as the verified fixture writes it; flipbooks that
+    // start with the slide join it.
+    if starts {
         w.start("p:par", &[]);
         let id = ids.next();
         w.start("p:cTn", &[("id", &id), ("fill", "hold")]);
@@ -324,15 +345,23 @@ pub(crate) fn write_timing(
         w.end("p:stCondLst");
         w.start("p:childTnLst", &[]);
         // The first after the slide's start, the others with it.
-        for (n, &(motion, shape, built)) in starting.iter().enumerate() {
+        for (n, &(motion, shape, built)) in starting.0.iter().enumerate() {
             let first = if n == 0 { "afterEffect" } else { "withEffect" };
             write_motion(w, &mut ids, &mut groups, (motion, shape, built), first);
+        }
+        for (n, flipping) in starting.1.iter().enumerate() {
+            let first = if n == 0 && starting.0.is_empty() {
+                "afterEffect"
+            } else {
+                "withEffect"
+            };
+            write_flipbook(w, &mut ids, &mut groups, flipping, first);
         }
         w.end("p:childTnLst");
         w.end("p:cTn");
         w.end("p:par");
     }
-    for (click, motions) in &clicks {
+    for (click, motions, flipbooks) in &clicks {
         w.start("p:par", &[]);
         let id = ids.next();
         w.start("p:cTn", &[("id", &id), ("fill", "hold")]);
@@ -381,7 +410,8 @@ pub(crate) fn write_timing(
                 groups[at].paragraphs.extend(paragraph);
                 let grp = groups[..at].iter().filter(|g| g.shape == shape).count();
                 let target = Element { shape, paragraph };
-                write_effect(w, &mut ids, effect, target, grp, n == 0);
+                let node = if n == 0 { "clickEffect" } else { "withEffect" };
+                write_effect(w, &mut ids, effect, target, grp, node);
             }
             w.end("p:childTnLst");
             w.end("p:cTn");
@@ -395,6 +425,15 @@ pub(crate) fn write_timing(
                 "withEffect"
             };
             write_motion(w, &mut ids, &mut groups, (motion, shape, built), first);
+        }
+        // The click's flipbooks, after them.
+        for (n, flipping) in flipbooks.iter().enumerate() {
+            let first = if n == 0 && click.is_empty() && motions.is_empty() {
+                "clickEffect"
+            } else {
+                "withEffect"
+            };
+            write_flipbook(w, &mut ids, &mut groups, flipping, first);
         }
         w.end("p:childTnLst");
         w.end("p:cTn");
@@ -439,6 +478,67 @@ type Clicked<'a> = (&'a Animated, u32, Built);
 
 /// A motion with its shape's id and build.
 type Moving<'a> = (&'a super::motion::Motion, u32, Built);
+
+/// A flipbook with the shape id and build of each of its states.
+type Flipping<'a> = (&'a super::flipbook::Flipbook, Vec<(u32, Built)>);
+
+/// A flipbook's stages (`super::flipbook`): at each, a time after the
+/// flipbook's start, a frame appears as the one before disappears, each
+/// effect a build group of its own on its shape. `first` is the node type
+/// of the first frame's entrance, the later frames' playing "after
+/// previous".
+fn write_flipbook(
+    w: &mut XmlWriter,
+    ids: &mut Ids,
+    groups: &mut Vec<Group>,
+    (flipbook, shapes): &Flipping<'_>,
+    first: &str,
+) {
+    let shape_of = |target: Target| {
+        flipbook
+            .frames
+            .iter()
+            .position(|t| *t == target)
+            .and_then(|i| shapes.get(i).copied())
+    };
+    for (k, (at, coming, going)) in flipbook.stages().enumerate() {
+        let (Some(coming), Some(going)) = (shape_of(coming), shape_of(going)) else {
+            continue;
+        };
+        w.start("p:par", &[]);
+        let stage = ids.next();
+        w.start("p:cTn", &[("id", &stage), ("fill", "hold")]);
+        start_at(w, &at.to_string());
+        w.start("p:childTnLst", &[]);
+        let node = if k == 0 { first } else { "afterEffect" };
+        let effects = [
+            (coming, Class::Entrance, node),
+            (going, Class::Exit, "withEffect"),
+        ];
+        for ((shape, built), class, node) in effects {
+            let grp = groups.iter().filter(|g| g.shape == shape).count();
+            groups.push(Group {
+                shape,
+                by_paragraph: None,
+                built,
+                paragraphs: Vec::new(),
+            });
+            let effect = Effect {
+                class,
+                preset: Preset::Appear,
+                duration: 1,
+            };
+            let target = Element {
+                shape,
+                paragraph: None,
+            };
+            write_effect(w, ids, effect, target, grp, node);
+        }
+        w.end("p:childTnLst");
+        w.end("p:cTn");
+        w.end("p:par");
+    }
+}
 
 /// A motion's stages (`super::motion::write_stages`), each segment a
 /// build group of its own on the shape.
@@ -524,7 +624,7 @@ fn write_effect(
     effect: Effect,
     target: Element,
     group: usize,
-    first: bool,
+    node: &str,
 ) {
     let (preset, subtype) = effect.preset.preset();
     let class = match effect.class {
@@ -544,7 +644,7 @@ fn write_effect(
             ("presetSubtype", subtype),
             ("fill", "hold"),
             ("grpId", &grp),
-            ("nodeType", if first { "clickEffect" } else { "withEffect" }),
+            ("nodeType", node),
         ],
     );
     start_at(w, "0");
@@ -789,7 +889,7 @@ mod tests {
             Target::Shape(0) => Some((5, Built::Graphic)),
             _ => None,
         };
-        write_timing(&mut w, animation, motions, &resolve);
+        write_timing(&mut w, animation, (motions, &[]), &resolve);
         let bytes = w.finish();
         let text = String::from_utf8(bytes).unwrap_or_default();
         text.split_once('\n')
@@ -1034,6 +1134,71 @@ mod tests {
             "<p:bldLst><p:bldP spid=\"3\" grpId=\"0\" build=\"p\"/><p:bldP spid=\"3\" grpId=\"1\" build=\"p\"/><p:bldP spid=\"3\" grpId=\"2\" build=\"p\"/></p:bldLst></p:timing>"
         ));
         assert!(xml.contains("grpId=\"2\" nodeType=\"clickEffect\""));
+    }
+
+    #[test]
+    fn a_flipbook_shows_each_frame_as_the_one_before_leaves() {
+        use super::super::flipbook::Flipbook;
+        use super::super::motion::Begin;
+        let mut w = XmlWriter::new();
+        let resolve = |target: Target| match target {
+            Target::Title => Some((2, Built::Text)),
+            Target::Shape(n) if n < 3 => Some((10 + n as u32, Built::Picture)),
+            _ => None,
+        };
+        let flipbook = |begin| Flipbook {
+            frames: (0..3).map(Target::Shape).collect(),
+            begin,
+            interval: 400,
+        };
+        let fade = effect(Class::Entrance, Preset::Fade);
+        let animation = Animation {
+            clicks: vec![vec![on(Target::Title, None, fade)]],
+        };
+        write_timing(
+            &mut w,
+            &animation,
+            (&[], &[flipbook(Begin::Click(1))]),
+            &resolve,
+        );
+        let xml = String::from_utf8(w.finish()).unwrap();
+        // On the click, with the title's entrance: frame 1 appears as the
+        // state at `from` disappears, then frame 2, 400 ms later, after
+        // previous, as frame 1 disappears.
+        assert_eq!(xml.matches("<p:cond delay=\"indefinite\"/>").count(), 1);
+        assert_eq!(xml.matches("nodeType=\"clickEffect\"").count(), 1);
+        assert_eq!(xml.matches("nodeType=\"afterEffect\"").count(), 1);
+        assert!(xml.contains("<p:cond delay=\"400\"/>"), "{xml}");
+        let entrances: Vec<&str> = xml
+            .split("presetClass=\"entr\"")
+            .skip(1)
+            .map(|s| &s[s.find("spid=\"").unwrap() + 6..][..2])
+            .collect();
+        assert_eq!(entrances, ["2\"", "11", "12"]);
+        let exits: Vec<&str> = xml
+            .split("presetClass=\"exit\"")
+            .skip(1)
+            .map(|s| &s[s.find("spid=\"").unwrap() + 6..][..2])
+            .collect();
+        assert_eq!(exits, ["10", "11"]);
+        // Each effect is a build group of its own.
+        assert!(
+            xml.contains("<p:bldP spid=\"11\" grpId=\"1\" animBg=\"1\"/>"),
+            "{xml}"
+        );
+        // With the slide, it starts as the main sequence does.
+        let mut w = XmlWriter::new();
+        let none = Animation::default();
+        write_timing(&mut w, &none, (&[], &[flipbook(Begin::Click(0))]), &resolve);
+        let xml = String::from_utf8(w.finish()).unwrap();
+        assert!(xml.contains("evt=\"onBegin\""), "{xml}");
+        assert_eq!(xml.matches("nodeType=\"afterEffect\"").count(), 2);
+        // One whose states are not all on the slide plays nothing.
+        let mut w = XmlWriter::new();
+        let mut far = flipbook(Begin::Click(0));
+        far.frames.push(Target::Shape(7));
+        write_timing(&mut w, &none, (&[], &[far]), &resolve);
+        assert!(!String::from_utf8(w.finish()).unwrap().contains("p:timing"));
     }
 
     #[test]
