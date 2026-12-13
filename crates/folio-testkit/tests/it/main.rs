@@ -8,6 +8,7 @@ mod differential;
 mod fuzz;
 mod golden;
 mod leaks;
+mod live_dynamic;
 mod live_target;
 mod refdoc;
 mod shapes;

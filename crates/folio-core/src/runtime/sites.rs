@@ -1,0 +1,771 @@
+//! Dynamic elements in a live presentation (SPEC §10.5, §10.6): where
+//! each stands in a build of slides, and its slide's pages painted for what
+//! its view publishes.
+//!
+//! [`sites`] lists the dynamic elements a build's variant shows on its
+//! slides, in document order, with what the runtime needs to run them:
+//! the element's fields, its start condition, `retrigger` and `bind:`, and
+//! its accessible name. [`paint`] repaints a laid-out page for an
+//! element's view: its states by the stylesheet's state rules
+//! ([`crate::style::repaint`]), and its text, what
+//! `RuntimeBehaviour::text` gives at the view's values, set in place of
+//! the text it shows at its defaults, in the font and size of that text.
+//! Neither lays anything out: a dynamic element occupies the box layout
+//! reserved for it (§10.5, "No reflow"), so a view changes what is drawn
+//! in that box only.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+
+use ecow::{EcoString, EcoVec};
+use folio_component::{
+    Abs, Fragment, FragmentItem, Glyph, GlyphRun, Instance, Location, Point, Rect,
+    RuntimeBehaviour, Size, View,
+};
+use folio_text::{Lang, Paragraph, Segment, SegmentKind};
+
+use super::{Seen, contents, plain_pieces};
+use crate::db::{Build, Db, component_host};
+use crate::eval::{Element, Node, Value};
+use crate::style::StyledNode;
+
+/// A start condition as a dynamic element writes it (SPEC §10.3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum StartSite {
+    /// `on-step(n)`.
+    Step(u32),
+    /// `on-click`.
+    Click,
+    /// `on(<label>)`: the label of the element whose presses start it.
+    On(EcoString),
+    /// `manual`.
+    Manual,
+}
+
+/// A value that a dynamic element binds with `bind:`: the name it binds
+/// it by, the label of the element that publishes it and the value's
+/// name.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct BindSite {
+    /// The name the element binds it by.
+    pub name: EcoString,
+    /// The label of the element that publishes it.
+    pub label: EcoString,
+    /// Its name among that element's published values.
+    pub value: EcoString,
+}
+
+/// A dynamic element that a build's variant shows on one of its slides.
+///
+/// It is `#[non_exhaustive]`: [`sites`] makes it.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Site {
+    /// The slide it stands on, counted from 0.
+    pub slide: usize,
+    /// The element.
+    pub element: Element,
+    /// Its fields as its behaviour reads them.
+    pub fields: Instance,
+    /// The element and the elements it holds, such as the formula of a
+    /// quantity it shows: whose glyphs on a page are the element's.
+    pub held: EcoVec<Location>,
+    /// Whether it is an input (SPEC §10.6).
+    pub input: bool,
+    /// Its start condition: its `start:` field, or `on-click` where its
+    /// schema has that field and it leaves it out.
+    pub start: Option<StartSite>,
+    /// Whether a repeated trigger is ignored (`retrigger: ignore`).
+    pub ignore_retrigger: bool,
+    /// The values it binds with `bind:`.
+    pub bind: EcoVec<BindSite>,
+    /// Its name in the accessible mirror (SPEC §10.6): the plain text of
+    /// its `label` field, or its `name` without one.
+    pub accessible_name: Option<EcoString>,
+}
+
+/// The dynamic elements that a build's variant shows on its slides, in
+/// document order (SPEC §10.5): what a live presentation runs. An element
+/// outside every slide, which the build reports where it must stand on
+/// one, is left out. Empty for a build without slides, or that could not
+/// be styled.
+pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
+    let project = build.project(db);
+    let Some(host) = component_host(db, project).as_ref() else {
+        return Vec::new();
+    };
+    let Some(sequenced) = crate::pipeline::sequence(db, build) else {
+        return Vec::new();
+    };
+    let Some(slides) = sequenced.slides.as_ref() else {
+        return Vec::new();
+    };
+    let Some(root) = crate::pipeline::selected_root(db, build) else {
+        return Vec::new();
+    };
+    let styled = crate::pipeline::step_styled(db, build);
+    // The slide of each `#slide` element and of each top-level block of
+    // a slide that a heading or a `slide-break` starts.
+    let mut slide_of: HashMap<Location, usize> = HashMap::new();
+    for (i, slide) in slides.slides.iter().enumerate() {
+        slide_of.insert(slide.start, i);
+        for block in &slide.blocks {
+            slide_of.entry(*block).or_insert(i);
+        }
+    }
+    let mut out = Vec::new();
+    collect(root, None, &slide_of, &mut |element, slide| {
+        let Some(namespace) = element.name.namespace.as_ref() else {
+            return;
+        };
+        let Some(component) = host
+            .components()
+            .find(|c| &c.manifest.namespace() == namespace)
+        else {
+            return;
+        };
+        let Some(decl) = component.runtime_decl(element.name.name.as_str()) else {
+            return;
+        };
+        if component.runtime(element.name.name.as_str()).is_none() {
+            return;
+        }
+        let Some(slide) = slide else {
+            return;
+        };
+        let mut held = EcoVec::new();
+        if let Some(node) = styled.and_then(|s| find_styled(&s.root, element.location)) {
+            holds(node, &mut held);
+        } else {
+            held.push(element.location);
+        }
+        out.push(Site {
+            slide,
+            element: element.clone(),
+            fields: crate::eval::instance_view(element),
+            held,
+            input: decl.input,
+            // A start condition is a value of the field `start`; an element
+            // whose schema has one and that leaves it out starts on a click
+            // on it, as an `#animate` without one does (SPEC §10.3).
+            start: match element.field("start") {
+                Some(value) if !matches!(value, Value::None) => start_site(value),
+                _ => component
+                    .element(element.name.name.as_str())
+                    .is_some_and(|schema| schema.fields.iter().any(|f| f.name.as_str() == "start"))
+                    .then_some(StartSite::Click),
+            },
+            ignore_retrigger: matches!(
+                element.field("retrigger"),
+                Some(Value::Str(s)) if s.as_str() == "ignore"
+            ),
+            bind: element.field("bind").map(bind_sites).unwrap_or_default(),
+            accessible_name: accessible_name(element),
+        });
+    });
+    out
+}
+
+/// The locations of an element node and of the elements it holds.
+fn holds(node: &StyledNode, out: &mut EcoVec<Location>) {
+    if matches!(node.name, crate::style::NodeName::Element(_)) && !out.contains(&node.location) {
+        out.push(node.location);
+    }
+    for child in &node.children {
+        holds(child, out);
+    }
+}
+
+/// Calls `f` on every element of a tree with the slide it stands on.
+fn collect<'e>(
+    element: &'e Element,
+    slide: Option<usize>,
+    slide_of: &HashMap<Location, usize>,
+    f: &mut impl FnMut(&'e Element, Option<usize>),
+) {
+    let slide = slide_of.get(&element.location).copied().or(slide);
+    f(element, slide);
+    let mut seen = Seen::new();
+    for (_, value) in element.fields.iter() {
+        for content in contents(value, &mut seen) {
+            for node in content.nodes() {
+                if let Node::Element(child) = node {
+                    collect(child, slide, slide_of, f);
+                }
+            }
+        }
+    }
+}
+
+/// A start condition's value, as `crate::eval` writes it.
+fn start_site(value: &Value) -> Option<StartSite> {
+    let Value::Dict(dict) = value else {
+        return None;
+    };
+    let Some(Value::Str(trigger)) = dict.get(crate::eval::TRIGGER) else {
+        return None;
+    };
+    match trigger.as_str() {
+        "on-step" => match dict.get("step") {
+            Some(Value::Int(n)) => u32::try_from(*n).ok().map(StartSite::Step),
+            _ => None,
+        },
+        "on-click" => Some(StartSite::Click),
+        "manual" => Some(StartSite::Manual),
+        "on" => match dict.get("target") {
+            Some(Value::Label(label)) => Some(StartSite::On(label.clone())),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The published values a `bind:` dictionary names.
+fn bind_sites(value: &Value) -> EcoVec<BindSite> {
+    let Value::Dict(dict) = value else {
+        return EcoVec::new();
+    };
+    dict.iter()
+        .filter_map(|(name, value)| {
+            let Value::Dict(reference) = value else {
+                return None;
+            };
+            match (
+                reference.get(crate::eval::PUBLISHED),
+                reference.get("value"),
+            ) {
+                (Some(Value::Label(label)), Some(Value::Str(value))) => Some(BindSite {
+                    name: name.clone(),
+                    label: label.clone(),
+                    value: value.clone(),
+                }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// The plain text of an element's `label` field, or its `name`.
+fn accessible_name(element: &Element) -> Option<EcoString> {
+    let text = |value: &Value| match value {
+        Value::Content(content) => Some(content.plain_text()),
+        Value::Str(s) => Some(s.clone()),
+        _ => None,
+    };
+    element
+        .field("label")
+        .and_then(text)
+        .or_else(|| element.field("name").and_then(text))
+        .map(|s| s.trim().into())
+        .filter(|s: &EcoString| !s.is_empty())
+}
+
+/// The box that what a dynamic element shows takes on a laid-out
+/// fragment, such as a slide's page, in its coordinates: the union of its
+/// glyphs, each from its baseline up a font size and down a quarter of
+/// one, and of the space it keeps after them (SPEC §10.5), which is its
+/// reserved box. `None` where the fragment shows none of it, as on a step
+/// that leaves it out or hides it.
+pub fn area(fragment: &Fragment, site: &Site) -> Option<Rect> {
+    let held: HashSet<Location> = site.held.iter().copied().collect();
+    let mut area = None;
+    area_in(
+        fragment,
+        site.element.location,
+        &held,
+        Location::DETACHED,
+        Point::default(),
+        &mut area,
+    );
+    area
+}
+
+fn area_in(
+    fragment: &Fragment,
+    location: Location,
+    held: &HashSet<Location>,
+    around: Location,
+    offset: Point,
+    area: &mut Option<Rect>,
+) {
+    let around = match fragment.location() {
+        Location::DETACHED => around,
+        own => own,
+    };
+    for (pos, item) in fragment.items.iter() {
+        let at = Point::new(offset.x + pos.x, offset.y + pos.y);
+        match item {
+            FragmentItem::Group(inner) => {
+                // The space the element keeps after what it shows is a
+                // group of its own; a group of what it holds, such as a
+                // paragraph made around it, is as wide as its line.
+                if inner.location() == location {
+                    grow(area, Rect::new(at, inner.size));
+                }
+                area_in(inner, location, held, around, at, area);
+            }
+            FragmentItem::Object(object) if object.location == location => {
+                grow(area, Rect::new(at, object.size));
+            }
+            FragmentItem::Text(run) => {
+                for glyphs in own_glyphs(run, held, around) {
+                    let x = advance(run, 0..glyphs.start);
+                    let width = advance(run, glyphs);
+                    grow(
+                        area,
+                        Rect::new(
+                            Point::new(at.x + x, at.y - run.size),
+                            Size::new(width, run.size * 1.25),
+                        ),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn grow(area: &mut Option<Rect>, rect: Rect) {
+    *area = Some(match *area {
+        None => rect,
+        Some(old) => {
+            let x0 = old.origin.x.min(rect.origin.x);
+            let y0 = old.origin.y.min(rect.origin.y);
+            let x1 = (old.origin.x + old.size.width).max(rect.origin.x + rect.size.width);
+            let y1 = (old.origin.y + old.size.height).max(rect.origin.y + rect.size.height);
+            Rect::new(Point::new(x0, y0), Size::new(x1 - x0, y1 - y0))
+        }
+    });
+}
+
+/// The glyphs of a run that come from the element, as one
+/// range: from the first to the last of them, a glyph of no instance of
+/// its own coming from `around`, the instance of the box around the run.
+fn own_glyphs(run: &GlyphRun, held: &HashSet<Location>, around: Location) -> Option<Range<usize>> {
+    let own = |i: &usize| held.contains(&glyph_location(run, *i, around));
+    let first = (0..run.glyphs.len()).find(own)?;
+    let last = (0..run.glyphs.len()).rev().find(own)?;
+    Some(first..last + 1)
+}
+
+/// The width of some of a run's glyphs.
+fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
+    run.glyphs[glyphs]
+        .iter()
+        .fold(Abs::zero(), |w, g| w + g.x_advance.at(run.size))
+}
+
+/// A laid-out fragment, such as a page of a slide at a step, painted for a
+/// dynamic element's view (SPEC §10.5): what the rules on the view's
+/// states change ([`crate::style::repaint`]), and the element's text at
+/// the view's values set in place of the text it shows at its defaults, in
+/// the font, size and paint of that text, from where that text starts. It
+/// lays nothing out: a value's text that its reserved box was measured for
+/// fits the box. Where the element shows other text than its defaults'
+/// (a stylesheet's `fallback`), or that text is set in more than one run,
+/// its text is left as laid out. `None` where nothing changes.
+pub fn paint(db: &dyn Db, build: Build<'_>, fragment: &Fragment, site: &Site, view: &View) -> Option<Fragment> {
+    let location = site.element.location;
+    let mut out: Option<Fragment> = None;
+    // The states, by the stylesheet's state rules.
+    let states: Vec<&str> = view.states.iter().map(|s| s.as_str()).collect();
+    if !states.is_empty()
+        && let Some(matched) = crate::style::state_styles(db, build)
+            .as_ref()
+            .and_then(|s| s.element(location))
+    {
+        let active = matched.active(&states);
+        if !active.is_empty()
+            && let Some(style) = crate::style::state_style(db, build, location, active).as_ref()
+        {
+            let repainted = crate::style::repaint(fragment, matched, Some(style));
+            if repainted.fragment != *fragment {
+                out = Some(repainted.fragment);
+            }
+        }
+    }
+    // The text at the view's values.
+    if let Some((old, new)) = texts(db, build, site, view)
+        && old != new
+    {
+        let base = out.as_ref().unwrap_or(fragment);
+        let fonts = crate::fonts::fonts(db, build.project(db));
+        let shape = |run: &GlyphRun, text: &str| {
+            let face = fonts.faces().get(usize::try_from(run.font.0).ok()?)?;
+            let font = face.font()?;
+            let font = db.text_cache().font(font.data(), font.index())?;
+            Some(shape(&font, text))
+        };
+        let held: HashSet<Location> = site.held.iter().copied().collect();
+        if let Some(changed) = retext(base, &held, location, &old, &new, &shape) {
+            out = Some(changed);
+        }
+    }
+    out
+}
+
+/// The text an element shows at its defaults and at a view's values, as
+/// the text stage sets it: words in the document's language, numbers in
+/// the number format of the element's text. `None` for an element whose
+/// text does not depend on its values.
+fn texts(db: &dyn Db, build: Build<'_>, site: &Site, view: &View) -> Option<(EcoString, EcoString)> {
+    let project = build.project(db);
+    let host = component_host(db, project).as_ref()?;
+    let element = &site.element;
+    let behaviour: &dyn RuntimeBehaviour = host
+        .components()
+        .find(|c| Some(&c.manifest.namespace()) == element.name.namespace.as_ref())?
+        .runtime(element.name.name.as_str())?;
+    let manifest_lang = project.manifest(db).project.lang.v.clone();
+    let language = manifest_lang.language();
+    let default_lang = Lang::new(manifest_lang.as_str()).unwrap_or_else(Lang::english);
+    // The number format of the element's text, from its computed style.
+    let styled = crate::pipeline::step_styled(db, build)?;
+    let props = &styled.properties;
+    let node = find_styled(&styled.root, element.location);
+    let value = |name: &str| {
+        node.and_then(|node| node.style.value(props, crate::style::builtin(props, name)))
+    };
+    let lang = match value("lang") {
+        Some(folio_component::Value::Str(tag)) => Lang::new(tag).unwrap_or(default_lang),
+        _ => default_lang,
+    };
+    let format = crate::locale::number_format(&lang, value("decimal-marker"));
+    let defaults = View::defaults(&behaviour.signature(&site.fields));
+    let old = behaviour.text(&site.fields, &defaults.values)?;
+    let new = behaviour.text(&site.fields, &view.values)?;
+    Some((
+        plain_pieces(&old, element, &language, &format),
+        plain_pieces(&new, element, &language, &format),
+    ))
+}
+
+/// The styled node of the element at `location`.
+fn find_styled(node: &StyledNode, location: Location) -> Option<&StyledNode> {
+    if node.location == location && matches!(node.name, crate::style::NodeName::Element(_)) {
+        return Some(node);
+    }
+    node.children.iter().find_map(|child| find_styled(child, location))
+}
+
+/// Shapes a text, left to right, in one font: its glyphs in font units,
+/// with the size of the font's em square.
+fn shape(font: &folio_text::TextFont, text: &str) -> (Vec<folio_text::Glyph>, u16) {
+    let paragraph = Paragraph {
+        text: text.into(),
+        segments: EcoVec::from([Segment {
+            range: 0..text.len(),
+            kind: SegmentKind::Text {
+                font: Some(font.clone()),
+                features: EcoVec::new(),
+            },
+            lang: None,
+            hyphenate: false,
+        }]),
+    };
+    let shaped = folio_text::shape(&paragraph);
+    let mut glyphs = Vec::new();
+    for item in &shaped.items {
+        if let folio_text::ItemKind::Glyphs { glyphs: g, .. } = &item.kind {
+            glyphs.extend(g.iter().copied());
+        }
+    }
+    (glyphs, font.units_per_em())
+}
+
+/// A glyph of the element's text on a fragment: the path to its run
+/// (the index of each item, through the groups that hold it), the glyph's
+/// index in the run, and the characters it shows.
+struct Shown {
+    path: Vec<usize>,
+    glyph: usize,
+    chars: Vec<char>,
+}
+
+/// The glyphs of the element at `location` on a fragment, in the order of
+/// its items, each run's in its order: what the element shows.
+fn shown(
+    fragment: &Fragment,
+    held: &HashSet<Location>,
+    around: Location,
+    path: &mut Vec<usize>,
+    out: &mut Vec<Shown>,
+) {
+    let around = match fragment.location() {
+        Location::DETACHED => around,
+        own => own,
+    };
+    for (i, (_, item)) in fragment.items.iter().enumerate() {
+        path.push(i);
+        match item {
+            FragmentItem::Group(inner) => shown(inner, held, around, path, out),
+            FragmentItem::Text(run) => {
+                for (g, glyph) in run.glyphs.iter().enumerate() {
+                    if !held.contains(&glyph_location(run, g, around)) {
+                        continue;
+                    }
+                    let range = glyph.range.start as usize..glyph.range.end as usize;
+                    out.push(Shown {
+                        path: path.clone(),
+                        glyph: g,
+                        chars: run.text.get(range).unwrap_or_default().chars().collect(),
+                    });
+                }
+            }
+            _ => {}
+        }
+        path.pop();
+    }
+}
+
+/// The element a run's glyph comes from, inside the box of `around`.
+fn glyph_location(run: &GlyphRun, i: usize, around: Location) -> Location {
+    match run.instance(i) {
+        Location::DETACHED => around,
+        location => location,
+    }
+}
+
+/// A character as it is compared between a text and the glyphs that show
+/// it: spaces dropped (a unit's thin spaces are gaps, not glyphs), and
+/// superscript digits and signs as the digits and signs that a raised run
+/// shows.
+fn normal(c: char) -> Option<char> {
+    if c.is_whitespace() {
+        return None;
+    }
+    Some(match c {
+        '⁰' => '0',
+        '¹' => '1',
+        '²' => '2',
+        '³' => '3',
+        '⁴' => '4',
+        '⁵' => '5',
+        '⁶' => '6',
+        '⁷' => '7',
+        '⁸' => '8',
+        '⁹' => '9',
+        '⁻' | '-' => '−',
+        '⁺' => '+',
+        c => c,
+    })
+}
+
+/// The fragment with the part of the element's text `old` that `new`
+/// changes set anew: the characters between what the two share at their
+/// start and at their end, in the font, size and paint of the run that
+/// shows them, from where they start, and the element's glyphs after them
+/// moved by the difference in width. The element's text must end with
+/// `old`, as the text stage set it, and the changed characters must stand
+/// in one run. `None` where they do not, or the run's font has no glyph
+/// for a new character.
+#[allow(clippy::type_complexity)]
+fn retext(
+    fragment: &Fragment,
+    held: &HashSet<Location>,
+    location: Location,
+    old: &str,
+    new: &str,
+    shape: &dyn Fn(&GlyphRun, &str) -> Option<(Vec<folio_text::Glyph>, u16)>,
+) -> Option<Fragment> {
+    let old: Vec<char> = old.chars().collect();
+    let new: Vec<char> = new.chars().collect();
+    // What the two share at their start and at their end.
+    let mut prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let room = old.len().min(new.len()) - prefix;
+    let mut suffix = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take(room)
+        .take_while(|(a, b)| a == b)
+        .count();
+    if prefix == old.len() && prefix == new.len() {
+        return None;
+    }
+    // A change that only inserts takes the character before it along, so
+    // that it is anchored in a run.
+    if prefix + suffix == old.len() {
+        if prefix > 0 {
+            prefix -= 1;
+        } else {
+            suffix = suffix.checked_sub(1)?;
+        }
+    }
+    let changed_old = &old[prefix..old.len() - suffix];
+    let changed_new: String = new[prefix..new.len() - suffix].iter().collect();
+
+    // The element's characters as its glyphs show them, each with its
+    // glyph, compared in their normal form.
+    let mut glyphs = Vec::new();
+    shown(fragment, held, Location::DETACHED, &mut Vec::new(), &mut glyphs);
+    let mut page: Vec<(char, usize)> = Vec::new();
+    for (g, glyph) in glyphs.iter().enumerate() {
+        page.extend(glyph.chars.iter().filter_map(|&c| Some((normal(c)?, g))));
+    }
+    let norm = |chars: &[char]| chars.iter().filter_map(|&c| normal(c)).collect::<Vec<_>>();
+    let whole = norm(&old);
+    let start = page.len().checked_sub(whole.len())?;
+    if page[start..].iter().map(|(c, _)| *c).ne(whole.iter().copied()) {
+        return None;
+    }
+    let from = start + norm(&old[..prefix]).len();
+    let count = norm(changed_old).len();
+    if count == 0 {
+        return None;
+    }
+    let first = page[from].1;
+    let last = page[from + count - 1].1;
+    // The changed glyphs stand in one run, one after another.
+    let path = &glyphs[first].path;
+    if glyphs[first..=last].iter().any(|g| &g.path != path) {
+        return None;
+    }
+    let (g0, g1) = (glyphs[first].glyph, glyphs[last].glyph);
+    if g1 < g0 || g1 - g0 != last - first {
+        return None;
+    }
+    let FragmentItem::Text(run) = &item(fragment, path)?.1 else {
+        return None;
+    };
+    let (set, units) = shape(run, &changed_new)?;
+    if units == 0 || set.iter().any(|g| g.id == 0) {
+        return None;
+    }
+    let em = |value: i32| folio_component::Em::new(f64::from(value) / f64::from(units));
+    let len = u32::try_from(changed_new.len()).unwrap_or(u32::MAX);
+    let source = run.glyphs[g0].source.clone();
+    let set = GlyphRun {
+        font: run.font,
+        size: run.size,
+        fill: run.fill.clone(),
+        text: changed_new.as_str().into(),
+        glyphs: set
+            .iter()
+            .map(|g| Glyph {
+                id: u16::try_from(g.id).unwrap_or(0),
+                x_advance: em(g.x_advance),
+                x_offset: em(g.x_offset),
+                y_offset: em(g.y_offset),
+                range: g.cluster..next_cluster(&set, g.cluster, len),
+                source: source.clone(),
+            })
+            .collect(),
+        instances: EcoVec::from([(0, location)]),
+    };
+    let delta = set.width() - advance(run, g0..g1 + 1);
+
+    let mut out = fragment.clone();
+    // The element's glyphs in later runs move by the difference.
+    let mut moved: Vec<&Vec<usize>> = glyphs[last + 1..]
+        .iter()
+        .map(|g| &g.path)
+        .filter(|p| *p != path)
+        .collect();
+    moved.dedup();
+    for later in moved {
+        let (pos, _) = item_mut(&mut out, later)?;
+        pos.x += delta;
+    }
+    // The run itself: the glyphs before, the new ones, and those after,
+    // moved.
+    let (pos, _) = item(fragment, path)?.clone();
+    let mut pieces = Vec::new();
+    if g0 > 0 {
+        pieces.push((pos, FragmentItem::Text(slice(run, 0..g0))));
+    }
+    pieces.push((
+        Point::new(pos.x + advance(run, 0..g0), pos.y),
+        FragmentItem::Text(set),
+    ));
+    if g1 + 1 < run.glyphs.len() {
+        pieces.push((
+            Point::new(pos.x + advance(run, 0..g1 + 1) + delta, pos.y),
+            FragmentItem::Text(slice(run, g1 + 1..run.glyphs.len())),
+        ));
+    }
+    let (&index, parent) = path.split_last()?;
+    let items = &mut items_mut(&mut out, parent)?.items;
+    let mut replaced: Vec<(Point, FragmentItem)> = items.iter().cloned().collect();
+    replaced.splice(index..=index, pieces);
+    *items = replaced.into_iter().collect();
+    Some(out)
+}
+
+/// The item at a path of item indices through groups.
+fn item<'f>(fragment: &'f Fragment, path: &[usize]) -> Option<&'f (Point, FragmentItem)> {
+    let (&last, groups) = path.split_last()?;
+    let mut at = fragment;
+    for &i in groups {
+        match &at.items.get(i)?.1 {
+            FragmentItem::Group(inner) => at = inner,
+            _ => return None,
+        }
+    }
+    at.items.get(last)
+}
+
+/// The fragment at a path of group indices.
+fn items_mut<'f>(fragment: &'f mut Fragment, path: &[usize]) -> Option<&'f mut Fragment> {
+    let mut at = fragment;
+    for &i in path {
+        match &mut at.items.make_mut().get_mut(i)?.1 {
+            FragmentItem::Group(inner) => at = inner,
+            _ => return None,
+        }
+    }
+    Some(at)
+}
+
+/// The item at a path of item indices through groups, to change.
+fn item_mut<'f>(fragment: &'f mut Fragment, path: &[usize]) -> Option<&'f mut (Point, FragmentItem)> {
+    let (&last, groups) = path.split_last()?;
+    items_mut(fragment, groups)?.items.make_mut().get_mut(last)
+}
+
+/// The byte where the cluster after `cluster` starts, or the text's end.
+fn next_cluster(glyphs: &[folio_text::Glyph], cluster: u32, end: u32) -> u32 {
+    glyphs
+        .iter()
+        .map(|g| g.cluster)
+        .filter(|&c| c > cluster)
+        .min()
+        .unwrap_or(end)
+}
+
+/// Glyphs `range` of a run as a run of their own, with the text they show
+/// and their instances.
+fn slice(run: &GlyphRun, range: Range<usize>) -> GlyphRun {
+    let glyphs = &run.glyphs[range.clone()];
+    let lo = glyphs.iter().map(|g| g.range.start).min().unwrap_or(0);
+    let hi = glyphs.iter().map(|g| g.range.end).max().unwrap_or(lo);
+    let mut instances = EcoVec::new();
+    let mut last = None;
+    for (i, _) in glyphs.iter().enumerate() {
+        let location = run.instance(range.start + i);
+        if last != Some(location) {
+            instances.push((u32::try_from(i).unwrap_or(u32::MAX), location));
+            last = Some(location);
+        }
+    }
+    GlyphRun {
+        font: run.font,
+        size: run.size,
+        fill: run.fill.clone(),
+        text: run
+            .text
+            .get(lo as usize..hi as usize)
+            .unwrap_or_default()
+            .into(),
+        glyphs: glyphs
+            .iter()
+            .map(|g| {
+                let mut g = g.clone();
+                g.range = g.range.start - lo..g.range.end - lo;
+                g
+            })
+            .collect(),
+        instances,
+    }
+}
