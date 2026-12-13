@@ -166,7 +166,7 @@ fn node_at_path<'a>(
     path: &[Location],
     location: Location,
 ) -> Option<&'a StyledNode> {
-    fn find<'a>(node: &'a StyledNode, location: Location) -> Option<&'a StyledNode> {
+    fn find(node: &StyledNode, location: Location) -> Option<&StyledNode> {
         // A child element, or one in a part of the node.
         node.children.iter().find_map(|child| match child.name {
             NodeName::Element(_) if child.location == location => Some(child),
