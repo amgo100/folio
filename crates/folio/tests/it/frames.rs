@@ -230,9 +230,10 @@ fn states_too_far_apart_keep_their_own_boxes() {
     assert!((width - 10.0).abs() < 1.0, "{width}");
 }
 
-/// The acceptance lesson (SPEC §15) with six frames of its animation in
-/// its slides (#1322): seven states, the state at `from` and six frames,
-/// in one box.
+/// The acceptance lesson (SPEC §15) with six frames of its projectile's
+/// animation in its slides (#1322): seven states, the state at `from` and
+/// six frames, in one box. (The graph that grows beside it is a plot, which
+/// sampled states do not draw.)
 #[test]
 fn the_lesson_samples_six_frames_of_its_animation() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
@@ -243,7 +244,7 @@ fn the_lesson_samples_six_frames_of_its_animation() {
     let deck = std::fs::read_to_string(dir.join("styles/deck.fsty")).unwrap();
     w.set_source(
         "styles/deck.fsty",
-        &format!("{deck}\nanimate {{ animation-frames: 6; }}\n"),
+        &format!("{deck}\nanimate.flight {{ animation-frames: 6; }}\n"),
     )
     .unwrap();
     let slides = folio::Name::new("slides").unwrap();

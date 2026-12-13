@@ -172,10 +172,19 @@ The range is the same for two launch angles that add up to 90°, such as 30° an
 #slide[
   == The path is a parabola
 
-  #animate(from: 0s, to: 2.4s, duration: 4s, start: on-step(1), t => [
-    #draw(unit: 0.5cm, alt: "The path of a ball launched at 50 degrees at 12 metres per second, until it lands.")[
+  // The ball is in the air for 2 u sin θ / g = 1.87 s.
+  #animate(from: 0s, to: 1.87s, duration: 4s, start: on-step(1), class: "flight", t => [
+    #draw(unit: 0.35cm, alt: "The path of a ball launched at 50 degrees at 12 metres per second, until it lands.")[
       #path(..trajectory(u: 12, angle: 50, until: t), class: "trajectory")
       #shape(circle(position(u: 12, angle: 50, at: t), 0.3), class: "ball")
+    ]
+  ])
+
+  // The graph of the ball's vertical velocity grows as it flies: the
+  // series' domain reads the time (SPEC §13.3).
+  #animate(from: 0s, to: 1.87s, duration: 4s, start: on-step(1), t => [
+    #plot(x: (0, 2, "t", "s"), y: (-10, 10, "v", "m s^-1"), alt: "The vertical velocity of the ball against time: a straight line falling from 9.2 metres per second, through zero at the top of the path, to minus 9.2 metres per second when it lands.")[
+      #series(fn: s => 12 * calc.sin(rad(50)) - g * s, domain: (0, t / 1s))
     ]
   ])
 
