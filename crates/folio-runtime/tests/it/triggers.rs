@@ -11,7 +11,7 @@ use folio_component::{
     StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View,
 };
 use folio_runtime::{
-    Behaviour, ElementId, Entry, Placement, Retrigger, Session, Slide, Start, Timeline,
+    Behaviour, ElementId, Entry, Placement, Retrigger, Session, Slide, Start, Timeline, TimelineRun,
 };
 
 use crate::session::{log, name, pt, read, rect};
@@ -392,6 +392,55 @@ fn the_start_key_starts_the_waiting_and_then_pauses() {
     assert_eq!(
         triggers(&mut session),
         [(4, Event::Triggered(Trigger::Presenter))]
+    );
+}
+
+#[test]
+fn where_a_timeline_stands_changes_only_on_events() {
+    // What a host tells a client that runs the clock itself (#1306).
+    let mut session = Session::new([Slide::new(2)]);
+    session.set_timelines([(
+        ElementId(10),
+        Timeline::new(
+            0,
+            rect(0., 100., 100., 100.),
+            Duration::ZERO,
+            Duration::from_millis(2400),
+            Duration::from_secs(4),
+            Start::Step(2),
+        ),
+    )]);
+    session.start();
+    assert_eq!(
+        session.timeline_run(ElementId(10)),
+        Some(TimelineRun::Waiting)
+    );
+    assert_eq!(session.timeline_run(ElementId(11)), None);
+    session.advance_to(ms(500));
+    session.forward();
+    let running = Some(TimelineRun::Running {
+        since: ms(500),
+        before: Duration::ZERO,
+    });
+    assert_eq!(session.timeline_run(ElementId(10)), running);
+    // The clock moves on; where it stands does not change.
+    session.advance_to(ms(1500));
+    assert_eq!(session.timeline_run(ElementId(10)), running);
+    session.pause_key();
+    assert_eq!(
+        session.timeline_run(ElementId(10)),
+        Some(TimelineRun::Held {
+            elapsed: Duration::from_secs(1)
+        })
+    );
+    session.advance_to(ms(2000));
+    session.pause_key();
+    assert_eq!(
+        session.timeline_run(ElementId(10)),
+        Some(TimelineRun::Running {
+            since: ms(2000),
+            before: Duration::from_secs(1),
+        })
     );
 }
 
