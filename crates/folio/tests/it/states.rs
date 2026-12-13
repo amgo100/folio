@@ -2,7 +2,8 @@
 //! state an element's component declares (`lamp:on`) matches like any
 //! rule, but applies only while the element is in the state, never in a
 //! static output; it may set paint properties and `state-effect` only, and
-//! a property that affects layout is an error at its declaration.
+//! a property that affects layout is an error at its declaration. A change
+//! of state repaints the page laid out before, running no query (#1299).
 
 use std::fmt::Write as _;
 
@@ -51,15 +52,27 @@ fn world(sheet: &str, text: &str) -> World {
 }
 
 fn world_with(default: Option<&'static str>, sheet: &str, text: &str) -> World {
+    world_logged(default, sheet, text, None)
+}
+
+/// The queries a world has executed, by name.
+type Log = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+fn world_logged(default: Option<&'static str>, sheet: &str, text: &str, log: Option<Log>) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [components]\nlamps = { version = \"0.0.0\" }\n";
     let mut registry = folio::WorldBuilder::first_party();
     registry.register(Lamps(default)).unwrap();
-    let mut world = World::builder()
-        .components(registry)
-        .build(manifest, None)
-        .unwrap();
+    let mut builder = World::builder().components(registry);
+    if let Some(log) = log {
+        builder = builder.on_event(move |event| {
+            if let folio::Event::Execute { query } = event {
+                log.lock().unwrap().push(query.to_string());
+            }
+        });
+    }
+    let mut world = builder.build(manifest, None).unwrap();
     world.set_source("styles/main.fsty", sheet).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
@@ -294,4 +307,91 @@ fn a_default_stylesheet_styles_states() {
     let mut found = Vec::new();
     find(&styles.styled.root, "lamp", &mut found);
     assert_ne!(opacity(style), opacity(&found[0].style));
+}
+
+/// The glyph runs of a fragment, with their fill, in painting order.
+fn runs(fragment: &folio_component::Fragment, out: &mut Vec<(String, folio_component::Paint)>) {
+    for (_, item) in &fragment.items {
+        match item {
+            folio_component::FragmentItem::Group(inner) => runs(inner, out),
+            folio_component::FragmentItem::Text(run) => {
+                out.push((run.text.to_string(), run.fill.clone()))
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A change of state repaints the element's glyphs on the page laid out
+/// before, and no query runs again: neither layout nor styling (#1299).
+#[test]
+fn a_change_of_state_repaints_without_layout() {
+    let log = Log::default();
+    let world = world_logged(
+        None,
+        "lamp:on { color: #d62728; }\nlamp:blinking { color: #1f77b4; }\n",
+        "A #lamps.lamp[lit *bold*] lamp, and more.\n",
+        Some(log.clone()),
+    );
+    assert_eq!(diagnostics(&world), "");
+    let lamp = Styles::of(&world).locations("lamp")[0];
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let mut before = Vec::new();
+    runs(&pages.pages[0].fragment, &mut before);
+    let text = |runs: &[(String, folio_component::Paint)]| {
+        runs.iter().map(|(t, _)| t.as_str()).collect::<String>()
+    };
+    // The first change of state may style the states once.
+    folio::repaint(&world, Target::Pdf, None, 0, lamp, &["on"]).unwrap();
+    // The log records what runs: laying the pages out ran the layout.
+    assert!(
+        log.lock().unwrap().iter().any(|q| q.contains("pages")),
+        "{:?}",
+        log.lock().unwrap()
+    );
+    log.lock().unwrap().clear();
+
+    let red = folio_component::Paint::Solid(RED);
+    let blue = folio_component::Paint::Solid(BLUE);
+    let mut seen = Vec::new();
+    for (states, fill) in [
+        (&["on"][..], Some(&red)),
+        (&["blinking"][..], Some(&blue)),
+        (&["on", "waiting"][..], Some(&red)),
+        (&[][..], None),
+        (&["on"][..], Some(&red)),
+    ] {
+        let painted = folio::repaint(&world, Target::Pdf, None, 0, lamp, states)
+            .unwrap()
+            .unwrap();
+        let mut after = Vec::new();
+        runs(&painted.fragment, &mut after);
+        // Every glyph keeps its text, in order.
+        assert_eq!(text(&after), text(&before));
+        let lit: String = after
+            .iter()
+            .filter(|(_, paint)| Some(paint) == fill)
+            .map(|(t, _)| t.as_str())
+            .collect();
+        match fill {
+            Some(_) => {
+                assert_eq!(
+                    lit.split_whitespace().collect::<Vec<_>>(),
+                    ["lit", "bold"],
+                    "{after:?}"
+                );
+                let area = painted.area.unwrap();
+                assert!(area.size.width > folio::Abs::zero());
+            }
+            None => {
+                assert_eq!(painted.fragment, pages.pages[0].fragment);
+                assert!(painted.area.is_none());
+            }
+        }
+        seen.push(painted.area);
+    }
+    // The same states paint the same area.
+    assert_eq!(seen[0], seen[4]);
+    let ran = log.lock().unwrap().clone();
+    assert!(ran.is_empty(), "queries ran on a change of state: {ran:?}");
 }

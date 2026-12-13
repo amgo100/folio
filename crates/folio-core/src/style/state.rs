@@ -12,10 +12,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use ecow::EcoVec;
-use folio_component::{Location, Name};
+use ecow::{EcoString, EcoVec};
+use folio_component::{
+    Abs, Fragment, FragmentItem, GlyphRun, Location, Name, Paint, Point, Rect, Size, Value,
+};
 
 use super::computed::ComputedStyle;
+use super::props::Properties;
 use super::rules::{Decl, StateRule, cascade};
 use super::selector::{Needs, NodeName, NodeView, Role};
 use super::tree::{Child, StyledNode, cell_columns, plain_view, styled_with_steps, styles};
@@ -49,12 +52,32 @@ pub struct ElementStates {
 }
 
 impl ElementStates {
-    /// The element's styles when it is in exactly these states, given in
-    /// any order; `None` where no rule names that set.
+    /// The element's styles in a set of states its rules name or a union
+    /// of such sets, the states given in any order; `None` for any other
+    /// set. [`Self::in_view`] takes any states.
     pub fn get(&self, states: &[&str]) -> Option<&StateStyle> {
         self.states.iter().find(|s| {
             states.iter().all(|n| s.is(n)) && s.states.iter().all(|n| states.contains(&n.as_str()))
         })
+    }
+
+    /// The element's styles while it is in these states, as its view
+    /// reports them (SPEC §10.5): those of every rule whose states are
+    /// among them, or `None` where no rule's are.
+    pub fn in_view(&self, states: &[&str]) -> Option<&StateStyle> {
+        let within = |s: &&StateStyle| s.states.iter().all(|n| states.contains(&n.as_str()));
+        let mut union: Vec<&str> = self
+            .states
+            .iter()
+            .filter(within)
+            .flat_map(|s| s.states.iter().map(Name::as_str))
+            .collect();
+        union.sort_unstable();
+        union.dedup();
+        if union.is_empty() {
+            return None;
+        }
+        self.get(&union)
     }
 }
 
@@ -123,6 +146,19 @@ pub fn state_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<StateStyles>> {
             found.iter().map(|&r| sorted(&rules[r].states)).collect();
         named.sort();
         named.dedup();
+        // Every union of them too, so that the element in any states has
+        // the style the rules among them give (`ElementStates::in_view`).
+        let mut i = 0;
+        while i < named.len() && named.len() < MAX_SETS {
+            for j in 0..i {
+                let union = sorted(&named[i].iter().chain(&named[j]).cloned().collect());
+                if !named.contains(&union) && named.len() < MAX_SETS {
+                    named.push(union);
+                }
+            }
+            i += 1;
+        }
+        named.sort();
         for set in &named {
             let mut active: Vec<&StateRule> = found
                 .iter()
@@ -179,13 +215,18 @@ pub fn state_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<StateStyles>> {
     Some(Arc::new(StateStyles { elements }))
 }
 
+/// The most sets of states styled for one element: the sets its rules
+/// name and their unions, up to this many.
+const MAX_SETS: usize = 64;
+
 /// Elements with their style, in document order.
 type Restyled = EcoVec<(Location, ComputedStyle)>;
 
-/// A set of states in the order of their names.
+/// A set of states in the order of their names, each once.
 fn sorted(states: &EcoVec<Name>) -> EcoVec<Name> {
     let mut out: Vec<Name> = states.iter().cloned().collect();
     out.sort();
+    out.dedup();
     out.into_iter().collect()
 }
 
@@ -336,4 +377,210 @@ fn mark_all(node: &StyledNode, out: &mut HashSet<Location>) {
     for child in &node.children {
         mark_all(child, out);
     }
+}
+
+/// A page, or another laid-out fragment, repainted for an element's
+/// states ([`repaint`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Repainted {
+    /// The fragment with what the states change painted anew.
+    pub fragment: Fragment,
+    /// The area it changed, in the fragment's coordinates, or `None`
+    /// where nothing changed: the union of the boxes of the glyph runs
+    /// painted anew, each from its baseline up a font size and down a
+    /// quarter of one.
+    pub area: Option<Rect>,
+}
+
+/// Repaints a laid-out fragment, such as a page of a build's
+/// [`Pages`](crate::layout::Pages), for the styles an element takes in a
+/// set of states (SPEC §3.5, §10.5): each glyph of an element that
+/// `style` restyles takes the colour of its style there. It lays nothing
+/// out: state rules set paint only, so every glyph keeps its place, and a
+/// change of state reads the pages the build laid out before and runs no
+/// layout query. The fragment as laid out shows the element in no state.
+pub fn repaint(fragment: &Fragment, style: &StateStyle, props: &Properties) -> Repainted {
+    let color = props.builtin("color");
+    let fills: HashMap<Location, Paint> = style
+        .restyled
+        .iter()
+        .filter_map(|(location, style)| match style.value(props, color) {
+            Some(Value::Color(c)) => Some((*location, Paint::Solid(*c))),
+            _ => None,
+        })
+        .collect();
+    let mut area = None;
+    let fragment = repaint_in(
+        fragment,
+        Location::DETACHED,
+        Point::default(),
+        &fills,
+        &mut area,
+    );
+    Repainted { fragment, area }
+}
+
+/// Repaints `fragment`, at `offset` in the outermost one's coordinates,
+/// inside the box of the instance `around`.
+fn repaint_in(
+    fragment: &Fragment,
+    around: Location,
+    offset: Point,
+    fills: &HashMap<Location, Paint>,
+    area: &mut Option<Rect>,
+) -> Fragment {
+    let own = fragment.location();
+    let around = if own == Location::DETACHED {
+        around
+    } else {
+        own
+    };
+    let mut out = fragment.clone();
+    let mut items = EcoVec::with_capacity(fragment.items.len());
+    let mut changed = false;
+    for (pos, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(inner) => {
+                let at = Point {
+                    x: offset.x + pos.x,
+                    y: offset.y + pos.y,
+                };
+                let painted = repaint_in(inner, around, at, fills, area);
+                changed |= painted != *inner;
+                items.push((*pos, FragmentItem::Group(painted)));
+            }
+            FragmentItem::Text(run) => {
+                let pieces = repaint_run(run, around, fills);
+                if pieces.iter().all(|(_, _, painted)| !painted) {
+                    items.push((*pos, item.clone()));
+                    continue;
+                }
+                changed = true;
+                for (dx, piece, painted) in pieces {
+                    let at = Point {
+                        x: pos.x + dx,
+                        y: pos.y,
+                    };
+                    if painted {
+                        let top = Point {
+                            x: offset.x + at.x,
+                            y: offset.y + at.y - piece.size,
+                        };
+                        let size = Size {
+                            width: piece.width(),
+                            height: piece.size * 1.25,
+                        };
+                        grow(area, Rect::new(top, size));
+                    }
+                    items.push((at, FragmentItem::Text(piece)));
+                }
+            }
+            _ => items.push((*pos, item.clone())),
+        }
+    }
+    if changed {
+        out.items = items;
+    }
+    out
+}
+
+/// Splits a glyph run where the paint of its glyphs changes: each piece
+/// with its offset from the run's origin and whether it was painted anew.
+fn repaint_run(
+    run: &GlyphRun,
+    around: Location,
+    fills: &HashMap<Location, Paint>,
+) -> Vec<(Abs, GlyphRun, bool)> {
+    let paint = |i: usize| {
+        let location = match run.instance(i) {
+            Location::DETACHED => around,
+            location => location,
+        };
+        fills.get(&location)
+    };
+    if run
+        .glyphs
+        .iter()
+        .enumerate()
+        .all(|(i, _)| paint(i).is_none())
+    {
+        return vec![(Abs::zero(), run.clone(), false)];
+    }
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut dx = Abs::zero();
+    while start < run.glyphs.len() {
+        let fill = paint(start);
+        let mut end = start + 1;
+        while end < run.glyphs.len() && paint(end) == fill {
+            end += 1;
+        }
+        let piece = sub_run(run, start, end, fill.cloned());
+        let width = piece.width();
+        out.push((dx, piece, fill.is_some()));
+        dx += width;
+        start = end;
+    }
+    out
+}
+
+/// The glyphs `start..end` of a run as a run of their own, with the text
+/// they show, in `fill` where given.
+fn sub_run(run: &GlyphRun, start: usize, end: usize, fill: Option<Paint>) -> GlyphRun {
+    let glyphs = &run.glyphs[start..end];
+    let from = glyphs.iter().map(|g| g.range.start).min().unwrap_or(0);
+    let to = glyphs.iter().map(|g| g.range.end).max().unwrap_or(from);
+    let text: EcoString = run
+        .text
+        .get(from as usize..to as usize)
+        .unwrap_or_default()
+        .into();
+    let glyphs = glyphs
+        .iter()
+        .map(|g| {
+            let mut g = g.clone();
+            g.range = g.range.start - from..g.range.end - from;
+            g
+        })
+        .collect();
+    // The instance of each glyph, from the piece's first.
+    let mut instances = EcoVec::new();
+    let first = run.instance(start);
+    if first != Location::DETACHED {
+        instances.push((0, first));
+    }
+    for &(index, location) in &run.instances {
+        let index = index as usize;
+        if index > start && index < end {
+            instances.push(((index - start) as u32, location));
+        }
+    }
+    let mut piece = run.clone();
+    piece.glyphs = glyphs;
+    piece.text = text;
+    piece.instances = instances;
+    if let Some(fill) = fill {
+        piece.fill = fill;
+    }
+    piece
+}
+
+/// Grows an area to hold a rectangle.
+fn grow(area: &mut Option<Rect>, rect: Rect) {
+    *area = Some(match area.take() {
+        None => rect,
+        Some(old) => {
+            let x0 = old.origin.x.min(rect.origin.x);
+            let y0 = old.origin.y.min(rect.origin.y);
+            let x1 = (old.origin.x + old.size.width).max(rect.origin.x + rect.size.width);
+            let y1 = (old.origin.y + old.size.height).max(rect.origin.y + rect.size.height);
+            Rect::new(
+                Point { x: x0, y: y0 },
+                Size {
+                    width: x1 - x0,
+                    height: y1 - y0,
+                },
+            )
+        }
+    });
 }
