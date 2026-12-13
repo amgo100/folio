@@ -11,8 +11,9 @@
 //! PowerPoint's playback ([`folio_ooxml::deck::motion::fit`]). The rest of
 //! the drawing, what does not move or changes otherwise, keeps its final
 //! state, as do drawings written as shapes (`export-as: native`) and
-//! animations that start other than on a step. A moving picture comes
-//! into view and leaves it with its drawing's.
+//! animations that start other than on a step, and drawings that a step
+//! of their slide changes. A moving picture comes into view and leaves it
+//! with its drawing's.
 
 use std::collections::HashMap;
 use std::ops::{Range, RangeInclusive};
@@ -127,10 +128,15 @@ fn place(
         else {
             continue;
         };
-        let (frame, alt) = (*frame, picture.alt.clone());
+        let (frame, alt, image) = (*frame, picture.alt.clone(), picture.image.clone());
         let Some(moved) = Moved::of(resolved, tracks) else {
             continue;
         };
+        // A picture a step changes, which its step's pages draw, is left
+        // as it is: its parts are not the build's.
+        if cx.render.svg_of(boxed, Some(&alt)).as_ref() != Some(&image) {
+            continue;
+        }
         // The picture is of the drawing's box in its line, the drawing
         // inside it at `at`; EMU per point of it.
         let at =
