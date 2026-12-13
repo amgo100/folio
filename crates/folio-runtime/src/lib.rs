@@ -37,7 +37,7 @@ mod runtime;
 mod session;
 
 pub use self::clock::SessionClock;
-pub use self::frames::{FRAME, Frames, Missed};
+pub use self::frames::{FRAME, Frames, KEPT_MISSES, Missed};
 pub use self::live::{LiveRegions, RegionId};
 pub use self::runtime::{Behaviour, ElementId, Runtime};
 pub use self::session::{

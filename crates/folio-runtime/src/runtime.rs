@@ -46,8 +46,11 @@ impl Behaviour {
     /// Whether it is the behaviour of the same element of the same
     /// component, so that a state it made means the same to the other.
     pub fn same_as(&self, other: &Self) -> bool {
+        let (a, b) = (self.component.manifest(), other.component.manifest());
         self.element == other.element
-            && self.component.manifest().name == other.component.manifest().name
+            && a.name == b.name
+            && a.version == b.version
+            && a.interface == b.interface
     }
 
     /// The behaviour itself. Calls of a component are pure (SPEC §3.5), so
@@ -147,6 +150,21 @@ impl Runtime {
     pub fn set_fields(&mut self, id: ElementId, fields: Instance) -> bool {
         match self.elements.get_mut(&id) {
             Some(element) => {
+                element.fields = fields;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Gives an element a behaviour that is [`Behaviour::same_as`] its own,
+    /// such as the same component registered again by a recompile, and new
+    /// fields, and keeps its state; whether there is an element of the
+    /// number.
+    pub fn update(&mut self, id: ElementId, behaviour: Behaviour, fields: Instance) -> bool {
+        match self.elements.get_mut(&id) {
+            Some(element) => {
+                element.behaviour = behaviour;
                 element.fields = fields;
                 true
             }

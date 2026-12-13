@@ -4,6 +4,10 @@ use std::time::Duration;
 
 use folio_component::SessionTime;
 
+/// The most missed updates a [`Frames`] keeps for the presenter view, the
+/// latest; [`Frames::missed_count`] counts them all.
+pub const KEPT_MISSES: usize = 64;
+
 /// One frame at 60 frames a second, the budget of an update in process.
 pub const FRAME: Duration = Duration::from_micros(16_667);
 
@@ -28,6 +32,7 @@ pub struct Frames<R> {
     budget: Duration,
     shown: Option<R>,
     missed: Vec<Missed>,
+    count: u64,
 }
 
 impl<R> Default for Frames<R> {
@@ -43,6 +48,7 @@ impl<R> Frames<R> {
             budget,
             shown: None,
             missed: Vec::new(),
+            count: 0,
         }
     }
 
@@ -63,7 +69,7 @@ impl<R> Frames<R> {
         match rendering {
             Some(rendering) if in_time || self.shown.is_none() => {
                 if !in_time {
-                    self.missed.push(Missed {
+                    self.miss(Missed {
                         at,
                         took: Some(took),
                     });
@@ -72,7 +78,7 @@ impl<R> Frames<R> {
                 true
             }
             rendering => {
-                self.missed.push(Missed {
+                self.miss(Missed {
                     at,
                     took: rendering.map(|_| took),
                 });
@@ -81,13 +87,26 @@ impl<R> Frames<R> {
         }
     }
 
+    fn miss(&mut self, missed: Missed) {
+        self.count += 1;
+        if self.missed.len() == KEPT_MISSES {
+            self.missed.remove(0);
+        }
+        self.missed.push(missed);
+    }
+
+    /// How many updates have missed the budget in all.
+    pub fn missed_count(&self) -> u64 {
+        self.count
+    }
+
     /// The rendering on screen.
     pub fn shown(&self) -> Option<&R> {
         self.shown.as_ref()
     }
 
-    /// The updates that missed the budget, which the presenter view has
-    /// not yet taken.
+    /// The latest updates that missed the budget, at most [`KEPT_MISSES`],
+    /// which the presenter view has not yet taken.
     pub fn missed(&self) -> &[Missed] {
         &self.missed
     }

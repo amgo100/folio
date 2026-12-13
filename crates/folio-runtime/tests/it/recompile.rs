@@ -4,12 +4,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use folio_component::{Event, Instance, Location, QualifiedName, SessionTime, Value};
+use folio_component::{Event, Instance, Location, PointerKind, QualifiedName, SessionTime, Value};
 use folio_runtime::{
-    Behaviour, ElementId, Entry, FRAME, Frames, Missed, Placement, Session, Slide,
+    Behaviour, Binding, ElementId, Entry, FRAME, Frames, KEPT_MISSES, Missed, Placement, Session,
+    Slide,
 };
 
-use crate::session::{Lab, add, add_with, log, name, read, rect};
+use crate::session::{Lab, add, add_with, log, name, pt, read, rect};
 
 fn entry(id: u64, element: &str, fields: &[(&str, Value)], slide: usize) -> Entry {
     let mut instance = Instance::new(
@@ -58,9 +59,10 @@ fn editing_a_slide_keeps_a_running_timer() {
     session.recompile(
         [Slide::new(1), Slide::new(1), Slide::new(2)],
         [
-            entry(1, "ticker", &[("limit", Value::Int(200))], 1),
-            entry(3, "probe", &[], 1),
+            entry(1, "ticker", &[("limit", Value::Int(200))], 2),
+            entry(3, "probe", &[], 2),
         ],
+        Some(2),
     );
     assert_eq!(ticks(&session, 1), 2);
     assert_eq!(
@@ -74,9 +76,9 @@ fn editing_a_slide_keeps_a_running_timer() {
     assert!(!session.runtime().contains(ElementId(2)));
     // The presentation stays where it was, the focus too, and only the new
     // element hears of the step.
-    assert_eq!(session.current(), Some((1, 1)));
+    assert_eq!(session.current(), Some((2, 2)));
     assert_eq!(session.focus(), Some(ElementId(1)));
-    assert_eq!(log(&mut session), [(3, Event::StepEnter(1))]);
+    assert_eq!(log(&mut session), [(3, Event::StepEnter(2))]);
     // The timer keeps ticking on its schedule.
     session.advance_to(SessionTime::from_millis(300));
     assert_eq!(ticks(&session, 1), 3);
@@ -109,6 +111,7 @@ fn a_changed_behaviour_or_a_moved_element_starts_afresh_or_leaves() {
     session.recompile(
         [Slide::new(1), Slide::new(1)],
         [entry(1, "knob", &[], 0), entry(2, "ticker", &[], 1)],
+        Some(0),
     );
     assert_eq!(ticks(&session, 1), 0);
     assert_eq!(ticks(&session, 2), 1);
@@ -126,10 +129,35 @@ fn a_changed_behaviour_or_a_moved_element_starts_afresh_or_leaves() {
 #[test]
 fn a_removed_slide_moves_the_presentation_to_the_nearest() {
     let mut session = Session::new([Slide::new(1), Slide::new(3)]);
+    add(
+        &mut session,
+        1,
+        "probe",
+        Placement::new(1, rect(0., 0., 50., 20.)),
+    );
     session.go_to(1, 3);
-    session.recompile([Slide::new(2)], []);
-    assert_eq!(session.current(), Some((0, 2)));
-    session.recompile([], []);
+    log(&mut session);
+    // The slide shown loses a step: its elements hear of the step it now
+    // stands at.
+    session.recompile(
+        [Slide::new(1), Slide::new(2)],
+        [entry(1, "probe", &[], 1)],
+        Some(1),
+    );
+    assert_eq!(session.current(), Some((1, 2)));
+    assert_eq!(
+        log(&mut session),
+        [(1, Event::StepLeave(3)), (1, Event::StepEnter(2))]
+    );
+    // The slide shown is removed: the presentation stands at the first
+    // step of the slide now at its number, or the last.
+    session.recompile([Slide::new(2)], [entry(1, "probe", &[], 0)], None);
+    assert_eq!(session.current(), Some((0, 1)));
+    assert_eq!(
+        log(&mut session),
+        [(1, Event::StepLeave(2)), (1, Event::StepEnter(1))]
+    );
+    session.recompile([], [], None);
     assert_eq!(session.current(), None);
 }
 
@@ -144,7 +172,7 @@ fn a_recompile_replays() {
     );
     session.start();
     session.advance_to(SessionTime::from_millis(150));
-    session.recompile([Slide::new(2)], [entry(1, "ticker", &[], 0)]);
+    session.recompile([Slide::new(2)], [entry(1, "ticker", &[], 0)], Some(0));
     session.advance_to(SessionTime::from_millis(250));
     let replayed = session.log().replay();
     assert_eq!(replayed.deliveries(), session.deliveries());
@@ -184,4 +212,94 @@ fn a_slow_update_keeps_the_last_rendering_and_warns() {
     assert!(frames.offer(at(80), FRAME, Some("third")));
     assert_eq!(frames.shown(), Some(&"third"));
     assert_eq!(Frames::<()>::default().budget(), FRAME);
+}
+
+#[test]
+fn missed_updates_are_kept_within_bounds() {
+    let mut frames = Frames::new(FRAME);
+    for i in 0..(KEPT_MISSES as u64 + 10) {
+        frames.offer(SessionTime::from_millis(i), FRAME * 2, Some(i));
+    }
+    assert_eq!(frames.missed_count(), KEPT_MISSES as u64 + 10);
+    assert_eq!(frames.missed().len(), KEPT_MISSES);
+    assert_eq!(frames.missed()[0].at, SessionTime::from_millis(10));
+    assert_eq!(frames.shown(), Some(&0));
+}
+
+#[test]
+fn binders_follow_a_replaced_source_and_a_new_binding() {
+    let bind = || Binding::new(name("level"), ElementId(1), name("value"));
+    let mut session = Session::new([Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        "knob",
+        Placement::new(0, rect(0., 0., 50., 20.)),
+    );
+    add(
+        &mut session,
+        2,
+        "gauge",
+        Placement::new(0, rect(0., 50., 50., 20.)).bind(bind()),
+    );
+    add(
+        &mut session,
+        3,
+        "gauge",
+        Placement::new(0, rect(0., 80., 50., 20.)),
+    );
+    session.start();
+    session.pointer(PointerKind::Down, pt(7., 5.));
+    log(&mut session);
+    let level = |v| Event::Input {
+        name: name("level"),
+        value: Value::Int(v),
+    };
+    let gauge = |id, binds: bool| {
+        let mut e = entry(id, "gauge", &[], 0);
+        if binds {
+            e.placement = e.placement.bind(bind());
+        }
+        e
+    };
+
+    // The third gauge binds the knob anew: it gets the knob's value.
+    session.recompile(
+        [Slide::new(1)],
+        [entry(1, "knob", &[], 0), gauge(2, true), gauge(3, true)],
+        Some(0),
+    );
+    assert_eq!(log(&mut session), [(3, level(7))]);
+
+    // The knob becomes another knob element (an echo publishes `value`
+    // too), starting at 0: both gauges hear of it.
+    session.recompile(
+        [Slide::new(1)],
+        [entry(1, "echo", &[], 0), gauge(2, true), gauge(3, true)],
+        Some(0),
+    );
+    assert_eq!(
+        log(&mut session),
+        [(1, Event::StepEnter(1)), (2, level(0)), (3, level(0))]
+    );
+}
+
+#[test]
+fn a_number_given_twice_counts_once() {
+    let mut session = Session::new([Slide::new(1)]);
+    session.recompile(
+        [Slide::new(1)],
+        [
+            entry(1, "probe", &[], 0),
+            entry(2, "probe", &[], 0),
+            entry(1, "ticker", &[], 0),
+        ],
+        None,
+    );
+    session.start();
+    assert_eq!(
+        log(&mut session),
+        [(1, Event::StepEnter(1)), (2, Event::StepEnter(1))]
+    );
+    assert_eq!(session.runtime().tick_rate(ElementId(1)), None);
 }
