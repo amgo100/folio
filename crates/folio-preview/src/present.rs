@@ -154,11 +154,13 @@
 //!   `ack` is below the number of the window's last `go`, `blank` or
 //!   `pointer` answers a place that message has superseded, and the window
 //!   drops it: the server's answer to the later message follows. The server
-//!   records a window's number as it takes the message, even one that
-//!   changes nothing, so every `state` made after it carries it.
+//!   records a window's number as it takes the message, so every `state`
+//!   made after it carries it, and answers a `go`, `blank` or `pointer`
+//!   that changes nothing with a `state` to that window alone.
 //! - Keys a window sends after asking the focus to move (Tab, a press on an
 //!   element, Escape) follow what it asked until a `views` acknowledges
-//!   that message.
+//!   that message. The session sends `views` after every message it
+//!   takes, even one that changes nothing.
 //! - The dynamic elements' session takes the commands that come while it
 //!   paints together, and paints and sends once for them, so the views of
 //!   commands a later one superseded, such as each move of a drag, are
@@ -1111,8 +1113,15 @@ async fn window(ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
     // The windows count from 1, so that 0 is none.
     let me = WINDOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     serve_window(ws, shared.clone(), me).await;
-    let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-    state.acks.remove(&me);
+    shared
+        .state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .acks
+        .remove(&me);
+    if let Some(runtime) = &shared.runtime {
+        runtime.send(me, 0, Command::Forget);
+    }
 }
 
 /// Serves window `me`.
@@ -1261,12 +1270,19 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
         let Some(seq) = message.seq() else {
             return;
         };
-        state.acks.insert(from, seq);
+        let ack = state.acks.entry(from).or_insert(0);
+        *ack = (*ack).max(seq);
+        // A move that changes nothing is still acknowledged to its window,
+        // which drops every state until one does; the others were sent
+        // the same state already and are not sent it again.
+        let unchanged = || {
+            let _ = shared.notes.send(Note::State);
+        };
         match message {
             FromWindow::Go { slide, step, .. } => {
                 let at = clamp(&shared.steps, Position { slide, step });
                 if at == state.at {
-                    return;
+                    return unchanged();
                 }
                 let moved = at.slide != state.at.slide;
                 state.at = at;
@@ -1291,7 +1307,7 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
             }
             FromWindow::Blank { on, .. } => {
                 if state.blank == on {
-                    return;
+                    return unchanged();
                 }
                 state.blank = on;
                 None
@@ -1299,7 +1315,7 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
             FromWindow::Pointer { at, .. } => {
                 let at = at.filter(|[x, y]| x.is_finite() && y.is_finite());
                 if state.pointer == at {
-                    return;
+                    return unchanged();
                 }
                 state.pointer = at;
                 None

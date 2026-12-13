@@ -2720,10 +2720,15 @@ fn a_presentation_acknowledges_each_window_s_messages() {
         (theirs["slide"].as_u64(), theirs["ack"].as_u64()),
         (Some(1), Some(0))
     );
-    // A message that changes nothing is taken, and the next state made
-    // acknowledges it, to every window its own.
+    // A move that changes nothing is acknowledged to its window, and no
+    // other window is sent the same state again.
     b.send(Message::text(r#"{"type":"go","slide":1,"step":1,"seq":1}"#))
         .unwrap();
+    let theirs = next_state(&mut b);
+    assert_eq!(
+        (theirs["slide"].as_u64(), theirs["ack"].as_u64()),
+        (Some(1), Some(1))
+    );
     a.send(Message::text(r#"{"type":"go","slide":0,"step":1,"seq":2}"#))
         .unwrap();
     let theirs = next_state(&mut b);

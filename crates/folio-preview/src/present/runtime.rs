@@ -62,6 +62,8 @@ pub(crate) enum Command {
     Start,
     /// The presenter's pause key.
     Pause,
+    /// The window that sent it closed: its number is forgotten.
+    Forget,
 }
 
 /// The views of the slide shown, as the windows are told of them.
@@ -214,6 +216,9 @@ struct Seen {
     waiting: usize,
     paused: bool,
     page: Option<Arc<[u8]>>,
+    /// The numbers of the windows' messages taken, so that a message that
+    /// changes nothing is still acknowledged.
+    acks: BTreeMap<u64, u64>,
 }
 
 impl Runner {
@@ -265,7 +270,12 @@ impl Runner {
     }
 
     fn apply(&mut self, (window, seq, command): Sent) {
-        self.acks.insert(window, seq);
+        if command == Command::Forget {
+            self.acks.remove(&window);
+            return;
+        }
+        let ack = self.acks.entry(window).or_insert(0);
+        *ack = (*ack).max(seq);
         match command {
             Command::Go(at) => {
                 self.session.go_to(at.slide, at.step);
@@ -279,6 +289,7 @@ impl Runner {
             Command::Blur => self.session.blur(),
             Command::Start => self.session.start_key(),
             Command::Pause => self.session.pause_key(),
+            Command::Forget => {}
         }
     }
 
@@ -305,6 +316,7 @@ impl Runner {
             && last.mirror == mirror
             && last.waiting == waiting
             && last.paused == paused
+            && last.acks == self.acks
         {
             return;
         }
@@ -336,6 +348,7 @@ impl Runner {
             waiting,
             paused,
             page,
+            acks: self.acks.clone(),
         });
     }
 

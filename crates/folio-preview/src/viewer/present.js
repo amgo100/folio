@@ -235,6 +235,7 @@ function connect() {
       windowId = message.window || 0;
       seq = 0;
       placeSeq = 0;
+      if (typeof runtimeConnected === "function") runtimeConnected();
     } else if (message.type === "slide") {
       incoming = {
         steps: message.steps, pages: message.pages,

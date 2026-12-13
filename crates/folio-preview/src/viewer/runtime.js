@@ -40,6 +40,13 @@ function askFocus(focused) {
   focusSeq = seq;
 }
 
+// A new connection numbers its messages from 1 again: nothing it asked
+// before is waited for.
+function runtimeConnected() {
+  focusAsked = null;
+  focusSeq = 0;
+}
+
 function runtimeViews(message) {
   runtime = { ...message, list: null };
   if ((message.ack || 0) >= focusSeq) focusAsked = null;
