@@ -92,14 +92,13 @@ paragraph for each of their blocks, and a handout leaves them out:
 
 ```fol
 #slide[
-  == The principle of moments
+  == A balanced beam
+  …
+  The beam balances when the moments on each side are equal.
 
-  For a body in equilibrium, the sum of the clockwise moments about a
-  point equals the sum of the anticlockwise moments.
+  #uncover("2-")[Here 4 × 3 = 6 × 2, so it balances.]
 
-  #speaker[
-    Balance the metre rule on the pivot before showing the slide.
-  ]
+  #speaker[Balance a metre rule on a pivot before showing the slide.]
 ]
 ```
 
