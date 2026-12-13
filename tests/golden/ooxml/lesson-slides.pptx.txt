@@ -7604,8 +7604,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="3287047"/>
-                <a:ext cx="10972800" cy="3022313"/>
+                <a:off x="609600" y="4124316"/>
+                <a:ext cx="10972800" cy="2185044"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -7873,8 +7873,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="3287047"/>
-                <a:ext cx="10972800" cy="3022313"/>
+                <a:off x="609600" y="4124316"/>
+                <a:ext cx="10972800" cy="2185044"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -7943,7 +7943,7 @@
         <p:spPr>
           <a:xfrm>
             <a:off x="609600" y="1121156"/>
-            <a:ext cx="10972800" cy="2165891"/>
+            <a:ext cx="10972800" cy="799239"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -7972,8 +7972,38 @@
         </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="551790" y="1919937"/>
-            <a:ext cx="123240" cy="123240"/>
+            <a:off x="567990" y="1704771"/>
+            <a:ext cx="90840" cy="90840"/>
+          </a:xfrm>
+          <a:prstGeom prst="rect">
+            <a:avLst/>
+          </a:prstGeom>
+        </p:spPr>
+      </p:pic>
+      <p:pic>
+        <p:nvPicPr>
+          <p:cNvPr descr="The vertical velocity of the ball against time: a straight line falling from 9.2 metres per second, through zero at the top of the path, to minus 9.2 metres per second when it lands." id="6" name="Picture 5"/>
+          <p:cNvPicPr>
+            <a:picLocks noChangeAspect="1" noGrp="1"/>
+          </p:cNvPicPr>
+          <p:nvPr/>
+        </p:nvPicPr>
+        <p:blipFill>
+          <a:blip r:embed="rId6">
+            <a:extLst>
+              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId7"/>
+              </a:ext>
+            </a:extLst>
+          </a:blip>
+          <a:stretch>
+            <a:fillRect/>
+          </a:stretch>
+        </p:blipFill>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="1920395"/>
+            <a:ext cx="10972800" cy="2203921"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
@@ -8026,9 +8056,9 @@
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.000000 0.000000 C 0.008282 -0.017360 0.016564 -0.033052 0.024846 -0.046513 E" pathEditMode="relative" ptsTypes="">
+                                    <p:animMotion origin="layout" path="M 0.000000 0.000000 C 0.007099 -0.014915 0.014197 -0.027935 0.021296 -0.038687 E" pathEditMode="relative" ptsTypes="">
                                       <p:cBhvr>
-                                        <p:cTn dur="364" fill="hold" id="6"/>
+                                        <p:cTn dur="571" fill="hold" id="6"/>
                                         <p:tgtEl>
                                           <p:spTgt spid="5"/>
                                         </p:tgtEl>
@@ -8047,7 +8077,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="7">
                             <p:stCondLst>
-                              <p:cond delay="364"/>
+                              <p:cond delay="571"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
@@ -8056,9 +8086,9 @@
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.024846 -0.046513 C 0.033129 -0.059975 0.041411 -0.071393 0.049693 -0.080769 E" pathEditMode="relative" ptsTypes="">
+                                    <p:animMotion origin="layout" path="M 0.021296 -0.038687 C 0.028394 -0.049439 0.035493 -0.058047 0.042591 -0.064511 E" pathEditMode="relative" ptsTypes="">
                                       <p:cBhvr>
-                                        <p:cTn dur="363" fill="hold" id="9"/>
+                                        <p:cTn dur="572" fill="hold" id="9"/>
                                         <p:tgtEl>
                                           <p:spTgt spid="5"/>
                                         </p:tgtEl>
@@ -8077,7 +8107,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="10">
                             <p:stCondLst>
-                              <p:cond delay="727"/>
+                              <p:cond delay="1143"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
@@ -8086,9 +8116,9 @@
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.049693 -0.080769 C 0.057975 -0.090145 0.066257 -0.097478 0.074539 -0.102769 E" pathEditMode="relative" ptsTypes="">
+                                    <p:animMotion origin="layout" path="M 0.042591 -0.064511 C 0.049690 -0.070975 0.056788 -0.075296 0.063887 -0.077473 E" pathEditMode="relative" ptsTypes="">
                                       <p:cBhvr>
-                                        <p:cTn dur="364" fill="hold" id="12"/>
+                                        <p:cTn dur="571" fill="hold" id="12"/>
                                         <p:tgtEl>
                                           <p:spTgt spid="5"/>
                                         </p:tgtEl>
@@ -8107,7 +8137,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="13">
                             <p:stCondLst>
-                              <p:cond delay="1091"/>
+                              <p:cond delay="1714"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
@@ -8116,9 +8146,9 @@
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.074539 -0.102769 C 0.082822 -0.108059 0.091104 -0.111306 0.099386 -0.112511 E" pathEditMode="relative" ptsTypes="">
+                                    <p:animMotion origin="layout" path="M 0.063887 -0.077473 C 0.070985 -0.079650 0.078084 -0.079683 0.085182 -0.077572 E" pathEditMode="relative" ptsTypes="">
                                       <p:cBhvr>
-                                        <p:cTn dur="364" fill="hold" id="15"/>
+                                        <p:cTn dur="572" fill="hold" id="15"/>
                                         <p:tgtEl>
                                           <p:spTgt spid="5"/>
                                         </p:tgtEl>
@@ -8137,7 +8167,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="16">
                             <p:stCondLst>
-                              <p:cond delay="1455"/>
+                              <p:cond delay="2286"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
@@ -8146,9 +8176,9 @@
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.099386 -0.112511 C 0.107668 -0.113716 0.115950 -0.112877 0.124232 -0.109996 E" pathEditMode="relative" ptsTypes="">
+                                    <p:animMotion origin="layout" path="M 0.085182 -0.077572 C 0.092281 -0.075461 0.099379 -0.071207 0.106478 -0.064808 E" pathEditMode="relative" ptsTypes="">
                                       <p:cBhvr>
-                                        <p:cTn dur="363" fill="hold" id="18"/>
+                                        <p:cTn dur="571" fill="hold" id="18"/>
                                         <p:tgtEl>
                                           <p:spTgt spid="5"/>
                                         </p:tgtEl>
@@ -8167,7 +8197,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="19">
                             <p:stCondLst>
-                              <p:cond delay="1818"/>
+                              <p:cond delay="2857"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
@@ -8176,9 +8206,9 @@
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.124232 -0.109996 C 0.132515 -0.107115 0.140797 -0.102192 0.149079 -0.095225 E" pathEditMode="relative" ptsTypes="">
+                                    <p:animMotion origin="layout" path="M 0.106478 -0.064808 C 0.113576 -0.058410 0.120675 -0.049868 0.127773 -0.039182 E" pathEditMode="relative" ptsTypes="">
                                       <p:cBhvr>
-                                        <p:cTn dur="364" fill="hold" id="21"/>
+                                        <p:cTn dur="572" fill="hold" id="21"/>
                                         <p:tgtEl>
                                           <p:spTgt spid="5"/>
                                         </p:tgtEl>
@@ -8197,7 +8227,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="22">
                             <p:stCondLst>
-                              <p:cond delay="2182"/>
+                              <p:cond delay="3429"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
@@ -8206,129 +8236,9 @@
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.149079 -0.095225 C 0.157361 -0.088258 0.165643 -0.079249 0.173925 -0.068197 E" pathEditMode="relative" ptsTypes="">
+                                    <p:animMotion origin="layout" path="M 0.127773 -0.039182 C 0.134872 -0.028496 0.141970 -0.015542 0.149069 -0.000693 E" pathEditMode="relative" ptsTypes="">
                                       <p:cBhvr>
-                                        <p:cTn dur="363" fill="hold" id="24"/>
-                                        <p:tgtEl>
-                                          <p:spTgt spid="5"/>
-                                        </p:tgtEl>
-                                        <p:attrNameLst>
-                                          <p:attrName>ppt_x</p:attrName>
-                                          <p:attrName>ppt_y</p:attrName>
-                                        </p:attrNameLst>
-                                      </p:cBhvr>
-                                    </p:animMotion>
-                                  </p:childTnLst>
-                                </p:cTn>
-                              </p:par>
-                            </p:childTnLst>
-                          </p:cTn>
-                        </p:par>
-                        <p:par>
-                          <p:cTn fill="hold" id="25">
-                            <p:stCondLst>
-                              <p:cond delay="2545"/>
-                            </p:stCondLst>
-                            <p:childTnLst>
-                              <p:par>
-                                <p:cTn fill="hold" grpId="7" id="26" nodeType="afterEffect" presetClass="path" presetID="0" presetSubtype="0">
-                                  <p:stCondLst>
-                                    <p:cond delay="0"/>
-                                  </p:stCondLst>
-                                  <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.173925 -0.068197 C 0.182208 -0.057144 0.190490 -0.044049 0.198772 -0.028911 E" pathEditMode="relative" ptsTypes="">
-                                      <p:cBhvr>
-                                        <p:cTn dur="364" fill="hold" id="27"/>
-                                        <p:tgtEl>
-                                          <p:spTgt spid="5"/>
-                                        </p:tgtEl>
-                                        <p:attrNameLst>
-                                          <p:attrName>ppt_x</p:attrName>
-                                          <p:attrName>ppt_y</p:attrName>
-                                        </p:attrNameLst>
-                                      </p:cBhvr>
-                                    </p:animMotion>
-                                  </p:childTnLst>
-                                </p:cTn>
-                              </p:par>
-                            </p:childTnLst>
-                          </p:cTn>
-                        </p:par>
-                        <p:par>
-                          <p:cTn fill="hold" id="28">
-                            <p:stCondLst>
-                              <p:cond delay="2909"/>
-                            </p:stCondLst>
-                            <p:childTnLst>
-                              <p:par>
-                                <p:cTn fill="hold" grpId="8" id="29" nodeType="afterEffect" presetClass="path" presetID="0" presetSubtype="0">
-                                  <p:stCondLst>
-                                    <p:cond delay="0"/>
-                                  </p:stCondLst>
-                                  <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.198772 -0.028911 C 0.207054 -0.013773 0.215336 0.003407 0.223618 0.022631 E" pathEditMode="relative" ptsTypes="">
-                                      <p:cBhvr>
-                                        <p:cTn dur="364" fill="hold" id="30"/>
-                                        <p:tgtEl>
-                                          <p:spTgt spid="5"/>
-                                        </p:tgtEl>
-                                        <p:attrNameLst>
-                                          <p:attrName>ppt_x</p:attrName>
-                                          <p:attrName>ppt_y</p:attrName>
-                                        </p:attrNameLst>
-                                      </p:cBhvr>
-                                    </p:animMotion>
-                                  </p:childTnLst>
-                                </p:cTn>
-                              </p:par>
-                            </p:childTnLst>
-                          </p:cTn>
-                        </p:par>
-                        <p:par>
-                          <p:cTn fill="hold" id="31">
-                            <p:stCondLst>
-                              <p:cond delay="3273"/>
-                            </p:stCondLst>
-                            <p:childTnLst>
-                              <p:par>
-                                <p:cTn fill="hold" grpId="9" id="32" nodeType="afterEffect" presetClass="path" presetID="0" presetSubtype="0">
-                                  <p:stCondLst>
-                                    <p:cond delay="0"/>
-                                  </p:stCondLst>
-                                  <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.223618 0.022631 C 0.231900 0.041854 0.240183 0.063121 0.248465 0.086430 E" pathEditMode="relative" ptsTypes="">
-                                      <p:cBhvr>
-                                        <p:cTn dur="363" fill="hold" id="33"/>
-                                        <p:tgtEl>
-                                          <p:spTgt spid="5"/>
-                                        </p:tgtEl>
-                                        <p:attrNameLst>
-                                          <p:attrName>ppt_x</p:attrName>
-                                          <p:attrName>ppt_y</p:attrName>
-                                        </p:attrNameLst>
-                                      </p:cBhvr>
-                                    </p:animMotion>
-                                  </p:childTnLst>
-                                </p:cTn>
-                              </p:par>
-                            </p:childTnLst>
-                          </p:cTn>
-                        </p:par>
-                        <p:par>
-                          <p:cTn fill="hold" id="34">
-                            <p:stCondLst>
-                              <p:cond delay="3636"/>
-                            </p:stCondLst>
-                            <p:childTnLst>
-                              <p:par>
-                                <p:cTn fill="hold" grpId="10" id="35" nodeType="afterEffect" presetClass="path" presetID="0" presetSubtype="0">
-                                  <p:stCondLst>
-                                    <p:cond delay="0"/>
-                                  </p:stCondLst>
-                                  <p:childTnLst>
-                                    <p:animMotion origin="layout" path="M 0.248465 0.086430 C 0.256747 0.109739 0.265029 0.135278 0.273311 0.162486 E" pathEditMode="relative" ptsTypes="">
-                                      <p:cBhvr>
-                                        <p:cTn dur="364" fill="hold" id="36"/>
+                                        <p:cTn dur="571" fill="hold" id="24"/>
                                         <p:tgtEl>
                                           <p:spTgt spid="5"/>
                                         </p:tgtEl>
@@ -8376,10 +8286,6 @@
       <p:bldP animBg="1" grpId="4" spid="5"/>
       <p:bldP animBg="1" grpId="5" spid="5"/>
       <p:bldP animBg="1" grpId="6" spid="5"/>
-      <p:bldP animBg="1" grpId="7" spid="5"/>
-      <p:bldP animBg="1" grpId="8" spid="5"/>
-      <p:bldP animBg="1" grpId="9" spid="5"/>
-      <p:bldP animBg="1" grpId="10" spid="5"/>
     </p:bldLst>
   </p:timing>
 </p:sld>
@@ -8391,15 +8297,21 @@
   <Relationship Id="rId3" Target="../media/image9.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId4" Target="../media/image10.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId5" Target="../media/image10.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="../media/image11.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="../media/image11.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
 == ppt/media/image9.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-24995 bytes, sha256 0d04bd19fc66a443669b0659910e80d0c6894c5b756d652d6cb7ad258ff2b23c
+10386 bytes, sha256 de88bf6a3baedc127a8d099770b7cc9260a57129872a91d7177683ff4faec2db
 == ppt/media/image9.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-696 bytes, sha256 080b9cf6c4733cd208795c1ee1f73fb61f95a22c045ee91893974af7c08fac71
+677 bytes, sha256 08b5d3272e9f282d85c03c5ceb7dcde1d1162f6d62e23cb20077c83bb32ecc92
 == ppt/media/image10.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-994 bytes, sha256 56083281f7c4a0390d218fd7fce024c481ebd39147c8f1e8a80c13d20cb834c4
+729 bytes, sha256 45882feb0153b5567dc238b479ce9dd0959cca07c72e6fd6fce3d5e8abec9cc8
 == ppt/media/image10.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-566 bytes, sha256 4f93472355117d26e9c33fded8191d98263fa4ec93364949f84577a5b1aa7970
+574 bytes, sha256 9349f96b95562dc71868273957f02913466384332cbd2c425ec75541fbdb7496
+== ppt/media/image11.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+43924 bytes, sha256 1b1b4a1da80544274a8fd7e1121c5a966fb59c7285e988f06c1dcd8def4b2632
+== ppt/media/image11.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+19756 bytes, sha256 3ba19517566347d9c2dd11dd0a1f2a4020fb54755755e3acaa0f04784966e75f
 == ppt/slides/slide14.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -8855,24 +8767,24 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
-  <Relationship Id="rId2" Target="../media/image11.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId3" Target="../media/image11.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId4" Target="../media/image12.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId5" Target="../media/image12.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId6" Target="../media/image13.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId7" Target="../media/image13.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId2" Target="../media/image12.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="../media/image12.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId4" Target="../media/image13.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId5" Target="../media/image13.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="../media/image14.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="../media/image14.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
-== ppt/media/image11.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-31226 bytes, sha256 e193246463292a850a969c8caee643b848d7fb32f3b036440ed3ba1018317b8e
-== ppt/media/image11.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-13000 bytes, sha256 c58350283d06cc81513adf93212c5fc738d1b2ed057261d19009281d8318d327
 == ppt/media/image12.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-45216 bytes, sha256 fc3d03ce0797b275c5952f3a35e68b5df9cb79854b22e86cd4af16cc5f3bc5d2
+31226 bytes, sha256 e193246463292a850a969c8caee643b848d7fb32f3b036440ed3ba1018317b8e
 == ppt/media/image12.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-14081 bytes, sha256 3a18f1656457558b3a66be0a32effb776d367b2211c670000e42e5bc59bd42e6
+13000 bytes, sha256 c58350283d06cc81513adf93212c5fc738d1b2ed057261d19009281d8318d327
 == ppt/media/image13.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-61791 bytes, sha256 c93a1545efedc4d1df3d27e3c5a98c803a130bf424595cd2ec56e18638602642
+45216 bytes, sha256 fc3d03ce0797b275c5952f3a35e68b5df9cb79854b22e86cd4af16cc5f3bc5d2
 == ppt/media/image13.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+14081 bytes, sha256 3a18f1656457558b3a66be0a32effb776d367b2211c670000e42e5bc59bd42e6
+== ppt/media/image14.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+61791 bytes, sha256 c93a1545efedc4d1df3d27e3c5a98c803a130bf424595cd2ec56e18638602642
+== ppt/media/image14.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 15439 bytes, sha256 6f25cec0e6ded95af285e0d43a78e5445fe0fb54553a4ca89f6b9d9537556526
 == ppt/slides/slide15.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -9172,18 +9084,18 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
-  <Relationship Id="rId2" Target="../media/image14.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId3" Target="../media/image14.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId4" Target="../media/image15.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId5" Target="../media/image15.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId2" Target="../media/image15.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="../media/image15.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId4" Target="../media/image16.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId5" Target="../media/image16.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
-== ppt/media/image14.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-25934 bytes, sha256 829fc5b29572a6bc7f98250cf631128f08c459d46255286f5264b31c403a48e5
-== ppt/media/image14.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-12470 bytes, sha256 4e5cdac0f96eba68dfb4c7845e4bc9548541203db9baa35539100b67610d8dfe
 == ppt/media/image15.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-40835 bytes, sha256 97f978cc054a91c9e5aa3421d4d70e0acc4a21d3182991c1dec2187a69e99432
+25934 bytes, sha256 829fc5b29572a6bc7f98250cf631128f08c459d46255286f5264b31c403a48e5
 == ppt/media/image15.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+12470 bytes, sha256 4e5cdac0f96eba68dfb4c7845e4bc9548541203db9baa35539100b67610d8dfe
+== ppt/media/image16.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+40835 bytes, sha256 97f978cc054a91c9e5aa3421d4d70e0acc4a21d3182991c1dec2187a69e99432
+== ppt/media/image16.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 13915 bytes, sha256 ebc8297229ec60893859092f5da4c13742d3ae652cd92233f0a45dd74084d334
 == ppt/slides/slide16.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -9455,13 +9367,13 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
-  <Relationship Id="rId2" Target="../media/image16.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId3" Target="../media/image16.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId2" Target="../media/image17.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="../media/image17.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId4" Target="../notesSlides/notesSlide16.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"/>
 </Relationships>
-== ppt/media/image16.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+== ppt/media/image17.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 22226 bytes, sha256 54208394e77bb4bd795c593a7f64459d3da6c239abf63c6f8f595042d248f4d5
-== ppt/media/image16.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+== ppt/media/image17.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 10862 bytes, sha256 971e126f09371d83e60b0e109ea13f9e28e8745c1011400f19ee8ec4d214de80
 == ppt/notesSlides/notesSlide16.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -9789,13 +9701,13 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
-  <Relationship Id="rId2" Target="../media/image17.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId3" Target="../media/image17.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId2" Target="../media/image18.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="../media/image18.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId4" Target="../notesSlides/notesSlide17.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"/>
 </Relationships>
-== ppt/media/image17.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+== ppt/media/image18.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 21327 bytes, sha256 97c8f46546812c4c22bf966a1174443e0819ee48fd04eb7c2db4f60c00188815
-== ppt/media/image17.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+== ppt/media/image18.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 10862 bytes, sha256 4aac665590391ee1dcc1a5b08100ffafbb96dc5741a55a5cb75e5d4213d7bd1a
 == ppt/notesSlides/notesSlide17.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -10123,13 +10035,13 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
-  <Relationship Id="rId2" Target="../media/image18.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
-  <Relationship Id="rId3" Target="../media/image18.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId2" Target="../media/image19.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="../media/image19.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId4" Target="../notesSlides/notesSlide18.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide"/>
 </Relationships>
-== ppt/media/image18.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+== ppt/media/image19.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 22654 bytes, sha256 bb8d14c0ec8b288666a7f39e9a022862b58ecfd6ace9cc1d95b99d719936301f
-== ppt/media/image18.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+== ppt/media/image19.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 10868 bytes, sha256 dff0f3777c776642098ebf1b3a7fb0983b3bcc66f30d61481267687c784fd2b6
 == ppt/notesSlides/notesSlide18.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>

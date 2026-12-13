@@ -21,7 +21,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec};
 use folio_component::{Abs, BODY, Fragment, FragmentItem, Location, Point, QualifiedName, Rect};
 
 use super::sites::{StartSite, collect, slide_of, start_site};
@@ -64,12 +64,17 @@ pub struct Animation {
     pub start: StartSite,
     /// Whether a repeated trigger is ignored (`retrigger: ignore`).
     pub ignore_retrigger: bool,
-    /// The `draw` elements of its final state, in document order.
+    /// The drawings of its final state, in document order: its `draw`
+    /// elements and the instances graphic generators draw, such as plots.
     pub draws: EcoVec<Location>,
     /// Whether nothing in its function depends on the time, by the items
     /// evaluation found independent of it (`independent`): every state is
     /// the final one.
     pub still: bool,
+    /// The instances among its drawings that a component draws, each as
+    /// written in the document and as its generator drew it, which a frame
+    /// draws again where the time changes them ([`redrawn`]).
+    generated: EcoVec<(Element, crate::style::GeneratedDrawing)>,
 }
 
 /// The animations that a build's variant shows on its slides, in document
@@ -96,6 +101,28 @@ pub fn animations(db: &dyn Db, build: Build<'_>) -> Vec<Animation> {
             }
         });
     }
+    let host = crate::db::component_host(db, build.project(db)).as_ref();
+    let generates = |name: &QualifiedName| {
+        name.namespace.is_some() && host.is_some_and(|host| host.generates(name))
+    };
+    let drawn: HashMap<Location, &crate::style::GeneratedDrawing> =
+        crate::style::generated_drawings(db, build)
+            .iter()
+            .map(|site| (site.location, site))
+            .collect();
+    // The instances as written, which a frame compares the states at its
+    // times with.
+    let written = if drawn.is_empty() {
+        None
+    } else {
+        crate::model::document(
+            db,
+            build.project(db),
+            build.variant(db).clone(),
+            build.version(db).clone(),
+        )
+        .as_ref()
+    };
     let slide_of = slide_of(slides);
     let mut out = Vec::new();
     collect(root, None, &slide_of, &mut |element, slide| {
@@ -113,7 +140,7 @@ pub fn animations(db: &dyn Db, build: Build<'_>) -> Vec<Animation> {
         let to = time("to").unwrap_or(from).max(from);
         let mut draws = EcoVec::new();
         if let Some(Value::Content(body)) = element.field(BODY) {
-            draws_in(body, &mut draws);
+            draws_in(body, &generates, &mut draws);
         }
         out.push(Animation {
             slide,
@@ -135,6 +162,14 @@ pub fn animations(db: &dyn Db, build: Build<'_>) -> Vec<Animation> {
                 element.field("retrigger"),
                 Some(Value::Str(s)) if s.as_str() == "ignore"
             ),
+            generated: draws
+                .iter()
+                .filter_map(|draw| {
+                    let site = drawn.get(draw)?;
+                    let written = element_at(&written?.root, *draw)?;
+                    Some((written.clone(), (*site).clone()))
+                })
+                .collect(),
             draws,
             still: crate::eval::animation_is_still(element),
         });
@@ -157,37 +192,48 @@ fn micros(seconds: f64) -> Duration {
     })
 }
 
-/// The `draw` elements of content, in document order: in elements'
-/// fields, the arrays and dictionaries they hold, and slots.
-fn draws_in(content: &Content, out: &mut EcoVec<Location>) {
+/// The drawings of content, in document order: its `draw` elements and the
+/// instances that `generates` says a component draws, in elements' fields,
+/// the arrays and dictionaries they hold, and slots. What a generated
+/// instance holds is its own drawing's.
+fn draws_in(
+    content: &Content,
+    generates: &dyn Fn(&QualifiedName) -> bool,
+    out: &mut EcoVec<Location>,
+) {
     for node in content.nodes() {
         match node {
+            Node::Element(element) if generates(&element.name) => out.push(element.location),
             Node::Element(element) => {
                 if is_builtin(element, DRAW) {
                     out.push(element.location);
                 }
                 for (_, value) in element.fields.iter() {
-                    draws_in_value(value, out);
+                    draws_in_value(value, generates, out);
                 }
             }
-            Node::Slot(slot) => draws_in(&slot.body, out),
+            Node::Slot(slot) => draws_in(&slot.body, generates, out),
             _ => {}
         }
     }
 }
 
 /// [`draws_in`] for a field's value.
-fn draws_in_value(value: &Value, out: &mut EcoVec<Location>) {
+fn draws_in_value(
+    value: &Value,
+    generates: &dyn Fn(&QualifiedName) -> bool,
+    out: &mut EcoVec<Location>,
+) {
     match value {
-        Value::Content(content) => draws_in(content, out),
+        Value::Content(content) => draws_in(content, generates, out),
         Value::Array(items) => {
             for item in items.as_slice() {
-                draws_in_value(item, out);
+                draws_in_value(item, generates, out);
             }
         }
         Value::Dict(dict) => {
             for (_, item) in dict.iter() {
-                draws_in_value(item, out);
+                draws_in_value(item, generates, out);
             }
         }
         _ => {}
@@ -220,8 +266,13 @@ impl Frame {
 /// fails, or what it makes differs from the final state in more than where
 /// primitives stand (its elements, classes, labels, text or any other
 /// field), which the live renderer then draws in its final state. An
-/// animation that nothing in its function moves ([`Animation::still`]) is
-/// not called.
+/// instance a component draws, such as a plot, is the exception: whatever
+/// the time changes in its children, its generator draws it again at the
+/// time and its primitives move as a drawing's do, and where that cannot
+/// be (its own fields change, or what it draws differs from the final
+/// state's drawing in more than where primitives stand) it alone keeps its
+/// final state (SPEC §13.3). An animation that nothing in its
+/// function moves ([`Animation::still`]) is not called.
 pub fn frame(db: &dyn Db, build: Build<'_>, animation: &Animation, t: Duration) -> Option<Frame> {
     if animation.still {
         return Some(Frame::default());
@@ -239,8 +290,206 @@ pub fn frame(db: &dyn Db, build: Build<'_>, animation: &Animation, t: Duration) 
         &animation.element,
         t.as_secs_f64(),
     )?;
-    let mut frame = Frame::default();
-    same_content(last, &now, &mut frame.moved).then_some(frame)
+    let host = crate::db::component_host(db, build.project(db)).as_ref();
+    let generates = |name: &QualifiedName| {
+        name.namespace.is_some() && host.is_some_and(|host| host.generates(name))
+    };
+    let mut cx = Compare {
+        moved: HashMap::new(),
+        generated: Vec::new(),
+        generates: &generates,
+        within: false,
+    };
+    if !same_content(last, &now, &mut cx) {
+        return None;
+    }
+    let Compare {
+        mut moved,
+        generated,
+        ..
+    } = cx;
+    for (last, now) in generated {
+        // A generated instance that cannot be drawn again at the time keeps
+        // its final state, and the rest of the animation moves.
+        if let Some((written, site)) = animation
+            .generated
+            .iter()
+            .find(|(written, _)| written.location == last.location)
+            && let Some(more) = redrawn(db, build, written, site, last, now)
+        {
+            moved.extend(more);
+        }
+    }
+    Some(Frame { moved })
+}
+
+/// What [`same_content`] finds of a state at a time against the final
+/// state.
+struct Compare<'a> {
+    /// The geometry of each primitive the time moves, by its instance in
+    /// the final state.
+    moved: HashMap<Location, DrawKind>,
+    /// The instances a component draws whose fields or children the time
+    /// changes, as in the final state and at the time: their generators
+    /// draw them again ([`redrawn`]).
+    generated: Vec<(&'a Element, Element)>,
+    /// Whether a component draws an element.
+    generates: &'a dyn Fn(&QualifiedName) -> bool,
+    /// Whether the content compared is what a generator drew of an
+    /// instance, whose own elements' fields it has read.
+    within: bool,
+}
+
+/// A generated instance that an animation's state at a time may change:
+/// `last` as the final state holds it, with what its generator drew, and
+/// `now` as the function makes it at the time. Where `now` is the instance
+/// as `written` in the document, nothing moves. Otherwise its generator
+/// draws it again as the Style stage drew the final state (SPEC §10.3,
+/// §13.3), with what the Style stage gave the generator then (`site`), and
+/// the result is where each primitive of the final state's drawing stands
+/// in the new one. `None` where the instance's own fields change, its
+/// elements are not those written, the generator draws nothing, or the new
+/// drawing differs from the final state's in more than where primitives
+/// stand: the instance then keeps its final state.
+fn redrawn(
+    db: &dyn Db,
+    build: Build<'_>,
+    written: &Element,
+    site: &crate::style::GeneratedDrawing,
+    last: &Element,
+    mut now: Element,
+) -> Option<HashMap<Location, DrawKind>> {
+    let generates = |_: &QualifiedName| false;
+    let mut own = Compare {
+        moved: HashMap::new(),
+        generated: Vec::new(),
+        generates: &generates,
+        within: false,
+    };
+    if written.fields.len() != now.fields.len() {
+        return None;
+    }
+    let mut changed = false;
+    for ((name, a), (other, b)) in written.fields.iter().zip(now.fields.iter()) {
+        if name != other {
+            return None;
+        }
+        if !same_value(a, b, &mut own) {
+            // The instance's own fields, such as a plot's ranges, set its
+            // box and its axes: only its children may change.
+            if name.as_str() != BODY {
+                return None;
+            }
+            changed = true;
+        }
+    }
+    if !changed {
+        return Some(HashMap::new());
+    }
+    // At the time, the instance and its children stand where they stand as
+    // written, as the generator was given them for the final state.
+    relocate(&mut now, written).then_some(())?;
+    // For the build's variant and version, whether or not the final state
+    // read them: the state at the time may, and the call is not memoised.
+    let body = crate::eval::drawing_at_once(
+        db,
+        build.project(db),
+        site.file.clone(),
+        Some((build.variant(db).clone(), build.version(db).clone())),
+        &now,
+        &site.inputs,
+    )?;
+    let Some(Value::Content(drawn)) = last.field(BODY) else {
+        return None;
+    };
+    let mut cx = Compare {
+        moved: HashMap::new(),
+        generated: Vec::new(),
+        generates: &generates,
+        within: true,
+    };
+    same_content(drawn, &body, &mut cx).then_some(cx.moved)
+}
+
+/// `now` with the locations and origins of `written`, element by element
+/// in document order, looking into the paragraphs the document model makes
+/// of inline content (which `now`, as evaluation makes it, does not have),
+/// where it holds the same elements in the same order; `false` where it
+/// does not.
+fn relocate(now: &mut Element, written: &Element) -> bool {
+    fn flatten<'e>(element: &'e Element, out: &mut Vec<&'e Element>) {
+        if !is_builtin(element, PARAGRAPH) {
+            out.push(element);
+        }
+        for (_, value) in element.fields.iter() {
+            if let Value::Content(content) = value {
+                for node in content.nodes() {
+                    if let Node::Element(inner) = node {
+                        flatten(inner, out);
+                    }
+                }
+            }
+        }
+    }
+    fn assign<'e>(now: &mut Element, theirs: &mut impl Iterator<Item = &'e Element>) -> bool {
+        if !is_builtin(now, PARAGRAPH) {
+            let Some(written) = theirs.next() else {
+                return false;
+            };
+            if written.name != now.name {
+                return false;
+            }
+            now.location = written.location;
+            now.origin = written.origin;
+        }
+        let keys: Vec<EcoString> = now
+            .fields
+            .iter()
+            .filter(|(_, value)| matches!(value, Value::Content(_)))
+            .map(|(name, _)| name.clone())
+            .collect();
+        let mut same = true;
+        for key in keys {
+            now.fields.update(&key, false, |value| {
+                if let Value::Content(inner) = value {
+                    for element in inner.elements_mut() {
+                        same = same && assign(element, theirs);
+                    }
+                }
+            });
+        }
+        same
+    }
+    let mut theirs = Vec::new();
+    flatten(written, &mut theirs);
+    let mut theirs = theirs.into_iter();
+    assign(now, &mut theirs) && theirs.next().is_none()
+}
+
+/// The element at `location` in `element` or the content its fields hold.
+fn element_at(element: &Element, location: Location) -> Option<&Element> {
+    fn in_value(value: &Value, location: Location) -> Option<&Element> {
+        match value {
+            Value::Content(content) => in_content(content, location),
+            Value::Array(items) => items.as_slice().iter().find_map(|v| in_value(v, location)),
+            Value::Dict(dict) => dict.iter().find_map(|(_, v)| in_value(v, location)),
+            _ => None,
+        }
+    }
+    fn in_content(content: &Content, location: Location) -> Option<&Element> {
+        content.nodes().iter().find_map(|node| match node {
+            Node::Element(element) => element_at(element, location),
+            Node::Slot(slot) => in_content(&slot.body, location),
+            _ => None,
+        })
+    }
+    if element.location == location {
+        return Some(element);
+    }
+    element
+        .fields
+        .iter()
+        .find_map(|(_, value)| in_value(value, location))
 }
 
 /// The project file whose code an element was made by; `None` for code
@@ -264,9 +513,9 @@ fn file_of(
 /// `last` but for where primitives stand, node by node, leaving out the
 /// spaces and paragraph breaks around blocks that the document model
 /// drops and looking into the paragraphs it makes of inline content;
-/// records in `moved` the geometry of each primitive of `last` by its
-/// instance.
-fn same_content(last: &Content, now: &Content, moved: &mut HashMap<Location, DrawKind>) -> bool {
+/// records in `cx` the geometry of each primitive of `last` by its
+/// instance, and the generated instances that `now` changes.
+fn same_content<'a>(last: &'a Content, now: &Content, cx: &mut Compare<'a>) -> bool {
     fn kept<'c>(content: &'c Content, out: &mut Vec<&'c Node>) {
         for node in content.nodes() {
             match node {
@@ -286,10 +535,10 @@ fn same_content(last: &Content, now: &Content, moved: &mut HashMap<Location, Dra
     let (last, now) = (a, b);
     last.len() == now.len()
         && last.iter().zip(&now).all(|(a, b)| match (a, b) {
-            (Node::Element(a), Node::Element(b)) => same_element(a, b, moved),
+            (Node::Element(a), Node::Element(b)) => same_element(a, b, cx),
             (Node::Text { text: a, .. }, Node::Text { text: b, .. }) => a == b,
             (Node::Slot(a), Node::Slot(b)) => {
-                a.parent == b.parent && a.name == b.name && same_content(&a.body, &b.body, moved)
+                a.parent == b.parent && a.name == b.name && same_content(&a.body, &b.body, cx)
             }
             (Node::Rule(a), Node::Rule(b)) => a == b,
             (Node::Quote { double: a, .. }, Node::Quote { double: b, .. }) => a == b,
@@ -298,11 +547,24 @@ fn same_content(last: &Content, now: &Content, moved: &mut HashMap<Location, Dra
         })
 }
 
-/// [`same_content`] for an element.
-fn same_element(last: &Element, now: &Element, moved: &mut HashMap<Location, DrawKind>) -> bool {
-    if last.name != now.name || last.label != now.label || last.fields.len() != now.fields.len() {
+/// [`same_content`] for an element. A generated instance whose fields or
+/// children differ is recorded to be drawn again; in what a generator drew,
+/// the fields of its component's elements are what it read, so only their
+/// classes and content are compared.
+fn same_element<'a>(last: &'a Element, now: &Element, cx: &mut Compare<'a>) -> bool {
+    if last.name != now.name || last.label != now.label {
         return false;
     }
+    if (cx.generates)(&last.name) {
+        // The final state holds what the generator drew: [`redrawn`]
+        // compares the state at the time with the instance as written.
+        cx.generated.push((last, now.clone()));
+        return true;
+    }
+    if last.fields.len() != now.fields.len() {
+        return false;
+    }
+    let read = cx.within && last.name.namespace.is_some();
     let primitive = is_primitive(&last.name);
     for ((name, a), (other, b)) in last.fields.iter().zip(now.fields.iter()) {
         if name != other {
@@ -311,7 +573,10 @@ fn same_element(last: &Element, now: &Element, moved: &mut HashMap<Location, Dra
         if primitive && GEOMETRY.contains(&name.as_str()) {
             continue;
         }
-        if !same_value(a, b, moved) {
+        if read && !holds_content(a) && name.as_str() != "class" {
+            continue;
+        }
+        if !same_value(a, b, cx) {
             return false;
         }
     }
@@ -321,9 +586,20 @@ fn same_element(last: &Element, now: &Element, moved: &mut HashMap<Location, Dra
         && let Some(kind) = crate::text::primitive_kind(now)
         && crate::text::primitive_kind(last).as_ref() != Some(&kind)
     {
-        moved.insert(last.location, kind);
+        cx.moved.insert(last.location, kind);
     }
     true
+}
+
+/// Whether a value is content or holds some, in its arrays and
+/// dictionaries.
+fn holds_content(value: &Value) -> bool {
+    match value {
+        Value::Content(_) => true,
+        Value::Array(items) => items.as_slice().iter().any(holds_content),
+        Value::Dict(dict) => dict.iter().any(|(_, value)| holds_content(value)),
+        _ => false,
+    }
 }
 
 /// Whether a primitive's geometry is the fields [`GEOMETRY`] names.
@@ -332,21 +608,21 @@ fn is_primitive(name: &QualifiedName) -> bool {
 }
 
 /// [`same_content`] for a field's value.
-fn same_value(a: &Value, b: &Value, moved: &mut HashMap<Location, DrawKind>) -> bool {
+fn same_value<'a>(a: &'a Value, b: &Value, cx: &mut Compare<'a>) -> bool {
     match (a, b) {
-        (Value::Content(a), Value::Content(b)) => same_content(a, b, moved),
+        (Value::Content(a), Value::Content(b)) => same_content(a, b, cx),
         (Value::Array(a), Value::Array(b)) => {
             a.len() == b.len()
                 && a.as_slice()
                     .iter()
                     .zip(b.as_slice())
-                    .all(|(a, b)| same_value(a, b, moved))
+                    .all(|(a, b)| same_value(a, b, cx))
         }
         (Value::Dict(a), Value::Dict(b)) => {
             a.len() == b.len()
                 && a.iter()
                     .zip(b.iter())
-                    .all(|((ka, a), (kb, b))| ka == kb && same_value(a, b, moved))
+                    .all(|((ka, a), (kb, b))| ka == kb && same_value(a, b, cx))
         }
         (a, b) => a == b,
     }

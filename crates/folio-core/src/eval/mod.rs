@@ -102,7 +102,7 @@
 //! the thread that compiles.
 
 mod animate;
-pub(crate) use self::animate::{FrameKey, SampledState, is_animation, sampled, times};
+pub(crate) use self::animate::{FrameKey, SampledState, is_animation, sampled, start_step, times};
 pub(crate) use self::animate::{is_still as animation_is_still, state_at as animation_state_at};
 mod captures;
 mod content;
@@ -111,8 +111,8 @@ mod element;
 mod error;
 mod generate;
 pub(crate) use self::generate::{
-    DRAWN_FROM, DrawInputs, DrawKey, Drawn, Shown, drawing, drawn_from, instance_children,
-    is_wrapper,
+    DRAWN_FROM, DrawInputs, DrawKey, Drawn, Shown, drawing, drawing_at_once, drawn_from,
+    instance_children, is_wrapper,
 };
 mod graphic;
 mod grid;

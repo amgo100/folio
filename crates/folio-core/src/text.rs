@@ -753,7 +753,7 @@ struct Collector<'a> {
     /// The other states of the animation being collected, as drawings,
     /// which the drawing of its shown state, at the location given, shares
     /// its box with (SPEC §10.3).
-    states: Option<(Location, EcoVec<Arc<TextDrawing>>)>,
+    states: Option<draw::ShownStates>,
     /// Whether the drawing being collected is a sampled state of an
     /// animation, which Select has not seen (SPEC §10.3): what it would
     /// leave out, content for other variants and `display: none`, is left
