@@ -85,9 +85,9 @@ pub struct AnimationFrames {
 }
 
 impl AnimationFrames {
-    /// Frames of a run, as the session's clock gives them at 60 frames a
-    /// second over the animation's 4 s: the times [`Self::frame`] steps
-    /// through.
+    /// Frames of a run: [`Self::frame`] steps through evenly spaced
+    /// times of the animation's parameter between `from` and `to` (240 is
+    /// 60 frames a second over the lesson's 4 s `duration`).
     pub const FRAMES: u64 = 240;
 
     /// The lesson compiled for the live target, the slide of its
@@ -98,7 +98,8 @@ impl AnimationFrames {
 
     /// The same for another project with the lesson's animation (the
     /// first that moves) and variant `slides`: the lesson in a longer
-    /// deck, say.
+    /// deck, say. It is drawn on the step its `on-step(n)` names, or on
+    /// the slide's first step for another start.
     pub fn of(project: &Project) -> Self {
         let (world, variant) = presented(project);
         let dynamics = dynamics(&world, &variant);
@@ -147,7 +148,7 @@ impl AnimationFrames {
         self.drawn += 1;
         let span = (self.to - self.from).as_micros() as u64;
         let t = self.from
-            + Duration::from_micros(span * k / Self::FRAMES + run % (span / Self::FRAMES));
+            + Duration::from_micros(span * k / Self::FRAMES + run % (span / Self::FRAMES).max(1));
         let painted = self
             .animations
             .paint(&self.world, &self.page, self.slide, self.step, |_| Some(t))
@@ -178,6 +179,8 @@ pub struct RegionFrames {
     renderer: RegionRenderer,
     region: LiveRegion,
     page: Page,
+    /// The first step of its slide that shows it.
+    step: u32,
     /// The renderings so far, the warm-up included.
     rendered: i64,
 }
@@ -193,7 +196,8 @@ impl RegionFrames {
     }
 
     /// The same for another project with the lesson's region (the first,
-    /// with its `angle` and `speed` sliders) and variant `slides`.
+    /// with its `angle` and `speed` sliders) and variant `slides`,
+    /// rendered on the first step of its slide that shows it.
     pub fn of(project: &Project) -> Self {
         let (world, variant) = presented(project);
         let dynamics = dynamics(&world, &variant);
@@ -208,13 +212,17 @@ impl RegionFrames {
         let laid = live::slide(&world, Some(&variant), region.region.slide)
             .expect("not cancelled")
             .expect("the region's slide");
-        let page = laid.at(1).pages[0].clone();
+        let step = (1..=laid.step_count())
+            .find(|&step| region.rect_on(step).is_some())
+            .expect("a step that shows the region");
+        let page = laid.at(step).pages[0].clone();
         let mut renderer = regions.renderer(&world);
         renderer.warm();
         let mut frames = Self {
             renderer,
             region,
             page,
+            step,
             rendered: 0,
         };
         frames.frame();
@@ -225,14 +233,14 @@ impl RegionFrames {
     /// into its page: the bytes of the page's display list.
     pub fn frame(&mut self) -> usize {
         // The angle steps by one degree through the slider's range, and
-        // the speed by a hundredth of a metre per second each time the
-        // angles run out, so that no pair of values repeats; the
-        // slider's own step is 0.5 m/s, but a value off it costs the same
-        // to render.
+        // the speed, off the slider's grid of 0.5 m/s so that no pair is
+        // the defaults or a sample, by a hundredth of a metre per second
+        // each time the angles run out, from 12.25 to 19.24 m/s and round
+        // again: no pair repeats within 49,700 renderings.
         let (low, high) = Self::ANGLES;
         let count = high - low + 1;
         let angle = low + self.rendered % count;
-        let speed = 12.0 + (self.rendered / count) as f64 / 100.0;
+        let speed = 12.25 + ((self.rendered / count) % 700) as f64 / 100.0;
         self.rendered += 1;
         let values = [
             (Name::new("angle").expect("a name"), Value::Int(angle)),
@@ -243,7 +251,7 @@ impl RegionFrames {
         ];
         let rendering = self
             .renderer
-            .rendering(self.region.id(), 1, &values)
+            .rendering(self.region.id(), self.step, &values)
             .expect("a rendering");
         let page = live::compose(&self.page, &[(&self.region, &rendering)])
             .expect("a value other than the defaults changes the box");

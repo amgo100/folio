@@ -935,19 +935,25 @@ const WARM_FULL: Bounds = Bounds {
 /// One frame at 60 frames a second (SPEC §14.1).
 const FRAME: Duration = Duration::from_micros(16_667);
 
+/// The live scenarios' lessons, each kept once its first run made it.
+#[derive(Default)]
+struct Live {
+    animation: Option<Box<AnimationFrames>>,
+    region: Option<Box<RegionFrames>>,
+}
+
 thread_local! {
     /// The live scenarios' lesson, kept from one run to the next: each run
     /// draws one frame of a run that goes on, as a presentation does,
     /// rather than compiling the lesson again ([`animation_frames`],
-    /// [`region_frames`]).
-    static LIVE: std::cell::RefCell<(Option<Box<AnimationFrames>>, Option<Box<RegionFrames>>)> =
-        const { std::cell::RefCell::new((None, None)) };
+    /// [`region_frames`]). `main` drops it once the scenarios have run.
+    static LIVE: std::cell::RefCell<Live> = std::cell::RefCell::new(Live::default());
 }
 
 /// The lesson's animation, compiled and warmed by its first use (SPEC
 /// §10.3, #1307).
 fn animation_frames() -> Prepared {
-    let kept = LIVE.with(|live| live.borrow_mut().0.take());
+    let kept = LIVE.with(|live| live.borrow_mut().animation.take());
     Prepared::Animation(kept.unwrap_or_else(|| Box::new(AnimationFrames::new())))
 }
 
@@ -958,14 +964,14 @@ fn animation_frame(prepared: Prepared) -> usize {
         unreachable!("set up as the lesson's animation")
     };
     let bytes = frames.frame();
-    LIVE.with(|live| live.borrow_mut().0 = Some(frames));
+    LIVE.with(|live| live.borrow_mut().animation = Some(frames));
     bytes
 }
 
 /// The lesson's live region, compiled and warmed by its first use (SPEC
 /// §10.6, #1307).
 fn region_frames() -> Prepared {
-    let kept = LIVE.with(|live| live.borrow_mut().1.take());
+    let kept = LIVE.with(|live| live.borrow_mut().region.take());
     Prepared::Region(kept.unwrap_or_else(|| Box::new(RegionFrames::new())))
 }
 
@@ -976,7 +982,7 @@ fn region_frame(prepared: Prepared) -> usize {
         unreachable!("set up as the lesson's live region")
     };
     let bytes = frames.frame();
-    LIVE.with(|live| live.borrow_mut().1 = Some(frames));
+    LIVE.with(|live| live.borrow_mut().region = Some(frames));
     bytes
 }
 
@@ -1131,6 +1137,13 @@ fn scenarios() -> Vec<Scenario> {
             run: compile_apart,
         },
         Scenario {
+            name: "variants-three",
+            what: "100 pages and answers, three variants in parallel, in a fresh world",
+            bounds: None,
+            setup: || Prepared::Project(refdoc::generate_variants(&Spec::REFERENCE)),
+            run: compile_variants,
+        },
+        Scenario {
             name: "live-animate",
             what: "the lesson's projectile, a frame: called at its time, redrawn, encoded",
             bounds: Some(Bounds {
@@ -1153,13 +1166,6 @@ fn scenarios() -> Vec<Scenario> {
             }),
             setup: region_frames,
             run: region_frame,
-        },
-        Scenario {
-            name: "variants-three",
-            what: "100 pages and answers, three variants in parallel, in a fresh world",
-            bounds: None,
-            setup: || Prepared::Project(refdoc::generate_variants(&Spec::REFERENCE)),
-            run: compile_variants,
         },
     ]
 }
@@ -1402,6 +1408,9 @@ fn main() -> ExitCode {
             scenario.what,
         );
     }
+    // The live scenarios' lessons are kept between their runs; nothing
+    // after the scenarios shares the process with them.
+    LIVE.with(|live| *live.borrow_mut() = Live::default());
     // With `--only`, the scenarios chosen are the whole report.
     if !only.is_empty() {
         return if check && failed {

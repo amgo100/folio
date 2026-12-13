@@ -759,6 +759,7 @@ dependencies = [
  "folio-ooxml",
  "folio-preview",
  "folio-render",
+ "folio-runtime",
  "folio-syntax",
  "quick-xml 0.42.0",
  "semver",
