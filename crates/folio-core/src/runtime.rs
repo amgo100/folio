@@ -447,8 +447,9 @@ pub struct InputSite {
     /// Where its scope was made: the innermost input scope or `#slide`
     /// around it, whose node identity a host takes for the scope's.
     pub scope: Span,
-    /// Which instance of its scope's node the scope is, telling apart the
-    /// slides that one loop makes.
+    /// Which instance of its scope's node the scope is, counted from 0 in
+    /// document order, telling apart the slides that one loop makes; an
+    /// edit inside the loop's body keeps it.
     pub scope_instance: u64,
 }
 
@@ -476,8 +477,19 @@ pub fn inputs(db: &dyn Db, build: Build<'_>) -> Vec<InputSite> {
     };
     let opens_scope = |element: &Element| is_scope(host, element).is_some();
     let mut seen: HashSet<(usize, EcoString)> = HashSet::new();
+    // Each scope's instance: how many scopes its node made before it. The
+    // element's own location mixes in spans of loops and calls, which an
+    // edit around them renumbers.
+    let mut made: HashMap<Span, u64> = HashMap::new();
+    let mut instances: HashMap<*const Element, u64> = HashMap::new();
     let mut out = Vec::new();
     scope_walk(root, None, &mut 0, &opens_scope, &mut |element, scope| {
+        let is_slide = element.name.namespace.is_none() && element.name.name.as_str() == "slide";
+        if is_slide || (scope.is_some() && opens_scope(element)) {
+            let count = made.entry(element.span).or_default();
+            instances.insert(std::ptr::from_ref(element), *count);
+            *count += 1;
+        }
         let Some((id, scope)) = scope else {
             return;
         };
@@ -496,7 +508,10 @@ pub fn inputs(db: &dyn Db, build: Build<'_>) -> Vec<InputSite> {
             span: element.span,
             location: element.location,
             scope: scope.span,
-            scope_instance: scope.location.instance,
+            scope_instance: instances
+                .get(&std::ptr::from_ref(scope))
+                .copied()
+                .unwrap_or_default(),
         });
     });
     out

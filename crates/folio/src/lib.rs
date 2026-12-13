@@ -854,9 +854,10 @@ pub fn inputs(world: &World, target: Target, variant: Option<&Name>) -> Result<V
             .map(|site| {
                 // A scope made by no node of a source, as no slide is, keys
                 // by its span for as long as the span lives.
-                let scope = world
-                    .node_id(site.scope)
-                    .map_or(site.scope.into_raw().get(), |id| id.into_raw().get());
+                let scope = match world.node_id(site.scope) {
+                    Some(id) => (0, id.into_raw().get()),
+                    None => (1, site.scope.into_raw().get()),
+                };
                 let key = input_key(scope, site.scope_instance, &site.name);
                 Input { site, key }
             })
@@ -864,12 +865,12 @@ pub fn inputs(world: &World, target: Target, variant: Option<&Name>) -> Result<V
     })
 }
 
-/// FNV-1a of an input's scope, its instance and its name, with the top bit
-/// set: a key that hash-map order and platform leave alone (SPEC §2.4).
-fn input_key(scope: u64, instance: u64, name: &str) -> u64 {
-    let bytes = scope
-        .to_le_bytes()
-        .into_iter()
+/// FNV-1a of an input's scope (a node id, tagged 0, or a span, tagged 1),
+/// its instance and its name, with the top bit set: a key that hash-map
+/// order and platform leave alone (SPEC §2.4).
+fn input_key((tag, scope): (u8, u64), instance: u64, name: &str) -> u64 {
+    let bytes = std::iter::once(tag)
+        .chain(scope.to_le_bytes())
         .chain(instance.to_le_bytes())
         .chain(name.bytes());
     let hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {

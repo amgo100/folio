@@ -88,6 +88,22 @@ fn slides_of_one_loop_key_their_inputs_apart() {
 }
 
 #[test]
+fn an_edit_inside_a_loop_keeps_its_slides_keys() {
+    let text = "Intro.\n\n#for n in range(3) [\n  #slide[\n    = Count\n    \
+                #stepper(\"n\", min: 0, max: 9)\n  ]\n]\n";
+    let mut w = world(MANIFEST, text);
+    let before = keys(&w, None);
+    w.set_source(
+        "main.fol",
+        &text
+            .replace("= Count", "= Count to nine")
+            .replace("Intro.", "An introduction."),
+    )
+    .unwrap();
+    assert_eq!(keys(&w, None), before);
+}
+
+#[test]
 fn an_input_the_variant_hides_has_no_key() {
     let manifest = format!(
         "{MANIFEST}\n[variants.slides]\ntargets = [\"pdf\"]\n\n[variants.notes]\ntargets = [\"pdf\"]\n"

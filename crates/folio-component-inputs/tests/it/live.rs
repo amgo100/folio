@@ -364,6 +364,17 @@ fn a_hidden_slider_shows_its_default_to_binders_and_keeps_its_value() {
     assert_eq!(s.focus(), None);
     s.back();
     assert_eq!(s.seen_value(ElementId(1), "value"), Some(num(80.)));
+
+    // A step that hides it mid-drag ends the drag: shown again, it is not
+    // dragging, and a move over it changes nothing.
+    pointer(&mut s, PointerKind::Down, 50.);
+    assert!(view(&s).is("dragging"));
+    s.forward();
+    s.back();
+    assert!(!view(&s).is("dragging"));
+    let before = value(&s);
+    pointer(&mut s, PointerKind::Move, 90.);
+    assert_eq!(value(&s), before);
 }
 
 #[test]

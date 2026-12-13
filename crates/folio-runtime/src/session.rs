@@ -279,7 +279,7 @@ impl Session {
             id,
             behaviour: behaviour.clone(),
             fields: fields.clone(),
-            placement: placement.clone(),
+            placement: Box::new(placement.clone()),
         });
         self.runtime.insert(id, behaviour, fields);
         self.forget_triggers(id);
@@ -653,7 +653,9 @@ impl Session {
             if leaving || release {
                 self.capture = None;
             }
-            revealed = self.on_slide(old);
+            if leaving {
+                revealed = self.on_slide(old);
+            }
             let elements = self.on_slide(old);
             events.extend(elements.iter().map(|&id| (id, Event::StepLeave(old_step))));
             if leaving {
@@ -1049,7 +1051,7 @@ pub enum HostInput {
         /// Its fields.
         fields: Instance,
         /// Where it stands.
-        placement: Placement,
+        placement: Box<Placement>,
     },
     /// [`Session::recompile`].
     Recompile {
@@ -1160,7 +1162,7 @@ impl Session {
                 behaviour,
                 fields,
                 placement,
-            } => self.add(id, behaviour, fields, placement),
+            } => self.add(id, behaviour, fields, *placement),
             HostInput::Recompile {
                 slides,
                 elements,
