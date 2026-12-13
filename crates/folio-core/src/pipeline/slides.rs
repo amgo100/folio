@@ -316,6 +316,18 @@ pub struct DeckSection {
     /// section holds the slides from there up to the first of the next
     /// section of its level or a higher one.
     pub first: usize,
+    /// Its section-header slide (SPEC §11.3): where the heading's computed
+    /// `slide-layout` is set, the heading is a slide of its own, on that
+    /// layout and titled by it, the section's first, at this index in
+    /// [`Slides::slides`]. `None` where the heading is on no slide.
+    pub slide: Option<usize>,
+    /// The `section` element the model made of the heading, which holds
+    /// the section's slides in the sequenced tree; `None` where the
+    /// heading has none. Where the heading is on no slide, the section
+    /// shows no heading, and the PDF writer tags it as a group, not a
+    /// section, so that the headings of its slides are not a level below
+    /// one that is not there (SPEC §11.1).
+    pub holder: Option<Location>,
     /// Its handout notes (D-1014-5): the blocks outside the slides after
     /// its heading and before its first slide, such as its opening text.
     pub handout_notes: EcoVec<Location>,
@@ -403,13 +415,18 @@ pub(crate) fn split(
         owner: Owner::Deck,
         slide_of: HashMap::new(),
         shown: Vec::new(),
+        above: Vec::new(),
+        holds_headers: HashSet::new(),
     };
     plan.visit(&styled.root);
+    // The nodes that hold section-header slides hold slides too.
+    let mut holds = find.holds.clone();
+    holds.extend(plan.holds_headers.iter().cloned());
     let mut numbering = Numbering {
         db,
         styled,
         slide_of: &plan.slide_of,
-        holds: &find.holds,
+        holds: &holds,
         elements: &elements,
         counters: plan.slides.iter().map(|_| Counter::new()).collect(),
         slides: &mut plan.slides,
@@ -460,7 +477,7 @@ pub(crate) fn split(
     let root = rewrite(
         &styled.root,
         styled,
-        &find.holds,
+        &holds,
         &slide_of,
         &masters,
         &floats,
@@ -882,6 +899,11 @@ struct Plan<'a> {
     slide_of: HashMap<Key, usize>,
     /// Whether each slide shows anything on its pages.
     shown: Vec<bool>,
+    /// The nodes above the one visited, outermost first.
+    above: Vec<Key>,
+    /// The nodes that hold a section-header slide, which hold slides as
+    /// those of [`Plan::holds`] do.
+    holds_headers: HashSet<Key>,
 }
 
 impl Plan<'_> {
@@ -890,9 +912,11 @@ impl Plan<'_> {
         let key = (node.location, node.name.clone());
         if self.holds.contains(&key) {
             let first = self.slides.len();
+            self.above.push(key.clone());
             for child in &node.children {
                 self.visit(child);
             }
+            self.above.pop();
             self.slide_of.insert(key, first);
             return;
         }
@@ -939,17 +963,67 @@ impl Plan<'_> {
                 Some(crate::eval::Value::Int(level)) => *level,
                 _ => 1,
             };
+            let holder = self
+                .above
+                .last()
+                .filter(|(_, parent)| {
+                    matches!(parent, NodeName::Element(n)
+                        if n.namespace.is_none() && n.name.as_str() == "section")
+                })
+                .map(|(location, _)| *location);
+            let section = self.sections.len();
+            // A heading whose `slide-layout` is set is a slide of its own,
+            // its section's first (SPEC §11.3).
+            let layout = match self.styled.value(node, "slide-layout") {
+                Some(folio_component::Value::Str(name)) => Some(name.clone()),
+                _ => None,
+            };
+            let header = layout.is_some();
             self.sections.push(DeckSection {
                 heading: node.location,
                 span: node.span,
                 level,
                 first: self.slides.len(),
+                slide: header.then_some(self.slides.len()),
+                holder,
                 handout_notes: EcoVec::new(),
             });
-            self.owner = Owner::Section(self.sections.len() - 1);
+            self.owner = Owner::Section(section);
+            if header {
+                let index = self.slides.len();
+                self.slides.push(Slide {
+                    start: node.location,
+                    span: node.span,
+                    blocks: EcoVec::from([node.location]),
+                    layout,
+                    title: Some(node.location),
+                    pictures: EcoVec::new(),
+                    notes: EcoVec::new(),
+                    handout_notes: EcoVec::new(),
+                    section: Some(section),
+                    steps: 1,
+                    controls: EcoVec::new(),
+                    transition: None,
+                });
+                // Its title is the heading, whatever the heading's
+                // `slide-role`, which makes it no picture or speaker note.
+                self.shown.push(true);
+                self.slide_of.insert(key, index);
+                // What follows it up to the next slide is its section's
+                // handout notes, as it would be without the layout.
+                self.holds_headers.extend(self.above.iter().cloned());
+            }
         } else if builtin && name.name.as_str() == "section" {
+            let first = self.slides.len();
+            self.above.push(key.clone());
             for child in &node.children {
                 self.visit(child);
+            }
+            self.above.pop();
+            // A section that holds only section-header slides holds them
+            // as one that holds a `#slide` does.
+            if self.slides.len() > first {
+                self.slide_of.insert(key, first);
             }
         } else {
             match self.owner {

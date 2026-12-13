@@ -21,6 +21,8 @@ folio.workspace = true
 # Golden files of the component's own samples (#118).
 folio-testkit.workspace = true
 folio-pdf.workspace = true
+# Live sessions of the controls, replayed from their event logs.
+folio-runtime.workspace = true
 
 [lints]
 workspace = true
