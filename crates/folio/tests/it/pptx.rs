@@ -2459,7 +2459,7 @@ fn an_alert_on_a_paragraph_is_a_colour_change() {
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(slide_count(&parts), 1);
     let slide = part(&parts, "ppt/slides/slide1.xml");
-    let timing = timing_of(&slide);
+    let timing = timing_of(slide);
     assert_eq!(timing.matches(r#"nodeType="clickEffect""#).count(), 2);
     assert_eq!(
         timing
@@ -2495,7 +2495,7 @@ fn a_bold_alert_that_ends_splits() {
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(slide_count(&parts), 2);
     let first = part(&parts, "ppt/slides/slide1.xml");
-    let timing = timing_of(&first);
+    let timing = timing_of(first);
     assert!(
         timing.contains(r#"presetID="15" presetClass="emph""#),
         "{timing}"
@@ -2517,7 +2517,7 @@ fn pulses_and_growing_are_emphasis_effects() {
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(slide_count(&parts), 1);
     let slide = part(&parts, "ppt/slides/slide1.xml");
-    let timing = timing_of(&slide);
+    let timing = timing_of(slide);
     assert_eq!(timing.matches(r#"nodeType="clickEffect""#).count(), 2);
     assert_eq!(
         timing
@@ -2534,4 +2534,43 @@ fn pulses_and_growing_are_emphasis_effects() {
         "{timing}"
     );
     assert!(timing.contains(r#"autoRev="1""#), "{timing}");
+}
+
+/// #1292: a colour change would make a paragraph's text one colour, so an
+/// alert on a paragraph in several colours starts slides of their own.
+#[test]
+fn colour_alerts_that_powerpoint_cannot_paint_split() {
+    for (styles, body) in [(
+        "alert { emphasis-effect: color(#c0392b); }\nemph { color: #1f77b4; }\n",
+        "#alert(\"2\")[Some _blue_ words.]",
+    )] {
+        let world = world(
+            styles,
+            &format!("#slide[\n  == Alert\n\n  Plain.\n\n  {body}\n]\n"),
+        );
+        let (parts, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        assert_eq!(slide_count(&parts), 2, "{body}");
+        assert!(!part(&parts, "ppt/slides/slide1.xml").contains("<p:timing>"));
+    }
+}
+
+/// #1292: what comes back into view in a growing alert grows once.
+#[test]
+fn growing_back_into_view_grows_once() {
+    let world = world(
+        "alert { emphasis-effect: grow; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  \
+         #alert(\"3\")[#uncover(\"1,3\")[Back.]]\n\n  #uncover(\"2-\")[More.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let timing = timing_of(slide);
+    assert_eq!(
+        timing.matches(r#"presetID="6" presetClass="emph""#).count(),
+        1,
+        "{timing}"
+    );
 }

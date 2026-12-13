@@ -311,13 +311,20 @@ pub(crate) fn write_timing(
                 Class::Entrance | Class::Emphasis => Class::Entrance,
             });
             // A paragraph that already enters or leaves in a group starts
-            // another, as a whole shape's second effect does.
-            let at = groups.iter().position(|g| {
-                by_paragraph.is_some()
-                    && g.shape == shape
-                    && g.by_paragraph == by_paragraph
-                    && (emphasis || !paragraph.is_some_and(|p| g.paragraphs.contains(&p)))
-            });
+            // another, as a whole shape's second effect does; an emphasis
+            // joins the last group its paragraph entered in, or the first.
+            let fits = |g: &Group| {
+                by_paragraph.is_some() && g.shape == shape && g.by_paragraph == by_paragraph
+            };
+            let at = match (emphasis, paragraph) {
+                (true, Some(p)) => groups
+                    .iter()
+                    .rposition(|g| fits(g) && g.paragraphs.contains(&p))
+                    .or_else(|| groups.iter().position(fits)),
+                _ => groups
+                    .iter()
+                    .position(|g| fits(g) && !paragraph.is_some_and(|p| g.paragraphs.contains(&p))),
+            };
             let at = at.unwrap_or_else(|| {
                 groups.push(Group {
                     shape,

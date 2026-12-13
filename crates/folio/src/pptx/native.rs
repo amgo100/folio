@@ -329,20 +329,9 @@ fn describe(
                 y: n as i64,
                 ..PLACED
             };
-            let owner = made.owners.get(n).copied();
-            let mask = owner.and_then(|o| mask_of(o, controls));
-            let emphasis = match owner.and_then(|o| alert_of(o, made, controls)) {
-                Some(effect) => match (effect.preset, mask) {
-                    (Preset::FontColor(_), Some(Mask::Colour))
-                    | (Preset::Bold, Some(Mask::Bold))
-                    | (Preset::Grow | Preset::Pulse, _) => Some(Emph::Effect { effect, since: 0 }),
-                    // Painted otherwise too: a change of its look.
-                    _ => None,
-                },
-                None => match mask {
-                    Some(Mask::Colour) => Some(Emph::Colour(colour_of(&look, controls.text))),
-                    _ => None,
-                },
+            let (emphasis, mask) = match made.owners.get(n) {
+                Some(owner) => emphasis_of(*owner, &look, made, controls),
+                None => (None, None),
             };
             if let Some(mask) = mask {
                 unpaint(&mut look, mask);
@@ -421,14 +410,21 @@ fn alerts_holding<'a>(element: Location, controls: &Controls<'a>) -> Vec<&'a Ste
 }
 
 /// The emphasis effect of the nearest alert that the step emphasises an
-/// element with, where it names one PowerPoint has.
+/// element with, as the writer paints only that one, where it names one
+/// PowerPoint has.
 fn alert_of(element: Location, made: &Made, controls: &Controls<'_>) -> Option<Effect> {
-    let control = alerts_holding(element, controls)
+    alerts_holding(element, controls)
         .into_iter()
-        .find(|c| made.alerted.contains(&c.location))?;
+        .find(|c| made.alerted.contains(&c.location))
+        .and_then(effect_of)
+}
+
+/// The emphasis effect of an alert, where PowerPoint has it: a colour
+/// change to an opaque colour, bolding, growing or pulsing.
+fn effect_of(control: &StepControl) -> Option<Effect> {
     let named = control.effects.emphasis.as_ref()?;
     let preset = match (named.name.as_str(), named.args.as_slice()) {
-        ("color", [folio_component::Value::Color(c)]) => {
+        ("color", [folio_component::Value::Color(c)]) if c.a == u8::MAX => {
             Preset::FontColor(Color::Rgb(folio_ooxml::theme::Rgb(c.r, c.g, c.b)))
         }
         ("bold", _) => Preset::Bold,
@@ -443,18 +439,81 @@ fn alert_of(element: Location, made: &Made, controls: &Controls<'_>) -> Option<E
     })
 }
 
+/// What an alert does to its text's paint where it emphasises it.
+fn paints(control: &StepControl) -> Option<Mask> {
+    match control.effects.emphasis.as_ref()?.name.as_str() {
+        "color" => Some(Mask::Colour),
+        "bold" => Some(Mask::Bold),
+        _ => None,
+    }
+}
+
 /// What the alerts that hold an element do to its text's paint on the
 /// steps they emphasise it: colour it, or bold it, but not both.
 fn mask_of(element: Location, controls: &Controls<'_>) -> Option<Mask> {
     let mut masks = alerts_holding(element, controls)
         .into_iter()
-        .filter_map(|c| match c.effects.emphasis.as_ref()?.name.as_str() {
-            "color" => Some(Mask::Colour),
-            "bold" => Some(Mask::Bold),
-            _ => None,
-        });
+        .filter_map(paints);
     let first = masks.next()?;
     masks.all(|m| m == first).then_some(first)
+}
+
+/// The emphasis of a body paragraph whose block is `owner` on a step, as
+/// the step's slide shows it (`look`), and what to leave out of its look:
+/// the paint of its alerts, where the step paints it with one, or where
+/// the step paints none and its text is in one colour, or wholly not bold.
+/// Anything else is a change of its look, which the planner swaps or
+/// splits: a paragraph's text in several colours, which a colour change
+/// would make one, or painted by an alert that the nearest one, which the
+/// writer paints, is not.
+fn emphasis_of(
+    owner: Location,
+    look: &Paragraph,
+    made: &Made,
+    controls: &Controls<'_>,
+) -> (Option<Emph>, Option<Mask>) {
+    let mask = mask_of(owner, controls);
+    let active: Vec<&StepControl> = alerts_holding(owner, controls)
+        .into_iter()
+        .filter(|c| made.alerted.contains(&c.location))
+        .collect();
+    let nearest = active.first().copied();
+    let effect = nearest.and_then(effect_of);
+    let painted = mask.is_some_and(|m| active.iter().any(|c| paints(c) == Some(m)));
+    match (effect, mask) {
+        (Some(effect), Some(mask))
+            if matches!(
+                (effect.preset, mask),
+                (Preset::FontColor(_), Mask::Colour) | (Preset::Bold, Mask::Bold)
+            ) =>
+        {
+            // Its colour where the paragraph's text is in one, as a colour
+            // change makes it.
+            let one = match mask {
+                Mask::Colour => colour_of(look, controls.text).is_some(),
+                Mask::Bold => true,
+            };
+            match one {
+                true => (Some(Emph::Effect { effect, since: 0 }), Some(mask)),
+                false => (None, None),
+            }
+        }
+        (_, Some(_)) if painted || nearest.is_some_and(|c| paints(c).is_some()) => (None, None),
+        (Some(effect), Some(_)) => (Some(Emph::Effect { effect, since: 0 }), None),
+        (Some(effect), None) => match effect.preset {
+            Preset::Grow | Preset::Pulse => (Some(Emph::Effect { effect, since: 0 }), None),
+            _ => (None, None),
+        },
+        (None, Some(Mask::Colour)) => match colour_of(look, controls.text) {
+            Some(colour) => (Some(Emph::Colour(Some(colour))), Some(Mask::Colour)),
+            None => (None, None),
+        },
+        (None, Some(Mask::Bold)) => {
+            let plain = look.runs.iter().all(|r| r.style.bold != Some(true));
+            (None, plain.then_some(Mask::Bold))
+        }
+        (None, None) => (None, None),
+    }
 }
 
 /// A paragraph's look without what its alerts paint.
@@ -671,11 +730,21 @@ fn joined(
                         paragraph,
                         effect,
                     });
-                    // What comes into view growing or pulsing does so as
-                    // it comes, as no still slide shows it.
-                    if let Action::Enter(key) = action
-                        && let Some(Emph::Effect { effect, .. }) =
-                            steps[n + 1].get(key).and_then(|s| s.emphasis)
+                    // What comes into view in an alert that grows or pulses
+                    // it does so as it comes, as no still slide shows it,
+                    // unless the click plays that emphasis already.
+                    let element = match key {
+                        Key::Paragraph(p) => made[n + 1].owners.get(p).copied(),
+                        Key::Shape(owner, _) => owner,
+                        _ => None,
+                    };
+                    let emphasised = actions
+                        .iter()
+                        .any(|a| matches!(a, Action::Emphasis { key: k, .. } if *k == key));
+                    if let Action::Enter(_) = action
+                        && !emphasised
+                        && let Some(effect) =
+                            element.and_then(|e| alert_of(e, &made[n + 1], controls))
                         && matches!(effect.preset, Preset::Grow | Preset::Pulse)
                     {
                         animated.push(Animated {
@@ -858,6 +927,73 @@ mod tests {
             Some(&effect(Preset::Pulse)),
             &seen(Some(effect(Preset::Grow)))
         ));
+    }
+
+    #[test]
+    fn an_outer_alert_painted_under_a_nearer_one_is_a_change_of_look() {
+        use folio_component::{Name, SourceRef, Value};
+        use folio_core::pipeline::steps::{Effects, StepSet};
+        let at = |n| Location {
+            source: SourceRef(n),
+            instance: 0,
+        };
+        let alert = |location, name: &str, args: Vec<Value>| StepControl {
+            kind: ControlKind::Alert,
+            location,
+            span: folio_syntax::Span::detached(),
+            steps: StepSet::default(),
+            effects: Effects {
+                emphasis: Some(Named {
+                    name: Name::new(name).unwrap(),
+                    args: args.into_iter().collect(),
+                    duration: None,
+                }),
+                ..Effects::default()
+            },
+        };
+        let red = Value::Color(folio_component::Color {
+            r: 0xC0,
+            g: 0x39,
+            b: 0x2B,
+            a: 0xFF,
+        });
+        // The paragraph is the inner alert's, inside the outer.
+        let (outer, inner) = (at(1), at(2));
+        let parents = HashMap::from([(inner, outer)]);
+        let controls = [
+            alert(outer, "color", vec![red]),
+            alert(inner, "pulse", vec![]),
+        ];
+        let controls = Controls {
+            controls: &controls,
+            parents: &parents,
+            text: Some(BLACK),
+        };
+        let made = |alerted: Vec<Location>| Made {
+            slide: DeckSlide::new(0),
+            owners: vec![inner],
+            placed: Placed::default(),
+            alerted,
+        };
+        let look = Paragraph::new(vec![folio_ooxml::deck::DeckRun {
+            text: "Text.".into(),
+            style: folio_ooxml::deck::TextStyle::default(),
+            provenance: ProvenanceId(0),
+        }]);
+        // Both: the writer paints the pulse only, the PDF the colour too.
+        let (emphasis, mask) = emphasis_of(inner, &look, &made(vec![outer, inner]), &controls);
+        assert_eq!((emphasis, mask), (None, None));
+        // The colour alone is a colour change.
+        let (emphasis, mask) = emphasis_of(inner, &look, &made(vec![outer]), &controls);
+        assert!(
+            matches!(emphasis, Some(Emph::Effect { .. })),
+            "{emphasis:?}"
+        );
+        assert_eq!(mask, Some(Mask::Colour));
+        // Neither: its own colour.
+        let (emphasis, mask) = emphasis_of(inner, &look, &made(vec![]), &controls);
+        assert_eq!(emphasis, Some(Emph::Colour(Some(BLACK))));
+        assert_eq!(mask, Some(Mask::Colour));
     }
 
     #[test]

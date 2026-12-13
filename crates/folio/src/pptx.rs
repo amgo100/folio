@@ -331,10 +331,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     let title_master = fonts.refer(&merge(&title_style, &body_master_plain(&base)));
     // The colour of body text that sets none: the master's, or on Folio's
-    // own master without one the theme's text colour; a template's
-    // placeholders may set another, unknown to Folio.
+    // own master without one the theme's text colour. A template's
+    // placeholders set their own, unknown to Folio.
     let body_text = match &template {
-        Some(_) => body_master.color,
+        Some(_) => None,
         None => body_master.color.or(Some(Color::Scheme(ColorSlot::Dark1))),
     };
     let slide_background = master_decl
