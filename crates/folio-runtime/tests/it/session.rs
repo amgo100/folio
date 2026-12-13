@@ -15,11 +15,11 @@ use folio_runtime::{
     Behaviour, Binding, Delivery, ElementId, MAX_CASCADE, Placement, Session, Slide,
 };
 
-fn name(text: &str) -> Name {
+pub(crate) fn name(text: &str) -> Name {
     Name::new(text).unwrap()
 }
 
-fn read(state: &StateBlob) -> i64 {
+pub(crate) fn read(state: &StateBlob) -> i64 {
     state
         .bytes()
         .try_into()
@@ -183,7 +183,7 @@ impl RuntimeBehaviour for Echo {
     }
 }
 
-struct Lab;
+pub(crate) struct Lab;
 
 impl Component for Lab {
     fn manifest(&self) -> ComponentManifest {
@@ -210,19 +210,19 @@ impl Component for Lab {
     }
 }
 
-fn pt(x: f64, y: f64) -> Point {
+pub(crate) fn pt(x: f64, y: f64) -> Point {
     Point::new(Abs::pt(x), Abs::pt(y))
 }
 
-fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
+pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
     Rect::new(pt(x, y), Size::new(Abs::pt(w), Abs::pt(h)))
 }
 
-fn add(session: &mut Session, id: u64, element: &str, placement: Placement) {
+pub(crate) fn add(session: &mut Session, id: u64, element: &str, placement: Placement) {
     add_with(session, id, element, &[], placement);
 }
 
-fn add_with(
+pub(crate) fn add_with(
     session: &mut Session,
     id: u64,
     element: &str,
@@ -239,7 +239,7 @@ fn add_with(
 }
 
 /// The log since the last call, as (element, event) pairs.
-fn log(session: &mut Session) -> Vec<(u64, Event)> {
+pub(crate) fn log(session: &mut Session) -> Vec<(u64, Event)> {
     session
         .take_deliveries()
         .into_iter()
