@@ -174,6 +174,19 @@ fn slides_choose_their_master() {
 }
 
 #[test]
+fn a_slide_on_an_unknown_master_takes_the_decks() {
+    let world = deck_world(
+        "doc { slide-master: \"Wide\"; }\nslide.recap { slide-master: \"Bold\"; }\n",
+        DECK,
+    );
+    let found = slides_of(&world);
+    assert_eq!(found.slides[2].master.as_deref(), Some("Wide"));
+    let pages = pages_of(&world);
+    assert_eq!(size_of(&pages, "vectors"), Abs::pt(24.0));
+    assert_eq!(size_of(&pages, "Recap"), Abs::pt(40.0));
+}
+
+#[test]
 fn an_unknown_master_or_another_size_is_warned_of() {
     let world = deck_world("slide.recap { slide-master: \"Bold\"; }\n", DECK);
     let found = slides_of(&world);
@@ -273,6 +286,29 @@ fn powerpoint_slides_take_their_backgrounds() {
             .filter(|m| m.starts_with("a PowerPoint file is written on one slide master"))
             .count(),
         1,
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn powerpoint_writes_the_decks_master() {
+    // `doc` names the first master defined, not the last.
+    let world = deck_world(
+        "doc { slide-master: \"Wide\"; }\n\
+         slide.recap { slide-master: \"Plain\"; slide-background: #ff0000; }\n",
+        DECK,
+    );
+    let (parts, messages) = pptx(&world);
+    let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
+    assert!(master.contains("102030"), "{master}");
+    assert!(!part(&parts, "ppt/slides/slide1.xml").contains("<p:bg>"));
+    // A slide on another master is warned of, its own background or not.
+    let third = part(&parts, "ppt/slides/slide3.xml");
+    assert!(third.contains("FF0000"), "{third}");
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("a PowerPoint file is written on one slide master")),
         "{messages:?}"
     );
 }

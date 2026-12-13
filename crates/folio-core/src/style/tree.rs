@@ -1055,25 +1055,29 @@ impl<'a> Walker<'a> {
             EcoVec::new()
         } else if context.is_none() {
             if is_deck(&style, self.props()) {
+                let deck = slide_master(&style, self.props());
                 self.cascade
-                    .placeholders_of(slide_master(&style, self.props()))
+                    .placeholders_of(deck, deck)
                     .map_or_else(EcoVec::new, |m| m.body.clone())
             } else {
                 EcoVec::new()
             }
-        } else if self
+        } else if let Some(root) = self
             .root_style
             .as_ref()
-            .is_some_and(|root| is_deck(root, self.props()))
+            .filter(|root| is_deck(root, self.props()))
         {
             let props = self.props();
-            let master = self.cascade.placeholders_of(slide_master(&style, props));
+            let deck = slide_master(root, props);
+            let master = self
+                .cascade
+                .placeholders_of(slide_master(&style, props), deck);
             let mut rules = EcoVec::new();
             // A node whose master is not its parent's, such as a slide on
             // another master than the deck's, takes its master's body.
             let above = self
                 .cascade
-                .placeholders_of(parent.and_then(|p| slide_master(p, props)));
+                .placeholders_of(parent.and_then(|p| slide_master(p, props)), deck);
             if let Some(master) = master
                 && above.map(|m| &m.name) != Some(&master.name)
             {

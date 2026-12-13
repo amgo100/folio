@@ -57,13 +57,6 @@ pub struct SlideSheet {
 }
 
 impl SlideSheet {
-    /// The slide master of the build's slides: the last one the
-    /// stylesheets define in cascade order, as a later rule wins over an
-    /// earlier one. `None` where they define none.
-    pub fn master(&self) -> Option<&SlideMaster> {
-        self.masters.last()
-    }
-
     /// The layout of a name: the last one the stylesheets define of that
     /// name.
     pub fn layout(&self, name: &str) -> Option<&SlideLayout> {
@@ -120,23 +113,19 @@ pub struct SlideMaster {
 
 impl SlideMaster {
     /// The colour its `background` declaration fills its slides with, if
-    /// it has one (SPEC §11.3): the last one that computes to a colour.
+    /// it has one (SPEC §11.3): the last one, where it is a colour.
     pub fn background(&self) -> Option<folio_component::Color> {
         let id = crate::style::builtin_id_of("background");
-        self.declarations.iter().rev().find_map(|decl| {
-            if decl.prop != id {
-                return None;
-            }
-            match &decl.value {
-                crate::style::DeclValue::Value(declared) => {
-                    match crate::style::compute(declared, Abs::pt(12.0)).ok()? {
-                        folio_component::Value::Color(color) => Some(color),
-                        _ => None,
-                    }
+        let decl = self.declarations.iter().rfind(|decl| decl.prop == id)?;
+        match &decl.value {
+            crate::style::DeclValue::Value(declared) => {
+                match crate::style::compute(declared, Abs::pt(12.0)).ok()? {
+                    folio_component::Value::Color(color) => Some(color),
+                    _ => None,
                 }
-                crate::style::DeclValue::Template(_) => None,
             }
-        })
+            crate::style::DeclValue::Template(_) => None,
+        }
     }
 
     /// Its placeholder of a name, if it has one.

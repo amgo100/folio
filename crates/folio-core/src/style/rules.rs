@@ -169,17 +169,26 @@ pub struct Cascade {
 }
 
 impl Cascade {
-    /// The placeholder rules of the slide master of a name (SPEC §11.3):
-    /// the last master of that name, or the last master where `name` is
-    /// `None` or names none. `None` where the build defines no master.
-    pub(super) fn placeholders_of(&self, name: Option<&str>) -> Option<&MasterRules> {
-        name.and_then(|name| {
+    /// The placeholder rules of a slide's master (SPEC §11.3): of the last
+    /// master of the name `name` gives, or where it names none, of the
+    /// deck's, the last master of the name `deck` gives, or else the last
+    /// master, as the Sequence stage chooses them. `None` where the build
+    /// defines no master.
+    pub(super) fn placeholders_of(
+        &self,
+        name: Option<&str>,
+        deck: Option<&str>,
+    ) -> Option<&MasterRules> {
+        let named = |name: Option<&str>| {
+            let name = name?;
             self.slide_placeholders
                 .iter()
                 .rev()
                 .find(|m| m.name.as_str() == name)
-        })
-        .or_else(|| self.slide_placeholders.last())
+        };
+        named(name)
+            .or_else(|| named(deck))
+            .or_else(|| self.slide_placeholders.last())
     }
 }
 
