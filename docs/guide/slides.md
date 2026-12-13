@@ -113,6 +113,24 @@ The title slide is a `#slide` too:
 ]
 ```
 
+Speaker notes go in a `#speaker` inside the slide. They are on none of
+the slide's pages; PowerPoint shows them on the slide's notes page, a
+paragraph for each of their blocks, and a handout leaves them out:
+
+```fol
+#slide[
+  == A balanced beam
+  …
+  The beam balances when the moments on each side are equal.
+
+  #uncover("2-")[Here 4 × 3 = 6 × 2, so it balances.]
+
+  #speaker[Balance a metre rule on a pivot before showing the slide.]
+]
+```
+
+A `#speaker` anywhere but in a `#slide` is an error.
+
 `presentation` on `doc` chooses what a build of a document with slides
 makes: `deck`, the default, makes the slides, and `handout` a document of
 pages, which for now sets the slides as blocks of its pages, with a
