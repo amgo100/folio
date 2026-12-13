@@ -536,6 +536,9 @@ pub struct DeckSlide {
     /// Its own background, over the master's (SPEC §11.3): `None` for the
     /// master's.
     pub background: Option<Color>,
+    /// Its slide master: 0 for [`Deck::master`], `k` for the `k`th of
+    /// [`Deck::others`]. A deck on a template has the template's alone.
+    pub master: usize,
 }
 
 impl DeckSlide {
@@ -552,6 +555,7 @@ impl DeckSlide {
             notes: None,
             animation: effects::Animation::default(),
             background: None,
+            master: 0,
         }
     }
 
@@ -660,6 +664,12 @@ pub struct Deck {
     /// the first section go in an unnamed section of their own. None
     /// writes no section list.
     pub sections: Vec<Section>,
+    /// The deck's other slide masters (SPEC §11.3, #1321), after
+    /// [`Deck::master`], each written with a copy of [`Deck::layouts`] and
+    /// a theme of its own, as PowerPoint writes a presentation of several
+    /// masters. A slide names its master by [`DeckSlide::master`]. A
+    /// template's deck writes none.
+    pub others: Vec<Master>,
 }
 
 /// A section of a deck's slides (PowerPoint's `p14:section`).
@@ -713,6 +723,7 @@ impl Default for Deck {
             fonts: Vec::new(),
             pictures: Vec::new(),
             sections: Vec::new(),
+            others: Vec::new(),
         }
     }
 }
@@ -1605,41 +1616,63 @@ impl Deck {
             )?;
             pkg.relate_package(rel_type::CORE_PROPERTIES, core);
         }
-        let (master_rel, theme, layout_parts) = match &self.template {
-            Some(template) => write_template(&mut pkg, presentation, template)?,
+        let (master_rels, theme, layout_parts) = match &self.template {
+            Some(template) => {
+                let (rel, theme, layouts) = write_template(&mut pkg, presentation, template)?;
+                (vec![(rel, template.master_id)], theme, vec![layouts])
+            }
             None => {
-                let master = pkg.add_part(
-                    "/ppt/slideMasters/slideMaster1.xml",
-                    content_type::PPTX_SLIDE_MASTER,
-                    Vec::new(),
-                )?;
-                let mut layout_parts = Vec::new();
-                let mut layout_rels = Vec::new();
-                for (i, layout) in layouts.iter().enumerate() {
-                    let part = pkg.add_part(
-                        &format!("/ppt/slideLayouts/slideLayout{}.xml", i + 1),
-                        content_type::PPTX_SLIDE_LAYOUT,
-                        self.layout_xml(layout),
+                // Each master, its layouts and its theme, in order: the
+                // first master's theme is `theme1.xml`, and the notes
+                // master's `theme2.xml`.
+                let mut master_rels = Vec::new();
+                let mut all_layouts = Vec::new();
+                let mut first_theme = None;
+                let mut layout_number = 0;
+                for (m, master_style) in self.masters().enumerate() {
+                    let master = pkg.add_part(
+                        &format!("/ppt/slideMasters/slideMaster{}.xml", m + 1),
+                        content_type::PPTX_SLIDE_MASTER,
+                        Vec::new(),
                     )?;
-                    layout_rels.push(pkg.relate(master, rel_type::SLIDE_LAYOUT, part));
-                    pkg.relate(part, rel_type::SLIDE_MASTER, master);
-                    layout_parts.push(part);
+                    let mut layout_parts = Vec::new();
+                    let mut layout_rels = Vec::new();
+                    for layout in &layouts {
+                        layout_number += 1;
+                        let part = pkg.add_part(
+                            &format!("/ppt/slideLayouts/slideLayout{layout_number}.xml"),
+                            content_type::PPTX_SLIDE_LAYOUT,
+                            self.layout_xml(layout),
+                        )?;
+                        layout_rels.push(pkg.relate(master, rel_type::SLIDE_LAYOUT, part));
+                        pkg.relate(part, rel_type::SLIDE_MASTER, master);
+                        layout_parts.push(part);
+                    }
+                    let theme_name = match m {
+                        0 => "/ppt/theme/theme1.xml".to_owned(),
+                        m => format!("/ppt/theme/theme{}.xml", m + 2),
+                    };
+                    let theme =
+                        pkg.add_part(&theme_name, content_type::THEME, self.theme.to_xml())?;
+                    first_theme.get_or_insert(theme);
+                    let id = self.master_id(m, layouts.len());
+                    master_rels
+                        .push((pkg.relate(presentation, rel_type::SLIDE_MASTER, master), id));
+                    pkg.relate(master, rel_type::THEME, theme);
+                    pkg.set_data(
+                        master,
+                        self.master_xml(master_style, &layouts, &layout_rels, id),
+                    );
+                    all_layouts.push(layout_parts);
                 }
-                let theme = pkg.add_part(
-                    "/ppt/theme/theme1.xml",
-                    content_type::THEME,
-                    self.theme.to_xml(),
-                )?;
-                let master_rel = pkg.relate(presentation, rel_type::SLIDE_MASTER, master);
-                pkg.relate(master, rel_type::THEME, theme);
-                pkg.set_data(master, self.master_xml(&layouts, &layout_rels));
-                (master_rel, theme, layout_parts)
+                let theme = first_theme.expect("a deck has a master");
+                (master_rels, theme, all_layouts)
             }
         };
-        if layout_parts.is_empty() {
+        if layout_parts[0].is_empty() {
             return Err(Error::Template("ppt/slideLayouts".into()));
         }
-        let layout_count = layout_parts.len().min(layouts.len()).max(1);
+        let layout_count = layout_parts[0].len().min(layouts.len()).max(1);
 
         let has_notes = self
             .slides
@@ -1678,7 +1711,8 @@ impl Deck {
             let name = format!("/ppt/slides/slide{}.xml", i + 1);
             let part = pkg.add_part(&name, content_type::PPTX_SLIDE, Vec::new())?;
             let index = slide.layout.min(layout_count - 1);
-            pkg.relate(part, rel_type::SLIDE_LAYOUT, layout_parts[index]);
+            let master = slide.master.min(layout_parts.len() - 1);
+            pkg.relate(part, rel_type::SLIDE_LAYOUT, layout_parts[master][index]);
             let mut cx = SlideCx {
                 pkg: &mut pkg,
                 part,
@@ -1720,7 +1754,7 @@ impl Deck {
         let font_rels = crate::fonts::add_pptx(&mut pkg, presentation, &self.fonts)?;
         pkg.set_data(
             presentation,
-            self.presentation_xml(&master_rel, notes_rel.as_ref(), &slide_rels, &font_rels),
+            self.presentation_xml(&master_rels, notes_rel.as_ref(), &slide_rels, &font_rels),
         );
         crate::fonts::report(&self.fonts, &mut report);
 
@@ -1762,7 +1796,7 @@ impl Deck {
 
     fn presentation_xml(
         &self,
-        master: &RelId,
+        masters: &[(RelId, u32)],
         notes: Option<&RelId>,
         slides: &[RelId],
         fonts: &[Vec<(crate::fonts::FaceSlot, RelId)>],
@@ -1775,20 +1809,12 @@ impl Deck {
         };
         start_part(&mut w, "p:presentation", embed);
         w.start("p:sldMasterIdLst", &[]);
-        w.empty(
-            "p:sldMasterId",
-            &[
-                (
-                    "id",
-                    &self
-                        .template
-                        .as_ref()
-                        .map_or(MASTER_ID, |t| t.master_id)
-                        .to_string(),
-                ),
-                ("r:id", master.as_str()),
-            ],
-        );
+        for (rel, id) in masters {
+            w.empty(
+                "p:sldMasterId",
+                &[("id", &id.to_string()), ("r:id", rel.as_str())],
+            );
+        }
         w.end("p:sldMasterIdLst");
         if let Some(notes) = notes {
             w.start("p:notesMasterIdLst", &[]);
@@ -1868,10 +1894,32 @@ impl Deck {
         w.end("p:extLst");
     }
 
-    /// The background of the master, or of the notes master.
-    fn write_background(&self, w: &mut XmlWriter) {
+    /// The deck's slide masters, in order: [`Deck::master`], then
+    /// [`Deck::others`].
+    fn masters(&self) -> impl Iterator<Item = &Master> {
+        std::iter::once(&self.master).chain(&self.others)
+    }
+
+    /// The slide master of a slide: [`Deck::master`] where it names none
+    /// the deck has.
+    fn master_of(&self, slide: &DeckSlide) -> &Master {
+        match slide.master {
+            0 => &self.master,
+            k => self.others.get(k - 1).unwrap_or(&self.master),
+        }
+    }
+
+    /// The id of the `m`th master in the presentation's list, from which
+    /// the ids of its layouts count on: ids that masters and layouts share,
+    /// from 2^31, as PowerPoint gives them.
+    fn master_id(&self, m: usize, layouts: usize) -> u32 {
+        MASTER_ID + (m * (layouts + 1)) as u32
+    }
+
+    /// The background of a master.
+    fn write_background(&self, w: &mut XmlWriter, master: &Master) {
         w.start("p:bg", &[]);
-        match self.master.background {
+        match master.background {
             Some(color) => {
                 w.start("p:bgPr", &[]);
                 write_fill(w, color);
@@ -1887,11 +1935,17 @@ impl Deck {
         w.end("p:bg");
     }
 
-    fn master_xml(&self, layouts: &[Layout], layout_rels: &[RelId]) -> Vec<u8> {
+    fn master_xml(
+        &self,
+        master: &Master,
+        layouts: &[Layout],
+        layout_rels: &[RelId],
+        id: u32,
+    ) -> Vec<u8> {
         let mut w = XmlWriter::new();
         start_part(&mut w, "p:sldMaster", &[]);
-        w.start("p:cSld", &[("name", &self.master.name)]);
-        self.write_background(&mut w);
+        w.start("p:cSld", &[("name", &master.name)]);
+        self.write_background(&mut w, master);
         w.start("p:spTree", &[]);
         w.raw(GROUP);
         let title = self.master_frame(layouts, &PlaceholderKind::Title);
@@ -1936,7 +1990,7 @@ impl Deck {
             w.empty(
                 "p:sldLayoutId",
                 &[
-                    ("id", &(MASTER_ID + 1 + i as u32).to_string()),
+                    ("id", &(id + 1 + i as u32).to_string()),
                     ("r:id", rel.as_str()),
                 ],
             );
@@ -1944,14 +1998,10 @@ impl Deck {
         w.end("p:sldLayoutIdLst");
         w.start("p:txStyles", &[]);
         w.start("p:titleStyle", &[]);
-        write_levels(
-            &mut w,
-            &base_style(&self.master.title, FontRef::Major),
-            false,
-        );
+        write_levels(&mut w, &base_style(&master.title, FontRef::Major), false);
         w.end("p:titleStyle");
         w.start("p:bodyStyle", &[]);
-        write_levels(&mut w, &base_style(&self.master.body, FontRef::Minor), true);
+        write_levels(&mut w, &base_style(&master.body, FontRef::Minor), true);
         w.end("p:bodyStyle");
         w.start("p:otherStyle", &[]);
         let other = TextStyle {
@@ -2172,8 +2222,10 @@ impl Deck {
                 let mut title = title.clone();
                 for paragraph in &mut title.paragraphs {
                     for run in &mut paragraph.runs {
-                        run.style =
-                            merge(&base_style(&self.master.title, FontRef::Major), &run.style);
+                        run.style = merge(
+                            &base_style(&self.master_of(slide).title, FontRef::Major),
+                            &run.style,
+                        );
                     }
                 }
                 self.alternate(&mut w, title.has_math(), &mut |w, fallback| {
@@ -2211,8 +2263,10 @@ impl Deck {
                 let mut body = body.clone();
                 for paragraph in &mut body.paragraphs {
                     for run in &mut paragraph.runs {
-                        run.style =
-                            merge(&base_style(&self.master.body, FontRef::Minor), &run.style);
+                        run.style = merge(
+                            &base_style(&self.master_of(slide).body, FontRef::Minor),
+                            &run.style,
+                        );
                     }
                 }
                 self.alternate(&mut w, body.has_math(), &mut |w, fallback| {
