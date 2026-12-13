@@ -253,6 +253,53 @@ impl Vm<'_> {
     }
 }
 
+/// What the function of an animation, an `#animate` instance as
+/// evaluation made it, makes at the time `seconds` (SPEC §10.3): the state
+/// the live renderer draws at that time, which evaluation, giving the final
+/// state, makes at `to`. The call is evaluated in `file`, the file whose
+/// code the animation is in, for `mode`, and not memoised itself, since its
+/// time changes with every frame; the calls it makes are memoised as
+/// everywhere, so what does not depend on the time is evaluated once.
+/// `None` where the instance is no animation with a function, or the call
+/// fails, which the final state's evaluation has reported where it fails
+/// there.
+pub(crate) fn state_at(
+    db: &dyn Db,
+    project: Project,
+    file: ProjectPath,
+    mode: Mode,
+    element: &Element,
+    seconds: f64,
+) -> Option<Content> {
+    if !is_animate(element) {
+        return None;
+    }
+    let mut vm = Vm::new(db, project, file, mode, 0, Scope::default());
+    let state = vm.animation_state(element, seconds);
+    vm.forget_made();
+    let content = state.ok()??;
+    // As the final state's body: inline content without the breaks it
+    // starts and ends with.
+    Some(if super::element::body_holds_blocks(&content) {
+        content
+    } else {
+        super::element::trim_breaks(&content)
+    })
+}
+
+/// Whether no item of an animation's function depends on its time, by
+/// the `independent` items evaluation records: every state is its final
+/// state, which the live renderer draws without calling the function.
+pub(crate) fn is_still(element: &Element) -> bool {
+    let Some(Value::Func(func)) = element.field("func") else {
+        return true;
+    };
+    let Some(Value::Array(independent)) = element.field(INDEPENDENT) else {
+        return false;
+    };
+    independent.len() >= every_item(func).len()
+}
+
 /// The times of an animation, in seconds: `from` and `to`, where `to` is
 /// given and not before `from`.
 pub(crate) fn times(element: &Element) -> Option<(f64, f64)> {

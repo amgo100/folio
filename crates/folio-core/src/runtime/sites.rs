@@ -105,15 +105,7 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
         return Vec::new();
     };
     let styled = crate::pipeline::step_styled(db, build);
-    // The slide of each `#slide` element and of each top-level block of
-    // a slide that a heading or a `slide-break` starts.
-    let mut slide_of: HashMap<Location, usize> = HashMap::new();
-    for (i, slide) in slides.slides.iter().enumerate() {
-        slide_of.insert(slide.start, i);
-        for block in &slide.blocks {
-            slide_of.entry(*block).or_insert(i);
-        }
-    }
+    let slide_of = slide_of(slides);
     let mut out = Vec::new();
     collect(root, None, &slide_of, &mut |element, slide| {
         let Some(namespace) = element.name.namespace.as_ref() else {
@@ -167,6 +159,19 @@ pub fn sites(db: &dyn Db, build: Build<'_>) -> Vec<Site> {
     out
 }
 
+/// The slide of each `#slide` element and of each top-level block of a
+/// slide that a heading or a `slide-break` starts, counted from 0.
+pub(super) fn slide_of(slides: &crate::pipeline::slides::Slides) -> HashMap<Location, usize> {
+    let mut slide_of: HashMap<Location, usize> = HashMap::new();
+    for (i, slide) in slides.slides.iter().enumerate() {
+        slide_of.insert(slide.start, i);
+        for block in &slide.blocks {
+            slide_of.entry(*block).or_insert(i);
+        }
+    }
+    slide_of
+}
+
 /// The locations of an element node and of the elements it holds.
 fn holds(node: &StyledNode, out: &mut EcoVec<Location>) {
     if matches!(node.name, crate::style::NodeName::Element(_)) && !out.contains(&node.location) {
@@ -178,7 +183,7 @@ fn holds(node: &StyledNode, out: &mut EcoVec<Location>) {
 }
 
 /// Calls `f` on every element of a tree with the slide it stands on.
-fn collect<'e>(
+pub(super) fn collect<'e>(
     element: &'e Element,
     slide: Option<usize>,
     slide_of: &HashMap<Location, usize>,
@@ -199,7 +204,7 @@ fn collect<'e>(
 }
 
 /// A start condition's value, as `crate::eval` writes it.
-fn start_site(value: &Value) -> Option<StartSite> {
+pub(super) fn start_site(value: &Value) -> Option<StartSite> {
     let Value::Dict(dict) = value else {
         return None;
     };

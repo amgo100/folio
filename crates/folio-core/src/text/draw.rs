@@ -1134,76 +1134,21 @@ impl Collector<'_> {
         hidden: bool,
         groups: &EcoVec<Location>,
     ) -> Option<DrawItem> {
-        let points = |name: &str| -> EcoVec<DrawPoint> {
-            match element.field(name) {
-                Some(eval::Value::Array(points)) => points
-                    .as_slice()
-                    .iter()
-                    .filter_map(|p| match p {
-                        eval::Value::Array(xy) => match xy.as_slice() {
-                            [x, y] => {
-                                Some((Scalar::new(eval_number(x)?), Scalar::new(eval_number(y)?)))
-                            }
-                            _ => None,
-                        },
-                        _ => None,
-                    })
-                    .collect(),
-                _ => EcoVec::new(),
-            }
-        };
-        let flag = |name: &str| matches!(element.field(name), Some(eval::Value::Bool(true)));
         let mut label_content = match element.field("label") {
             Some(eval::Value::Content(content)) => Some(("label", content)),
             _ => None,
         };
         let kind = match element.name.name.as_str() {
-            "shape" => {
-                let geometry = match element.field("geometry") {
-                    Some(eval::Value::Str(g)) => g.clone(),
-                    _ => return None,
-                };
-                let radii = match (element.field("radius"), element.field("radii")) {
-                    (Some(r), _) if eval_number(r).is_some() => {
-                        let r = Scalar::new(eval_number(r)?);
-                        (r, r)
-                    }
-                    (_, Some(eval::Value::Array(radii))) => match radii.as_slice() {
-                        [rx, ry] => (Scalar::new(eval_number(rx)?), Scalar::new(eval_number(ry)?)),
-                        _ => (Scalar::ZERO, Scalar::ZERO),
-                    },
-                    _ => (Scalar::ZERO, Scalar::ZERO),
-                };
-                DrawKind::Shape {
-                    geometry,
-                    points: points("points"),
-                    radii,
-                }
-            }
-            "path" => DrawKind::Path {
-                points: points("points"),
-                closed: flag("closed"),
-                smooth: flag("smooth"),
-            },
-            "arrow" => DrawKind::Arrow {
-                points: points("points"),
-            },
+            "shape" | "path" | "arrow" => primitive_kind(element)?,
             "label" => {
-                let at = match element.field("at") {
-                    Some(eval::Value::Array(xy)) => match xy.as_slice() {
-                        [x, y] => (Scalar::new(eval_number(x)?), Scalar::new(eval_number(y)?)),
-                        _ => return None,
-                    },
-                    _ => return None,
-                };
                 label_content = match element.field(BODY) {
                     Some(eval::Value::Content(content)) => Some((BODY, content)),
                     _ => None,
                 };
-                DrawKind::Label { at }
+                primitive_kind(element)?
             }
             "axis" => {
-                let ends = points("points");
+                let ends = points(element, "points");
                 let range = match element.field("range") {
                     Some(eval::Value::Array(r)) => match r.as_slice() {
                         [a, b] => (Scalar::new(eval_number(a)?), Scalar::new(eval_number(b)?)),
@@ -1659,6 +1604,76 @@ impl Collector<'_> {
             diag::report(self.db, Diagnostic::warning(span, message));
         }
     }
+}
+
+/// The points of a primitive's field `name`, in its drawing's units;
+/// points that are not two numbers are left out.
+fn points(element: &Element, name: &str) -> EcoVec<DrawPoint> {
+    match element.field(name) {
+        Some(eval::Value::Array(points)) => points
+            .as_slice()
+            .iter()
+            .filter_map(|p| match p {
+                eval::Value::Array(xy) => match xy.as_slice() {
+                    [x, y] => Some((Scalar::new(eval_number(x)?), Scalar::new(eval_number(y)?))),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect(),
+        _ => EcoVec::new(),
+    }
+}
+
+/// What a `shape`, `path`, `arrow` or `label` primitive is and where, from
+/// its fields alone (SPEC §9.1): `None` for another element, or one whose
+/// geometry is not given. An axis, whose ticks are paragraphs of the
+/// build, is collected with its style.
+pub(crate) fn primitive_kind(element: &Element) -> Option<DrawKind> {
+    let flag = |name: &str| matches!(element.field(name), Some(eval::Value::Bool(true)));
+    Some(match element.name.name.as_str() {
+        "shape" => {
+            let geometry = match element.field("geometry") {
+                Some(eval::Value::Str(g)) => g.clone(),
+                _ => return None,
+            };
+            let radii = match (element.field("radius"), element.field("radii")) {
+                (Some(r), _) if eval_number(r).is_some() => {
+                    let r = Scalar::new(eval_number(r)?);
+                    (r, r)
+                }
+                (_, Some(eval::Value::Array(radii))) => match radii.as_slice() {
+                    [rx, ry] => (Scalar::new(eval_number(rx)?), Scalar::new(eval_number(ry)?)),
+                    _ => (Scalar::ZERO, Scalar::ZERO),
+                },
+                _ => (Scalar::ZERO, Scalar::ZERO),
+            };
+            DrawKind::Shape {
+                geometry,
+                points: points(element, "points"),
+                radii,
+            }
+        }
+        "path" => DrawKind::Path {
+            points: points(element, "points"),
+            closed: flag("closed"),
+            smooth: flag("smooth"),
+        },
+        "arrow" => DrawKind::Arrow {
+            points: points(element, "points"),
+        },
+        "label" => {
+            let at = match element.field("at") {
+                Some(eval::Value::Array(xy)) => match xy.as_slice() {
+                    [x, y] => (Scalar::new(eval_number(x)?), Scalar::new(eval_number(y)?)),
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            DrawKind::Label { at }
+        }
+        _ => return None,
+    })
 }
 
 /// The dash pattern a style word names for a line `width` wide; dots are
