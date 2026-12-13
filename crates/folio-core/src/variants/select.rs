@@ -129,6 +129,24 @@ pub fn select(
     node: &StyledNode,
     sample: u32,
 ) -> Selection {
+    let handout = is_handout(props, node);
+    select_in(db, manifest, variant, props, root, node, sample, handout)
+}
+
+/// Selects what a variant shows of an element of a document that is not
+/// its root, as [`select`] does: a sampled state of an animation (SPEC
+/// §10.3), in a build that is a handout or not, as its root says.
+#[allow(clippy::too_many_arguments)]
+pub fn select_in(
+    db: &dyn Db,
+    manifest: &Manifest,
+    variant: Option<&Name>,
+    props: &Properties,
+    root: &Element,
+    node: &StyledNode,
+    sample: u32,
+    handout: bool,
+) -> Selection {
     let mut select = Select {
         db,
         manifest,
@@ -138,7 +156,7 @@ pub fn select(
         props,
         display: builtin_id!("display"),
         show_only: builtin_id!("show-only"),
-        handout: is_handout(props, node),
+        handout,
         warned: HashSet::new(),
         spaces: EcoVec::new(),
     };
