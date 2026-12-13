@@ -11,8 +11,13 @@
 //! paragraphs after it to other places, and a step that changes a
 //! paragraph's look in any way but whole visibility makes the planner swap
 //! or split, so two steps whose paragraphs share their places set them
-//! alike. Entrances, exits and emphasis effects (#1292) are written native
-//! so far: swaps (#1293) split, as do changes on DrawingML groups (#1142).
+//! alike. Entrances, exits, emphasis effects (#1292) and swaps of shapes
+//! that are not placeholders (#1293) are written native; swaps of a
+//! placeholder, its paragraphs' included, split, as do changes on
+//! DrawingML groups (#1142). A swapped shape has a copy for each swap, as
+//! the step the copy enters on has it, above it: the shape in view fades
+//! out as its copy fades in, as in the verified fixture, and the copy is
+//! the shape for the clicks after.
 //!
 //! An `#alert` that holds a whole paragraph is an emphasis effect on it
 //! (`color(..)` as Change Font Colour, `bold` as Bold Reveal, `grow` as
@@ -38,6 +43,7 @@ use folio_ooxml::provenance::ProvenanceId;
 const SUPPORTS: Supports = Supports {
     appear: true,
     emphasis: true,
+    swaps: true,
     ..Supports::NONE
 };
 
@@ -211,11 +217,20 @@ fn pulses(steps: &mut [Step<Key, Look, Emph>]) {
     }
 }
 
-/// Whether the writer writes a change of a part's emphasis: an emphasis
-/// effect changes it but where an earlier one cannot be undone, as
-/// nothing takes bolding or growing away, and a colour goes back only to
-/// one colour Folio knows.
-fn writes(_: &Key, from: Option<&Emph>, to: &Seen<Look, Emph>) -> bool {
+/// Whether the writer writes an action: a swap of a shape that is not a
+/// placeholder, which has a copy; and a change of a part's emphasis, where
+/// an earlier one can be undone, as nothing takes bolding or growing away,
+/// and back to a colour only where Folio knows it.
+fn writes(action: &Action<Key, Emph>) -> bool {
+    match action {
+        Action::Swap(key) => matches!(key, Key::Shape(..)),
+        Action::Emphasis { from, to, .. } => emphasises(from.as_ref(), to.as_ref()),
+        Action::Enter(_) | Action::Exit(_) => true,
+    }
+}
+
+/// Whether the writer writes a change of a part's emphasis.
+fn emphasises(from: Option<&Emph>, to: Option<&Emph>) -> bool {
     let preset = |e: Option<&Emph>| match e {
         Some(Emph::Effect { effect, .. }) => Some(effect.preset),
         _ => None,
@@ -226,7 +241,7 @@ fn writes(_: &Key, from: Option<&Emph>, to: &Seen<Look, Emph>) -> bool {
     );
     // A colour an alert gave stays where another effect follows it.
     let coloured = matches!(preset(from), Some(Preset::FontColor(_)));
-    match to.emphasis {
+    match to {
         None => false,
         Some(Emph::Colour(colour)) => undone && colour.is_some(),
         Some(Emph::Effect { effect, .. }) => {
@@ -651,8 +666,8 @@ fn joined(
             }
         }
     }
-    let shape = |key: Key| {
-        let at = source(key)?;
+    // A shape as one step has it.
+    let shape_at = |key: Key, at: usize| {
         let (list, owners) = match key {
             Key::Behind(..) => (&made[at].slide.behind, &made[at].placed.behind),
             _ => (&made[at].slide.shapes, &made[at].placed.shapes),
@@ -667,31 +682,53 @@ fn joined(
             .nth(nth)
             .map(|(s, _)| s.clone())
     };
-    let mut shape_keys = Vec::new();
+    // Each shape the planner swaps has a copy for each swap, as the step
+    // the copy enters on has it, just above the shape it takes the place
+    // of, which leaves as it enters (#1293).
+    let swaps: Vec<(usize, Key)> = clicks
+        .iter()
+        .enumerate()
+        .flat_map(|(n, actions)| {
+            actions.iter().filter_map(move |a| match a {
+                Action::Swap(key) => Some((n, *key)),
+                _ => None,
+            })
+        })
+        .collect();
+    // The index of each shape and copy in the slide's shapes.
+    let mut first: HashMap<Key, usize> = HashMap::new();
+    let mut copies: HashMap<(usize, Key), usize> = HashMap::new();
     slide.shapes.clear();
     slide.behind.clear();
     for key in order {
-        let Some(item) = shape(key) else { continue };
+        let Some(item) = source(key).and_then(|at| shape_at(key, at)) else {
+            continue;
+        };
         match key {
             Key::Behind(..) => slide.behind.push(item),
             _ => {
+                first.insert(key, slide.shapes.len());
                 slide.shapes.push(item);
-                shape_keys.push(key);
+                for &(n, _) in swaps.iter().filter(|(_, k)| *k == key) {
+                    if let Some(copy) = shape_at(key, n + 1) {
+                        copies.insert((n, key), slide.shapes.len());
+                        slide.shapes.push(copy);
+                    }
+                }
             }
         }
     }
-    // The clicks: each change's entrances, exits and emphasis effects on
-    // their targets.
-    let target_of = |key: Key| {
+    // Which of a shape's copies the slide shows, as the clicks go.
+    let mut current = first;
+    // The clicks: each change's entrances, exits, emphasis effects and
+    // swaps on their targets.
+    let target_of = |key: Key, current: &HashMap<Key, usize>| {
         Some(match key {
             Key::Title => (Target::Title, None),
             Key::Body => (Target::Body, None),
             Key::Paragraph(p) => (Target::Body, Some(p as u32)),
             Key::Picture(p) => (Target::Picture(p), None),
-            Key::Shape(..) => (
-                Target::Shape(shape_keys.iter().position(|k| *k == key)?),
-                None,
-            ),
+            Key::Shape(..) => (Target::Shape(*current.get(&key)?), None),
             Key::Behind(..) => return None,
         })
     };
@@ -702,6 +739,58 @@ fn joined(
             .map(|(n, actions)| {
                 let mut animated = Vec::new();
                 for action in actions {
+                    if let Action::Swap(key) = action {
+                        let Some(&copy) = copies.get(&(n, *key)) else {
+                            continue;
+                        };
+                        let owner = match *key {
+                            Key::Shape(owner, _) => owner,
+                            _ => None,
+                        };
+                        // The shape in view fades out as its copy fades in;
+                        // a copy of a shape out of view enters as the shape
+                        // would.
+                        let before = steps[n].get(key).filter(|s| s.shown);
+                        let fade = |class| Effect {
+                            class,
+                            preset: Preset::Fade,
+                            duration: SWAP,
+                        };
+                        let entrance = match (before, current.get(key)) {
+                            (Some(_), Some(&old)) => {
+                                animated.push(Animated {
+                                    target: Target::Shape(old),
+                                    paragraph: None,
+                                    effect: fade(Class::Exit),
+                                });
+                                fade(Class::Entrance)
+                            }
+                            _ => effect(owner, Class::Entrance, controls),
+                        };
+                        animated.push(Animated {
+                            target: Target::Shape(copy),
+                            paragraph: None,
+                            effect: entrance,
+                        });
+                        // A copy is drawn as it stands, not grown: it
+                        // grows as the step has it, and pulses where the
+                        // step starts a pulse.
+                        let was = before.and_then(|s| s.emphasis);
+                        if let Some(Emph::Effect { effect, .. }) =
+                            steps[n + 1].get(key).and_then(|s| s.emphasis)
+                            && (effect.preset == Preset::Grow
+                                || (effect.preset == Preset::Pulse
+                                    && steps[n + 1].get(key).and_then(|s| s.emphasis) != was))
+                        {
+                            animated.push(Animated {
+                                target: Target::Shape(copy),
+                                paragraph: None,
+                                effect,
+                            });
+                        }
+                        current.insert(*key, copy);
+                        continue;
+                    }
                     let (key, effect) = match action {
                         Action::Enter(key) | Action::Exit(key) => {
                             let (class, at) = match action {
@@ -723,7 +812,7 @@ fn joined(
                         }
                         Action::Swap(_) => continue,
                     };
-                    let Some((target, paragraph)) = target_of(key) else {
+                    let Some((target, paragraph)) = target_of(key, &current) else {
                         continue;
                     };
                     animated.push(Animated {
@@ -761,6 +850,10 @@ fn joined(
     };
     slide
 }
+
+/// How long a swap's fades take, in milliseconds: those of the verified
+/// fixture of simultaneous swaps.
+const SWAP: u32 = 300;
 
 /// The emphasis effect that changes a part's emphasis, as
 /// [`writes`] lets the planner plan it: into an alert's effect, or back to
@@ -911,37 +1004,37 @@ mod tests {
 
     #[test]
     fn what_the_writer_writes() {
-        let key = Key::Body;
+        let change = |from: Option<Emph>, to: Option<Emph>| {
+            writes(&Action::Emphasis {
+                key: Key::Body,
+                from,
+                to,
+            })
+        };
         let plain = Some(Emph::Colour(Some(BLACK)));
         // Into a colour and back.
-        assert!(writes(&key, plain.as_ref(), &seen(Some(effect(RED)))));
-        assert!(writes(&key, Some(&effect(RED)), &seen(plain)));
+        assert!(change(plain, Some(effect(RED))));
+        assert!(change(Some(effect(RED)), plain));
         // Not back to a colour Folio does not know.
-        assert!(!writes(
-            &key,
-            Some(&effect(RED)),
-            &seen(Some(Emph::Colour(None)))
-        ));
+        assert!(!change(Some(effect(RED)), Some(Emph::Colour(None))));
         // Bolding and growing stay.
-        assert!(writes(&key, None, &seen(Some(effect(Preset::Bold)))));
-        assert!(!writes(&key, Some(&effect(Preset::Bold)), &seen(None)));
-        assert!(!writes(
-            &key,
-            Some(&effect(Preset::Grow)),
-            &seen(Some(effect(Preset::Pulse)))
+        assert!(change(None, Some(effect(Preset::Bold))));
+        assert!(!change(Some(effect(Preset::Bold)), None));
+        assert!(!change(
+            Some(effect(Preset::Grow)),
+            Some(effect(Preset::Pulse))
         ));
         // A colour an alert gave stays under another effect.
-        assert!(!writes(
-            &key,
-            Some(&effect(RED)),
-            &seen(Some(effect(Preset::Grow)))
-        ));
+        assert!(!change(Some(effect(RED)), Some(effect(Preset::Grow))));
         // A pulse is over by the next click.
-        assert!(writes(
-            &key,
-            Some(&effect(Preset::Pulse)),
-            &seen(Some(effect(Preset::Grow)))
+        assert!(change(
+            Some(effect(Preset::Pulse)),
+            Some(effect(Preset::Grow))
         ));
+        // A shape swaps for its copy; a placeholder has none.
+        assert!(writes(&Action::Swap(Key::Shape(None, 0))));
+        assert!(!writes(&Action::Swap(Key::Body)));
+        assert!(!writes(&Action::Swap(Key::Picture(0))));
     }
 
     #[test]
