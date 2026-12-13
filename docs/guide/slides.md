@@ -269,7 +269,8 @@ Stylesheets add steps too:
   step 2, here `#uncover("2-")`.
 
 `emphasis-effect` sets how `#alert` emphasises. `color(..)` and `bold`
-show in the PDF and in PowerPoint; `grow` and `pulse` do not show yet:
+show in the PDF and in PowerPoint; `grow` and `pulse` are motion, which
+only PowerPoint plays:
 
 ```fsty
 alert {
@@ -292,9 +293,10 @@ reveals.
 ## PDF and PowerPoint
 
 Each step of a slide is a page of the PDF. In the PowerPoint deck, steps
-that only bring whole paragraphs, pictures and shapes into view, or take
-them away, are one slide with a click for each step, playing each
-element's `entrance` and `exit`; other steps are slides of their own:
+that only bring whole paragraphs, pictures and shapes into view, take
+them away or emphasise them, are one slide with a click for each step,
+playing each element's `entrance` and `exit`, and an `#alert` on a whole
+paragraph as its `emphasis-effect`; other steps are slides of their own:
 
 - **PDF.** Each page shows the slide as it stands at that step. The pages
   of a slide's steps are numbered 4a, 4b, 4c. The PDF is tagged, and meets
@@ -307,9 +309,10 @@ element's `entrance` and `exit`; other steps are slides of their own:
   pages. Drawings, plots and display formulas are pictures, placed where
   Folio's layout of the slide puts them. A step that moves text, as
   `#only` content moves what follows it, shows only part of a paragraph,
-  as text after a `#pause` in it does, or restyles something, as `#alert`
-  does, starts a slide of its own, which looks like the same slide
-  animated. PowerPoint numbers every slide in turn, so those steps are
+  as text after a `#pause` in it does, restyles something, as a `:step`
+  rule or an `#alert` on part of a paragraph does, or ends a `bold` or
+  `grow` alert, which PowerPoint cannot undo, starts a slide of its own,
+  which looks like the same slide animated. PowerPoint numbers every slide in turn, so those steps are
   slides 4, 5, 6 there.
 
 Text too long for a slide's body is fitted in PowerPoint by
