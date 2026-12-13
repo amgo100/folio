@@ -592,6 +592,8 @@ def main() -> None:
         for key, entry in probe["files"].items():
             if "timeout" in entry:
                 print(f"  {key}: timeout after {entry['timeout']} s at {entry['step']}")
+                for window in entry.get("windows") or []:
+                    print(f"    window: {window}")
             elif "error" in entry:
                 print(f"  {key}: error {entry['error']}")
             elif key.startswith("selftest"):

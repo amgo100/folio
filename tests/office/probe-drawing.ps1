@@ -178,6 +178,21 @@ $wordJob = {
         # BitmapMissingFonts, UseISO19005_1.
         $doc.ExportAsFixedFormat($pdf, 17, $false, 0, 0, 1, 1, 0, $false, $true, 0, $true, $true, $false)
       }
+      "export-quiet" {
+        # No background saving or printing in this Word, alerts off (as in
+        # every job). These are Word's own options, which may persist: put
+        # back here, and checked and put back by the probe after the job.
+        $info.options_before = [ordered]@{
+          background_save = $word.Options.BackgroundSave; print_background = $word.Options.PrintBackground
+        }
+        $word.Options.BackgroundSave = $false
+        $word.Options.PrintBackground = $false
+        try { $doc.ExportAsFixedFormat($pdf, 17) }
+        finally {
+          $word.Options.BackgroundSave = $info.options_before.background_save
+          $word.Options.PrintBackground = $info.options_before.print_background
+        }
+      }
       "xps" { $doc.ExportAsFixedFormat((Join-Path $dest "$key.xps"), 18) }  # wdExportFormatXPS
       default { throw "unknown way of exporting: $method" }
     }
@@ -203,7 +218,10 @@ $wordJob = {
     if ("$($_.Exception.Message)" -ne "selftest-done") { $info.error = "$($_.Exception.Message)" }
   } finally {
     try { $doc.Close(0) } catch {}
-    try { $word.Quit(0) } catch {}
+    # Quit's arguments are by reference, which PowerShell cannot pass as
+    # numbers ("Use [ref]"); with alerts off and the document closed, Quit()
+    # asks nothing.
+    try { $word.Quit() } catch {}
   }
   Step "done"
   $info | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $dest "$key.json")
@@ -310,18 +328,35 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   $pdf = Join-Path $Out "$key.pdf"
   # Nothing of an earlier run into the same directory may pass for this one.
   Remove-Item -ErrorAction SilentlyContinue $progress, $json, $pdf, (Join-Path $Out "$key.xps"),
-    (Join-Path $Out "$key.exported"),
+    (Join-Path $Out "$key.exported"), (Join-Path $Out "$key.screen.png"),
     (Join-Path $Out "$key.roundtrip.*"), (Join-Path $Out "$key.source.docx")
   $job = Start-Job -ScriptBlock $block -ArgumentList $common, $path, $Out, $key, $edit, $progress,
     $method, $readWrite, $blankText
   $finished = Wait-Job $job -Timeout $limit
   $step = try { (Get-Content $progress -Raw -ErrorAction Stop).Trim() } catch { "not started" }
   if ($null -eq $finished) {
+    # What Word shows while it waits, before it is ended.
+    $windows = Get-OfficeWindows
+    Write-Host "  windows of Office at the timeout:"
+    foreach ($w in $windows) { Write-Host "    $w" }
+    if ($method -eq "export-visible") {
+      $shot = Join-Path $Out "$key.screen.png"
+      try {
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
+        $bmp = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+        $g = [System.Drawing.Graphics]::FromImage($bmp)
+        $g.CopyFromScreen($area.Left, $area.Top, 0, 0, $bmp.Size)
+        $bmp.Save($shot, [System.Drawing.Imaging.ImageFormat]::Png)
+        $g.Dispose(); $bmp.Dispose()
+        Write-Host "  took a screenshot of the desktop: $shot (leave it out of what you send if it shows anything private)"
+      } catch { Write-Host "  could not take a screenshot: $_" }
+    }
     # Word first: Stop-Job waits for the blocked COM call to return, which
     # it does only once Word is gone (the third run took 3 minutes a timeout).
     Stop-Office
     Stop-Job $job
-    $entry = [ordered]@{ timeout = $limit; step = $step; method = $method; read_write = $readWrite }
+    $entry = [ordered]@{ timeout = $limit; step = $step; method = $method; read_write = $readWrite; windows = $windows }
     Write-Host "  timeout after $limit s, at: $step"
   } elseif (Test-Path $json) {
     $entry = Get-Content $json -Raw | ConvertFrom-Json
@@ -397,24 +432,121 @@ function Get-ResiliencyItems {
   }
   ,$names
 }
-# PDFMaker's connection as a fresh Word reports it: wherever Office keeps
-# the state, this is what the user's next Word will do.
-function Get-PdfMakerConnected {
+# What a fresh Word reports, read-only: its version, printer, the options
+# a quiet export changes, and its COM add-ins with PDFMaker's connection
+# (wherever Office keeps that, this is what the user's next Word will do).
+function Get-WordInfo {
   $job = Start-Job -ScriptBlock {
     $word = New-Object -ComObject Word.Application
     try {
-      @(foreach ($a in $word.COMAddIns) { if ($a.ProgID -like "PDFMaker*") { "$($a.ProgID): $($a.Connect)" } }) -join "; "
-    } finally { $word.Quit(0) }
+      $word.DisplayAlerts = 0
+      $i = [ordered]@{
+        version = "$($word.Version) build $($word.Build)"
+        active_printer = "$($word.ActivePrinter)"
+        background_save = $word.Options.BackgroundSave
+        print_background = $word.Options.PrintBackground
+        com_addins = @(foreach ($a in $word.COMAddIns) { "$($a.Description) [$($a.ProgID)] connected: $($a.Connect)" })
+      }
+      $i.pdfmaker = (@($i.com_addins | Where-Object { $_ -like "*PDFMaker*" }) -join "; ")
+      if (-not $i.pdfmaker) { $i.pdfmaker = "no PDFMaker add-in" }
+      $i | ConvertTo-Json -Depth 4
+    } finally { try { $word.Quit() } catch {} }
   }
   $done = Wait-Job $job -Timeout 60
-  $state = if ($done) { try { "$(Receive-Job $job)" } catch { "could not read: $_" } } else { "could not read: Word did not answer in 60 s" }
+  $info = if ($done) {
+    try { "$(Receive-Job $job)" | ConvertFrom-Json } catch { [pscustomobject]@{ error = "could not read: $_" } }
+  } else { [pscustomobject]@{ error = "could not read: Word did not answer in 60 s" } }
   # Word first, as in Invoke-File: removing a job blocked in a COM call
   # waits until Word is gone.
   Stop-Office
   Remove-Job $job -Force
-  if ($state -eq "") { "no PDFMaker add-in" } else { $state }
+  $info
 }
-$regBefore = $null; $resiliencyBefore = $null; $pdfmakerBefore = $null
+# Puts Word's options back to what they were before the run, if a quiet
+# export left them changed.
+function Restore-WordOptions($now) {
+  if ($null -eq $script:wordBefore -or $null -ne $script:wordBefore.error -or $null -ne $now.error) { return }
+  if ($now.background_save -eq $script:wordBefore.background_save -and
+      $now.print_background -eq $script:wordBefore.print_background) { return }
+  $job = Start-Job -ArgumentList $script:wordBefore.background_save, $script:wordBefore.print_background -ScriptBlock {
+    param($save, $print)
+    $word = New-Object -ComObject Word.Application
+    try {
+      $word.DisplayAlerts = 0
+      $word.Options.BackgroundSave = $save
+      $word.Options.PrintBackground = $print
+    } finally { try { $word.Quit() } catch {} }
+  }
+  [void](Wait-Job $job -Timeout 60)
+  Stop-Office
+  Remove-Job $job -Force
+  $msg = "restored Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background)"
+  Write-Host $msg; $script:restored += $msg
+  $results.settings_restored = $script:restored
+}
+# Windows' printers, read-only.
+function Get-Printers {
+  try {
+    @(Get-CimInstance Win32_Printer -ErrorAction Stop | ForEach-Object {
+      "$($_.Name)$(if ($_.Default) { ' (default)' }) status $($_.PrinterStatus)$(if ($_.WorkOffline) { ', offline' })"
+    })
+  } catch { @("could not read: $_") }
+}
+# Every top-level window of a process, with the text of its controls: a
+# dialog Word shows (visible or not) while an export waits.
+# Compiled once; a failure leaves the window list empty, not the probe stopped.
+try {
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class FolioWindows {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+  static string Text(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
+  static string Class(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
+  public static List<string> Of(uint pid) {
+    var found = new List<string>();
+    EnumWindows((h, l) => {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (p != pid) return true;
+      string title = Text(h);
+      bool visible = IsWindowVisible(h);
+      if (title.Length == 0 && !visible) return true;
+      RECT r; GetWindowRect(h, out r);
+      var controls = new List<string>();
+      EnumChildWindows(h, (c, l2) => {
+        string t = Text(c);
+        if (t.Length > 0) controls.Add(Class(c) + ": " + t);
+        return true;
+      }, IntPtr.Zero);
+      found.Add(string.Format("'{0}' [{1}] {2} {3}x{4} at {5},{6}{7}", title, Class(h),
+        visible ? "visible" : "hidden", r.Right - r.Left, r.Bottom - r.Top, r.Left, r.Top,
+        controls.Count > 0 ? " | " + string.Join(" | ", controls) : ""));
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+'@
+} catch { Write-Host "note: cannot list windows at a timeout: $_" }
+function Get-OfficeWindows {
+  $list = @()
+  foreach ($proc in @(Get-Process WINWORD, POWERPNT -ErrorAction SilentlyContinue)) {
+    try { $list += @([FolioWindows]::Of([uint32]$proc.Id) | ForEach-Object { "$($proc.ProcessName) $($proc.Id): $_" }) }
+    catch { $list += "$($proc.ProcessName) $($proc.Id): could not list windows: $_" }
+  }
+  ,$list
+}
+$regBefore = $null; $resiliencyBefore = $null; $wordBefore = $null
 $restored = @()
 function Restore-Settings {
   if ($null -eq $script:regBefore) { return }  # nothing read yet, so nothing to put back
@@ -472,13 +604,23 @@ Remove-Item -ErrorAction SilentlyContinue $resultsPath
 
 $regBefore = Get-RegState
 $resiliencyBefore = Get-ResiliencyItems
-$pdfmakerBefore = Get-PdfMakerConnected
+$wordBefore = Get-WordInfo
+$printers = Get-Printers
 $results.settings_before = [ordered]@{
-  registry = $regBefore; word_resiliency_items = $resiliencyBefore; pdfmaker_in_word = $pdfmakerBefore
+  registry = $regBefore; word_resiliency_items = $resiliencyBefore; word = $wordBefore
+  printers = $printers
+  print_to_pdf = [bool]($printers | Where-Object { $_ -like "Microsoft Print to PDF*" })
+  xps_writer = [bool]($printers | Where-Object { $_ -like "Microsoft XPS Document Writer*" })
 }
 Save-Results
 Write-Host "settings before: $(($regBefore.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
-Write-Host "  entries in Word's resiliency lists: $($resiliencyBefore.Count); PDFMaker in Word: $pdfmakerBefore"
+Write-Host "  entries in Word's resiliency lists: $($resiliencyBefore.Count)"
+if ($wordBefore.error) { Write-Host "  Word: $($wordBefore.error)" }
+else {
+  Write-Host "  Word $($wordBefore.version); ActivePrinter: $($wordBefore.active_printer); BackgroundSave: $($wordBefore.background_save); PrintBackground: $($wordBefore.print_background)"
+  Write-Host "  COM add-ins: $($wordBefore.com_addins -join '; ')"
+}
+Write-Host "  printers: $($printers -join '; ')"
 # The self-test: which way, if any, does Word export? Each way on a blank
 # document with a line of text, then the first that works, in the order
 # below (no side effects first), on selftest-minimal.docx. The third run
@@ -493,10 +635,11 @@ $ways = [ordered]@{}
 # cannot read come last. Printing to Microsoft Print to PDF is left out: it
 # sets Windows' default printer, which under "Let Windows manage my default
 # printer" cannot be reliably put back.
-$wayList = @("export-visible", "export-full", "export", "saveas", "export-nopdfmaker", "xps")
+$wayList = @("export-visible", "export-full", "export", "saveas", "export-quiet", "export-nopdfmaker", "xps")
 foreach ($way in $wayList) {
   $e = Invoke-File "selftest-blank-$way" $wordJob "" -method $way -blankText $true -limit $SelfTestTimeout
   Restore-Settings
+  if ($way -eq "export-quiet") { Restore-WordOptions (Get-WordInfo) }
   $ways[$way] = [bool]($e.wrote_file -and -not ($e.timeout -or $e.error))
 }
 [void](Invoke-File "selftest-pptx" $pptJob (Join-Path $selftestDir "selftest.pptx") -limit $SelfTestTimeout)
@@ -582,15 +725,16 @@ if ($runWord) {
   # the settings a way of exporting may have changed.
   Stop-Office
   Restore-Settings
-  if ($null -ne $pdfmakerBefore) {
-  $pdfmakerAfter = Get-PdfMakerConnected
+  if ($null -ne $wordBefore) {
+  $wordAfter = Get-WordInfo
+  Restore-WordOptions $wordAfter
   # Again, for anything the check's own Word changed (a Word ended while
   # loading an add-in can add it to the disabled items).
   Restore-Settings
-  $results.pdfmaker_in_word_after = $pdfmakerAfter
-  if ($pdfmakerAfter -ne $pdfmakerBefore) {
-    Write-Host "PDFMaker in Word is now '$pdfmakerAfter', was '$pdfmakerBefore': check File > Options > Add-ins"
-  } else { Write-Host "PDFMaker in Word as before: $pdfmakerBefore" }
+  $results.word_after = $wordAfter
+  if ("$($wordAfter.pdfmaker)" -ne "$($wordBefore.pdfmaker)") {
+    Write-Host "PDFMaker in Word is now '$($wordAfter.pdfmaker)', was '$($wordBefore.pdfmaker)': check File > Options > Add-ins"
+  } else { Write-Host "PDFMaker in Word as before: $($wordBefore.pdfmaker)" }
   }
   Save-Results
 }
