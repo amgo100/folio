@@ -735,3 +735,20 @@ fn a_held_timeline_keeps_its_slide_paused_where_an_edit_moves_it() {
         Some(Duration::from_secs(1))
     );
 }
+
+#[test]
+fn a_jump_forward_enters_the_steps_it_passes() {
+    let mut session = Session::new([Slide::new(1), Slide::new(3)]);
+    add(&mut session, 1, "run", at(1, 0.).start(Start::Step(2)));
+    add(&mut session, 2, "run", at(1, 100.).start(Start::Step(1)));
+    add(&mut session, 3, "run", at(1, 200.).start(Start::Step(3)));
+    session.start();
+    session.go_to(1, 2);
+    assert_eq!(
+        triggers(&mut session),
+        [
+            (1, Event::Triggered(Trigger::Step(2))),
+            (2, Event::Triggered(Trigger::Step(1))),
+        ]
+    );
+}
