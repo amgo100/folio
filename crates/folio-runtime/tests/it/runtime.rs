@@ -241,6 +241,44 @@ fn behaviour_runs_through_init_events_and_view() {
 }
 
 #[test]
+fn ticks_carry_the_clock_and_control_needs_the_signature() {
+    let mut runtime = Runtime::new();
+    let watch = ElementId(1);
+    let lamp = ElementId(2);
+    runtime.insert(watch, behaviour("stopwatch"), instance("stopwatch", &[]));
+    runtime.insert(lamp, behaviour("lamp"), instance("lamp", &[]));
+    runtime.deliver(watch, &click());
+    runtime.advance_to(SessionTime::from_millis(500));
+    runtime.tick(watch);
+    // A tick made with an earlier time still carries the clock's.
+    runtime.advance_to(SessionTime::from_millis(700));
+    runtime.deliver(watch, &Event::Tick(SessionTime::from_millis(50)));
+    assert_eq!(elapsed(&runtime.view(watch).unwrap()), 0.2);
+    // The lamp's signature accepts no Control.
+    assert_eq!(
+        runtime.deliver(lamp, &Event::Control(Control::Pause)),
+        Some(false)
+    );
+    assert_eq!(
+        runtime.deliver(watch, &Event::Control(Control::Pause)),
+        Some(true)
+    );
+}
+
+#[test]
+fn set_fields_keeps_the_state() {
+    let mut runtime = Runtime::new();
+    let id = ElementId(1);
+    runtime.insert(id, behaviour("stopwatch"), instance("stopwatch", &[]));
+    runtime.deliver(id, &click());
+    let fields = instance("stopwatch", &[("running", Value::Bool(false))]);
+    assert!(runtime.set_fields(id, fields.clone()));
+    assert!(runtime.view(id).unwrap().is("running"));
+    assert_eq!(runtime.fields(id), Some(&fields));
+    assert!(!runtime.set_fields(ElementId(9), fields));
+}
+
+#[test]
 fn init_reads_the_fields() {
     let mut runtime = Runtime::new();
     runtime.insert(
@@ -345,6 +383,8 @@ fn view_value_replaces_one_of_the_same_name() {
         .value(name("a"), Value::Int(2));
     assert_eq!(view.values.len(), 1);
     assert_eq!(view.get("a"), Some(&Value::Int(2)));
+    let view = View::new().state(name("on")).state(name("on"));
+    assert_eq!(view.states.len(), 1);
 }
 
 #[test]

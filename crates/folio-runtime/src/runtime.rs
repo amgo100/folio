@@ -30,7 +30,9 @@ pub struct Behaviour {
 
 impl Behaviour {
     /// The behaviour of an element of a component; `None` if the component
-    /// gives it none.
+    /// gives it none. The host checks that the component declares the
+    /// element as dynamic (`RuntimeDecl`), as the registry does when it
+    /// registers the component.
     pub fn new(component: Arc<dyn Component>, element: Name) -> Option<Self> {
         component.runtime(element.as_str())?;
         Some(Self { component, element })
@@ -132,6 +134,19 @@ impl Runtime {
         );
     }
 
+    /// Gives an element new fields and keeps its state, as a recompile
+    /// that keeps the element's identity does (SPEC §10.5); whether there
+    /// is an element of the number.
+    pub fn set_fields(&mut self, id: ElementId, fields: Instance) -> bool {
+        match self.elements.get_mut(&id) {
+            Some(element) => {
+                element.fields = fields;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Removes a dynamic element; whether there was one.
     pub fn remove(&mut self, id: ElementId) -> bool {
         self.elements.remove(&id).is_some()
@@ -149,14 +164,33 @@ impl Runtime {
 
     /// Delivers an event to an element: whether the event changed its
     /// state, or `None` if there is no element of the number.
+    ///
+    /// A tick carries the session clock's time, whatever time the event
+    /// was made with, so that ticks never go back. `Control` reaches only
+    /// an element whose signature accepts it; another ignores it.
     pub fn deliver(&mut self, id: ElementId, event: &Event) -> Option<bool> {
+        let now = self.clock.now();
         let element = self.elements.get_mut(&id)?;
+        let behaviour = element.behaviour.get();
+        if matches!(event, Event::Control(_)) && !behaviour.signature(&element.fields).control {
+            return Some(false);
+        }
+        let tick;
+        let event = match event {
+            Event::Tick(time) if *time != now => {
+                tick = Event::Tick(now);
+                &tick
+            }
+            _ => event,
+        };
         let before = element.state.clone();
-        element
-            .behaviour
-            .get()
-            .on_event(&element.fields, &mut element.state, event);
+        behaviour.on_event(&element.fields, &mut element.state, event);
         Some(element.state != before)
+    }
+
+    /// Delivers a tick at the session clock's time to an element.
+    pub fn tick(&mut self, id: ElementId) -> Option<bool> {
+        self.deliver(id, &Event::Tick(self.clock.now()))
     }
 
     /// What an element publishes in its current state.

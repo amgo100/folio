@@ -365,9 +365,12 @@ impl View {
         }
     }
 
-    /// The same, in a state as well.
+    /// The same, in a state as well; a state it is in already is not
+    /// added again.
     pub fn state(mut self, name: Name) -> Self {
-        self.states.push(name);
+        if !self.states.contains(&name) {
+            self.states.push(name);
+        }
         self
     }
 
