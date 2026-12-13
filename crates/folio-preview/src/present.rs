@@ -158,7 +158,8 @@
 //!   drawing's and the frame's, four bytes each, little-endian, followed
 //!   by the drawing's display list in its own box. Frame `k` of `f` is the
 //!   drawing at time `a + (b − a) · k / f`, drawn as layout drew the
-//!   final state, in the styles of the first step that shows it; a window
+//!   final state, in the styles of the step that starts it where that
+//!   shows it, else of the first step that shows it; a window
 //!   shows, in the place of the `c` items after the box, the items of the
 //!   frame nearest the time the timeline has reached, moved by the box's
 //!   corner, and the items themselves where that frame is the final

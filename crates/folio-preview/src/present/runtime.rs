@@ -38,7 +38,7 @@
 //! tells the presenter view, which warns of it.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -178,6 +178,8 @@ impl Runtime {
         // windows to draw (#1306).
         let tables: Tables = Arc::default();
         let halt = Arc::new(AtomicBool::new(false));
+        // The slide shown, whose animations are sampled first.
+        let shown_slide = Arc::new(AtomicUsize::new(0));
         let sampler = if animations.items().iter().any(|a| !a.is_still()) {
             let world = world.clone();
             let variant = variant.cloned();
@@ -185,6 +187,7 @@ impl Runtime {
             let tables = tables.clone();
             let notes = notes.clone();
             let halt = halt.clone();
+            let shown_slide = shown_slide.clone();
             thread::Builder::new()
                 .name("folio-present-animate".into())
                 .spawn(move || {
@@ -194,6 +197,7 @@ impl Runtime {
                         &animations,
                         &tables,
                         &notes,
+                        &shown_slide,
                         &halt,
                     );
                 })
@@ -224,6 +228,7 @@ impl Runtime {
                         seq: 0,
                         painted: 0,
                         acks: BTreeMap::new(),
+                        shown_slide,
                     };
                     runner.run(&rx, &shown, &notes);
                 })
@@ -294,6 +299,8 @@ impl Drop for Runtime {
 
 /// What the runtime's thread keeps.
 struct Runner {
+    /// The slide shown, which the sampling thread reads.
+    shown_slide: Arc<AtomicUsize>,
     world: World,
     variant: Option<Name>,
     dynamics: Dynamics,
@@ -448,6 +455,7 @@ impl Runner {
         let Some((slide, step)) = self.session.current() else {
             return;
         };
+        self.shown_slide.store(slide, Ordering::Relaxed);
         let runtime = self.session.runtime();
         let views: Vec<(ElementId, View)> = self
             .dynamics

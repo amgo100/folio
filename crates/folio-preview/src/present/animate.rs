@@ -19,7 +19,7 @@
 //! server sends events, never frames.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -204,7 +204,8 @@ pub(crate) fn table(
             })
             .collect();
         // Sampled on the step that starts it, where that shows it, else on
-        // the first step that shows it, in that step's styles.
+        // the first step that shows it, in that step's styles: what it
+        // shows while it moves.
         let shows = |step: u32| {
             steps
                 .get(step.saturating_sub(1) as usize)
@@ -295,15 +296,17 @@ fn micros(duration: Duration) -> u64 {
 /// them.
 pub(crate) type Tables = Arc<Mutex<BTreeMap<usize, Arc<Table>>>>;
 
-/// Samples the animations of every slide that has one, in the order of
-/// the slides, into `tables`, telling the windows of each table as it is
-/// made; stops early when `halt` is set.
+/// Samples the animations of every slide that has one into `tables`, the
+/// slide nearest the one shown (`shown`, which the runtime's thread keeps)
+/// first, telling the windows of each table as it is made; stops early
+/// when `halt` is set.
 pub(crate) fn sample(
     world: &World,
     variant: Option<&Name>,
     animations: &Animations,
     tables: &Tables,
     notes: &broadcast::Sender<Note>,
+    shown: &AtomicUsize,
     halt: &AtomicBool,
 ) {
     let mut slides: Vec<usize> = animations
@@ -313,10 +316,16 @@ pub(crate) fn sample(
         .map(|a| a.timeline.slide)
         .collect();
     slides.dedup();
-    for slide in slides {
+    while !slides.is_empty() {
         if halt.load(Ordering::Relaxed) {
             return;
         }
+        let at = shown.load(Ordering::Relaxed);
+        let Some(next) = (0..slides.len()).min_by_key(|&i| (slides[i].abs_diff(at), slides[i]))
+        else {
+            return;
+        };
+        let slide = slides.remove(next);
         let Ok(Some(laid)) = live::slide(world, variant, slide) else {
             continue;
         };
