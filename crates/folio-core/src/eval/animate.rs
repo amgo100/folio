@@ -12,16 +12,26 @@
 //! For the live renderer to come, evaluation records which parts of the
 //! function's body do not depend on `t` (`independent`): a pure analysis of
 //! its syntax, which never evaluates it.
+//!
+//! Where a stylesheet asks for sampled frames (`animation-frames`, SPEC
+//! §10.3), the Style stage calls the function again at each time it
+//! samples ([`sampled`]), a query keyed on the instance and the time, as
+//! graphic generators are drawn (D-1139-2).
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, ElementKind};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{Span, SyntaxKind, SyntaxNode};
 
-use super::content::Element;
-use super::error::{EvalError, EvalResult};
-use super::value::{Arg, Args, Func, Value};
+use super::content::{Content, Element, Node};
+use super::error::{EvalError, EvalResult, Stop};
+use super::value::{Arg, Args, Duration, Func, Value};
 use super::vm::Vm;
+use super::{Mode, Scope};
+use crate::db::{Db, Project};
+use crate::diag;
+use crate::project::ProjectPath;
+use folio_component::{Location, Name};
 
 /// The built-in element of an animation.
 pub(crate) const ANIMATE: &str = "animate";
@@ -146,35 +156,11 @@ impl Vm<'_> {
             return Ok(element);
         };
         let param = time_param(&func, span)?;
-        // The final state, at `t = to`; a function without a parameter is
-        // called with none.
-        let time = Arg {
-            span,
-            name: None,
-            scope: None,
-            value: Value::Duration(super::value::Duration(to.into())),
-            spelling: None,
-        };
-        let args = Args::new(
-            span,
-            match param {
-                Param::None => EcoVec::new(),
-                Param::Unnamed | Param::Named(_) => EcoVec::from([time]),
-            },
-        );
-        let value = self.call(func.clone(), args, span)?;
-        let content = match value {
-            Value::Content(content) => content,
-            other => self.display(other, span)?,
-        };
-        // A block where its content holds blocks, as `#only`'s is; an
-        // inline one drops the breaks its body starts and ends with.
-        let content = if super::element::body_holds_blocks(&content) {
+        // The final state, at `t = to`.
+        let (content, block) = self.state_at(&func, &param, to, span)?;
+        if block {
             element.kind = ElementKind::Block;
-            content
-        } else {
-            super::element::trim_breaks(&content)
-        };
+        }
         element.fields.insert(BODY.into(), Value::Content(content));
         let analysed = match &param {
             Param::Named(name) => Some(independent(&func, name)),
@@ -192,6 +178,45 @@ impl Vm<'_> {
             );
         }
         Ok(element)
+    }
+}
+
+impl Vm<'_> {
+    /// What an animation's function makes of the time `seconds`, with
+    /// whether it holds blocks: a block where its content holds blocks, as
+    /// `#only`'s is, and else inline content without the breaks it starts
+    /// and ends with. A function without a parameter is called with none.
+    fn state_at(
+        &mut self,
+        func: &Func,
+        param: &Param,
+        seconds: f64,
+        span: Span,
+    ) -> EvalResult<(Content, bool)> {
+        let time = Arg {
+            span,
+            name: None,
+            scope: None,
+            value: Value::Duration(Duration(seconds.into())),
+            spelling: None,
+        };
+        let args = Args::new(
+            span,
+            match param {
+                Param::None => EcoVec::new(),
+                Param::Unnamed | Param::Named(_) => EcoVec::from([time]),
+            },
+        );
+        let value = self.call(func.clone(), args, span)?;
+        let content = match value {
+            Value::Content(content) => content,
+            other => self.display(other, span)?,
+        };
+        Ok(if super::element::body_holds_blocks(&content) {
+            (content, true)
+        } else {
+            (super::element::trim_breaks(&content), false)
+        })
     }
 }
 
@@ -328,4 +353,136 @@ fn items(markup: &SyntaxNode) -> impl Iterator<Item = &SyntaxNode> {
 /// A time in seconds as a script writes it: `2.4s`.
 fn plain(seconds: f64) -> String {
     format!("{}s", libm::round(seconds * 1000.0) / 1000.0)
+}
+
+/// What [`sampled`] keys on: an animation's instance, as evaluation made
+/// it, and a time to call its function at.
+#[salsa::interned(debug)]
+pub(crate) struct FrameKey<'db> {
+    #[returns(copy)]
+    project: Project,
+    /// The file whose code the instance is in, which its function is
+    /// called from.
+    #[returns(ref)]
+    file: ProjectPath,
+    /// The instance, with its fields.
+    #[returns(ref)]
+    instance: Element,
+    /// The time the function is called at.
+    #[returns(copy)]
+    time: Duration,
+    /// The salt that tells this state's elements from those of the
+    /// animation's other states ([`locate`]).
+    #[returns(copy)]
+    salt: u64,
+    /// The variant and version the function is called for, where it reads
+    /// `variant` or `version`; `None` while it is called for every variant
+    /// at once.
+    #[returns(ref)]
+    mode: Option<(Option<Name>, Option<Name>)>,
+}
+
+/// A state of an animation at a sampled time (SPEC §10.3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(crate) enum Sampled {
+    /// What its function makes of the time, its elements located from the
+    /// instance's location.
+    State(Content),
+    /// The function failed at the time, which is reported.
+    Failed,
+    /// The function reads `variant` or `version`: it is called again for
+    /// the build's variant and version.
+    NeedsVariant,
+}
+
+/// The state of an animation at a time the Style stage samples (SPEC
+/// §10.3, `animation-frames`): what its function makes of the time, as
+/// evaluation makes the final state, with its elements located from the
+/// instance's location by the key's salt, so that no two states share a
+/// location.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn sampled<'db>(db: &'db dyn Db, key: FrameKey<'db>) -> Sampled {
+    let element = key.instance(db);
+    let Some(Value::Func(func)) = element.field("func") else {
+        return Sampled::Failed;
+    };
+    let mode = match key.mode(db) {
+        Some((variant, version)) => Mode::Variant(variant.clone(), version.clone()),
+        None => Mode::Shared,
+    };
+    let span = element.span;
+    let mut vm = Vm::new(
+        db,
+        key.project(db),
+        key.file(db).clone(),
+        mode,
+        0,
+        Scope::default(),
+    );
+    let outcome = time_param(func, span)
+        .and_then(|param| vm.state_at(func, &param, key.time(db).seconds(), span));
+    for error in std::mem::take(&mut vm.recovered) {
+        diag::report(db, error.into());
+    }
+    match outcome {
+        Ok((content, _)) => Sampled::State(locate(
+            content,
+            element.location,
+            element.origin,
+            key.salt(db),
+        )),
+        Err(Stop::NeedsVariant) => Sampled::NeedsVariant,
+        Err(Stop::Error(error)) => {
+            diag::report(db, (*error).into());
+            Sampled::Failed
+        }
+        Err(Stop::Reported) => Sampled::Failed,
+    }
+}
+
+/// `content` with a location for each of its elements, at any depth,
+/// derived from the animation's instance and `salt`, and the instance's
+/// origin.
+fn locate(
+    mut content: Content,
+    instance: Location,
+    origin: crate::locate::Origin,
+    salt: u64,
+) -> Content {
+    fn walk(
+        content: &mut Content,
+        instance: Location,
+        origin: crate::locate::Origin,
+        salt: u64,
+        next: &mut u64,
+    ) {
+        if !content
+            .nodes()
+            .iter()
+            .any(|n| matches!(n, Node::Element(_)))
+        {
+            return;
+        }
+        for element in content.elements_mut() {
+            *next += 1;
+            element.location = crate::locate::derived(instance, salt ^ *next);
+            element.origin = origin;
+            let keys: Vec<EcoString> = element
+                .fields
+                .iter()
+                .filter(|(_, v)| matches!(v, Value::Content(_)))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for key in keys {
+                element.fields.update(&key, false, |value| {
+                    if let Value::Content(inner) = value {
+                        walk(inner, instance, origin, salt, next);
+                    }
+                });
+            }
+        }
+    }
+    let mut next = 0;
+    walk(&mut content, instance, origin, salt, &mut next);
+    content
 }

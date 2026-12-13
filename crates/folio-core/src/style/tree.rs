@@ -39,6 +39,7 @@ use crate::pipeline::slides::{DEFAULT_INSET, DEFAULT_SLIDE_SIZE, SlideSheet, mas
 use crate::project::ProjectPath;
 use crate::text::{CellSpec, MAX_TRACKS};
 
+mod frames;
 mod generate;
 
 /// The styled document of a build: a computed style for every node of its
@@ -76,6 +77,34 @@ pub struct Styled {
     /// and Select reads; `None` where nothing is drawn, so the document
     /// tree is the model's.
     pub document: Option<Arc<Element>>,
+    /// The states of animations sampled for `animation-frames` (SPEC
+    /// §10.3) other than the final state, which [`Self::document`] holds:
+    /// what the text stage measures an animation's box from, and shows on
+    /// the pages that show a frame.
+    pub frames: EcoVec<AnimationStates>,
+}
+
+/// The sampled states of an animation (SPEC §10.3) that its place in the
+/// tree does not hold: the states before its final one, the state at
+/// `from` first, each an `animation-frame` element with its styled node.
+/// The animation's body holds its final state, in an `animation-frame`
+/// element of its own.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct AnimationStates {
+    /// The animation's instance.
+    pub location: Location,
+    /// Its states before its final one, in the order of their times.
+    pub states: EcoVec<(Element, StyledNode)>,
+}
+
+impl Styled {
+    /// The sampled states of the animation at `location` before its final
+    /// one, if it has frames (SPEC §10.3).
+    pub fn animation_states(&self, location: Location) -> Option<&AnimationStates> {
+        self.frames
+            .iter()
+            .find(|states| states.location == location)
+    }
 }
 
 /// The style of a page master where it stands (SPEC §7.1): the style of
@@ -316,7 +345,13 @@ fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location
         return style_pass(db, build.without_sample(db)).clone();
     }
     let pre = pre_pass(db, build).as_ref()?;
-    Some(generate::apply(db, build, pre))
+    // The states of animations with frames joined first, so that what a
+    // generator draws in a state is drawn (SPEC §10.3), then set beside
+    // the tree, which keeps each animation's final state.
+    match frames::apply(db, build, pre) {
+        Some(framed) => Some(frames::set_aside(generate::apply(db, build, &framed))),
+        None => Some(generate::apply(db, build, pre)),
+    }
 }
 
 /// The styles of a build's document without what graphic generators draw,
@@ -612,6 +647,7 @@ fn style_walk(
         width_reported: compiler.width_reported.take(),
         slides: cascade.slides.clone(),
         document: None,
+        frames: EcoVec::new(),
     };
     let columns = walker
         .columns_in_order

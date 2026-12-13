@@ -70,11 +70,14 @@ pub(super) fn apply_into(
         return pre.clone();
     };
     let (styled, fonts) = pre;
+    // The document as the first walk styled it: with the states of
+    // animations sampled where there are some (SPEC §10.3).
+    let doc_root = styled.document.as_deref().unwrap_or(&doc.root);
     let mut sites = Vec::new();
     find(
         host,
         props_of(styled),
-        &doc.root,
+        doc_root,
         &styled.root,
         true,
         &mut Vec::new(),
@@ -241,8 +244,33 @@ pub(super) fn apply_into(
             locations_in(body, &mut affected);
         }
     }
-    let root = join(&doc.root, &bodies, &affected);
+    let root = join(doc_root, &bodies, &affected);
+    restyle(
+        db,
+        build,
+        (styled, fonts),
+        root,
+        affected,
+        originals,
+        explain,
+    )
+}
 
+/// The build of `styled`, whose `font` declarations are `fonts`, styled
+/// again where `root`, its document with new content joined, differs from
+/// the document it styled: the elements in `affected` and all they hold,
+/// every other node kept as the first walk styled it. `originals` are the
+/// generated instances as written, whose drawings `root` holds.
+pub(super) fn restyle(
+    db: &dyn Db,
+    build: Build<'_>,
+    (styled, fonts): (&Styled, &EcoVec<(Location, Span)>),
+    root: Element,
+    affected: HashSet<Location>,
+    originals: HashMap<Location, &Element>,
+    explain: Option<&mut RecordedStyles>,
+) -> (Styled, EcoVec<(Location, Span)>) {
+    let project = build.project(db);
     // The build styled again where the drawings stand.
     let cascade = cascade(db, build);
     let tokens = cascade.tokens();
@@ -496,7 +524,7 @@ fn font_families(props: &Properties, style: &ComputedStyle) -> EcoVec<EcoString>
 }
 
 /// The locations of every element `content` holds, at any depth.
-fn locations_in(content: &Content, out: &mut HashSet<Location>) {
+pub(super) fn locations_in(content: &Content, out: &mut HashSet<Location>) {
     for element in content_elements(content) {
         out.insert(element.location);
         for (_, value) in element.fields.iter() {
@@ -509,7 +537,7 @@ fn locations_in(content: &Content, out: &mut HashSet<Location>) {
 
 /// `element` with each generated instance's body replaced by its drawing,
 /// copying only the elements on the way to one (`affected`).
-fn join(
+pub(super) fn join(
     element: &Element,
     drawn: &HashMap<Location, Content>,
     affected: &HashSet<Location>,
@@ -573,7 +601,7 @@ fn reusable<'a>(
 }
 
 /// The path of the file a span is in, or the entry file's.
-fn file_of(db: &dyn Db, build: Build<'_>, span: Span) -> ProjectPath {
+pub(super) fn file_of(db: &dyn Db, build: Build<'_>, span: Span) -> ProjectPath {
     let project = build.project(db);
     span.id()
         .and_then(|id| {

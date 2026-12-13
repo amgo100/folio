@@ -130,6 +130,11 @@ pub struct TextDrawing {
     /// Whether Office files get it as editable shapes (`export-as:
     /// native`, SPEC §9.4) rather than a picture.
     pub native: bool,
+    /// The other sampled states of the animation it is a state of (SPEC
+    /// §10.3), each a drawing: layout gives it the box of the union of
+    /// theirs and its own, so that a slide keeps one layout whichever
+    /// state it shows. Empty for a drawing that is no such state.
+    pub states: EcoVec<Arc<TextDrawing>>,
 }
 
 /// A drawing's `width` as a part of its line's width (D-1141-1), which
@@ -397,6 +402,8 @@ impl Collector<'_> {
     /// Collects a `draw` element: a paragraph of the element whose one
     /// object is the drawing.
     pub(super) fn drawing(&mut self, element: &Element, node: &StyledNode) {
+        // The other states of an animation it is the shown state of.
+        let states = self.states.take().unwrap_or_default();
         // A drawing that `hidden` or `answer-space` leaves out draws
         // nothing where it stands, not even its description: its space is
         // measured from the drawing as the variant would show it (SPEC
@@ -404,6 +411,112 @@ impl Collector<'_> {
         if self.left_out(element.location) {
             return;
         }
+        let mut drawing = self.drawing_of(element, node);
+        drawing.states = states;
+        let style = &node.style;
+        let mut builder = self.builder();
+        builder.object_with(style, element, node.location, None, None);
+        if let Some(object) = builder.objects.last_mut() {
+            object.drawing = Some(Arc::new(drawing));
+        }
+        self.finish(builder, style, element);
+    }
+
+    /// The other states of the animation `element`, whose node is `node`,
+    /// as drawings, where its stylesheets ask for frames (SPEC §10.3):
+    /// those that the tree does not hold. `None` where it has none, or
+    /// where a state is not one drawing alone, which is warned of, as its
+    /// states then keep boxes of their own.
+    pub(super) fn animation_states(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+    ) -> Option<EcoVec<Arc<TextDrawing>>> {
+        let aside = self
+            .animations
+            .iter()
+            .find(|states| states.location == element.location)?;
+        let mut drawings = Vec::new();
+        let mut alone = true;
+        // The state the tree holds, then the others.
+        let shown = styled_children(element, node)
+            .into_iter()
+            .find_map(|(child, child_node)| match child {
+                Child::Element(e) => Some((e, child_node)),
+                Child::Part(..) => None,
+            });
+        match shown.and_then(|(e, n)| self.state_drawing(e, n)) {
+            Some(_) => {}
+            None => alone = false,
+        }
+        if alone {
+            for (state, state_node) in &aside.states {
+                match self.state_drawing(state, state_node) {
+                    Some((drawing, drawing_node)) => drawings.push((drawing, drawing_node)),
+                    None => {
+                        alone = false;
+                        break;
+                    }
+                }
+            }
+        }
+        if !alone {
+            if self
+                .reported
+                .insert(eco_format!("animation-states:{:?}", element.span))
+            {
+                diag::report(
+                    self.db,
+                    Diagnostic::warning(
+                        element.span,
+                        "the states of this animation are not each one drawing, so each keeps \
+                         a box of its own and what is around it may move from frame to frame",
+                    )
+                    .with_hint("make the animation's function return one `#draw` alone"),
+                );
+            }
+            return None;
+        }
+        Some(
+            drawings
+                .into_iter()
+                .map(|(drawing, drawing_node)| Arc::new(self.drawing_of(drawing, drawing_node)))
+                .collect(),
+        )
+    }
+
+    /// The drawing that a state of an animation, `state` with its node, is
+    /// alone, if it is one alone: its only element a drawing, with nothing
+    /// but spaces beside it.
+    fn state_drawing<'s>(
+        &self,
+        state: &'s Element,
+        node: &'s StyledNode,
+    ) -> Option<(&'s Element, &'s StyledNode)> {
+        let Some(eval::Value::Content(body)) = state.field(BODY) else {
+            return None;
+        };
+        let mut found = None;
+        for item in body.nodes() {
+            match item {
+                eval::Node::Space(_) | eval::Node::Parbreak(_) => {}
+                eval::Node::Element(e) if found.is_none() => found = Some(e),
+                _ => return None,
+            }
+        }
+        let drawing = found?;
+        if !(is_builtin(&drawing.name, "draw") || self.is_generated(&drawing.name)) {
+            return None;
+        }
+        let mut kids = StyledChildren::new(node);
+        let drawing_node = kids.element(drawing)?;
+        Some((drawing, drawing_node))
+    }
+
+    /// The drawing of a `draw` element or one a component generates: its
+    /// primitives with what their computed styles ask for, its labels as
+    /// paragraphs of the build in no block.
+    fn drawing_of(&mut self, element: &Element, node: &StyledNode) -> TextDrawing {
         let mut items = Vec::new();
         if let Some(eval::Value::Content(body)) = element.field(BODY) {
             let mut kids = StyledChildren::new(node);
@@ -507,7 +620,7 @@ impl Collector<'_> {
             }
             None => Scalar::new(1.0),
         };
-        let drawing = TextDrawing {
+        TextDrawing {
             unit,
             width,
             height,
@@ -520,13 +633,8 @@ impl Collector<'_> {
             },
             decorative: false,
             native: self.native(style),
-        };
-        let mut builder = self.builder();
-        builder.object_with(style, element, node.location, None, None);
-        if let Some(object) = builder.objects.last_mut() {
-            object.drawing = Some(Arc::new(drawing));
+            states: EcoVec::new(),
         }
-        self.finish(builder, style, element);
     }
 
     /// Whether a drawing's style asks for editable shapes in Office files
@@ -612,6 +720,7 @@ impl Collector<'_> {
             alt: None,
             decorative: true,
             native: drawing.native,
+            states: EcoVec::new(),
         };
         // Layout keys drawings by location: each of an element's drawings
         // takes one of its own, made from its first primitive's span.
