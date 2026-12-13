@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoVec, eco_format};
 use folio_component::{
-    Abs, Color, Dash, FillRule, FragmentItem, LineCap, LineJoin, Location, Paint, Path, Point,
-    Ratio, Shape, Stroke,
+    Abs, Color, Dash, FillRule, Fragment, FragmentItem, GlyphRun, LineCap, LineJoin, Location,
+    Paint, Path, Point, Ratio, Shape, Stroke,
 };
 use folio_draw::{
     BezPath, Frame, Geometry, Head, HeadKind, LabelRequest, Line, Mark, PathEl, Rgba, Side, Size,
@@ -25,7 +25,7 @@ use self::resolved::{
 
 use std::sync::Arc;
 
-use super::{Images, LaidFrames, LaidImage, LaidMath, Maths};
+use super::{Images, LaidImage, LaidMath, Maths};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::fonts;
@@ -215,7 +215,7 @@ pub(super) fn drawings(
 /// paragraph's do: what the step pages leave out after a pause in it, the
 /// span map and the structure find it there (#1276).
 fn boxed(mut alone: Alone, location: Location) -> Alone {
-    let mut own = folio_component::Fragment::new(alone.size).with_location(location);
+    let mut own = Fragment::new(alone.size).with_location(location);
     own.first_baseline = alone.baseline;
     // Its last line's baseline: that of the last run of text it holds.
     fn last_run(items: &EcoVec<(Point, FragmentItem)>) -> Option<Abs> {
@@ -406,6 +406,68 @@ pub fn backdrop_slice(
     let mut out = Vec::new();
     for (at, item) in self::backdrop(backdrop, stacked) {
         cut_item(Point::new(at.x, at.y - offset), item, top, bottom, &mut out);
+    }
+    out
+}
+
+/// A fragment cut at `height` below its top (SPEC §10.6): the live runtime
+/// clips a live region's rendering to its box so. Nothing it keeps paints
+/// below the line: a shape that crosses it is cut there, its stroke as the
+/// outline it paints; a run of text is kept only where it reaches no lower
+/// than the line, by `depth`, how far below its baseline its glyphs'
+/// outlines reach; an image or an object only where its whole box does;
+/// and each group kept is no taller than the part of it above the line,
+/// nor are its baselines lower.
+pub fn clip_below(fragment: &Fragment, height: Abs, depth: &dyn Fn(&GlyphRun) -> Abs) -> Fragment {
+    let mut clipped = fragment.clone();
+    clipped.items = clip_items(fragment, height.to_pt(), depth)
+        .into_iter()
+        .collect();
+    clipped.size.height = clipped.size.height.min(height);
+    clipped.first_baseline = clipped.first_baseline.min(height);
+    clipped.last_baseline = clipped.last_baseline.min(height);
+    clipped
+}
+
+/// The items of `fragment` that paint above `bottom`, from its top.
+fn clip_items(
+    fragment: &Fragment,
+    bottom: f64,
+    depth: &dyn Fn(&GlyphRun) -> Abs,
+) -> Vec<(Point, FragmentItem)> {
+    let mut out = Vec::new();
+    for (at, item) in fragment.items.iter().cloned() {
+        let y = at.y.to_pt();
+        match item {
+            FragmentItem::Group(group) => {
+                let inner = clip_items(&group, bottom - y, depth);
+                if !inner.is_empty() {
+                    let mut kept = group;
+                    kept.items = inner.into_iter().collect();
+                    let height = kept.size.height.min(Abs::pt((bottom - y).max(0.0)));
+                    kept.size.height = height;
+                    kept.first_baseline = kept.first_baseline.min(height);
+                    kept.last_baseline = kept.last_baseline.min(height);
+                    out.push((at, FragmentItem::Group(kept)));
+                }
+            }
+            FragmentItem::Shape { .. } => cut_item(at, item, None, Some(bottom), &mut out),
+            FragmentItem::Text(_) | FragmentItem::Object(_) | FragmentItem::Image(_) => {
+                // How far below its position the item paints.
+                let depth = match &item {
+                    FragmentItem::Text(run) => depth(run).to_pt(),
+                    FragmentItem::Object(object) => object.size.height.to_pt(),
+                    FragmentItem::Image(image) => image.size.height.to_pt(),
+                    _ => f64::INFINITY,
+                };
+                if y + depth <= bottom {
+                    out.push((at, item));
+                }
+            }
+            // A kind of item to come is left out, as its extent is not
+            // known here.
+            _ => {}
+        }
     }
     out
 }
@@ -658,17 +720,16 @@ fn lay_out(
             own = union;
         }
     }
+    // The box every state is drawn in, for the writers that show each.
+    let mut shared = union;
     // The shown state's own box is in the union, which it is laid out in
     // again; where the union is its box, as it is.
     if union == own {
         union = None;
     }
     let mut problems = Vec::new();
-    // The box each state is laid out in for a frame page: the union, or
-    // the shown state's own box where that holds every state.
-    let mut shared = union.or(own);
     // States that reach so far apart that one box of them all would be
-    // too large to draw keep boxes of their own, and have no frames.
+    // too large to draw keep boxes of their own.
     if union.is_some_and(|u| u.width() > MAX_SIDE || u.height() > MAX_SIDE) {
         union = None;
         shared = None;
@@ -688,17 +749,12 @@ fn lay_out(
     let (resolved, mut own) = resolve_in(&states[0], label, union);
     problems.append(&mut own);
     let mut laid = lower_drawing(resolved);
-    // Each other state drawn in the same box, for the frame pages of PDF
-    // (SPEC §10.3), in the order sampled.
-    if let Some(shared) = shared {
-        let frames: EcoVec<Arc<ResolvedDrawing>> = states[1..]
+    // Each other state in the same box, the state at `from` first.
+    if shared.is_some() {
+        laid.states = states[1..]
             .iter()
-            .map(|state| Arc::new(resolve_in(state, label, Some(shared)).0))
+            .map(|state| Arc::new(resolve_in(state, label, shared).0))
             .collect();
-        laid.frames = Some(Arc::new(LaidFrames {
-            states: frames,
-            start: drawing.start,
-        }));
     }
     (laid, problems)
 }
@@ -877,7 +933,7 @@ fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
         metrics,
         items,
         drawing: Some(Arc::new(resolved)),
-        frames: None,
+        states: EcoVec::new(),
     }
 }
 

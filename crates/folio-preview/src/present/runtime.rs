@@ -14,11 +14,23 @@
 //! where each element stands and the accessible mirror, and, where the
 //! page differs from its layout, the page's display list.
 //!
+//! Each command comes with the window that sent it and the number it gave
+//! its message, and each `views` message tells a window the number of its
+//! last message the session had taken when it was made (`ack`, #137).
+//! Commands that come while the thread paints are taken together and
+//! painted once, so the views of a step a later command superseded, such
+//! as each move of a drag, are never painted or sent.
+//!
 //! The live regions of the slide shown (SPEC §10.6) are rendered again
 //! whenever what they read changes, through their sub-pipeline in a world
 //! of the thread's own ([`Regions::renderer`]), each region's renderings
 //! cached; the page is painted with each region's box replaced
-//! ([`live::compose`]).
+//! ([`live::compose`]). A region renders again at most once a frame for a
+//! change of its inputs, so that a drag is coalesced to the display frame
+//! rate, and ten times a second for a change of bound values alone; the
+//! thread wakes when a change it held back is due. A rendering taller than
+//! the region's reserved box is clipped to it, and the `views` message
+//! tells the presenter view, which warns of it.
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -62,20 +74,45 @@ pub(crate) enum Command {
     Start,
     /// The presenter's pause key.
     Pause,
+    /// The window that sent it closed: its number is forgotten.
+    Forget,
+    /// A message for the elements that asks nothing the session reads,
+    /// acknowledged all the same.
+    Taken,
 }
 
 /// The views of the slide shown, as the windows are told of them.
 pub(crate) struct Shown {
-    /// The `views` message.
-    pub(crate) json: String,
+    /// The `views` message, without the window's `ack`, serialised once.
+    json: String,
+    /// The number of each window's last message the session had taken,
+    /// by window.
+    acks: BTreeMap<u64, u64>,
     /// The painted page's binary message, where the page differs from its
     /// layout.
     pub(crate) page: Option<Arc<[u8]>>,
 }
 
+impl Shown {
+    /// The `views` message for a window: the views, with the number of
+    /// the window's last message the session had taken.
+    pub(crate) fn json(&self, window: u64) -> String {
+        let ack = self.acks.get(&window).copied().unwrap_or(0);
+        // The message is a JSON object: the `ack` goes before its brace.
+        match self.json.strip_suffix('}') {
+            Some(open) => format!("{open},\"ack\":{ack}}}"),
+            None => self.json.clone(),
+        }
+    }
+}
+
+/// A command and where it came from: the window, and the number it gave
+/// its message.
+type Sent = (u64, u64, Command);
+
 /// The runtime of a presentation: its thread and what it last showed.
 pub(crate) struct Runtime {
-    commands: Mutex<mpsc::Sender<Option<Command>>>,
+    commands: Mutex<mpsc::Sender<Option<Sent>>>,
     shown: Arc<Mutex<Option<Arc<Shown>>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -124,10 +161,14 @@ impl Runtime {
                         dynamics,
                         animations,
                         regions,
+                        region_due: None,
+                        clipped: Vec::new(),
                         started: Instant::now(),
                         slides: BTreeMap::new(),
                         last: None,
                         seq: 0,
+                        painted: 0,
+                        acks: BTreeMap::new(),
                     };
                     runner.run(&rx, &shown, &notes);
                 })
@@ -140,13 +181,14 @@ impl Runtime {
         })
     }
 
-    /// Hands a window's command to the runtime's thread.
-    pub(crate) fn send(&self, command: Command) {
+    /// Hands a window's command to the runtime's thread, with the window
+    /// and the number it gave its message.
+    pub(crate) fn send(&self, window: u64, seq: u64, command: Command) {
         let _ = self
             .commands
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .send(Some(command));
+            .send(Some((window, seq, command)));
     }
 
     /// What the elements of the slide shown look like now.
@@ -181,6 +223,11 @@ struct Runner {
     animations: Animations,
     /// The live regions, with their renderings.
     regions: Option<(Regions, LiveRegionSet<RegionRenderer>)>,
+    /// When a region's change that its rate held back is due.
+    region_due: Option<SessionTime>,
+    /// The regions shown whose rendering was clipped to their box, with
+    /// how tall it was, which the presenter view warns of.
+    clipped: Vec<(RegionId, f64)>,
     session: Session,
     started: Instant,
     /// The slides laid out for painting, by index.
@@ -188,6 +235,10 @@ struct Runner {
     /// What was shown last: the place, the views and the mirror.
     last: Option<Seen>,
     seq: u64,
+    /// The number of the last page painted.
+    painted: u64,
+    /// The number of each window's last message taken, by window.
+    acks: BTreeMap<u64, u64>,
 }
 
 /// What the windows were last told of.
@@ -197,8 +248,10 @@ struct Seen {
     views: Vec<(ElementId, View)>,
     /// The times the slide's animations are drawn at.
     times: Vec<(ElementId, Duration)>,
-    /// What each live region shown was rendered at.
-    regions: Vec<(RegionId, RenderKey)>,
+    /// What each live region shown was rendered at, and whether it was
+    /// rendered: a rendering that failed and is tried again repaints
+    /// once it renders.
+    regions: Vec<(RegionId, RenderKey, bool)>,
     focus: Option<ElementId>,
     mirror: Vec<MirrorItem>,
     /// How many elements wait for the start key, and whether the slide
@@ -206,12 +259,15 @@ struct Seen {
     waiting: usize,
     paused: bool,
     page: Option<Arc<[u8]>>,
+    /// The numbers of the windows' messages taken, so that a message that
+    /// changes nothing is still acknowledged.
+    acks: BTreeMap<u64, u64>,
 }
 
 impl Runner {
     fn run(
         &mut self,
-        commands: &mpsc::Receiver<Option<Command>>,
+        commands: &mpsc::Receiver<Option<Sent>>,
         shown: &Mutex<Option<Arc<Shown>>>,
         notes: &broadcast::Sender<Note>,
     ) {
@@ -225,7 +281,7 @@ impl Runner {
         // drawing the last one took, and one that falls behind is skipped.
         let mut due = Instant::now();
         loop {
-            let wait = if self.ticking() {
+            let mut wait = if self.ticking() {
                 // A frame more than one late is skipped: frames go on
                 // from now.
                 let now = Instant::now();
@@ -236,6 +292,10 @@ impl Runner {
             } else {
                 Duration::from_secs(3600)
             };
+            // A region's change held back until its time comes.
+            if let Some(at) = self.region_due {
+                wait = wait.min(at.since(self.now()));
+            }
             match commands.recv_timeout(wait) {
                 Ok(Some(command)) => {
                     self.tick();
@@ -268,13 +328,24 @@ impl Runner {
             || animate::running(&self.session, &self.animations)
     }
 
+    /// The time the presentation has run.
+    fn now(&self) -> SessionTime {
+        SessionTime::from_duration(self.started.elapsed())
+    }
+
     /// Moves the session clock to the time the presentation has run.
     fn tick(&mut self) {
-        let now = SessionTime::from_duration(self.started.elapsed());
+        let now = self.now();
         self.session.advance_to(now);
     }
 
-    fn apply(&mut self, command: Command) {
+    fn apply(&mut self, (window, seq, command): Sent) {
+        if command == Command::Forget {
+            self.acks.remove(&window);
+            return;
+        }
+        let ack = self.acks.entry(window).or_insert(0);
+        *ack = (*ack).max(seq);
         match command {
             Command::Go(at) => {
                 self.session.go_to(at.slide, at.step);
@@ -288,6 +359,7 @@ impl Runner {
             Command::Blur => self.session.blur(),
             Command::Start => self.session.start_key(),
             Command::Pause => self.session.pause_key(),
+            Command::Forget | Command::Taken => {}
         }
     }
 
@@ -305,19 +377,24 @@ impl Runner {
             .collect();
         let times = animate::times(&self.session, &self.animations, slide);
         // The live regions shown, rendered at what they read now.
+        let now = self.now();
         let rendered = match &mut self.regions {
-            Some((_, set)) => set.shown(&self.session),
+            Some((_, set)) => {
+                let shown = set.shown(&self.session, now);
+                self.region_due = shown.next;
+                shown.regions
+            }
             None => Vec::new(),
         };
-        let regions: Vec<(RegionId, RenderKey)> = rendered
+        let regions: Vec<(RegionId, RenderKey, bool)> = rendered
             .iter()
-            .map(|(id, key, _)| (*id, key.clone()))
+            .map(|(id, key, rendering)| (*id, key.clone(), rendering.is_some()))
             .collect();
         let focus = self.session.focus();
         let mirror = self.session.mirror();
         let waiting = self.session.waiting().len();
         let paused = self.session.is_held(slide);
-        if let Some(last) = &self.last
+        if let Some(last) = &mut self.last
             && last.place == (slide, step)
             && last.views == views
             && last.times == times
@@ -327,6 +404,29 @@ impl Runner {
             && last.waiting == waiting
             && last.paused == paused
         {
+            if last.acks == self.acks {
+                return;
+            }
+            // Only windows' numbers moved: the same views, acknowledging
+            // them, to those windows alone.
+            let moved: Vec<u64> = self
+                .acks
+                .iter()
+                .filter(|(window, ack)| last.acks.get(window) != Some(ack))
+                .map(|(window, _)| *window)
+                .collect();
+            last.acks = self.acks.clone();
+            let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(was) = shown.as_ref() {
+                *shown = Some(Arc::new(Shown {
+                    json: was.json.clone(),
+                    acks: self.acks.clone(),
+                    page: was.page.clone(),
+                }));
+                for window in moved {
+                    let _ = notes.send(Note::ViewsFor(window));
+                }
+            }
             return;
         }
         // The page is painted anew only where a view, a region or an
@@ -345,21 +445,31 @@ impl Runner {
                     .into_iter()
                     .filter_map(|(id, _, rendering)| Some((id, rendering?)))
                     .collect();
-                self.paint(slide, step, &views, &renderings, &times)
+                self.clipped = renderings
+                    .iter()
+                    .filter(|(_, r)| r.warns())
+                    .filter_map(|(id, r)| Some((*id, r.overflow?.to_pt())))
+                    .collect();
+                let page = self.paint(slide, step, &views, &renderings, &times);
+                self.painted += u64::from(page.is_some());
+                page
             }
         };
         self.seq += 1;
-        let json = views_message(
+        let message = views_message(
             &self.dynamics,
-            self.regions.as_ref().map(|(regions, _)| regions),
+            self.regions
+                .as_ref()
+                .map(|(regions, _)| (regions, self.clipped.as_slice())),
             &self.session,
             slide,
             step,
             self.seq,
-            page.is_some(),
+            page.is_some().then_some(self.painted),
         );
         *shown.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shown {
-            json,
+            json: serde_json::to_string(&message).unwrap_or_default(),
+            acks: self.acks.clone(),
             page: page.clone(),
         }));
         let _ = notes.send(Note::Views);
@@ -373,6 +483,7 @@ impl Runner {
             waiting,
             paused,
             page,
+            acks: self.acks.clone(),
         });
     }
 
@@ -456,6 +567,9 @@ struct RegionMessage {
     id: String,
     /// Its box on the slide, in points: x, y, width, height.
     rect: [f64; 4],
+    /// Where its rendering was taller than its box, which the overflow
+    /// check missed, and was clipped to it, how tall it was, in points.
+    overflow: Option<f64>,
 }
 
 /// An item of the accessible mirror.
@@ -484,8 +598,11 @@ struct ViewsMessage {
     slide: usize,
     step: u32,
     seq: u64,
-    /// Whether a painted page follows, as a binary message.
+    /// Whether the step shows a painted page, which follows as a binary
+    /// message unless the window has it.
     page: bool,
+    /// The painted page's number, the same while the page is.
+    painted: u64,
     elements: Vec<ElementMessage>,
     /// The live regions the step shows, which the runtime repaints as
     /// what they read changes.
@@ -497,13 +614,14 @@ struct ViewsMessage {
 
 fn views_message(
     dynamics: &Dynamics,
-    regions: Option<&Regions>,
+    // The live regions, with how tall each clipped rendering shown was.
+    regions: Option<(&Regions, &[(RegionId, f64)])>,
     session: &Session,
     slide: usize,
     step: u32,
     seq: u64,
-    page: bool,
-) -> String {
+    painted: Option<u64>,
+) -> ViewsMessage {
     let runtime = session.runtime();
     let elements = dynamics
         .on_slide(slide)
@@ -528,9 +646,13 @@ fn views_message(
         .collect();
     let regions = regions
         .into_iter()
-        .flat_map(|regions| regions.on_slide(slide))
-        .filter_map(|r| Some((r, r.rect_on(step)?)))
-        .map(|(r, rect)| RegionMessage {
+        .flat_map(|(regions, clipped)| regions.on_slide(slide).map(move |r| (r, clipped)))
+        .filter_map(|(r, clipped)| Some((r, clipped, r.rect_on(step)?)))
+        .map(|(r, clipped, rect)| RegionMessage {
+            overflow: clipped
+                .iter()
+                .find(|(id, _)| *id == r.id())
+                .map(|(_, h)| *h),
             id: r.id().0.to_string(),
             rect: [
                 rect.origin.x.to_pt(),
@@ -583,19 +705,19 @@ fn views_message(
             }
         })
         .collect();
-    let message = ViewsMessage {
+    ViewsMessage {
         r#type: "views",
         slide,
         step,
         seq,
-        page,
+        page: painted.is_some(),
+        painted: painted.unwrap_or(0),
         elements,
         regions,
         mirror,
         waiting: session.waiting().len(),
         paused: session.is_held(slide),
-    };
-    serde_json::to_string(&message).unwrap_or_default()
+    }
 }
 
 /// A number as the mirror reads it: without a fraction where it has none,

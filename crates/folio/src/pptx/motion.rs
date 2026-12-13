@@ -35,8 +35,8 @@ use super::{Boxes, Render};
 /// Points per EMU.
 const PT_PER_EMU: f64 = 1.0 / 12_700.0;
 
-/// What [`apply`] writes to besides the slides: the deck's provenance, by
-/// id, and what exports its pictures.
+/// What [`apply`] and [`super::flipbook::apply`] write to besides the
+/// slides: the deck's provenance, by id, and what exports its pictures.
 pub(super) struct Cx<'a, 'r> {
     pub provenance: &'a mut Vec<(Span, Location)>,
     pub render: &'a mut Render<'r>,
@@ -148,6 +148,11 @@ fn moved(
     else {
         return 0;
     };
+    // An animation that changes otherwise, with sampled frames, plays them
+    // as a flipbook instead (SPEC §10.3, `super::flipbook`).
+    if !animation.translates && !lines.maths.drawing_states(location).is_empty() {
+        return 0;
+    }
     let (frame, alt, image) = (*frame, picture.alt.clone(), picture.image.clone());
     let Some(moved) = Moved::of(resolved, tracks) else {
         return 0;
@@ -272,7 +277,7 @@ fn moved(
 /// Whether the shape at `index` is in view after click `click` (0 for the
 /// slide's start): its last entrance or exit up to it says, and before any,
 /// it is in view unless its first such effect is an entrance.
-fn visible(slide: &DeckSlide, index: usize, click: u32) -> bool {
+pub(super) fn visible(slide: &DeckSlide, index: usize, click: u32) -> bool {
     let whole = |a: &&Animated| {
         a.target == Target::Shape(index)
             && a.paragraph.is_none()
@@ -361,7 +366,11 @@ fn without(resolved: &ResolvedDrawing, hide: impl Fn(usize) -> bool) -> Resolved
 /// Puts `items` in place of what the drawing's own box in `fragment`, of
 /// the instance `location`, holds: the innermost such box, or `fragment`
 /// itself where it holds none. Whether it found one.
-fn replace(fragment: &mut Fragment, location: Location, items: &[(Point, FragmentItem)]) -> bool {
+pub(super) fn replace(
+    fragment: &mut Fragment,
+    location: Location,
+    items: &[(Point, FragmentItem)],
+) -> bool {
     fn inner(fragment: &mut Fragment, location: Location, items: &[(Point, FragmentItem)]) -> bool {
         for (_, item) in fragment.items.make_mut() {
             if let FragmentItem::Group(group) = item

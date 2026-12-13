@@ -2174,7 +2174,7 @@ fn a_presentation_sends_its_slides_ahead() {
     let mut ws = present_socket(&presenter);
     let (mut slides, mut lists) = (Vec::new(), 0);
     let deck = present_message(&mut ws, "deck", &mut slides, &mut lists);
-    assert_eq!(deck["protocol"], 1);
+    assert_eq!(deck["protocol"], 2);
     assert_eq!(deck["variant"], "slides");
     assert_eq!(deck["steps"].as_array().unwrap().len(), 20);
     // The first slide and the next, before the place shown.
@@ -2323,9 +2323,10 @@ fn a_presenter_view_is_sent_the_notes_and_the_clock() {
     let started = present_message(&mut other, "clock", &mut slides, &mut lists);
     assert_eq!(started["running"], true);
     let moved = present_message(&mut other, "state", &mut slides, &mut lists);
+    // The presenter view sent no numbered message: it acknowledges none.
     assert_eq!(
-        (moved["slide"].as_u64(), moved["seq"].as_u64()),
-        (Some(1), Some(2))
+        (moved["slide"].as_u64(), moved["ack"].as_u64()),
+        (Some(1), Some(0))
     );
     ws.send(Message::text(
         r#"{"type":"clock","action":"pause","seq":3}"#,
@@ -2452,35 +2453,53 @@ fn present_controls(dir: &Path) -> folio_preview::present::Presenter {
     folio_preview::present::Presenter::start(options).unwrap()
 }
 
+thread_local! {
+    /// The number of the last painted page each socket was sent, by its
+    /// local address: the server does not send a page again (#137).
+    static PAINTED: std::cell::RefCell<std::collections::HashMap<std::net::SocketAddr, Value>> =
+        std::cell::RefCell::default();
+}
+
 /// Reads a presentation's messages until a `views` message that `accept`
-/// takes, with the painted page that follows it, if any.
+/// takes, with the painted page that follows it, if any: none where the
+/// socket was sent that page last.
 fn views_until(
     ws: &mut WebSocket<TcpStream>,
     accept: impl Fn(&Value) -> bool,
 ) -> (Value, Option<Vec<u8>>) {
+    let me = ws.get_ref().local_addr().unwrap();
+    let had = |views: &Value| PAINTED.with(|p| p.borrow().get(&me) == Some(&views["painted"]));
+    // The number of the page the last views message said follows.
+    let mut coming: Option<Value> = None;
     let mut found: Option<Value> = None;
     loop {
         match ws.read().unwrap() {
             Message::Text(text) => {
                 let message: Value = serde_json::from_str(&text).unwrap();
-                if let Some(views) = found.take() {
-                    // A views message without a page, or one overtaken.
-                    if views["page"] == false {
-                        return (views, None);
-                    }
+                if message["type"] != "views" {
+                    continue;
                 }
-                if message["type"] == "views" && accept(&message) {
-                    if message["page"] == false {
+                let follows = message["page"] == true && !had(&message);
+                coming = follows.then(|| message["painted"].clone());
+                if accept(&message) {
+                    if !follows {
                         return (message, None);
                     }
                     found = Some(message);
+                } else {
+                    // An accepted views message overtaken before its page.
+                    found = None;
                 }
             }
             Message::Binary(bytes) => {
                 let layout = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-                if layout == u32::MAX
-                    && let Some(views) = found.take()
-                {
+                if layout != u32::MAX {
+                    continue;
+                }
+                if let Some(painted) = coming.take() {
+                    PAINTED.with(|p| p.borrow_mut().insert(me, painted));
+                }
+                if let Some(views) = found.take() {
                     assert!(matches!(
                         wire::decode(&bytes[12..]).expect("a valid wire message"),
                         wire::Message::List(_)
@@ -2709,19 +2728,75 @@ fn a_presentation_repaints_its_live_region_as_a_slider_moves() {
     // The angle slider, moved by the keyboard, a degree at a time: each
     // move repaints the graph.
     send(&mut ws, r#"{"type":"tab","back":false}"#);
-    let mut pages = Vec::new();
+    // A move soon after the last rendering waits out its frame, and the
+    // page that shows it follows.
+    let mut paths: Vec<Vec<folio_render::PathShape>> = Vec::new();
     for angle in [44.0, 43.0, 42.0] {
         send(&mut ws, r#"{"type":"key","key":"ArrowLeft"}"#);
-        let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == angle);
-        pages.push(page.expect("the region is repainted"));
+        loop {
+            let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == angle);
+            let Some(page) = page else { continue };
+            let now = page_paths(&page);
+            if paths.last() != Some(&now) {
+                paths.push(now);
+                break;
+            }
+        }
     }
-    let paths: Vec<_> = pages.iter().map(|p| page_paths(p)).collect();
     assert_ne!(paths[0], paths[1], "the trajectory moves");
     assert_ne!(paths[1], paths[2]);
     // Back to a value it showed: the same page, from the region's cache.
     send(&mut ws, r#"{"type":"key","key":"ArrowRight"}"#);
     let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == 43.0);
     assert_eq!(page_paths(&page.unwrap()), paths[1]);
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_clips_a_live_region_that_outgrows_its_box_and_warns() {
+    // A region that only an angle of 47°, which the overflow check does
+    // not render, makes far taller than its box.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("folio.toml"),
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
+    )
+    .unwrap();
+    let lines: String = (1..=30).map(|i| format!("Line {i}.\n\n")).collect();
+    std::fs::write(
+        dir.path().join("main.fol"),
+        format!(
+            "#slide[\n  #slider(\"angle\", label: [Angle], min: 10, max: 80, step: 1, \
+             value: 45)\n\n  #live(reserve: (100%, 2cm), (angle) => if angle == 47 \
+             [{lines}] else [Short.])\n]\n"
+        ),
+    )
+    .unwrap();
+    let presenter = present_controls(dir.path());
+    let mut ws = present_socket(&presenter);
+    let send = |ws: &mut WebSocket<TcpStream>, text: &str| ws.send(Message::text(text)).unwrap();
+    let (first, _) = views_until(&mut ws, |v| v["slide"] == 0);
+    assert_eq!(first["regions"][0]["overflow"], Value::Null);
+    send(&mut ws, r#"{"type":"tab","back":false}"#);
+    send(&mut ws, r#"{"type":"key","key":"ArrowRight"}"#);
+    send(&mut ws, r#"{"type":"key","key":"ArrowRight"}"#);
+    let (clipped, page) = views_until(&mut ws, |v| {
+        mirror_item(v, "slider", 0)["now"] == 47.0 && v["regions"][0]["overflow"] != Value::Null
+    });
+    let region = &clipped["regions"][0];
+    let box_height = region["rect"][3].as_f64().unwrap();
+    assert!(
+        region["overflow"].as_f64().unwrap() > box_height * 3.0,
+        "{region}"
+    );
+    assert!(page.is_some());
+    // Back to 46: the warning goes.
+    send(&mut ws, r#"{"type":"key","key":"ArrowLeft"}"#);
+    let (fine, _) = views_until(&mut ws, |v| {
+        mirror_item(v, "slider", 0)["now"] == 46.0 && v["regions"][0]["overflow"] == Value::Null
+    });
+    assert_eq!(fine["regions"][0]["overflow"], Value::Null);
     presenter.stop();
 }
 
@@ -2776,6 +2851,209 @@ fn a_presentation_runs_its_animation_frame_by_frame() {
         }
         assert!(started.elapsed() < Duration::from_secs(10), "still running");
     }
+    presenter.stop();
+}
+
+/// Reads a presentation's messages until a `state` message.
+fn next_state(ws: &mut WebSocket<TcpStream>) -> Value {
+    let (mut slides, mut lists) = (Vec::new(), 0);
+    present_message(ws, "state", &mut slides, &mut lists)
+}
+
+#[test]
+fn a_presentation_acknowledges_each_window_s_messages() {
+    // #137: every window hears of every change, with the number of its own
+    // last message the server had taken.
+    let presenter = present_lesson();
+    let mut a = present_socket(&presenter);
+    let mut b = present_socket(&presenter);
+    assert_eq!(next_state(&mut a)["ack"], 0);
+    assert_eq!(next_state(&mut b)["ack"], 0);
+    a.send(Message::text(r#"{"type":"go","slide":1,"step":1,"seq":1}"#))
+        .unwrap();
+    let mine = next_state(&mut a);
+    let theirs = next_state(&mut b);
+    assert_eq!(
+        (mine["slide"].as_u64(), mine["ack"].as_u64()),
+        (Some(1), Some(1))
+    );
+    assert_eq!(
+        (theirs["slide"].as_u64(), theirs["ack"].as_u64()),
+        (Some(1), Some(0))
+    );
+    // A move that changes nothing is acknowledged to its window, and no
+    // other window is sent the same state again.
+    b.send(Message::text(r#"{"type":"go","slide":1,"step":1,"seq":1}"#))
+        .unwrap();
+    let theirs = next_state(&mut b);
+    assert_eq!(
+        (theirs["slide"].as_u64(), theirs["ack"].as_u64()),
+        (Some(1), Some(1))
+    );
+    a.send(Message::text(r#"{"type":"go","slide":0,"step":1,"seq":2}"#))
+        .unwrap();
+    let theirs = next_state(&mut b);
+    assert_eq!(
+        (theirs["slide"].as_u64(), theirs["ack"].as_u64()),
+        (Some(0), Some(1))
+    );
+    let mine = next_state(&mut a);
+    assert_eq!(
+        (mine["slide"].as_u64(), mine["ack"].as_u64()),
+        (Some(0), Some(2))
+    );
+    // A window's numbers start again with its connection.
+    drop(b);
+    let mut c = present_socket(&presenter);
+    assert_eq!(next_state(&mut c)["ack"], 0);
+    c.send(Message::text(r#"{"type":"blank","on":true,"seq":1}"#))
+        .unwrap();
+    let blanked = next_state(&mut c);
+    assert_eq!(
+        (blanked["blank"].as_bool(), blanked["ack"].as_u64()),
+        (Some(true), Some(1))
+    );
+    // A message the server does not know is acknowledged all the same.
+    c.send(Message::text(r#"{"type":"later","seq":2}"#))
+        .unwrap();
+    assert_eq!(next_state(&mut c)["ack"], 2);
+    let seen = next_state(&mut a);
+    assert_eq!(
+        (seen["blank"].as_bool(), seen["ack"].as_u64()),
+        (Some(true), Some(2))
+    );
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_refuses_other_origins_and_hosts() {
+    // #137: the presentation's websocket and pages, as the preview's, need
+    // the token, the server's own host name and, from a page, its origin.
+    let presenter = present_lesson();
+    let addr = presenter.addr();
+    let token = presenter.token().to_owned();
+    let open = |token: &str, origin: Option<&str>, host: Option<&str>| {
+        let url = format!("ws://{addr}/ws?token={token}");
+        let mut request = url.into_client_request().unwrap();
+        if let Some(origin) = origin {
+            request
+                .headers_mut()
+                .insert("Origin", HeaderValue::from_str(origin).unwrap());
+        }
+        if let Some(host) = host {
+            request
+                .headers_mut()
+                .insert("Host", HeaderValue::from_str(host).unwrap());
+        }
+        let stream = TcpStream::connect(addr).unwrap();
+        stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+        match tungstenite::client::client(request, stream) {
+            Ok(_) => 101,
+            Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(response))) => {
+                response.status().as_u16()
+            }
+            Err(e) => panic!("{e}"),
+        }
+    };
+    let port = addr.port();
+    assert_eq!(open("wrong", None, None), 403);
+    assert_eq!(open("", None, None), 403);
+    assert_eq!(open(&token, Some("http://evil.example"), None), 403);
+    assert_eq!(
+        open(
+            &token,
+            Some(&format!("http://127.0.0.1:{}", port.wrapping_add(1))),
+            None
+        ),
+        403
+    );
+    assert_eq!(open(&token, None, Some("evil.example")), 403);
+    assert_eq!(
+        open(&token, Some(&format!("http://127.0.0.1:{port}")), None),
+        101
+    );
+    assert_eq!(
+        open(&token, Some(&format!("http://localhost:{port}")), None),
+        101
+    );
+    assert_eq!(open(&token, None, None), 101);
+    presenter.stop();
+}
+
+#[test]
+fn two_windows_see_a_slider_dragged_in_one() {
+    // #137: the server owns the controls' state; a drag in one window
+    // reaches the other as views and the painted page, and each window is
+    // told which of its own messages the views answer.
+    let dir = controls_project();
+    let presenter = present_controls(dir.path());
+    let mut a = present_socket(&presenter);
+    let mut b = present_socket(&presenter);
+    let (first, _) = views_until(&mut a, |v| v["slide"] == 0);
+    views_until(&mut b, |v| v["slide"] == 0);
+    let rect: Vec<f64> = first["elements"][0]["rect"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let y = rect[1] + rect[3] / 2.0;
+    let mut seq = 0;
+    let mut send = |ws: &mut WebSocket<TcpStream>, kind: &str, x: f64| {
+        seq += 1;
+        ws.send(Message::text(format!(
+            r#"{{"type":"input","pointer":"{kind}","at":[{x},{y}],"seq":{seq}}}"#
+        )))
+        .unwrap();
+        seq
+    };
+    send(&mut a, "down", rect[0] + 1.0);
+    // Three quarters along, the other window shows the value the window
+    // that drags was told of for its last move.
+    let mut last = 0;
+    for i in 1..=15 {
+        last = send(&mut a, "move", rect[0] + rect[2] * f64::from(i) / 20.0);
+    }
+    let (mine, _) = views_until(&mut a, |v| v["ack"].as_u64() >= Some(last));
+    let along = mirror_item(&mine, "slider", 0)["now"].clone();
+    assert!(along.as_f64().unwrap() > 45.0, "{mine}");
+    let (theirs, _) = views_until(&mut b, |v| mirror_item(v, "slider", 0)["now"] == along);
+    assert_eq!(theirs["ack"], 0, "the other window sent nothing");
+    for i in 16..=30 {
+        send(&mut a, "move", rect[0] + rect[2] * f64::from(i) / 20.0);
+    }
+    send(&mut a, "up", rect[0] + rect[2] * 1.5);
+    // Both windows end with the same views and the same painted page.
+    let done = |v: &Value| {
+        mirror_item(v, "slider", 0)["now"] == 80.0
+            && !v["elements"][0]["states"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == "dragging")
+    };
+    let (theirs, their_page) = views_until(&mut b, done);
+    let (mine, my_page) = views_until(&mut a, done);
+    assert_eq!(theirs["ack"], 0);
+    assert!(mine["ack"].as_u64() > Some(last), "{mine}");
+    assert_eq!(theirs["seq"], mine["seq"], "{theirs} {mine}");
+    assert!(their_page.is_some());
+    assert_eq!(their_page, my_page, "both windows are sent the same page");
+    presenter.stop();
+}
+
+#[test]
+fn two_windows_stay_in_sync_in_chromium() {
+    // #137, in Chromium (`tests/present.cjs sync`): the slider dragged in
+    // one audience view, which the other follows value by value. Needs
+    // Node.js with Playwright and its Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let dir = controls_project();
+    let presenter = present_controls(dir.path());
+    node("present.cjs", &["sync", &presenter.url()]);
     presenter.stop();
 }
 

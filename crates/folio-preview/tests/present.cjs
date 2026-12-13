@@ -32,6 +32,13 @@
 // its first frame must be drawn within three frames at 60 Hz and each
 // later one within two, which leaves room for a loaded machine: a frame
 // takes a few milliseconds.
+//
+//     node present.cjs sync <the audience view's URL>
+//
+// opens two audience views on the controls deck of `preview.rs` and drags
+// the slider in the first (#137): while the mouse is held, each value the
+// first window shows must reach the second, and when it is let go both
+// must show the same value and the same canvas.
 'use strict';
 
 const { chromium } = require('playwright');
@@ -213,8 +220,72 @@ async function effects() {
   }
 }
 
+async function sync() {
+  const [, url] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const problems = [];
+  try {
+    const a = await open(browser, url, problems);
+    const b = await open(browser, url, problems);
+    const value = (page) => page.evaluate(() => {
+      const el = document.querySelector('#mirror [role="slider"]');
+      return el ? el.getAttribute('aria-valuenow') : null;
+    });
+    const canvas = (page) => page.evaluate(() => document.querySelector('#slide canvas').toDataURL());
+    // Waits until both windows show the same value twice in a row, and
+    // returns it.
+    const synced = async (what, accept = () => true) => {
+      const deadline = Date.now() + TIMEOUT;
+      let was = null;
+      for (;;) {
+        const [va, vb] = [await value(a), await value(b)];
+        if (va !== null && va === vb && va === was && accept(va)) return va;
+        if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}: ${va} and ${vb}`);
+        was = va;
+        await a.waitForTimeout(50);
+      }
+    };
+    for (const page of [a, b]) {
+      await page.waitForFunction(() => document.querySelectorAll('#runtime .dynamic').length === 6, null, { timeout: TIMEOUT });
+    }
+    const first = await synced('the slider at its default', (v) => v === '45');
+    const box = await a.evaluate(() => {
+      const r = document.querySelectorAll('#runtime .dynamic')[0].getBoundingClientRect();
+      return { x: r.left, y: r.top, w: r.width, h: r.height };
+    });
+    const y = box.y + box.h / 2;
+    await a.mouse.move(box.x + 1, y);
+    await a.mouse.down();
+    // The drag, a few points at a time, with the mouse held: the second
+    // window follows each value the first shows.
+    const seen = [first];
+    for (const along of [0.2, 0.35, 0.5, 0.65, 0.8, 0.95, 1.2]) {
+      await a.mouse.move(box.x + box.w * along, y, { steps: 4 });
+      const v = await synced(`the slider ${Math.round(along * 100)}% along`, (v) => v !== seen[seen.length - 1]);
+      console.log(`slider ${v}`);
+      seen.push(v);
+    }
+    await a.mouse.up();
+    const end = await synced('the slider let go', (v) => v === '80');
+    if (new Set(seen).size < 5) throw new Error(`too few values followed: ${seen.join(' ')}`);
+    // The same page in both: the painted page, drawn once its glyphs are
+    // here.
+    const deadline = Date.now() + TIMEOUT;
+    for (;;) {
+      const [ca, cb] = [await canvas(a), await canvas(b)];
+      if (ca === cb) break;
+      if (Date.now() > deadline) throw new Error(`the windows show different slides at ${end}`);
+      await a.waitForTimeout(100);
+    }
+    if (problems.length) throw new Error(problems.join('\n'));
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
   if (process.argv[2] === 'presenter') return presenterView();
+  if (process.argv[2] === 'sync') return sync();
   if (process.argv[2] === 'effects') return effects();
   const [url, count] = process.argv.slice(2);
   if (!url || !count) throw new Error('usage: node present.cjs <URL> <steps>');

@@ -235,7 +235,7 @@ Applies to slides, lists, dynamic elements and live regions.
 | `reveal` | `true`, `false`: on a list, whether its items appear one per step, their space kept | `false` | no | yes |
 | `step` | `none`, or `next`: on a slide, the element appears from the step after the highest its slide has named so far (the first on step 2, the next on step 3), its space kept, and nothing after it waits | `none` | no | yes |
 | `animation` | `none`, or `flatten` (on a slide or on `doc`): its slide shows once, at its last step, as a handout's picture of it does | `none` | no | yes |
-| `animation-frames` | `none`, or a number from 2 to 60: on an `#animate`, how many frames of its motion are sampled after its state at `from`. The states share one box, the union of theirs, so what is around the drawing stays put | `none` | no | frame pages in PDF; a flipbook in PowerPoint not yet |
+| `animation-frames` | `none`, or a number from 2 to 60: on an `#animate`, how many frames of its motion are sampled after its state at `from`. The states share one box, the union of theirs, so what is around the drawing stays put | `none` | no | frame pages in PDF and a flipbook in PowerPoint |
 | `live-static` | `auto` or `samples` (a live region's samples on pages, or slides, of their own after its slide), `default` (its defaults alone), or `grid` (its defaults and samples side by side, at most three to a row, each captioned with its values) | `auto` | no | yes |
 | `overflow` | `auto`, `error`, `clip` or `shrink`: whether a rendering larger than its `reserve` is accepted (`clip`, `shrink`) or not: for a live region an error (`auto`, `error`), for a dynamic element a warning (`auto`) or an error | `auto` | no | checked; layout does not clip or shrink yet |
 | `reserve` | `auto`, a length, a width and a height (`6cm 2cm`), or a string measured in the element's font (`"00:00"`): the box a dynamic element occupies. `auto` is its largest rendering; a smaller box is a warning (an error with `overflow: error`) | `auto` | no | checked; layout does not keep the box yet |
@@ -245,7 +245,7 @@ Applies to slides, lists, dynamic elements and live regions.
 | `slide-master` | `auto`, or the name of a `slide-master`: on `doc`, the deck's master, and on a `#slide`, that slide's; a slide is a page of its master, styled by its placeholders | `auto` (the last master defined) | yes | yes |
 | `slide-background` | `none`, or a colour: on a `#slide`, its background, over its master's | `none` | no | yes |
 | `slide-overflow` | `auto` (shrink the text, or split the slide where half its size does not fit), `shrink`, `split`, or `error`: what PowerPoint does with text too long for a slide's body placeholder | `auto` | yes | yes |
-| `presentation` | On `doc`: `deck` (a document with `#slide` elements makes slides) or `handout` (a document of pages: each slide a picture of its last step, followed by its handout notes) | `deck` | no | yes |
+| `presentation` | On `doc`: `auto` (a deck where the document has a `#slide`, and in PowerPoint and live builds, whose slides include a paper's questions), `deck` (a deck in every target, PDF step pages too) or `handout` (a document of pages: each slide a picture of its last step, followed by its handout notes) | `auto` | no | yes |
 | `bullet-levels` | `auto`, or a number: the levels of bullets of a slide master's `body` placeholder | `auto` | no | warns |
 | `slide-fit-margin` | A percentage: the share of a body placeholder's height kept free when its text is fitted to it | `5%` | yes | yes |
 

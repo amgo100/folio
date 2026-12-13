@@ -39,6 +39,11 @@ body {
   border-radius: 4px;
   background: #a33;
 }
+#overflow {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #8a5a00;
+}
 #clock {
   min-width: 4.5em;
   text-align: right;

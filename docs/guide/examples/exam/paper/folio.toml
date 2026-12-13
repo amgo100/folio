@@ -9,7 +9,7 @@ styles = ["styles/exam.fsty"]
 targets = ["pdf"]
 
 [variants.markscheme]
-targets = ["pdf"]
+targets = ["pdf", "pptx"]
 
 [numbering-groups.paper]
 variants = ["exam", "markscheme"]

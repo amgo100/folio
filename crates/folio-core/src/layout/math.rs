@@ -30,7 +30,7 @@ pub(super) use self::draw::label_paragraphs;
 pub(crate) use self::draw::redraw;
 pub use self::draw::resolved;
 pub use self::draw::{
-    MAX_BACKDROP_STACK, backdrop, backdrop_slice, drawing_items, resolve_backdrop,
+    MAX_BACKDROP_STACK, backdrop, backdrop_slice, clip_below, drawing_items, resolve_backdrop,
 };
 
 use super::Cache;
@@ -91,22 +91,11 @@ pub(super) struct LaidImage {
     /// For a drawing, the drawing resolved, which `items` lower (SPEC
     /// §9.4); `None` for an image.
     pub drawing: Option<Arc<resolved::ResolvedDrawing>>,
-    /// For the shown state of an animation with sampled frames, its other
-    /// states drawn in its box (SPEC §10.3).
-    pub frames: Option<Arc<LaidFrames>>,
-}
-
-/// The sampled states of an animation, other than the final one it shows,
-/// each drawn in the box of the drawing that shows it (SPEC §10.3).
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
-pub(super) struct LaidFrames {
-    /// Each state resolved in the drawing's box, in the order sampled: the
-    /// state at `from` first, then the frames before the last, which is the
-    /// final state.
+    /// For the drawing of an animation's state with sampled frames (SPEC
+    /// §10.3), its other states resolved in the same box, the state at
+    /// `from` first, for the writers that show each frame; empty for any
+    /// other drawing, and where the states keep boxes of their own.
     pub states: EcoVec<Arc<resolved::ResolvedDrawing>>,
-    /// The step the animation's `start` names, `on-step(n)`; `None` for
-    /// any other start.
-    pub start: Option<u32>,
 }
 
 /// A formula laid out.
@@ -220,13 +209,25 @@ impl Maths {
         self.drawings.0.get(&location)?.drawing.as_ref()
     }
 
-    /// The animations among the drawings with sampled frames (SPEC
-    /// §10.3), by the location of the drawing that shows each.
+    /// The other sampled states of the animation whose shown state is the
+    /// drawing at `location` (SPEC §10.3), each resolved in the box that
+    /// drawing has, the state at `from` first: what each frame shows.
+    /// Empty where it has no frames or its states keep boxes of their own.
+    pub fn drawing_states(&self, location: Location) -> &[Arc<resolved::ResolvedDrawing>] {
+        self.drawings
+            .0
+            .get(&location)
+            .map_or(&[], |laid| laid.states.as_slice())
+    }
+
+    /// The animations among the drawings with sampled frames, each with
+    /// its states in its box (SPEC §10.3), by the location of the drawing
+    /// that shows each.
     pub(super) fn frames(&self) -> impl Iterator<Item = (Location, &LaidImage)> {
         self.drawings
             .0
             .iter()
-            .filter(|(_, laid)| laid.frames.is_some())
+            .filter(|(_, laid)| !laid.states.is_empty())
             .map(|(location, laid)| (*location, laid))
     }
 
@@ -452,7 +453,7 @@ pub(super) fn laid_image(
         metrics,
         items,
         drawing: None,
-        frames: None,
+        states: EcoVec::new(),
     }
 }
 
@@ -527,7 +528,7 @@ pub(super) fn laid_slide(
         metrics,
         items,
         drawing: None,
-        frames: None,
+        states: EcoVec::new(),
     }
 }
 

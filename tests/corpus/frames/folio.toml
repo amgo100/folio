@@ -16,6 +16,12 @@ styles = ["styles/frames.fsty"]
 targets = ["pdf"]
 styles = ["styles/handout.fsty"]
 
+# The same frames as editable shapes (SPEC §9.4): PowerPoint shows them as
+# a slide per frame that moves on by itself (SPEC §10.3, #1324).
+[variants.native]
+targets = ["pptx"]
+styles = ["styles/frames.fsty", "styles/native.fsty"]
+
 # The slides and the handout number their figures alike, and the leak
 # check keeps the handout's own task out of the slides and their frames.
 [numbering-groups.lesson]
