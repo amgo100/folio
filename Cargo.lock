@@ -770,6 +770,7 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "folio-runtime",
  "folio-testkit",
  "semver",
 ]
