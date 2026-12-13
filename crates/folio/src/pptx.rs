@@ -232,7 +232,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     // The template the master names (SPEC §11.3, D-903-1), whose master,
     // theme, slide size and layouts the deck is written on.
-    let master_decl = sheet.master();
+    // The deck's master (SPEC §11.3): the one `doc` names, or the last.
+    let master_decl = sheet
+        .deck_master(
+            styled
+                .root
+                .style
+                .value(props, props.builtin("slide-master")),
+        )
+        .map(|i| &sheet.masters[i]);
     let template = master_decl
         .and_then(|m| m.template.as_ref())
         .and_then(|t| Some((t, crate::pptx_template::load(db, build, t)?)));
@@ -251,7 +259,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     let scale = (size.0 as f64 / laid.0 as f64, size.1 as f64 / laid.1 as f64);
     if template.is_none() && size != laid {
-        let span = sheet.master().map_or(styled.root.span, |m| m.span);
+        let span = master_decl.map_or(styled.root.span, |m| m.span);
         diag::report(
             db,
             Diagnostic::warning(
@@ -332,7 +340,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let title_master = fonts.refer(&merge(&title_style, &body_master_plain(&base)));
     let slide_background = master_decl
         .filter(|_| template.is_none())
-        .and_then(|m| background(props, m, root_size));
+        .and_then(background);
     if let Some(Color::Rgb(rgb)) = slide_background {
         cx.under = rgb;
     }
@@ -376,6 +384,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
 
     let mut deck_slides = Vec::with_capacity(slides.slides.len());
+    // The background of the deck's master, under what has none of its own,
+    // and the slide masters other than the deck's already warned of.
+    let master_under = cx.under;
+    let mut master_warned: HashSet<EcoString> = HashSet::new();
     // The speaker notes of slides that are no slides, waiting for one.
     let mut carried: Vec<Location> = Vec::new();
     // Where the last slide's first step slide is.
@@ -405,6 +417,41 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
         let layout = layout_of(slide.layout.as_ref());
         let deck_layout = layouts.get(layout);
+        // Its background (SPEC §11.3): its own, or that of a slide master
+        // other than the deck's, whose other declarations and placeholders
+        // the presentation's one master cannot show yet (#1321).
+        let other = slide
+            .master
+            .as_ref()
+            .filter(|name| Some(*name) != slides.master.as_ref());
+        if let Some(master) = other
+            && master_warned.insert(master.clone())
+        {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    slide.span,
+                    eco_format!(
+                        "a PowerPoint file is written on one slide master yet, so this slide \
+                         is on the deck's master, taking only `{master}`'s background"
+                    ),
+                )
+                .with_code("pptx-slide-master"),
+            );
+        }
+        // On a template, the template's master is every slide's, its
+        // background included (D-903-2).
+        let slide_background = slide.background.map(rgb_color).or_else(|| {
+            let master = other.filter(|_| !cx.on_template)?;
+            sheet
+                .named(master)
+                .and_then(|i| sheet.masters[i].background())
+                .map(rgb_color)
+        });
+        cx.under = match slide_background {
+            Some(Color::Rgb(rgb)) => rgb,
+            _ => master_under,
+        };
         // Speaker notes: plain text of the selected tree, which keeps them,
         // the same on every slide a slide's steps split into.
         let notes_of: Vec<Location> = carried
@@ -424,6 +471,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 StepView::new(slide, step, styles)
             });
             let mut out = DeckSlide::new(layout);
+            out.background = slide_background;
             let body_frame = deck_layout
                 .and_then(|l| l.frame(&PlaceholderKind::Body))
                 .unwrap_or_else(|| default_body(size));
@@ -775,6 +823,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let mut own_lifts: Vec<Lift> = Vec::new();
         // Whether every step with a body has its own step layout.
         let mut stepped = true;
+        // The element of each shape each step places, for the planner.
+        let mut placements = Vec::new();
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -805,7 +855,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
             }
             own_lifts.push(own_lift);
-            place(
+            let placed = place(
                 &mut out,
                 free,
                 body_frame,
@@ -814,6 +864,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 scale,
                 &mut cx.render,
             );
+            placements.push(placed);
             steps.push((out, owners, elsewhere));
         }
         if let Some(lifted) = lifted {
@@ -832,6 +883,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             }
         }
         let start = fitted.len();
+        let owners_of: Vec<Vec<Location>> = steps.iter().map(|(_, o, _)| o.clone()).collect();
         fit(
             db,
             steps,
@@ -841,7 +893,34 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             measured,
             &mut fitted,
         );
-        let steps = slides.slides.get(group).map_or(1, |s| s.steps.max(1)) as usize;
+        let source = slides.slides.get(group);
+        // The steps PowerPoint can show on one slide are one slide with a
+        // click build sequence (SPEC §10.4), where `slide-overflow` has
+        // not split them and they have no sample slides after them, which
+        // a sample's deck takes by its step (SPEC §10.6).
+        if let Some(source) = source
+            && owners_of.len() > 1
+            && fitted.len() - start == owners_of.len()
+            && build.sample(db).is_none()
+            && folio_core::live::sample_pages(db, build, source).is_empty()
+        {
+            let made = fitted
+                .drain(start..)
+                .zip(owners_of)
+                .zip(placements)
+                .map(|((slide, owners), placed)| native::Made {
+                    slide,
+                    owners,
+                    placed,
+                })
+                .collect();
+            let controls = native::Controls {
+                controls: &source.controls,
+                parents: &cx.parents,
+            };
+            fitted.extend(native::join(made, &controls));
+        }
+        let steps = source.map_or(1, |s| s.steps.max(1)) as usize;
         groups.push((group, start..fitted.len(), steps));
     }
     // A slide of each sample of its live regions after its steps (SPEC
@@ -977,6 +1056,7 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
     scheme(&mut deck.master.title.color);
     scheme(&mut deck.master.body.color);
     for slide in &mut deck.slides {
+        scheme(&mut slide.background);
         slide
             .title
             .iter_mut()
@@ -1575,6 +1655,8 @@ fn split(
             shapes,
             behind,
             notes,
+            animation: _,
+            background,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
@@ -1592,6 +1674,7 @@ fn split(
             let mut slide = DeckSlide::new(layout);
             slide.title = title.clone();
             slide.notes = notes.clone();
+            slide.background = background;
             if k == 0 {
                 slide.pictures = pictures.clone();
                 slide.shapes = shapes.clone();
@@ -1851,19 +1934,14 @@ fn placeholder_style(props: &Properties, master: &SlideMaster, name: &str, size:
 }
 
 /// The master's `background`, where it is a colour.
-fn background(props: &Properties, master: &SlideMaster, size: Abs) -> Option<Color> {
-    master.declarations.iter().rev().find_map(|decl| {
-        if props.get(decl.prop).name.name.as_str() != "background" {
-            return None;
-        }
-        match &decl.value {
-            DeclValue::Value(declared) => match compute(declared, size).ok()? {
-                Value::Color(c) => Some(Color::Rgb(Rgb(c.r, c.g, c.b))),
-                _ => None,
-            },
-            DeclValue::Template(_) => None,
-        }
-    })
+fn background(master: &SlideMaster) -> Option<Color> {
+    master.background().map(rgb_color)
+}
+
+/// A colour as the deck writer takes it: a fixed one, which
+/// [`scheme_colors`] turns into a theme slot where one is mapped.
+fn rgb_color(c: folio_component::Color) -> Color {
+    Color::Rgb(Rgb(c.r, c.g, c.b))
 }
 
 /// The body area of a slide whose layout gives none: PowerPoint's.
@@ -1946,6 +2024,8 @@ fn one_slide(collected: &Collected) -> Slides {
             steps: 1,
             controls: Default::default(),
             transition: None,
+            master: None,
+            background: None,
         }]
         .into_iter()
         .collect(),
@@ -2643,29 +2723,89 @@ impl<'a> Cx<'a> {
         for location in locations {
             if let Some(element) = elements.get(location).copied() {
                 let id = self.id(element.span, element.location);
-                let mut text = NoteText::default();
-                self.plain_text(element, font, &mut text);
-                let pieces = text.trimmed();
-                if !pieces.is_empty() {
-                    let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
-                    self.piece(element.span, element.location, &text);
-                    self.piece(Span::detached(), Location::DETACHED, "");
-                    let runs = pieces
-                        .into_iter()
-                        .map(|(text, raised)| DeckRun {
-                            text,
-                            style: TextStyle {
-                                baseline: raised.then_some(SUPERSCRIPT),
-                                ..TextStyle::default()
-                            },
-                            provenance: id,
-                        })
-                        .collect();
-                    notes.paragraphs.push(Paragraph::new(runs));
+                // A `#speaker`'s blocks are a paragraph each (D-1014-4);
+                // another note element is one.
+                let mut texts = Vec::new();
+                if folio_core::model::is_speaker(&element.name) {
+                    for (_, value) in element.fields.iter() {
+                        if let folio_core::eval::Value::Content(content) = value {
+                            self.note_blocks(content, font, &mut texts);
+                        }
+                    }
+                } else {
+                    let mut text = NoteText::default();
+                    self.plain_text(element, font, &mut text);
+                    texts.push(text);
+                }
+                for text in texts {
+                    let pieces = text.trimmed();
+                    if !pieces.is_empty() {
+                        let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
+                        self.piece(element.span, element.location, &text);
+                        self.piece(Span::detached(), Location::DETACHED, "");
+                        let runs = pieces
+                            .into_iter()
+                            .map(|(text, raised)| DeckRun {
+                                text,
+                                style: TextStyle {
+                                    baseline: raised.then_some(SUPERSCRIPT),
+                                    ..TextStyle::default()
+                                },
+                                provenance: id,
+                            })
+                            .collect();
+                        notes.paragraphs.push(Paragraph::new(runs));
+                    }
                 }
             }
         }
         notes
+    }
+
+    /// The text of blocks of speaker notes, a [`NoteText`] for each block
+    /// that holds no blocks, such as a paragraph, a heading or a list's
+    /// item, and one for each run of inline content between blocks. A
+    /// block that holds blocks gives those of each of its content fields,
+    /// and one for each of its content fields that holds none, such as a
+    /// figure's caption or a term's name.
+    fn note_blocks(&self, content: &Content, font: Option<&str>, out: &mut Vec<NoteText>) {
+        let holds_blocks = |content: &Content| {
+            content
+                .nodes()
+                .iter()
+                .any(|n| matches!(n, Node::Element(e) if folio_core::model::is_block(e.kind)))
+        };
+        let mut inline = NoteText::default();
+        for node in content.nodes() {
+            match node {
+                Node::Element(element) if folio_core::model::is_block(element.kind) => {
+                    out.push(std::mem::take(&mut inline));
+                    let fields = || {
+                        element.fields.iter().filter_map(|(_, value)| match value {
+                            folio_core::eval::Value::Content(content) => Some(content),
+                            _ => None,
+                        })
+                    };
+                    if fields().any(holds_blocks) {
+                        for content in fields() {
+                            if holds_blocks(content) {
+                                self.note_blocks(content, font, out);
+                            } else {
+                                let mut text = NoteText::default();
+                                self.plain_content(content, font, &mut text);
+                                out.push(text);
+                            }
+                        }
+                    } else {
+                        let mut text = NoteText::default();
+                        self.plain_text(element, font, &mut text);
+                        out.push(text);
+                    }
+                }
+                _ => self.plain_node(node, font, &mut inline),
+            }
+        }
+        out.push(inline);
     }
 
     /// The text of an element's content fields, with spaces and line
@@ -2699,15 +2839,19 @@ impl<'a> Cx<'a> {
 
     fn plain_content(&self, content: &Content, font: Option<&str>, out: &mut NoteText) {
         for node in content.nodes() {
-            match node {
-                Node::Text { text, .. } => out.push(text, false),
-                Node::Space(_) => out.push(" ", false),
-                Node::Linebreak(_) | Node::Parbreak(_) => out.push("\n", false),
-                Node::Quote { double, .. } => out.push(if *double { "\"" } else { "'" }, false),
-                Node::Element(element) => self.plain_text(element, font, out),
-                Node::Slot(slot) => self.plain_content(&slot.body, font, out),
-                _ => {}
-            }
+            self.plain_node(node, font, out);
+        }
+    }
+
+    fn plain_node(&self, node: &Node, font: Option<&str>, out: &mut NoteText) {
+        match node {
+            Node::Text { text, .. } => out.push(text, false),
+            Node::Space(_) => out.push(" ", false),
+            Node::Linebreak(_) | Node::Parbreak(_) => out.push("\n", false),
+            Node::Quote { double, .. } => out.push(if *double { "\"" } else { "'" }, false),
+            Node::Element(element) => self.plain_text(element, font, out),
+            Node::Slot(slot) => self.plain_content(&slot.body, font, out),
+            _ => {}
         }
     }
 
@@ -4549,7 +4693,11 @@ fn place(
     (drawings, step): (&Drawings, u32),
     scale: (f64, f64),
     render: &mut Render<'_>,
-) {
+) -> native::Placed {
+    // The element each shape it adds shows, for the step planner.
+    let mut placed = native::Placed::default();
+    placed.shapes.resize(slide.shapes.len(), None);
+    placed.behind.resize(slide.behind.len(), None);
     // A step's own boxes over the build's.
     let plain_boxes = boxes;
     let overlaid;
@@ -4576,9 +4724,12 @@ fn place(
         {
             slide.behind.push(shape);
         }
+        placed
+            .behind
+            .resize(slide.behind.len(), Some(item.location));
     }
     if free.is_empty() {
-        return;
+        return placed;
     }
     let area = if slide.body.is_some() {
         Frame {
@@ -4599,6 +4750,7 @@ fn place(
     }
     for (i, item) in free.into_iter().enumerate() {
         let location = item.location;
+        placed.note(slide, Some(location));
         // What the build lays out but the step's pages do not, the step
         // hides or leaves out: not drawn.
         if stepped.is_some_and(|stepped| !stepped.contains_key(&location))
@@ -4838,6 +4990,8 @@ fn place(
             }
         }
     }
+    placed.note(slide, None);
+    placed
 }
 
 /// Whether a block is a template's `row`, which the text stage sets as a
@@ -5093,14 +5247,15 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
 /// sample of a region whose `live-static` is `samples`, after the slides
 /// of its slide's steps, each the slide from the deck of the build of that
 /// sample, at the step its region is last visible on.
+mod native;
+
 mod samples {
     use std::collections::HashMap;
     use std::ops::Range;
 
     use folio_core::db::{Build, Db};
     use folio_core::pipeline::slides::Slides;
-    use folio_ooxml::deck::{DeckSlide, Shape, TableCell, TextBody};
-    use folio_ooxml::provenance::ProvenanceId;
+    use folio_ooxml::deck::DeckSlide;
     use folio_syntax::Span;
 
     use super::{Location, Made};
@@ -5187,67 +5342,7 @@ mod samples {
     /// Moves the provenance ids of a slide by `offset`, as its deck's
     /// provenance follows the deck it joins.
     fn offset_slide(slide: &mut DeckSlide, offset: u32) {
-        fn id(id: &mut ProvenanceId, offset: u32) {
-            id.0 = id.0.saturating_add(offset);
-        }
-        fn body(body: &mut TextBody, offset: u32) {
-            for paragraph in &mut body.paragraphs {
-                for run in &mut paragraph.runs {
-                    id(&mut run.provenance, offset);
-                }
-                for math in &mut paragraph.math {
-                    id(&mut math.math.provenance, offset);
-                }
-            }
-        }
-        fn shape(item: &mut Shape, offset: u32) {
-            match item {
-                Shape::Text { body: text, .. } => body(text, offset),
-                Shape::Picture { picture, .. } => id(&mut picture.provenance, offset),
-                Shape::Table { table, .. } => {
-                    for (_, cells) in &mut table.rows {
-                        for cell in cells {
-                            if let TableCell::Cell { body: text, .. } = cell {
-                                body(text, offset);
-                            }
-                        }
-                    }
-                }
-                Shape::Group {
-                    panels, backdrop, ..
-                } => {
-                    for panel in panels {
-                        body(&mut panel.body, offset);
-                    }
-                    if let Some(drawing) = backdrop {
-                        drawing.provenances_mut(&mut |provenance| id(provenance, offset));
-                    }
-                }
-                Shape::Drawing { drawing, .. } => {
-                    drawing.provenances_mut(&mut |provenance| id(provenance, offset));
-                }
-                Shape::Math {
-                    body: text,
-                    fallback,
-                    ..
-                } => {
-                    body(text, offset);
-                    shape(fallback, offset);
-                }
-            }
-        }
-        for text in [&mut slide.title, &mut slide.body, &mut slide.notes]
-            .into_iter()
-            .flatten()
-        {
-            body(text, offset);
-        }
-        for (picture, _) in &mut slide.pictures {
-            id(&mut picture.provenance, offset);
-        }
-        for s in slide.shapes.iter_mut().chain(&mut slide.behind) {
-            shape(s, offset);
-        }
+        slide.provenances_mut(&mut |id| id.0 = id.0.saturating_add(offset));
     }
 }
 

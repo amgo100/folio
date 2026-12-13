@@ -330,6 +330,8 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
             "presentation"
                 | "slide-role"
                 | "slide-layout"
+                | "slide-master"
+                | "slide-background"
                 | "reveal"
                 | "step"
                 | "animation"
@@ -1188,6 +1190,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("slide-layout", any_of([Auto, Str]), Value::Auto, Layout);
+    // SPEC §11.3 (D-1014-2): the slide's own background, read on the
+    // `#slide` element, over its slide master's `background`.
+    prop(
+        "slide-background",
+        any_of([PropertyType::None, PropertyType::Color]),
+        Value::None,
+        Paint,
+    );
     // SPEC §11.3 (D-1014-6): what a build of a document with slides makes,
     // read on the `doc` element: `deck`, its slides, or `handout`, a
     // document of pages.
@@ -1200,6 +1210,19 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // How many levels of bullets a slide master's `body` placeholder has,
     // for the Office writer (SPEC §11.3).
     prop("bullet-levels", any_of([Auto, Int]), Value::Auto, Layout);
+
+    // SPEC §11.3 (D-1014-2): the slide master a slide is a page of, by
+    // its name: `auto`, the deck's, or a master the stylesheets define.
+    // Inherited, so that a rule on `doc` chooses the deck's master and a
+    // slide's content knows the master whose placeholders style it.
+    add(
+        "slide-master",
+        any_of([Auto, Str]),
+        Value::Auto,
+        Layout,
+        group,
+        true,
+    );
 
     // SPEC §11.3: what PowerPoint does with text too long for a slide's
     // body placeholder, and the share of its height kept free. Inherited,

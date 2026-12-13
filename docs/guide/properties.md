@@ -223,7 +223,7 @@ Applies to elements on slides.
 | `exit` | as `entrance` | `none` | no | stored for PowerPoint and live; PDF shows no effects |
 | `emphasis-effect` | `none`, or `color(..)`, `bold`, `grow` or `pulse`, with a duration where given | `none` | no | `color(..)` and `bold` show in PDF and PowerPoint; `grow` and `pulse` are stored for live |
 | `state-effect` | `none`, or an effect of `entrance` or `emphasis-effect` | `none` | no | stored for PowerPoint and live; PDF shows no effects |
-| `transition` | as `entrance`, on a slide | `none` | no | PDF plays it on the slide's first page; stored for PowerPoint and live |
+| `transition` | as `entrance`, on a `#slide` | `none` | no | PDF plays it on the slide's first page; stored for PowerPoint and live |
 | `duration` | `auto`, or a duration such as `0.5s`: the duration of an effect that names none | `auto` | no | as the effect it times |
 
 ## Slides
@@ -241,6 +241,8 @@ Applies to slides, lists, dynamic elements and live regions.
 | `fallback` | On a dynamic element, what PDF, DOCX and PPTX show: `auto` (its component's: a countdown's time, a slider's caption), `caption` (its label and value), `none`, or text (`text("5 minutes")` or a string) | `auto` | no | yes |
 | `slide-role` | `auto`, `title` (the slide's title, styled by its master's `title` placeholder), `picture`, or `notes` (speaker notes, left out of the slides' pages) | `auto` | no | yes |
 | `slide-layout` | `auto`, or the name of a `slide-layout`: the layout of the slide the element is on | `auto` | no | yes |
+| `slide-master` | `auto`, or the name of a `slide-master`: on `doc`, the deck's master, and on a `#slide`, that slide's; a slide is a page of its master, styled by its placeholders | `auto` (the last master defined) | yes | yes; PowerPoint writes the deck's master alone, a slide on another taking its background |
+| `slide-background` | `none`, or a colour: on a `#slide`, its background, over its master's | `none` | no | yes |
 | `slide-overflow` | `auto` (shrink the text, or split the slide where half its size does not fit), `shrink`, `split`, or `error`: what PowerPoint does with text too long for a slide's body placeholder | `auto` | yes | yes |
 | `presentation` | On `doc`: `deck` (a document with `#slide` elements makes slides) or `handout` (a document of pages; for now its slides are blocks of its pages, with a warning) | `deck` | no | yes |
 | `bullet-levels` | `auto`, or a number: the levels of bullets of a slide master's `body` placeholder | `auto` | no | warns |

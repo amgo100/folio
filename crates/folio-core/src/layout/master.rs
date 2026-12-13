@@ -34,6 +34,10 @@ pub struct PageMaster {
     /// The step of the secondary grid of footnotes and margin notes
     /// (`footnote-grid`, SPEC §7.3), if the master has one.
     pub note_grid: Option<Abs>,
+    /// The colour its pages are filled with behind all they show: a
+    /// slide's background (SPEC §11.3), which only the masters of slides
+    /// have ([`crate::style::MasterStyle::background`]).
+    pub background: Option<Color>,
 }
 
 /// A master's baseline grid (SPEC §7.3): `baseline-grid` and
@@ -238,6 +242,7 @@ impl PageMaster {
                 Some(Value::Length(step)) if *step > Abs::zero() => Some(*step),
                 _ => None,
             },
+            background: None,
         };
         (master, clamped)
     }
@@ -804,6 +809,7 @@ mod tests {
             margin_column: None,
             grid: None,
             note_grid: None,
+            background: None,
         }
     }
 

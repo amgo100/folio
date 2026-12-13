@@ -1,0 +1,4 @@
+// The handout is a document of pages (SPEC §11.3), which shows no speaker
+// notes.
+doc { presentation: handout; }
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
