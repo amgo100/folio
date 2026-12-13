@@ -135,7 +135,19 @@ pub(super) fn states(
             // without frames, as each frame is the state at its place.
             match found {
                 Some(state) => out[n].states.push(state),
-                None => lost[n] = true,
+                None => {
+                    if !lost[n] {
+                        diag::report(
+                            db,
+                            Diagnostic::warning(
+                                site.element.span,
+                                "a sampled state of this animation could not be styled in its \
+                                 place, so it shows its final state alone, without frames",
+                            ),
+                        );
+                    }
+                    lost[n] = true;
+                }
             }
         }
     }
