@@ -788,3 +788,25 @@ fn the_label_of_an_answer_shown_as_answer_space_is_not_written() {
     assert!(!holds(exam.output.as_ref().unwrap(), "zlabelsecret"));
     assert_eq!(leaks(&world, "exam"), []);
 }
+
+#[test]
+fn both_copies_of_a_swapped_drawing_are_checked() {
+    // #1293: a drawing restyled on a step is two pictures on one slide,
+    // each checked; neither shows the answer the exam hides.
+    let mut world = world(&format!(
+        "#doc(title: [Forces])\n\n#slide[\n= Question one\n\n\
+         #draw(unit: 1cm, alt: \"A force.\")[#arrow((0, 0), (3, 0), class: \"force\")]\n\n\
+         #uncover(\"2-\")[The force turns red.]\n\n#figure(class: \"answer\")[{ANSWER}.]\n]\n"
+    ));
+    world
+        .set_source(
+            "paper.fsty",
+            &format!("{STYLE}arrow.force:step(2-) {{ stroke-color: #c0392b; }}\n"),
+        )
+        .unwrap();
+    for variant in ["exam", "markscheme"] {
+        let name = Name::new(variant).unwrap();
+        let found = folio::check_leaks(&world, Target::Pptx, Some(&name), None).unwrap();
+        assert!(found.is_empty(), "{variant}: {found:?}");
+    }
+}

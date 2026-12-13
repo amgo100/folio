@@ -2612,3 +2612,35 @@ fn transitions_are_powerpoints_on_each_slides_first_slide() {
     let plain = part(&parts, "ppt/slides/slide4.xml");
     assert!(!plain.contains("p:transition"), "{plain}");
 }
+
+/// #1293: a `:step` restyle of an arrow in a drawing, which PowerPoint has
+/// no effect for, is a swap of the drawing's pictures on one slide: the
+/// copy as the step draws it fades in as the drawing fades out.
+#[test]
+fn a_restyled_drawing_swaps_its_picture() {
+    let world = world(
+        "arrow.force:step(2-) { stroke-color: #c0392b; stroke-width: 3pt; }\n",
+        "#slide[\n  == Force\n\n  \
+         #draw(unit: 1cm, alt: \"A force.\")[#arrow((0, 0), (3, 0), class: \"force\")]\n\n  \
+         #uncover(\"2-\")[It turns red.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert_eq!(slide.matches("<p:pic>").count(), 2, "{slide}");
+    let timing = timing_of(slide);
+    assert_eq!(timing.matches(r#"nodeType="clickEffect""#).count(), 1);
+    assert!(
+        timing.contains(r#"presetID="10" presetClass="exit""#),
+        "{timing}"
+    );
+    assert_eq!(
+        timing
+            .matches(r#"presetID="10" presetClass="entr""#)
+            .count(),
+        1,
+        "{timing}"
+    );
+    assert!(timing.contains(r#"dur="300""#), "{timing}");
+}

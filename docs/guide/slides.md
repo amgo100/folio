@@ -295,8 +295,10 @@ reveals.
 Each step of a slide is a page of the PDF. In the PowerPoint deck, steps
 that only bring whole paragraphs, pictures and shapes into view, take
 them away or emphasise them, are one slide with a click for each step,
-playing each element's `entrance` and `exit`, and an `#alert` on a whole
-paragraph as its `emphasis-effect`; other steps are slides of their own:
+playing each element's `entrance` and `exit`, an `#alert` on a whole
+paragraph as its `emphasis-effect`, and a `:step` rule that restyles a
+drawing, picture or table as a fade from one copy of it to another; other
+steps are slides of their own:
 
 - **PDF.** Each page shows the slide as it stands at that step. The pages
   of a slide's steps are numbered 4a, 4b, 4c. The PDF is tagged, and meets
@@ -309,9 +311,10 @@ paragraph as its `emphasis-effect`; other steps are slides of their own:
   pages. Drawings, plots and display formulas are pictures, placed where
   Folio's layout of the slide puts them. A step that moves text, as
   `#only` content moves what follows it, shows only part of a paragraph,
-  as text after a `#pause` in it does, restyles something, as a `:step`
-  rule or an `#alert` on part of a paragraph does, or ends a `bold` or
-  `grow` alert, which PowerPoint cannot undo, starts a slide of its own,
+  as text after a `#pause` in it does, restyles text in the title or the
+  body, as a `:step` rule or an `#alert` on part of a paragraph does, or
+  ends a `bold` or `grow` alert, which PowerPoint cannot undo, starts a
+  slide of its own,
   which looks like the same slide animated. PowerPoint numbers every slide in turn, so those steps are
   slides 4, 5, 6 there.
 
