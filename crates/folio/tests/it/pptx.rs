@@ -2539,20 +2539,15 @@ fn pulses_and_growing_are_emphasis_effects() {
 /// #1292: a colour change would make a paragraph's text one colour, so an
 /// alert on a paragraph in several colours starts slides of their own.
 #[test]
-fn colour_alerts_that_powerpoint_cannot_paint_split() {
-    for (styles, body) in [(
+fn a_colour_alert_on_text_in_several_colours_splits() {
+    let world = world(
         "alert { emphasis-effect: color(#c0392b); }\nemph { color: #1f77b4; }\n",
-        "#alert(\"2\")[Some _blue_ words.]",
-    )] {
-        let world = world(
-            styles,
-            &format!("#slide[\n  == Alert\n\n  Plain.\n\n  {body}\n]\n"),
-        );
-        let (parts, messages) = compile(&world);
-        assert!(messages.is_empty(), "{messages:?}");
-        assert_eq!(slide_count(&parts), 2, "{body}");
-        assert!(!part(&parts, "ppt/slides/slide1.xml").contains("<p:timing>"));
-    }
+        "#slide[\n  == Alert\n\n  Plain.\n\n  #alert(\"2\")[Some _blue_ words.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    assert!(!part(&parts, "ppt/slides/slide1.xml").contains("<p:timing>"));
 }
 
 /// #1292: what comes back into view in a growing alert grows once.
