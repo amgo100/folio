@@ -1447,8 +1447,6 @@ impl Collector<'_> {
     }
 }
 
-/// The dash pattern a style word names for a line `width` wide; dots are
-/// round.
 /// The points of a primitive's field `name`, in its drawing's units;
 /// points that are not two numbers are left out.
 fn points(element: &Element, name: &str) -> EcoVec<DrawPoint> {
@@ -1519,6 +1517,8 @@ pub(crate) fn primitive_kind(element: &Element) -> Option<DrawKind> {
     })
 }
 
+/// The dash pattern a style word names for a line `width` wide; dots are
+/// round.
 fn dash_pattern(word: &str, width: Abs, cap: &mut LineCap) -> EcoVec<Abs> {
     let width = width.max(Abs::pt(0.1));
     match word {

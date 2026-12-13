@@ -137,19 +137,40 @@ fn micros(seconds: f64) -> Duration {
     })
 }
 
-/// The `draw` elements of content, in document order.
+/// The `draw` elements of content, in document order: in elements'
+/// fields, the arrays and dictionaries they hold, and slots.
 fn draws_in(content: &Content, out: &mut EcoVec<Location>) {
     for node in content.nodes() {
-        if let Node::Element(element) = node {
-            if is_builtin(element, DRAW) {
-                out.push(element.location);
-            }
-            for (_, value) in element.fields.iter() {
-                if let Value::Content(inner) = value {
-                    draws_in(inner, out);
+        match node {
+            Node::Element(element) => {
+                if is_builtin(element, DRAW) {
+                    out.push(element.location);
+                }
+                for (_, value) in element.fields.iter() {
+                    draws_in_value(value, out);
                 }
             }
+            Node::Slot(slot) => draws_in(&slot.body, out),
+            _ => {}
         }
+    }
+}
+
+/// [`draws_in`] for a field's value.
+fn draws_in_value(value: &Value, out: &mut EcoVec<Location>) {
+    match value {
+        Value::Content(content) => draws_in(content, out),
+        Value::Array(items) => {
+            for item in items.as_slice() {
+                draws_in_value(item, out);
+            }
+        }
+        Value::Dict(dict) => {
+            for (_, item) in dict.iter() {
+                draws_in_value(item, out);
+            }
+        }
+        _ => {}
     }
 }
 

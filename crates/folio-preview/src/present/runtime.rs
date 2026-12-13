@@ -200,12 +200,13 @@ impl Runner {
         let mut due = Instant::now();
         loop {
             let wait = if self.ticking() {
+                // A frame more than one late is skipped: frames go on
+                // from now.
                 let now = Instant::now();
-                due += FRAME;
-                if due < now {
-                    due = now + FRAME;
+                if due + FRAME < now {
+                    due = now;
                 }
-                due - now
+                due.saturating_duration_since(now)
             } else {
                 Duration::from_secs(3600)
             };
@@ -224,7 +225,10 @@ impl Runner {
                     }
                 }
                 Ok(None) | Err(RecvTimeoutError::Disconnected) => return,
-                Err(RecvTimeoutError::Timeout) => self.tick(),
+                Err(RecvTimeoutError::Timeout) => {
+                    due += FRAME;
+                    self.tick();
+                }
             }
             self.publish(shown, notes);
         }
