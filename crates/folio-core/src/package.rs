@@ -746,6 +746,7 @@ fn read_package(
     );
     let mut declarations = Declarations::new();
     declarations.elements = elements.declarations.elements.clone();
+    declarations.slides = elements.declarations.slides.clone();
     let mut words: Vec<LocaleString> = elements.declarations.locale_strings.to_vec();
 
     // The words of the manifest, which agree with the elements' words.

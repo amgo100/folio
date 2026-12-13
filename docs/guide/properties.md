@@ -245,7 +245,7 @@ Applies to slides, lists, dynamic elements and live regions.
 | `slide-master` | `auto`, or the name of a `slide-master`: on `doc`, the deck's master, and on a `#slide`, that slide's; a slide is a page of its master, styled by its placeholders | `auto` (the last master defined) | yes | yes |
 | `slide-background` | `none`, or a colour: on a `#slide`, its background, over its master's | `none` | no | yes |
 | `slide-overflow` | `auto` (shrink the text, or split the slide where half its size does not fit), `shrink`, `split`, or `error`: what PowerPoint does with text too long for a slide's body placeholder | `auto` | yes | yes |
-| `presentation` | On `doc`: `deck` (a document with `#slide` elements makes slides) or `handout` (a document of pages: each slide a picture of its last step, followed by its handout notes) | `deck` | no | yes |
+| `presentation` | On `doc`: `auto` (a deck where the document has a `#slide`, and in PowerPoint and live builds, whose slides include a paper's questions), `deck` (a deck in every target, PDF step pages too) or `handout` (a document of pages: each slide a picture of its last step, followed by its handout notes) | `auto` | no | yes |
 | `bullet-levels` | `auto`, or a number: the levels of bullets of a slide master's `body` placeholder | `auto` | no | warns |
 | `slide-fit-margin` | A percentage: the share of a body placeholder's height kept free when its text is fitted to it | `5%` | yes | yes |
 
