@@ -1,18 +1,19 @@
 //! What one frame of the live target evaluates (SPEC §10.3, §10.6, §14.1;
-//! #1307): the acceptance lesson's animation drawn at a time, and its live
-//! region rendered again at a slider's value, each to the display list a
-//! client receives.
+//! #1307): the acceptance lesson's animated slide drawn at a time, and its
+//! live region rendered again at a slider's value, each to the display
+//! list a client receives.
 //!
 //! The instruction-count benchmarks (`benches/compile.rs`, group `live`)
 //! and `folio-wall`'s scenarios `live-animate` and `live-region` both
 //! measure through this module, so that both count the same work:
 //!
-//! - [`AnimationFrames::frame`] is a frame of the projectile of the
-//!   lesson's slide "The path is a parabola" while it runs: the function
-//!   called at the time (`folio_core::runtime::frame`), its moved
-//!   primitives drawn again in the final state's drawing on the step's
-//!   page (`Animations::paint`), and that page's display list encoded for
-//!   the wire, as `folio present` sends it every frame.
+//! - [`AnimationFrames::frame`] is a frame of the lesson's slide "The
+//!   path is a parabola" while its animations run, the projectile and the
+//!   graph of its vertical velocity both at one time: each function called
+//!   at the time (`folio_core::runtime::frame`), the moved primitives
+//!   drawn again in the final state's drawing and the plot drawn again on
+//!   the step's page (`Animations::paint`), and that page's display list
+//!   encoded for the wire, as `folio present` sends it every frame.
 //! - [`RegionFrames::frame`] is the update of the lesson's slide "Explore:
 //!   launch angle and speed" after its angle slider moves to a value not
 //!   rendered before: the region's sub-pipeline (Evaluate, Style and
@@ -71,7 +72,7 @@ fn encoded(page: &Page) -> usize {
     folio_render::wire::encode(&list).len()
 }
 
-/// The lesson's animation, ready to be drawn frame by frame.
+/// The lesson's animated slide, ready to be drawn frame by frame.
 pub struct AnimationFrames {
     world: World,
     animations: Animations,
@@ -91,15 +92,16 @@ impl AnimationFrames {
     pub const FRAMES: u64 = 240;
 
     /// The lesson compiled for the live target, the slide of its
-    /// animation laid out and one frame drawn.
+    /// animations laid out and one frame drawn.
     pub fn new() -> Self {
         Self::of(&lesson())
     }
 
-    /// The same for another project with the lesson's animation (the
-    /// first that moves) and variant `slides`: the lesson in a longer
-    /// deck, say. It is drawn on the step its `on-step(n)` names, or on
-    /// the slide's first step for another start.
+    /// The same for another project with variant `slides`: the lesson in
+    /// a longer deck, say. Its first animation that moves names the slide
+    /// and the times; every animation of that slide is drawn at each
+    /// time, on the step the first one's `on-step(n)` names, or on the
+    /// slide's first step for another start.
     pub fn of(project: &Project) -> Self {
         let (world, variant) = presented(project);
         let dynamics = dynamics(&world, &variant);
@@ -136,7 +138,7 @@ impl AnimationFrames {
     }
 
     /// The next frame, at a time no frame drew before, before the
-    /// animation's end: the bytes of its page's display list.
+    /// animations' end: the bytes of its page's display list.
     pub fn frame(&mut self) -> usize {
         // Frame k of a run of FRAMES, at from + (to − from) · k / FRAMES,
         // with k from 1 to FRAMES − 1: never `from` itself, which the
@@ -251,7 +253,14 @@ impl RegionFrames {
         ];
         let rendering = self
             .renderer
-            .rendering(self.region.id(), self.step, &values)
+            .rendering(
+                self.region.id(),
+                self.step,
+                &values,
+                // The lesson's region binds no button, so its seed is its
+                // own with no presses, as the runtime gives it.
+                folio_runtime::region_seed(self.region.region.seed, []),
+            )
             .expect("a rendering");
         let page = live::compose(&self.page, &[(&self.region, &rendering)])
             .expect("a value other than the defaults changes the box");

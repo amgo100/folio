@@ -494,7 +494,7 @@ The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`
 | `compile_variants one`, `three` | `compile` | The ten-page document with three variants from source to PDF in a fresh world: the teacher's variant alone, and all three one after another. |
 | `compile_paper exam_and_markscheme` | `compile` | The generated exam paper (15 questions, about ten pages) and its mark scheme from source to PDF, one after the other, in a fresh CI world, which runs the leak check in every compile: tables, render templates, answer space and hidden blocks measured in discarded layouts, the common tree, and the exam component's lints and aggregate. |
 | `parse reference` | `compile` | Parsing the reference document's markup. |
-| `animate_frame lesson` | `live` | A frame of the acceptance lesson's animation while it runs (SPEC §10.3): its function called at a time no frame used before, its drawing redrawn on the step's page, the page's display list encoded (`folio_testkit::live_budget`). The setup compiles the lesson for the live target and draws one frame. |
+| `animate_frame lesson` | `live` | A frame of the acceptance lesson's animated slide while its animations run (SPEC §10.3): the projectile and the growing velocity graph called at a time no frame used before, redrawn on the step's page, the page's display list encoded (`folio_testkit::live_budget`). The setup compiles the lesson for the live target and draws one frame. |
 | `region_frame lesson` | `live` | The acceptance lesson's live region at a slider value not rendered before (SPEC §10.6): its sub-pipeline, its box composed into the page, the page's display list encoded. The setup compiles the lesson, warms the region's sub-pipeline and renders one value. |
 
 Callgrind counts only the benchmark's own thread. The benchmarks run with
@@ -547,7 +547,7 @@ the limits of SPEC §14.1 and §15:
   exam paper and its mark scheme compiled as `compile_paper` does
   (`paper`, reported only); and one frame of the live target as the group
   `live` counts it, the lesson compiled once and kept between runs: a
-  frame of its animation (`live-animate`, against 60 frames a second,
+  frame of its animated slide (`live-animate`, against 60 frames a second,
   limit 30) and its live region at a new slider value (`live-region`,
   against one frame, limit three), both reported only (#1307);
 - stages of the reference document's PDF build: the median and 95th

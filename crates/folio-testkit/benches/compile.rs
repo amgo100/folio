@@ -29,7 +29,7 @@
 //!
 //! The group `live` counts what the live target evaluates for one frame
 //! (SPEC §10.3, §10.6, #1307), through [`folio_testkit::live_budget`]:
-//! `animate_frame`, a frame of the acceptance lesson's animation, and
+//! `animate_frame`, a frame of the acceptance lesson's animated slide, and
 //! `region_frame`, its live region rendered at a slider value not rendered
 //! before, each to its page's encoded display list, the lesson compiled
 //! and one frame drawn in the setup. The gate leaves the group out
@@ -393,7 +393,7 @@ fn recompile_reference_after_edit(
     )
 }
 
-/// The acceptance lesson's animation, compiled for the live target and
+/// The acceptance lesson's animated slide, compiled for the live target and
 /// one frame drawn.
 fn animation_frames() -> AnimationFrames {
     AnimationFrames::new()
@@ -410,8 +410,8 @@ fn drop_frames<T>((_, frames): (usize, T)) {
     drop(frames);
 }
 
-// A frame of the lesson's animation while it runs: the function called at
-// a new time, the drawing redrawn on its page, the display list encoded.
+// A frame of the lesson's animated slide while it runs: its animations
+// called at a new time, redrawn on their page, the display list encoded.
 #[library_benchmark]
 #[bench::lesson(setup = animation_frames, teardown = drop_frames)]
 fn animate_frame(mut frames: AnimationFrames) -> (usize, AnimationFrames) {

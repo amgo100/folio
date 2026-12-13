@@ -129,7 +129,7 @@ enum Prepared {
     /// Child processes, each with a project generated and waiting to be
     /// told to compile it ([`CHILD_VARIANT`]).
     Processes(Vec<std::process::Child>),
-    /// The acceptance lesson's animation, drawn frame by frame.
+    /// The acceptance lesson's animated slide, drawn frame by frame.
     Animation(Box<AnimationFrames>),
     /// The acceptance lesson's live region, rendered at new values.
     Region(Box<RegionFrames>),
@@ -950,7 +950,7 @@ thread_local! {
     static LIVE: std::cell::RefCell<Live> = std::cell::RefCell::new(Live::default());
 }
 
-/// The lesson's animation, compiled and warmed by its first use (SPEC
+/// The lesson's animated slide, compiled and warmed by its first use (SPEC
 /// §10.3, #1307).
 fn animation_frames() -> Prepared {
     let kept = LIVE.with(|live| live.borrow_mut().animation.take());
@@ -961,7 +961,7 @@ fn animation_frames() -> Prepared {
 /// run.
 fn animation_frame(prepared: Prepared) -> usize {
     let Prepared::Animation(mut frames) = prepared else {
-        unreachable!("set up as the lesson's animation")
+        unreachable!("set up as the lesson's animated slide")
     };
     let bytes = frames.frame();
     LIVE.with(|live| live.borrow_mut().animation = Some(frames));
@@ -1145,7 +1145,7 @@ fn scenarios() -> Vec<Scenario> {
         },
         Scenario {
             name: "live-animate",
-            what: "the lesson's projectile, a frame: called at its time, redrawn, encoded",
+            what: "the lesson's animated slide, a frame: projectile and graph at a time, redrawn, encoded",
             bounds: Some(Bounds {
                 source: "continuous animation (§14.1), 60 frames a second",
                 target: Some(FRAME),
