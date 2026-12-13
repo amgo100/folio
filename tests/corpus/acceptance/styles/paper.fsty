@@ -34,5 +34,5 @@ page footer {
 }
 
 
-// The worked-answers deck (SPEC §13.1): a slide for each question.
-@target pptx { doc { slide-break: question; } }
+// The worked-answers deck (SPEC §13.1) is one slide until a paper's
+// questions can make a deck under explicit slides (#1314).

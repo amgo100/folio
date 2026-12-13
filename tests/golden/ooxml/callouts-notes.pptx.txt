@@ -12,8 +12,6 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml" PartName="/ppt/slideLayouts/slideLayout1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/ppt/theme/theme1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide1.xml"/>
-  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide2.xml"/>
-  <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide3.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml" PartName="/ppt/tableStyles.xml"/>
 </Types>
 == _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
@@ -30,8 +28,6 @@
   </p:sldMasterIdLst>
   <p:sldIdLst>
     <p:sldId id="256" r:id="rId2"/>
-    <p:sldId id="257" r:id="rId3"/>
-    <p:sldId id="258" r:id="rId4"/>
   </p:sldIdLst>
   <p:sldSz cx="12192000" cy="6858000"/>
   <p:notesSz cx="6858000" cy="9144000"/>
@@ -41,10 +37,8 @@
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>
   <Relationship Id="rId2" Target="slides/slide1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
-  <Relationship Id="rId3" Target="slides/slide2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
-  <Relationship Id="rId4" Target="slides/slide3.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
-  <Relationship Id="rId5" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
-  <Relationship Id="rId6" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
+  <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -703,9 +697,83 @@
           <a:chExt cx="0" cy="0"/>
         </a:xfrm>
       </p:grpSpPr>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="2" name="aside backdrop"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="540000" y="5348220"/>
+            <a:ext cx="4248000" cy="716534"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="4248000" cy="716534"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="3" name="shape.bar"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="38100" cy="716534"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:solidFill>
+              <a:srgbClr val="1F5FA8"/>
+            </a:solidFill>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr descr="" id="4" name="aside backdrop"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="540000" y="5348220"/>
+            <a:ext cx="4248000" cy="716534"/>
+            <a:chOff x="0" y="0"/>
+            <a:chExt cx="4248000" cy="716534"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="5" name="shape.bar"/>
+            <p:cNvSpPr/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="0" y="0"/>
+              <a:ext cx="38100" cy="716534"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:solidFill>
+              <a:srgbClr val="1F5FA8"/>
+            </a:solidFill>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+        </p:sp>
+      </p:grpSp>
       <p:sp>
         <p:nvSpPr>
-          <p:cNvPr id="2" name="Content"/>
+          <p:cNvPr id="6" name="Content"/>
           <p:cNvSpPr>
             <a:spLocks noGrp="1"/>
           </p:cNvSpPr>
@@ -716,9 +784,19 @@
         <p:spPr/>
         <p:txBody>
           <a:bodyPr>
-            <a:normAutofit/>
+            <a:normAutofit fontScale="50000" lnSpcReduction="20000"/>
           </a:bodyPr>
           <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB" sz="1600"/>
+              <a:t>Circular motion: key ideas</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB" sz="1600"/>
+          </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:buNone/>
@@ -739,95 +817,46 @@
             </a:r>
             <a:endParaRPr lang="en-GB"/>
           </a:p>
-        </p:txBody>
-      </p:sp>
-    </p:spTree>
-  </p:cSld>
-  <p:clrMapOvr>
-    <a:masterClrMapping/>
-  </p:clrMapOvr>
-</p:sld>
-== ppt/slides/_rels/slide1.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
-</Relationships>
-== ppt/slides/slide2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <p:cSld>
-    <p:spTree>
-      <p:nvGrpSpPr>
-        <p:cNvPr id="1" name=""/>
-        <p:cNvGrpSpPr/>
-        <p:nvPr/>
-      </p:nvGrpSpPr>
-      <p:grpSpPr>
-        <a:xfrm>
-          <a:off x="0" y="0"/>
-          <a:ext cx="0" cy="0"/>
-          <a:chOff x="0" y="0"/>
-          <a:chExt cx="0" cy="0"/>
-        </a:xfrm>
-      </p:grpSpPr>
-      <p:grpSp>
-        <p:nvGrpSpPr>
-          <p:cNvPr descr="" id="2" name="aside backdrop"/>
-          <p:cNvGrpSpPr/>
-          <p:nvPr/>
-        </p:nvGrpSpPr>
-        <p:grpSpPr>
-          <a:xfrm>
-            <a:off x="609600" y="3019438"/>
-            <a:ext cx="10972800" cy="459867"/>
-            <a:chOff x="0" y="0"/>
-            <a:chExt cx="10972800" cy="459867"/>
-          </a:xfrm>
-        </p:grpSpPr>
-        <p:sp>
-          <p:nvSpPr>
-            <p:cNvPr id="3" name="shape.bar"/>
-            <p:cNvSpPr/>
-            <p:nvPr/>
-          </p:nvSpPr>
-          <p:spPr>
-            <a:xfrm>
-              <a:off x="0" y="0"/>
-              <a:ext cx="38100" cy="459867"/>
-            </a:xfrm>
-            <a:prstGeom prst="rect">
-              <a:avLst/>
-            </a:prstGeom>
-            <a:solidFill>
-              <a:srgbClr val="1F5FA8"/>
-            </a:solidFill>
-            <a:ln>
-              <a:noFill/>
-            </a:ln>
-          </p:spPr>
-        </p:sp>
-      </p:grpSp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="4" name="Content"/>
-          <p:cNvSpPr>
-            <a:spLocks noGrp="1"/>
-          </p:cNvSpPr>
-          <p:nvPr>
-            <p:ph idx="1"/>
-          </p:nvPr>
-        </p:nvSpPr>
-        <p:spPr>
-          <a:xfrm>
-            <a:off x="841248" y="2917838"/>
-            <a:ext cx="10509504" cy="3268078"/>
-          </a:xfrm>
-        </p:spPr>
-        <p:txBody>
-          <a:bodyPr>
-            <a:normAutofit/>
-          </a:bodyPr>
-          <a:lstStyle/>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>A car turning a corner on a level road relies on friction between its tyres and the road to provide the centripetal force.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>The same reasoning applies to a satellite in a circular orbit, where gravity provides the centripetal force.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr b="1" lang="en-GB" sz="1300"/>
+              <a:t>Circular motion</a:t>
+            </a:r>
+            <a:endParaRPr b="1" lang="en-GB" sz="1300"/>
+          </a:p>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>An object moving in a circle at a steady speed is accelerating, because the direction of its velocity changes all the time.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
               <a:buNone/>
@@ -854,42 +883,42 @@
         <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
           <p:grpSp>
             <p:nvGrpSpPr>
-              <p:cNvPr id="5" name="callout"/>
+              <p:cNvPr id="7" name="callout"/>
               <p:cNvGrpSpPr/>
               <p:nvPr/>
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="609600" y="342900"/>
-                <a:ext cx="10972800" cy="1706004"/>
-                <a:chOff x="609600" y="342900"/>
-                <a:chExt cx="10972800" cy="1706004"/>
+                <a:off x="540000" y="2117073"/>
+                <a:ext cx="4248000" cy="2260613"/>
+                <a:chOff x="540000" y="2117073"/>
+                <a:chExt cx="4248000" cy="2260613"/>
               </a:xfrm>
             </p:grpSpPr>
             <p:grpSp>
               <p:nvGrpSpPr>
-                <p:cNvPr descr="" id="6" name="callout backdrop"/>
+                <p:cNvPr descr="" id="8" name="callout backdrop"/>
                 <p:cNvGrpSpPr/>
                 <p:nvPr/>
               </p:nvGrpSpPr>
               <p:grpSpPr>
                 <a:xfrm>
-                  <a:off x="609600" y="342900"/>
-                  <a:ext cx="10972800" cy="1706004"/>
+                  <a:off x="540000" y="2117073"/>
+                  <a:ext cx="4248000" cy="2260613"/>
                   <a:chOff x="0" y="0"/>
-                  <a:chExt cx="10972800" cy="1706004"/>
+                  <a:chExt cx="4248000" cy="2260613"/>
                 </a:xfrm>
               </p:grpSpPr>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="7" name="shape.frame"/>
+                  <p:cNvPr id="9" name="shape.frame"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
                 <p:spPr>
                   <a:xfrm>
                     <a:off x="0" y="76200"/>
-                    <a:ext cx="10972800" cy="1629804"/>
+                    <a:ext cx="4248000" cy="2184413"/>
                   </a:xfrm>
                   <a:custGeom>
                     <a:avLst/>
@@ -898,21 +927,21 @@
                     <a:cxnLst/>
                     <a:rect b="b" l="0" r="r" t="0"/>
                     <a:pathLst>
-                      <a:path h="1629804" w="10972800">
+                      <a:path h="2184413" w="4248000">
                         <a:moveTo>
-                          <a:pt x="50800" y="1629804"/>
+                          <a:pt x="50800" y="2184413"/>
                         </a:moveTo>
                         <a:lnTo>
-                          <a:pt x="10922000" y="1629804"/>
+                          <a:pt x="4197200" y="2184413"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10972800" y="1579004"/>
+                          <a:pt x="4248000" y="2133613"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10972800" y="50800"/>
+                          <a:pt x="4248000" y="50800"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10922000" y="0"/>
+                          <a:pt x="4197200" y="0"/>
                         </a:lnTo>
                         <a:lnTo>
                           <a:pt x="50800" y="0"/>
@@ -921,7 +950,7 @@
                           <a:pt x="0" y="50800"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="0" y="1579004"/>
+                          <a:pt x="0" y="2133613"/>
                         </a:lnTo>
                         <a:close/>
                       </a:path>
@@ -941,14 +970,14 @@
               </p:sp>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="8" name="shape.tab"/>
+                  <p:cNvPr id="10" name="shape.tab"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
                 <p:spPr>
                   <a:xfrm>
                     <a:off x="50800" y="-50800"/>
-                    <a:ext cx="3865880" cy="88900"/>
+                    <a:ext cx="1512200" cy="88900"/>
                   </a:xfrm>
                   <a:custGeom>
                     <a:avLst/>
@@ -957,15 +986,15 @@
                     <a:cxnLst/>
                     <a:rect b="b" l="0" r="r" t="0"/>
                     <a:pathLst>
-                      <a:path h="88900" stroke="0" w="3865880">
+                      <a:path h="88900" stroke="0" w="1512200">
                         <a:moveTo>
                           <a:pt x="0" y="88900"/>
                         </a:moveTo>
                         <a:lnTo>
-                          <a:pt x="3789680" y="88900"/>
+                          <a:pt x="1436000" y="88900"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="3865880" y="0"/>
+                          <a:pt x="1512200" y="0"/>
                         </a:lnTo>
                         <a:lnTo>
                           <a:pt x="0" y="0"/>
@@ -985,14 +1014,14 @@
             </p:grpSp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="9" name="TextBox 8"/>
+                <p:cNvPr id="11" name="TextBox 10"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
               <p:spPr>
                 <a:xfrm>
-                  <a:off x="609600" y="342900"/>
-                  <a:ext cx="10972800" cy="1706004"/>
+                  <a:off x="540000" y="2117073"/>
+                  <a:ext cx="4248000" cy="2260613"/>
                 </a:xfrm>
                 <a:prstGeom prst="rect">
                   <a:avLst/>
@@ -1003,7 +1032,7 @@
                 </a:ln>
               </p:spPr>
               <p:txBody>
-                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="329692" wrap="square">
+                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="370967" wrap="square">
                   <a:noAutofit/>
                 </a:bodyPr>
                 <a:lstStyle/>
@@ -1350,14 +1379,14 @@
             </p:sp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="10" name="TextBox 9"/>
+                <p:cNvPr id="12" name="TextBox 11"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
               <p:spPr>
                 <a:xfrm>
-                  <a:off x="711200" y="457200"/>
-                  <a:ext cx="10769600" cy="215392"/>
+                  <a:off x="641600" y="2231373"/>
+                  <a:ext cx="4044800" cy="256667"/>
                 </a:xfrm>
                 <a:prstGeom prst="rect">
                   <a:avLst/>
@@ -1403,42 +1432,42 @@
         <mc:Fallback>
           <p:grpSp>
             <p:nvGrpSpPr>
-              <p:cNvPr id="5" name="callout"/>
+              <p:cNvPr id="7" name="callout"/>
               <p:cNvGrpSpPr/>
               <p:nvPr/>
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="609600" y="342900"/>
-                <a:ext cx="10972800" cy="1706004"/>
-                <a:chOff x="609600" y="342900"/>
-                <a:chExt cx="10972800" cy="1706004"/>
+                <a:off x="540000" y="2117073"/>
+                <a:ext cx="4248000" cy="2260613"/>
+                <a:chOff x="540000" y="2117073"/>
+                <a:chExt cx="4248000" cy="2260613"/>
               </a:xfrm>
             </p:grpSpPr>
             <p:grpSp>
               <p:nvGrpSpPr>
-                <p:cNvPr descr="" id="6" name="callout backdrop"/>
+                <p:cNvPr descr="" id="8" name="callout backdrop"/>
                 <p:cNvGrpSpPr/>
                 <p:nvPr/>
               </p:nvGrpSpPr>
               <p:grpSpPr>
                 <a:xfrm>
-                  <a:off x="609600" y="342900"/>
-                  <a:ext cx="10972800" cy="1706004"/>
+                  <a:off x="540000" y="2117073"/>
+                  <a:ext cx="4248000" cy="2260613"/>
                   <a:chOff x="0" y="0"/>
-                  <a:chExt cx="10972800" cy="1706004"/>
+                  <a:chExt cx="4248000" cy="2260613"/>
                 </a:xfrm>
               </p:grpSpPr>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="7" name="shape.frame"/>
+                  <p:cNvPr id="9" name="shape.frame"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
                 <p:spPr>
                   <a:xfrm>
                     <a:off x="0" y="76200"/>
-                    <a:ext cx="10972800" cy="1629804"/>
+                    <a:ext cx="4248000" cy="2184413"/>
                   </a:xfrm>
                   <a:custGeom>
                     <a:avLst/>
@@ -1447,21 +1476,21 @@
                     <a:cxnLst/>
                     <a:rect b="b" l="0" r="r" t="0"/>
                     <a:pathLst>
-                      <a:path h="1629804" w="10972800">
+                      <a:path h="2184413" w="4248000">
                         <a:moveTo>
-                          <a:pt x="50800" y="1629804"/>
+                          <a:pt x="50800" y="2184413"/>
                         </a:moveTo>
                         <a:lnTo>
-                          <a:pt x="10922000" y="1629804"/>
+                          <a:pt x="4197200" y="2184413"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10972800" y="1579004"/>
+                          <a:pt x="4248000" y="2133613"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10972800" y="50800"/>
+                          <a:pt x="4248000" y="50800"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10922000" y="0"/>
+                          <a:pt x="4197200" y="0"/>
                         </a:lnTo>
                         <a:lnTo>
                           <a:pt x="50800" y="0"/>
@@ -1470,7 +1499,7 @@
                           <a:pt x="0" y="50800"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="0" y="1579004"/>
+                          <a:pt x="0" y="2133613"/>
                         </a:lnTo>
                         <a:close/>
                       </a:path>
@@ -1490,14 +1519,14 @@
               </p:sp>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="8" name="shape.tab"/>
+                  <p:cNvPr id="10" name="shape.tab"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
                 <p:spPr>
                   <a:xfrm>
                     <a:off x="50800" y="-50800"/>
-                    <a:ext cx="3865880" cy="88900"/>
+                    <a:ext cx="1512200" cy="88900"/>
                   </a:xfrm>
                   <a:custGeom>
                     <a:avLst/>
@@ -1506,15 +1535,15 @@
                     <a:cxnLst/>
                     <a:rect b="b" l="0" r="r" t="0"/>
                     <a:pathLst>
-                      <a:path h="88900" stroke="0" w="3865880">
+                      <a:path h="88900" stroke="0" w="1512200">
                         <a:moveTo>
                           <a:pt x="0" y="88900"/>
                         </a:moveTo>
                         <a:lnTo>
-                          <a:pt x="3789680" y="88900"/>
+                          <a:pt x="1436000" y="88900"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="3865880" y="0"/>
+                          <a:pt x="1512200" y="0"/>
                         </a:lnTo>
                         <a:lnTo>
                           <a:pt x="0" y="0"/>
@@ -1534,14 +1563,14 @@
             </p:grpSp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="9" name="TextBox 8"/>
+                <p:cNvPr id="11" name="TextBox 10"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
               <p:spPr>
                 <a:xfrm>
-                  <a:off x="609600" y="342900"/>
-                  <a:ext cx="10972800" cy="1706004"/>
+                  <a:off x="540000" y="2117073"/>
+                  <a:ext cx="4248000" cy="2260613"/>
                 </a:xfrm>
                 <a:prstGeom prst="rect">
                   <a:avLst/>
@@ -1552,7 +1581,7 @@
                 </a:ln>
               </p:spPr>
               <p:txBody>
-                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="329692" wrap="square">
+                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="370967" wrap="square">
                   <a:noAutofit/>
                 </a:bodyPr>
                 <a:lstStyle/>
@@ -1716,14 +1745,14 @@
             </p:sp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="10" name="TextBox 9"/>
+                <p:cNvPr id="12" name="TextBox 11"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
               <p:spPr>
                 <a:xfrm>
-                  <a:off x="711200" y="457200"/>
-                  <a:ext cx="10769600" cy="215392"/>
+                  <a:off x="641600" y="2231373"/>
+                  <a:ext cx="4044800" cy="256667"/>
                 </a:xfrm>
                 <a:prstGeom prst="rect">
                   <a:avLst/>
@@ -1769,41 +1798,41 @@
       </mc:AlternateContent>
       <p:grpSp>
         <p:nvGrpSpPr>
-          <p:cNvPr id="11" name="keypoint"/>
+          <p:cNvPr id="13" name="keypoint"/>
           <p:cNvGrpSpPr/>
           <p:nvPr/>
         </p:nvGrpSpPr>
         <p:grpSpPr>
           <a:xfrm>
-            <a:off x="609600" y="2150504"/>
-            <a:ext cx="10972800" cy="767334"/>
-            <a:chOff x="609600" y="2150504"/>
-            <a:chExt cx="10972800" cy="767334"/>
+            <a:off x="540000" y="4479286"/>
+            <a:ext cx="4248000" cy="767334"/>
+            <a:chOff x="540000" y="4479286"/>
+            <a:chExt cx="4248000" cy="767334"/>
           </a:xfrm>
         </p:grpSpPr>
         <p:grpSp>
           <p:nvGrpSpPr>
-            <p:cNvPr descr="" id="12" name="keypoint backdrop"/>
+            <p:cNvPr descr="" id="14" name="keypoint backdrop"/>
             <p:cNvGrpSpPr/>
             <p:nvPr/>
           </p:nvGrpSpPr>
           <p:grpSpPr>
             <a:xfrm>
-              <a:off x="609600" y="2150504"/>
-              <a:ext cx="10972800" cy="767334"/>
+              <a:off x="540000" y="4479286"/>
+              <a:ext cx="4248000" cy="767334"/>
               <a:chOff x="0" y="0"/>
-              <a:chExt cx="10972800" cy="767334"/>
+              <a:chExt cx="4248000" cy="767334"/>
             </a:xfrm>
           </p:grpSpPr>
           <p:sp>
             <p:nvSpPr>
-              <p:cNvPr id="13" name="shape.fold"/>
+              <p:cNvPr id="15" name="shape.fold"/>
               <p:cNvSpPr/>
               <p:nvPr/>
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="10845800" y="0"/>
+                <a:off x="4121000" y="0"/>
                 <a:ext cx="127000" cy="127000"/>
               </a:xfrm>
               <a:custGeom>
@@ -1838,14 +1867,14 @@
         </p:grpSp>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="14" name="TextBox 13"/>
+            <p:cNvPr id="16" name="TextBox 15"/>
             <p:cNvSpPr txBox="1"/>
             <p:nvPr/>
           </p:nvSpPr>
           <p:spPr>
             <a:xfrm>
-              <a:off x="609600" y="2150504"/>
-              <a:ext cx="10972800" cy="767334"/>
+              <a:off x="540000" y="4479286"/>
+              <a:ext cx="4248000" cy="767334"/>
             </a:xfrm>
             <a:prstGeom prst="rect">
               <a:avLst/>
@@ -1890,14 +1919,14 @@
         </p:sp>
         <p:sp>
           <p:nvSpPr>
-            <p:cNvPr id="15" name="TextBox 14"/>
+            <p:cNvPr id="17" name="TextBox 16"/>
             <p:cNvSpPr txBox="1"/>
             <p:nvPr/>
           </p:nvSpPr>
           <p:spPr>
             <a:xfrm>
-              <a:off x="711200" y="2226704"/>
-              <a:ext cx="10769600" cy="256667"/>
+              <a:off x="641600" y="4555486"/>
+              <a:ext cx="4044800" cy="256667"/>
             </a:xfrm>
             <a:prstGeom prst="rect">
               <a:avLst/>
@@ -1939,75 +1968,46 @@
           </p:txBody>
         </p:sp>
       </p:grpSp>
-    </p:spTree>
-  </p:cSld>
-  <p:clrMapOvr>
-    <a:masterClrMapping/>
-  </p:clrMapOvr>
-</p:sld>
-== ppt/slides/_rels/slide2.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
-</Relationships>
-== ppt/slides/slide3.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <p:cSld>
-    <p:spTree>
-      <p:nvGrpSpPr>
-        <p:cNvPr id="1" name=""/>
-        <p:cNvGrpSpPr/>
-        <p:nvPr/>
-      </p:nvGrpSpPr>
-      <p:grpSpPr>
-        <a:xfrm>
-          <a:off x="0" y="0"/>
-          <a:ext cx="0" cy="0"/>
-          <a:chOff x="0" y="0"/>
-          <a:chExt cx="0" cy="0"/>
-        </a:xfrm>
-      </p:grpSpPr>
       <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
         <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
           <p:grpSp>
             <p:nvGrpSpPr>
-              <p:cNvPr id="2" name="callout"/>
+              <p:cNvPr id="18" name="callout"/>
               <p:cNvGrpSpPr/>
               <p:nvPr/>
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="609600" y="342900"/>
-                <a:ext cx="10972800" cy="4997272"/>
-                <a:chOff x="609600" y="342900"/>
-                <a:chExt cx="10972800" cy="4997272"/>
+                <a:off x="540000" y="540000"/>
+                <a:ext cx="4248000" cy="6329578"/>
+                <a:chOff x="540000" y="540000"/>
+                <a:chExt cx="4248000" cy="6329578"/>
               </a:xfrm>
             </p:grpSpPr>
             <p:grpSp>
               <p:nvGrpSpPr>
-                <p:cNvPr descr="" id="3" name="callout backdrop"/>
+                <p:cNvPr descr="" id="19" name="callout backdrop"/>
                 <p:cNvGrpSpPr/>
                 <p:nvPr/>
               </p:nvGrpSpPr>
               <p:grpSpPr>
                 <a:xfrm>
-                  <a:off x="609600" y="342900"/>
-                  <a:ext cx="10972800" cy="4997272"/>
+                  <a:off x="540000" y="540000"/>
+                  <a:ext cx="4248000" cy="6329578"/>
                   <a:chOff x="0" y="0"/>
-                  <a:chExt cx="10972800" cy="4997272"/>
+                  <a:chExt cx="4248000" cy="6329578"/>
                 </a:xfrm>
               </p:grpSpPr>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="4" name="shape.frame"/>
+                  <p:cNvPr id="20" name="shape.frame"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
                 <p:spPr>
                   <a:xfrm>
                     <a:off x="0" y="76200"/>
-                    <a:ext cx="10972800" cy="4921072"/>
+                    <a:ext cx="4248000" cy="6253378"/>
                   </a:xfrm>
                   <a:custGeom>
                     <a:avLst/>
@@ -2016,21 +2016,21 @@
                     <a:cxnLst/>
                     <a:rect b="b" l="0" r="r" t="0"/>
                     <a:pathLst>
-                      <a:path h="4921072" w="10972800">
+                      <a:path h="6253378" w="4248000">
                         <a:moveTo>
-                          <a:pt x="50800" y="4921072"/>
+                          <a:pt x="50800" y="6253378"/>
                         </a:moveTo>
                         <a:lnTo>
-                          <a:pt x="10922000" y="4921072"/>
+                          <a:pt x="4197200" y="6253378"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10972800" y="4870272"/>
+                          <a:pt x="4248000" y="6202578"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10972800" y="50800"/>
+                          <a:pt x="4248000" y="50800"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10922000" y="0"/>
+                          <a:pt x="4197200" y="0"/>
                         </a:lnTo>
                         <a:lnTo>
                           <a:pt x="50800" y="0"/>
@@ -2039,7 +2039,7 @@
                           <a:pt x="0" y="50800"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="0" y="4870272"/>
+                          <a:pt x="0" y="6202578"/>
                         </a:lnTo>
                         <a:close/>
                       </a:path>
@@ -2059,14 +2059,14 @@
               </p:sp>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="5" name="shape.tab"/>
+                  <p:cNvPr id="21" name="shape.tab"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
                 <p:spPr>
                   <a:xfrm>
                     <a:off x="50800" y="-50800"/>
-                    <a:ext cx="3865880" cy="88900"/>
+                    <a:ext cx="1512200" cy="88900"/>
                   </a:xfrm>
                   <a:custGeom>
                     <a:avLst/>
@@ -2075,15 +2075,15 @@
                     <a:cxnLst/>
                     <a:rect b="b" l="0" r="r" t="0"/>
                     <a:pathLst>
-                      <a:path h="88900" stroke="0" w="3865880">
+                      <a:path h="88900" stroke="0" w="1512200">
                         <a:moveTo>
                           <a:pt x="0" y="88900"/>
                         </a:moveTo>
                         <a:lnTo>
-                          <a:pt x="3789680" y="88900"/>
+                          <a:pt x="1436000" y="88900"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="3865880" y="0"/>
+                          <a:pt x="1512200" y="0"/>
                         </a:lnTo>
                         <a:lnTo>
                           <a:pt x="0" y="0"/>
@@ -2103,14 +2103,14 @@
             </p:grpSp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="6" name="TextBox 5"/>
+                <p:cNvPr id="22" name="TextBox 21"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
               <p:spPr>
                 <a:xfrm>
-                  <a:off x="609600" y="342900"/>
-                  <a:ext cx="10972800" cy="4997272"/>
+                  <a:off x="540000" y="540000"/>
+                  <a:ext cx="4248000" cy="6329578"/>
                 </a:xfrm>
                 <a:prstGeom prst="rect">
                   <a:avLst/>
@@ -3065,14 +3065,14 @@
             </p:sp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="7" name="TextBox 6"/>
+                <p:cNvPr id="23" name="TextBox 22"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
               <p:spPr>
                 <a:xfrm>
-                  <a:off x="711200" y="457200"/>
-                  <a:ext cx="10769600" cy="215392"/>
+                  <a:off x="641600" y="654300"/>
+                  <a:ext cx="4044800" cy="215392"/>
                 </a:xfrm>
                 <a:prstGeom prst="rect">
                   <a:avLst/>
@@ -3118,42 +3118,42 @@
         <mc:Fallback>
           <p:grpSp>
             <p:nvGrpSpPr>
-              <p:cNvPr id="2" name="callout"/>
+              <p:cNvPr id="18" name="callout"/>
               <p:cNvGrpSpPr/>
               <p:nvPr/>
             </p:nvGrpSpPr>
             <p:grpSpPr>
               <a:xfrm>
-                <a:off x="609600" y="342900"/>
-                <a:ext cx="10972800" cy="4997272"/>
-                <a:chOff x="609600" y="342900"/>
-                <a:chExt cx="10972800" cy="4997272"/>
+                <a:off x="540000" y="540000"/>
+                <a:ext cx="4248000" cy="6329578"/>
+                <a:chOff x="540000" y="540000"/>
+                <a:chExt cx="4248000" cy="6329578"/>
               </a:xfrm>
             </p:grpSpPr>
             <p:grpSp>
               <p:nvGrpSpPr>
-                <p:cNvPr descr="" id="3" name="callout backdrop"/>
+                <p:cNvPr descr="" id="19" name="callout backdrop"/>
                 <p:cNvGrpSpPr/>
                 <p:nvPr/>
               </p:nvGrpSpPr>
               <p:grpSpPr>
                 <a:xfrm>
-                  <a:off x="609600" y="342900"/>
-                  <a:ext cx="10972800" cy="4997272"/>
+                  <a:off x="540000" y="540000"/>
+                  <a:ext cx="4248000" cy="6329578"/>
                   <a:chOff x="0" y="0"/>
-                  <a:chExt cx="10972800" cy="4997272"/>
+                  <a:chExt cx="4248000" cy="6329578"/>
                 </a:xfrm>
               </p:grpSpPr>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="4" name="shape.frame"/>
+                  <p:cNvPr id="20" name="shape.frame"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
                 <p:spPr>
                   <a:xfrm>
                     <a:off x="0" y="76200"/>
-                    <a:ext cx="10972800" cy="4921072"/>
+                    <a:ext cx="4248000" cy="6253378"/>
                   </a:xfrm>
                   <a:custGeom>
                     <a:avLst/>
@@ -3162,21 +3162,21 @@
                     <a:cxnLst/>
                     <a:rect b="b" l="0" r="r" t="0"/>
                     <a:pathLst>
-                      <a:path h="4921072" w="10972800">
+                      <a:path h="6253378" w="4248000">
                         <a:moveTo>
-                          <a:pt x="50800" y="4921072"/>
+                          <a:pt x="50800" y="6253378"/>
                         </a:moveTo>
                         <a:lnTo>
-                          <a:pt x="10922000" y="4921072"/>
+                          <a:pt x="4197200" y="6253378"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10972800" y="4870272"/>
+                          <a:pt x="4248000" y="6202578"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10972800" y="50800"/>
+                          <a:pt x="4248000" y="50800"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="10922000" y="0"/>
+                          <a:pt x="4197200" y="0"/>
                         </a:lnTo>
                         <a:lnTo>
                           <a:pt x="50800" y="0"/>
@@ -3185,7 +3185,7 @@
                           <a:pt x="0" y="50800"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="0" y="4870272"/>
+                          <a:pt x="0" y="6202578"/>
                         </a:lnTo>
                         <a:close/>
                       </a:path>
@@ -3205,14 +3205,14 @@
               </p:sp>
               <p:sp>
                 <p:nvSpPr>
-                  <p:cNvPr id="5" name="shape.tab"/>
+                  <p:cNvPr id="21" name="shape.tab"/>
                   <p:cNvSpPr/>
                   <p:nvPr/>
                 </p:nvSpPr>
                 <p:spPr>
                   <a:xfrm>
                     <a:off x="50800" y="-50800"/>
-                    <a:ext cx="3865880" cy="88900"/>
+                    <a:ext cx="1512200" cy="88900"/>
                   </a:xfrm>
                   <a:custGeom>
                     <a:avLst/>
@@ -3221,15 +3221,15 @@
                     <a:cxnLst/>
                     <a:rect b="b" l="0" r="r" t="0"/>
                     <a:pathLst>
-                      <a:path h="88900" stroke="0" w="3865880">
+                      <a:path h="88900" stroke="0" w="1512200">
                         <a:moveTo>
                           <a:pt x="0" y="88900"/>
                         </a:moveTo>
                         <a:lnTo>
-                          <a:pt x="3789680" y="88900"/>
+                          <a:pt x="1436000" y="88900"/>
                         </a:lnTo>
                         <a:lnTo>
-                          <a:pt x="3865880" y="0"/>
+                          <a:pt x="1512200" y="0"/>
                         </a:lnTo>
                         <a:lnTo>
                           <a:pt x="0" y="0"/>
@@ -3249,14 +3249,14 @@
             </p:grpSp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="6" name="TextBox 5"/>
+                <p:cNvPr id="22" name="TextBox 21"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
               <p:spPr>
                 <a:xfrm>
-                  <a:off x="609600" y="342900"/>
-                  <a:ext cx="10972800" cy="4997272"/>
+                  <a:off x="540000" y="540000"/>
+                  <a:ext cx="4248000" cy="6329578"/>
                 </a:xfrm>
                 <a:prstGeom prst="rect">
                   <a:avLst/>
@@ -3795,14 +3795,2981 @@
             </p:sp>
             <p:sp>
               <p:nvSpPr>
-                <p:cNvPr id="7" name="TextBox 6"/>
+                <p:cNvPr id="23" name="TextBox 22"/>
                 <p:cNvSpPr txBox="1"/>
                 <p:nvPr/>
               </p:nvSpPr>
               <p:spPr>
                 <a:xfrm>
-                  <a:off x="711200" y="457200"/>
-                  <a:ext cx="10769600" cy="215392"/>
+                  <a:off x="641600" y="654300"/>
+                  <a:ext cx="4044800" cy="215392"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="square">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="1F5FA8"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Worked reasoning</a:t>
+                  </a:r>
+                  <a:endParaRPr b="1" lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="1F5FA8"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+          </p:grpSp>
+        </mc:Fallback>
+      </mc:AlternateContent>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:grpSp>
+            <p:nvGrpSpPr>
+              <p:cNvPr id="24" name="callout"/>
+              <p:cNvGrpSpPr/>
+              <p:nvPr/>
+            </p:nvGrpSpPr>
+            <p:grpSpPr>
+              <a:xfrm>
+                <a:off x="540000" y="2117073"/>
+                <a:ext cx="4248000" cy="2260613"/>
+                <a:chOff x="540000" y="2117073"/>
+                <a:chExt cx="4248000" cy="2260613"/>
+              </a:xfrm>
+            </p:grpSpPr>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr descr="" id="25" name="callout backdrop"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="540000" y="2117073"/>
+                  <a:ext cx="4248000" cy="2260613"/>
+                  <a:chOff x="0" y="0"/>
+                  <a:chExt cx="4248000" cy="2260613"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="26" name="shape.frame"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="0" y="76200"/>
+                    <a:ext cx="4248000" cy="2184413"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path h="2184413" w="4248000">
+                        <a:moveTo>
+                          <a:pt x="50800" y="2184413"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="4197200" y="2184413"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4248000" y="2133613"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4248000" y="50800"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4197200" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="50800" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="50800"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="2133613"/>
+                        </a:lnTo>
+                        <a:close/>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:solidFill>
+                    <a:srgbClr val="E8EEF7"/>
+                  </a:solidFill>
+                  <a:ln cap="flat" w="10160">
+                    <a:solidFill>
+                      <a:srgbClr val="1F5FA8"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="27" name="shape.tab"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="50800" y="-50800"/>
+                    <a:ext cx="1512200" cy="88900"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path h="88900" stroke="0" w="1512200">
+                        <a:moveTo>
+                          <a:pt x="0" y="88900"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="1436000" y="88900"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1512200" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                        <a:close/>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:solidFill>
+                    <a:srgbClr val="1F5FA8"/>
+                  </a:solidFill>
+                  <a:ln>
+                    <a:noFill/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="28" name="TextBox 27"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="540000" y="2117073"/>
+                  <a:ext cx="4248000" cy="2260613"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="370967" wrap="square">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>The resultant force on an object in uniform circular motion points to the centre of the circle. It does not do work on the object, so its speed stays the same.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="-342900" marL="342900">
+                    <a:buFont typeface="Arial"/>
+                    <a:buChar char="•"/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>The centripetal acceleration is </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">a</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="0" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">=</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:sSup>
+                            <m:e>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">v</m:t>
+                              </m:r>
+                            </m:e>
+                            <m:sup>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">2</m:t>
+                              </m:r>
+                            </m:sup>
+                          </m:sSup>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="-342900" marL="342900">
+                    <a:buFont typeface="Arial"/>
+                    <a:buChar char="•"/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>The resultant force is </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">F</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="0" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">=</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">m</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:sSup>
+                            <m:e>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">v</m:t>
+                              </m:r>
+                            </m:e>
+                            <m:sup>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">2</m:t>
+                              </m:r>
+                            </m:sup>
+                          </m:sSup>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="-342900" marL="342900">
+                    <a:buFont typeface="Arial"/>
+                    <a:buChar char="•"/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>The angular speed is </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">ω</m:t>
+                      </m:r>
+                      <m:r>
+                        <a:rPr i="0" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">=</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">v</m:t>
+                          </m:r>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="29" name="TextBox 28"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="641600" y="2231373"/>
+                  <a:ext cx="4044800" cy="256667"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="square">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="1F5FA8"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Remember</a:t>
+                  </a:r>
+                  <a:endParaRPr b="1" lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="1F5FA8"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+          </p:grpSp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:grpSp>
+            <p:nvGrpSpPr>
+              <p:cNvPr id="24" name="callout"/>
+              <p:cNvGrpSpPr/>
+              <p:nvPr/>
+            </p:nvGrpSpPr>
+            <p:grpSpPr>
+              <a:xfrm>
+                <a:off x="540000" y="2117073"/>
+                <a:ext cx="4248000" cy="2260613"/>
+                <a:chOff x="540000" y="2117073"/>
+                <a:chExt cx="4248000" cy="2260613"/>
+              </a:xfrm>
+            </p:grpSpPr>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr descr="" id="25" name="callout backdrop"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="540000" y="2117073"/>
+                  <a:ext cx="4248000" cy="2260613"/>
+                  <a:chOff x="0" y="0"/>
+                  <a:chExt cx="4248000" cy="2260613"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="26" name="shape.frame"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="0" y="76200"/>
+                    <a:ext cx="4248000" cy="2184413"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path h="2184413" w="4248000">
+                        <a:moveTo>
+                          <a:pt x="50800" y="2184413"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="4197200" y="2184413"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4248000" y="2133613"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4248000" y="50800"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4197200" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="50800" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="50800"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="2133613"/>
+                        </a:lnTo>
+                        <a:close/>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:solidFill>
+                    <a:srgbClr val="E8EEF7"/>
+                  </a:solidFill>
+                  <a:ln cap="flat" w="10160">
+                    <a:solidFill>
+                      <a:srgbClr val="1F5FA8"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="27" name="shape.tab"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="50800" y="-50800"/>
+                    <a:ext cx="1512200" cy="88900"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path h="88900" stroke="0" w="1512200">
+                        <a:moveTo>
+                          <a:pt x="0" y="88900"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="1436000" y="88900"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1512200" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                        <a:close/>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:solidFill>
+                    <a:srgbClr val="1F5FA8"/>
+                  </a:solidFill>
+                  <a:ln>
+                    <a:noFill/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="28" name="TextBox 27"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="540000" y="2117073"/>
+                  <a:ext cx="4248000" cy="2260613"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="370967" wrap="square">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>The resultant force on an object in uniform circular motion points to the centre of the circle. It does not do work on the object, so its speed stays the same.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="-342900" marL="342900">
+                    <a:buFont typeface="Arial"/>
+                    <a:buChar char="•"/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>The centripetal acceleration is </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>a = (v^2)/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="-342900" marL="342900">
+                    <a:buFont typeface="Arial"/>
+                    <a:buChar char="•"/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>The resultant force is </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>F = m (v^2)/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="-342900" marL="342900">
+                    <a:buFont typeface="Arial"/>
+                    <a:buChar char="•"/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>The angular speed is </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>ω = v/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="29" name="TextBox 28"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="641600" y="2231373"/>
+                  <a:ext cx="4044800" cy="256667"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="square">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="1F5FA8"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Remember</a:t>
+                  </a:r>
+                  <a:endParaRPr b="1" lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="1F5FA8"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+          </p:grpSp>
+        </mc:Fallback>
+      </mc:AlternateContent>
+      <p:grpSp>
+        <p:nvGrpSpPr>
+          <p:cNvPr id="30" name="keypoint"/>
+          <p:cNvGrpSpPr/>
+          <p:nvPr/>
+        </p:nvGrpSpPr>
+        <p:grpSpPr>
+          <a:xfrm>
+            <a:off x="540000" y="4479286"/>
+            <a:ext cx="4248000" cy="767334"/>
+            <a:chOff x="540000" y="4479286"/>
+            <a:chExt cx="4248000" cy="767334"/>
+          </a:xfrm>
+        </p:grpSpPr>
+        <p:grpSp>
+          <p:nvGrpSpPr>
+            <p:cNvPr descr="" id="31" name="keypoint backdrop"/>
+            <p:cNvGrpSpPr/>
+            <p:nvPr/>
+          </p:nvGrpSpPr>
+          <p:grpSpPr>
+            <a:xfrm>
+              <a:off x="540000" y="4479286"/>
+              <a:ext cx="4248000" cy="767334"/>
+              <a:chOff x="0" y="0"/>
+              <a:chExt cx="4248000" cy="767334"/>
+            </a:xfrm>
+          </p:grpSpPr>
+          <p:sp>
+            <p:nvSpPr>
+              <p:cNvPr id="32" name="shape.fold"/>
+              <p:cNvSpPr/>
+              <p:nvPr/>
+            </p:nvSpPr>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="4121000" y="0"/>
+                <a:ext cx="127000" cy="127000"/>
+              </a:xfrm>
+              <a:custGeom>
+                <a:avLst/>
+                <a:gdLst/>
+                <a:ahLst/>
+                <a:cxnLst/>
+                <a:rect b="b" l="0" r="r" t="0"/>
+                <a:pathLst>
+                  <a:path h="127000" stroke="0" w="127000">
+                    <a:moveTo>
+                      <a:pt x="0" y="0"/>
+                    </a:moveTo>
+                    <a:lnTo>
+                      <a:pt x="127000" y="0"/>
+                    </a:lnTo>
+                    <a:lnTo>
+                      <a:pt x="127000" y="127000"/>
+                    </a:lnTo>
+                    <a:close/>
+                  </a:path>
+                </a:pathLst>
+              </a:custGeom>
+              <a:solidFill>
+                <a:srgbClr val="1F5FA8"/>
+              </a:solidFill>
+              <a:ln>
+                <a:noFill/>
+              </a:ln>
+            </p:spPr>
+          </p:sp>
+        </p:grpSp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="33" name="TextBox 32"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="540000" y="4479286"/>
+              <a:ext cx="4248000" cy="767334"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:solidFill>
+              <a:srgbClr val="E8EEF7"/>
+            </a:solidFill>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="332867" wrap="square">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr indent="0" marL="0">
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr lang="en-GB" sz="1000">
+                  <a:solidFill>
+                    <a:srgbClr val="000000"/>
+                  </a:solidFill>
+                  <a:latin typeface="+mn-lt"/>
+                  <a:ea typeface="+mn-ea"/>
+                  <a:cs typeface="+mn-cs"/>
+                </a:rPr>
+                <a:t>The speed stays the same; the velocity does not.</a:t>
+              </a:r>
+              <a:endParaRPr lang="en-GB" sz="1000">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+                <a:latin typeface="+mn-lt"/>
+                <a:ea typeface="+mn-ea"/>
+                <a:cs typeface="+mn-cs"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+        <p:sp>
+          <p:nvSpPr>
+            <p:cNvPr id="34" name="TextBox 33"/>
+            <p:cNvSpPr txBox="1"/>
+            <p:nvPr/>
+          </p:nvSpPr>
+          <p:spPr>
+            <a:xfrm>
+              <a:off x="641600" y="4555486"/>
+              <a:ext cx="4044800" cy="256667"/>
+            </a:xfrm>
+            <a:prstGeom prst="rect">
+              <a:avLst/>
+            </a:prstGeom>
+            <a:noFill/>
+            <a:ln>
+              <a:noFill/>
+            </a:ln>
+          </p:spPr>
+          <p:txBody>
+            <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="square">
+              <a:noAutofit/>
+            </a:bodyPr>
+            <a:lstStyle/>
+            <a:p>
+              <a:pPr indent="0" marL="0">
+                <a:buNone/>
+              </a:pPr>
+              <a:r>
+                <a:rPr b="1" lang="en-GB" sz="1000">
+                  <a:solidFill>
+                    <a:srgbClr val="1F5FA8"/>
+                  </a:solidFill>
+                  <a:latin typeface="+mn-lt"/>
+                  <a:ea typeface="+mn-ea"/>
+                  <a:cs typeface="+mn-cs"/>
+                </a:rPr>
+                <a:t>Key point</a:t>
+              </a:r>
+              <a:endParaRPr b="1" lang="en-GB" sz="1000">
+                <a:solidFill>
+                  <a:srgbClr val="1F5FA8"/>
+                </a:solidFill>
+                <a:latin typeface="+mn-lt"/>
+                <a:ea typeface="+mn-ea"/>
+                <a:cs typeface="+mn-cs"/>
+              </a:endParaRPr>
+            </a:p>
+          </p:txBody>
+        </p:sp>
+      </p:grpSp>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:grpSp>
+            <p:nvGrpSpPr>
+              <p:cNvPr id="35" name="callout"/>
+              <p:cNvGrpSpPr/>
+              <p:nvPr/>
+            </p:nvGrpSpPr>
+            <p:grpSpPr>
+              <a:xfrm>
+                <a:off x="540000" y="540000"/>
+                <a:ext cx="4248000" cy="6329578"/>
+                <a:chOff x="540000" y="540000"/>
+                <a:chExt cx="4248000" cy="6329578"/>
+              </a:xfrm>
+            </p:grpSpPr>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr descr="" id="36" name="callout backdrop"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="540000" y="540000"/>
+                  <a:ext cx="4248000" cy="6329578"/>
+                  <a:chOff x="0" y="0"/>
+                  <a:chExt cx="4248000" cy="6329578"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="37" name="shape.frame"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="0" y="76200"/>
+                    <a:ext cx="4248000" cy="6253378"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path h="6253378" w="4248000">
+                        <a:moveTo>
+                          <a:pt x="50800" y="6253378"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="4197200" y="6253378"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4248000" y="6202578"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4248000" y="50800"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4197200" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="50800" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="50800"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="6202578"/>
+                        </a:lnTo>
+                        <a:close/>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:solidFill>
+                    <a:srgbClr val="E8EEF7"/>
+                  </a:solidFill>
+                  <a:ln cap="flat" w="10160">
+                    <a:solidFill>
+                      <a:srgbClr val="1F5FA8"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="38" name="shape.tab"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="50800" y="-50800"/>
+                    <a:ext cx="1512200" cy="88900"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path h="88900" stroke="0" w="1512200">
+                        <a:moveTo>
+                          <a:pt x="0" y="88900"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="1436000" y="88900"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1512200" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                        <a:close/>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:solidFill>
+                    <a:srgbClr val="1F5FA8"/>
+                  </a:solidFill>
+                  <a:ln>
+                    <a:noFill/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="39" name="TextBox 38"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="540000" y="540000"/>
+                  <a:ext cx="4248000" cy="6329578"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="329692" wrap="square">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>1</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">m</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:sSup>
+                            <m:e>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">v</m:t>
+                              </m:r>
+                            </m:e>
+                            <m:sup>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">2</m:t>
+                              </m:r>
+                            </m:sup>
+                          </m:sSup>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>2</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">m</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:sSup>
+                            <m:e>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">v</m:t>
+                              </m:r>
+                            </m:e>
+                            <m:sup>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">2</m:t>
+                              </m:r>
+                            </m:sup>
+                          </m:sSup>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>3</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">m</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:sSup>
+                            <m:e>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">v</m:t>
+                              </m:r>
+                            </m:e>
+                            <m:sup>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">2</m:t>
+                              </m:r>
+                            </m:sup>
+                          </m:sSup>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>4</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">m</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:sSup>
+                            <m:e>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">v</m:t>
+                              </m:r>
+                            </m:e>
+                            <m:sup>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">2</m:t>
+                              </m:r>
+                            </m:sup>
+                          </m:sSup>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>5</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">m</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:sSup>
+                            <m:e>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">v</m:t>
+                              </m:r>
+                            </m:e>
+                            <m:sup>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">2</m:t>
+                              </m:r>
+                            </m:sup>
+                          </m:sSup>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>6</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">m</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:sSup>
+                            <m:e>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">v</m:t>
+                              </m:r>
+                            </m:e>
+                            <m:sup>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">2</m:t>
+                              </m:r>
+                            </m:sup>
+                          </m:sSup>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>7</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">m</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:sSup>
+                            <m:e>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">v</m:t>
+                              </m:r>
+                            </m:e>
+                            <m:sup>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">2</m:t>
+                              </m:r>
+                            </m:sup>
+                          </m:sSup>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>8</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="1000">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">m</m:t>
+                      </m:r>
+                      <m:f>
+                        <m:num>
+                          <m:sSup>
+                            <m:e>
+                              <m:r>
+                                <a:rPr i="1" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">v</m:t>
+                              </m:r>
+                            </m:e>
+                            <m:sup>
+                              <m:r>
+                                <a:rPr i="0" lang="en-GB" sz="1000">
+                                  <a:solidFill>
+                                    <a:srgbClr val="000000"/>
+                                  </a:solidFill>
+                                  <a:latin typeface="Cambria Math"/>
+                                  <a:ea typeface="Cambria Math"/>
+                                  <a:cs typeface="Cambria Math"/>
+                                </a:rPr>
+                                <m:t xml:space="preserve">2</m:t>
+                              </m:r>
+                            </m:sup>
+                          </m:sSup>
+                        </m:num>
+                        <m:den>
+                          <m:r>
+                            <a:rPr i="1" lang="en-GB" sz="1000">
+                              <a:solidFill>
+                                <a:srgbClr val="000000"/>
+                              </a:solidFill>
+                              <a:latin typeface="Cambria Math"/>
+                              <a:ea typeface="Cambria Math"/>
+                              <a:cs typeface="Cambria Math"/>
+                            </a:rPr>
+                            <m:t xml:space="preserve">r</m:t>
+                          </m:r>
+                        </m:den>
+                      </m:f>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="40" name="TextBox 39"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="641600" y="654300"/>
+                  <a:ext cx="4044800" cy="215392"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr bIns="0" lIns="0" rIns="0" rtlCol="0" tIns="0" wrap="square">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="1F5FA8"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Worked reasoning</a:t>
+                  </a:r>
+                  <a:endParaRPr b="1" lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="1F5FA8"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+          </p:grpSp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:grpSp>
+            <p:nvGrpSpPr>
+              <p:cNvPr id="35" name="callout"/>
+              <p:cNvGrpSpPr/>
+              <p:nvPr/>
+            </p:nvGrpSpPr>
+            <p:grpSpPr>
+              <a:xfrm>
+                <a:off x="540000" y="540000"/>
+                <a:ext cx="4248000" cy="6329578"/>
+                <a:chOff x="540000" y="540000"/>
+                <a:chExt cx="4248000" cy="6329578"/>
+              </a:xfrm>
+            </p:grpSpPr>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr descr="" id="36" name="callout backdrop"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="540000" y="540000"/>
+                  <a:ext cx="4248000" cy="6329578"/>
+                  <a:chOff x="0" y="0"/>
+                  <a:chExt cx="4248000" cy="6329578"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="37" name="shape.frame"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="0" y="76200"/>
+                    <a:ext cx="4248000" cy="6253378"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path h="6253378" w="4248000">
+                        <a:moveTo>
+                          <a:pt x="50800" y="6253378"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="4197200" y="6253378"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4248000" y="6202578"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4248000" y="50800"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4197200" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="50800" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="50800"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="6202578"/>
+                        </a:lnTo>
+                        <a:close/>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:solidFill>
+                    <a:srgbClr val="E8EEF7"/>
+                  </a:solidFill>
+                  <a:ln cap="flat" w="10160">
+                    <a:solidFill>
+                      <a:srgbClr val="1F5FA8"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="38" name="shape.tab"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="50800" y="-50800"/>
+                    <a:ext cx="1512200" cy="88900"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path h="88900" stroke="0" w="1512200">
+                        <a:moveTo>
+                          <a:pt x="0" y="88900"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="1436000" y="88900"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1512200" y="0"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                        <a:close/>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:solidFill>
+                    <a:srgbClr val="1F5FA8"/>
+                  </a:solidFill>
+                  <a:ln>
+                    <a:noFill/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="39" name="TextBox 38"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="540000" y="540000"/>
+                  <a:ext cx="4248000" cy="6329578"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr bIns="76200" lIns="101600" rIns="101600" rtlCol="0" tIns="329692" wrap="square">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>1</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>m (v^2)/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>2</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>m (v^2)/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>3</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>m (v^2)/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>4</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>m (v^2)/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>5</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>m (v^2)/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>6</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>m (v^2)/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>7</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>m (v^2)/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>Step </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>8</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>: write down what provides the centripetal force in the situation, resolve the forces along the radius, and set their resultant equal to </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>m (v^2)/r</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr lang="en-GB" sz="1000">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="+mn-lt"/>
+                      <a:ea typeface="+mn-ea"/>
+                      <a:cs typeface="+mn-cs"/>
+                    </a:rPr>
+                    <a:t>. Check the units of every term before you substitute numbers, and state the direction of the resultant force.</a:t>
+                  </a:r>
+                  <a:endParaRPr lang="en-GB" sz="1000">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="+mn-lt"/>
+                    <a:ea typeface="+mn-ea"/>
+                    <a:cs typeface="+mn-cs"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="40" name="TextBox 39"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="641600" y="654300"/>
+                  <a:ext cx="4044800" cy="215392"/>
                 </a:xfrm>
                 <a:prstGeom prst="rect">
                   <a:avLst/>
@@ -3852,7 +6819,7 @@
     <a:masterClrMapping/>
   </p:clrMapOvr>
 </p:sld>
-== ppt/slides/_rels/slide3.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+== ppt/slides/_rels/slide1.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>

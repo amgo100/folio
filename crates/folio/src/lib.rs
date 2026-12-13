@@ -75,7 +75,7 @@ pub use folio_core::layout::{
 pub use folio_core::locate;
 pub use folio_core::model;
 pub use folio_core::pipeline::slides::{
-    Area, Placeholder, Slide, SlideLayout, SlideMaster, SlideSheet, Slides, StepState,
+    Area, DeckSection, Placeholder, Slide, SlideLayout, SlideMaster, SlideSheet, Slides, StepState,
 };
 pub use folio_core::pipeline::steps::{
     ControlKind, Effect, Effects, SlideSteps, StepControl, StepSet, StepStyle, StepStyles,

@@ -299,8 +299,7 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .positional(["sources"])
             .build(),
         // A slide (SPEC §10.1, §11.3): `#slide[..]` holds the blocks of one
-        // slide. Where `slide-break` names it, as its initial value does,
-        // the Sequence stage makes each a slide of its own.
+        // slide, and only it makes one (D-1014-1).
         element("slide", ElementKind::Slide, true)
             .body(content(Blocks))
             .build(),

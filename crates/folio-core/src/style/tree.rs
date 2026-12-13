@@ -606,18 +606,7 @@ fn style_walk(
         step_rules: walker.step_rules,
         state_rules: walker.state_rules,
         width_reported: compiler.width_reported.take(),
-        slides: {
-            // The selectors of `slide-break` that scoped rules and an
-            // element's own declarations in content name too.
-            let breaks = compiler.slide_breaks.take();
-            if breaks.is_empty() {
-                cascade.slides.clone()
-            } else {
-                let mut slides = SlideSheet::clone(&cascade.slides);
-                slides.breaks.extend(breaks);
-                Arc::new(slides)
-            }
-        },
+        slides: cascade.slides.clone(),
         document: None,
     };
     let columns = walker
@@ -1070,12 +1059,12 @@ impl<'a> Walker<'a> {
         let placeholder =
             if self.cascade.slide_body.is_empty() && self.cascade.slide_title.is_empty() {
                 &EcoVec::new()
-            } else if context.is_none() && breaks_slides(&style, self.props()) {
+            } else if context.is_none() && is_deck(&style, self.props()) {
                 &self.cascade.slide_body
             } else if self
                 .root_style
                 .as_ref()
-                .is_some_and(|root| breaks_slides(root, self.props()))
+                .is_some_and(|root| is_deck(root, self.props()))
                 && is_slide_title(&style, self.props())
             {
                 &self.cascade.slide_title
@@ -2734,12 +2723,12 @@ fn collect_nodes<'a>(node: &'a StyledNode, out: &mut HashMap<Location, &'a Style
     }
 }
 
-/// Whether a style's `slide-break` is other than `none`: that of the `doc`
-/// element of a build that may be split into slides (SPEC §11.3).
-fn breaks_slides(style: &ComputedStyle, props: &Properties) -> bool {
-    !matches!(
-        style.value(props, builtin_id!("slide-break")),
-        Some(folio_component::Value::None) | None
+/// Whether a style's `presentation` is `deck`: that of the `doc` element
+/// of a build whose slides make a deck (SPEC §11.3, D-1014-6).
+fn is_deck(style: &ComputedStyle, props: &Properties) -> bool {
+    matches!(
+        style.value(props, builtin_id!("presentation")),
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "deck"
     )
 }
 
@@ -3053,7 +3042,7 @@ impl<'a> Restyler<'a> {
 
 /// What selectors see of child `i` of `siblings`, as the style walk sees
 /// it but for the columns of a grid's blocks: for matching selectors
-/// outside the walk, those of `slide-break` (SPEC §11.3).
+/// outside the walk, those of `:step` rules (SPEC §10.2).
 pub(crate) fn plain_view(siblings: &[Child<'_>], i: usize, role: Role, needs: &Needs) -> NodeView {
     let name = name_of(siblings[i]);
     let own = needs.of(&name);

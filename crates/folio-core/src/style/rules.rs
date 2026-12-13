@@ -168,8 +168,8 @@ pub struct Cascade {
     /// warned that it has no effect: the text stage does not warn of them
     /// again.
     pub(super) width_reported: BTreeSet<QualifiedName>,
-    /// What the stylesheets say of slides (SPEC §11.3): the selectors of
-    /// `slide-break`, and the slide masters and layouts.
+    /// What the stylesheets say of slides (SPEC §11.3): the slide masters
+    /// and layouts.
     pub slides: Arc<SlideSheet>,
     /// What the stylesheets map to the Office theme (SPEC §11.2).
     pub theme: Arc<super::ExportTheme>,
@@ -185,7 +185,7 @@ pub struct Cascade {
     pub(super) slide_title: EcoVec<u32>,
     /// The rules that the `body` placeholder of the build's slide master
     /// makes, as [`Self::slide_title`]: the walk applies them to the `doc`
-    /// element where its `slide-break` is not `none`.
+    /// element where its `presentation` is `deck`.
     pub(super) slide_body: EcoVec<u32>,
 }
 
@@ -353,7 +353,6 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
-        slide_breaks: RefCell::new(BTreeMap::new()),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -456,8 +455,8 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     // The placeholders of the build's slide master style the slides' text
     // where the master stands in the cascade (SPEC §11.3): `body` as a
     // rule on the `doc` element, `title` on the elements whose
-    // `slide-role` is `title`, both in a build whose `slide-break` is not
-    // `none`. Their rules match nothing; the walk applies them.
+    // `slide-role` is `title`, both in a build whose `presentation` is
+    // `deck`. Their rules match nothing; the walk applies them.
     let mut placeholder_rules = Vec::new();
     if let Some((master, origin, order)) = slides.masters.last() {
         for placeholder in &master.placeholders {
@@ -493,7 +492,6 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         }
     }
     let slides = SlideSheet {
-        breaks: cx.slide_breaks.take(),
         masters: slides.masters.into_iter().map(|(m, ..)| m).collect(),
         layouts: slides.layouts,
     };
@@ -639,7 +637,6 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
-        slide_breaks: RefCell::new(BTreeMap::new()),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -733,7 +730,6 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
-        slide_breaks: RefCell::new(BTreeMap::new()),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -1300,9 +1296,6 @@ pub(super) struct Compiler<'a> {
     /// of their own, each with its own compiler, and reports the first of
     /// each across the document.
     pub(super) held: RefCell<Option<Vec<(Once, Diagnostic)>>>,
-    /// The selectors the values of `slide-break` hold, compiled, by their
-    /// text ([`SlideSheet::breaks`]).
-    pub(super) slide_breaks: RefCell<BTreeMap<EcoString, Selector>>,
 }
 
 /// What a diagnostic given once per build is given once for.
@@ -1344,7 +1337,6 @@ impl<'a> Compiler<'a> {
             width_reported: RefCell::new(cascade.width_reported.clone()),
             overrides_reported: RefCell::new(BTreeSet::new()),
             held: RefCell::new(None),
-            slide_breaks: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -1877,10 +1869,6 @@ impl<'a> Compiler<'a> {
                 DeclValue::Template(decl.to_untyped().clone())
             } else {
                 let value = if property.name.namespace.is_none()
-                    && property.name.name.as_str() == "slide-break"
-                {
-                    self.slide_break(values, decl)
-                } else if property.name.namespace.is_none()
                     && property.name.name.as_str() == "docx-template"
                 {
                     self.docx_template(values, decl)
@@ -1955,111 +1943,6 @@ impl<'a> Compiler<'a> {
             out.push(Decl { prop, value, span });
         }
         out
-    }
-
-    /// The value of a `slide-break` declaration (SPEC §11.3): `none`, or
-    /// selectors separated by commas, each an element's name or a compound
-    /// selector (`heading[level=2]`, `heading.part`). Each selector is
-    /// compiled into [`Self::slide_breaks`] by its text, which the computed
-    /// value holds as a string.
-    fn slide_break(&self, values: &Values<'_>, decl: ast::Declaration<'_>) -> Option<Declared> {
-        let groups = decl.groups();
-        let is_selector = |expr: &ast::Expr<'_>| {
-            matches!(
-                expr,
-                ast::Expr::Ident(_) | ast::Expr::CompoundSelector(_) | ast::Expr::FieldAccess(_)
-            )
-        };
-        let hint = "`slide-break` takes selectors separated by commas, such as \
-                    `heading[level=2], slide`, or `none`";
-        // `none`, or a token that gives `none` or what `slide-break` holds.
-        if let [group] = groups.as_slice()
-            && let [expr] = group.as_slice()
-            && !is_selector(expr)
-        {
-            let value = values.declaration(decl)?;
-            let valid = |v: &Declared| {
-                match v {
-                Declared::Value(eval::Value::None) => true,
-                Declared::List(items) => items
-                    .iter()
-                    .all(|i| matches!(i, Declared::Value(eval::Value::Str(text)) if self.slide_breaks.borrow().contains_key(text))),
-                _ => false,
-            }
-            };
-            if !valid(&value) {
-                self.report(
-                    Diagnostic::error(expr.span(), "wrong value for `slide-break`").with_hint(hint),
-                );
-                return None;
-            }
-            return Some(value);
-        }
-        let mut items = EcoVec::new();
-        for group in &groups {
-            let [expr] = group.as_slice() else {
-                let span = group.first().map_or(decl.to_untyped().span(), |e| e.span());
-                self.error(span, "each selector of `slide-break` names one element");
-                return None;
-            };
-            let compound = match *expr {
-                ast::Expr::Ident(ident) => Compound {
-                    name: Some(self.name(ident, None)?),
-                    ..Compound::default()
-                },
-                ast::Expr::CompoundSelector(compound) => {
-                    let (compound, steps) = self.compound(values, compound, true)?;
-                    if steps.is_some() {
-                        self.error(expr.span(), "a slide starts on every step");
-                        return None;
-                    }
-                    compound
-                }
-                // `heading.part`, or `exam.question` for an element of a
-                // component in use.
-                ast::Expr::FieldAccess(access) => {
-                    let ast::Expr::Ident(ident) = access.target() else {
-                        self.report(
-                            Diagnostic::error(expr.span(), "this is not a selector")
-                                .with_hint(hint),
-                        );
-                        return None;
-                    };
-                    let field = access.field();
-                    if self.is_namespace(ident.get()) {
-                        let qualified = QualifiedName {
-                            namespace: Name::new(ident.get()),
-                            name: Name::new(field.get())?,
-                        };
-                        Compound {
-                            name: Some(self.name(ident, Some(qualified))?),
-                            ..Compound::default()
-                        }
-                    } else {
-                        Compound {
-                            name: Some(self.name(ident, None)?),
-                            classes: EcoVec::from([field.get().clone()]),
-                            ..Compound::default()
-                        }
-                    }
-                }
-                _ => {
-                    self.report(
-                        Diagnostic::error(expr.span(), "this is not a selector").with_hint(hint),
-                    );
-                    return None;
-                }
-            };
-            let text = expr.to_untyped().full_text();
-            self.slide_breaks.borrow_mut().insert(
-                text.clone(),
-                Selector {
-                    steps: EcoVec::from([(None, compound)]),
-                },
-            );
-            items.push(Declared::Value(eval::Value::Str(text)));
-        }
-        Some(Declared::List(items))
     }
 
     /// Compiles an `@export` block (SPEC §11.2) into `theme`: `@export

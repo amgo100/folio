@@ -1,34 +1,45 @@
 #doc(title: [Newton's laws], subject: "Year 11 physics")
 
-// The document's title and this line make the title slide. Each level-2
-// heading starts a slide, and its title.
+// The title slide.
 
-Forces and motion, lesson 3
+#slide[
+  = Newton's laws
 
-== Starter
+  Forces and motion, lesson 3
+]
 
-A book rests on a table. Which forces act on it? #pause
+#slide[
+  == Starter
 
-Do they cancel?#footnote[Take answers from two pairs before revealing the question.]
+  A book rests on a table. Which forces act on it? #pause
 
-== The first law
+  Do they cancel?#footnote[Take answers from two pairs before revealing the question.]
+]
 
-- An object at rest stays at rest.
-- A moving object keeps moving at a constant velocity.
-- Unless a resultant force acts on it.
+#slide[
+  == The first law
 
-== The second law
+  - An object at rest stays at rest.
+  - A moving object keeps moving at a constant velocity.
+  - Unless a resultant force acts on it.
+]
 
-The resultant force on an object is its mass times its acceleration:
+#slide[
+  == The second law
 
-$ F = m a $
+  The resultant force on an object is its mass times its acceleration:
 
-#uncover("2-")[A larger force gives a larger acceleration.]
+  $ F = m a $
 
-#uncover("3-")[A larger mass gives a smaller one.]
+  #uncover("2-")[A larger force gives a larger acceleration.]
 
-== The third law
+  #uncover("3-")[A larger mass gives a smaller one.]
+]
 
-When one object pushes on another, the second pushes back on the first, equally hard and in the opposite direction.#footnote[Push against the wall, then ask what pushes back.]
+#slide[
+  == The third law
 
-#alert("2")[The two forces act on different objects.]
+  When one object pushes on another, the second pushes back on the first, equally hard and in the opposite direction.#footnote[Push against the wall, then ask what pushes back.]
+
+  #alert("2")[The two forces act on different objects.]
+]

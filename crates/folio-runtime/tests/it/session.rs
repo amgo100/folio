@@ -10,15 +10,16 @@ use folio_component::{
     Name, Point, PointerKind, PublishedValue, QualifiedName, Rect, RuntimeBehaviour,
     RuntimeSignature, SessionTime, Size, StateBlob, StaticFallback, Target, Value, ValueKind, View,
 };
+use folio_component::{Control, Trigger};
 use folio_runtime::{
     Behaviour, Binding, Delivery, ElementId, MAX_CASCADE, Placement, Session, Slide,
 };
 
-fn name(text: &str) -> Name {
+pub(crate) fn name(text: &str) -> Name {
     Name::new(text).unwrap()
 }
 
-fn read(state: &StateBlob) -> i64 {
+pub(crate) fn read(state: &StateBlob) -> i64 {
     state
         .bytes()
         .try_into()
@@ -182,7 +183,7 @@ impl RuntimeBehaviour for Echo {
     }
 }
 
-struct Lab;
+pub(crate) struct Lab;
 
 impl Component for Lab {
     fn manifest(&self) -> ComponentManifest {
@@ -209,19 +210,19 @@ impl Component for Lab {
     }
 }
 
-fn pt(x: f64, y: f64) -> Point {
+pub(crate) fn pt(x: f64, y: f64) -> Point {
     Point::new(Abs::pt(x), Abs::pt(y))
 }
 
-fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
+pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
     Rect::new(pt(x, y), Size::new(Abs::pt(w), Abs::pt(h)))
 }
 
-fn add(session: &mut Session, id: u64, element: &str, placement: Placement) {
+pub(crate) fn add(session: &mut Session, id: u64, element: &str, placement: Placement) {
     add_with(session, id, element, &[], placement);
 }
 
-fn add_with(
+pub(crate) fn add_with(
     session: &mut Session,
     id: u64,
     element: &str,
@@ -237,8 +238,18 @@ fn add_with(
     session.add(ElementId(id), behaviour, instance, placement);
 }
 
-/// The log since the last call, as (element, event) pairs.
-fn log(session: &mut Session) -> Vec<(u64, Event)> {
+/// The log since the last call, as (element, event) pairs, without the
+/// `Resize` and `Focus` events, which `focus_and_size_reach_the_element`
+/// checks.
+pub(crate) fn log(session: &mut Session) -> Vec<(u64, Event)> {
+    log_all(session)
+        .into_iter()
+        .filter(|(_, event)| !matches!(event, Event::Resize(_) | Event::Focus(_)))
+        .collect()
+}
+
+/// The whole log since the last call, as (element, event) pairs.
+pub(crate) fn log_all(session: &mut Session) -> Vec<(u64, Event)> {
     session
         .take_deliveries()
         .into_iter()
@@ -572,11 +583,13 @@ fn a_cycle_of_bound_values_stops() {
     log(&mut session);
     session.pointer(PointerKind::Click, pt(5., 5.));
     assert_eq!(session.cut_cascades(), 1);
-    let log = log(&mut session);
+    // The focus the click gives counts among the report's events.
+    let log = log_all(&mut session);
     assert_eq!(log.len(), MAX_CASCADE);
-    assert_eq!(log[0], (1, pointer(PointerKind::Click, 5., 5.)));
+    assert_eq!(log[0], (1, Event::Focus(true)));
+    assert_eq!(log[1], (1, pointer(PointerKind::Click, 5., 5.)));
     assert_eq!(
-        log[1],
+        log[2],
         (
             2,
             Event::Input {
@@ -735,4 +748,222 @@ fn a_new_tick_rate_takes_effect_at_once() {
         log(&mut session),
         [(2, Event::Tick(SessionTime::from_millis(350)))]
     );
+}
+
+/// A stand-in renderer: each element's states and published values.
+fn render(session: &Session) -> String {
+    let runtime = session.runtime();
+    let mut out = String::new();
+    for id in runtime.ids() {
+        let view = runtime.view(id).unwrap();
+        out.push_str(&format!("{}:{:?}{:?};", id.0, view.states, view.values));
+    }
+    out
+}
+
+#[test]
+fn replaying_the_log_reproduces_the_session() {
+    let mut session = Session::new([Slide::new(2), Slide::new(1)]);
+    let mut frames = Vec::new();
+    let mut step = |session: &mut Session, f: &dyn Fn(&mut Session)| {
+        f(session);
+        frames.push(render(session));
+    };
+    step(&mut session, &|s| {
+        add(s, 1, "knob", Placement::new(0, rect(0., 0., 100., 20.)))
+    });
+    step(&mut session, &|s| {
+        add(
+            s,
+            2,
+            "gauge",
+            Placement::new(0, rect(0., 50., 10., 10.)).bind(Binding::new(
+                name("level"),
+                ElementId(1),
+                name("value"),
+            )),
+        )
+    });
+    step(&mut session, &|s| {
+        add(s, 3, "ticker", Placement::new(1, rect(0., 0., 10., 10.)))
+    });
+    step(&mut session, &|s| s.start());
+    step(&mut session, &|s| s.pointer(PointerKind::Down, pt(3., 3.)));
+    step(&mut session, &|s| s.pointer(PointerKind::Up, pt(3., 3.)));
+    step(&mut session, &|s| s.tab(false));
+    step(&mut session, &|s| s.key(Key::Up));
+    step(&mut session, &|s| {
+        s.advance_to(SessionTime::from_millis(450))
+    });
+    step(&mut session, &|s| {
+        s.deliver(ElementId(2), Event::Triggered(Trigger::Presenter))
+    });
+    step(&mut session, &|s| {
+        s.deliver(ElementId(2), Event::Control(Control::Pause))
+    });
+    step(&mut session, &|s| {
+        s.forward();
+    });
+    step(&mut session, &|s| {
+        s.forward();
+    });
+    step(&mut session, &|s| {
+        s.advance_to(SessionTime::from_millis(900))
+    });
+    step(&mut session, &|s| {
+        s.back();
+    });
+    step(&mut session, &|s| {
+        s.go_to(1, 1);
+    });
+
+    let log = session.log();
+    assert_eq!(log.inputs.len(), frames.len());
+    let replayed = log.replay();
+    assert_eq!(replayed.deliveries(), session.deliveries());
+    assert_eq!(replayed.current(), session.current());
+    assert_eq!(replayed.focus(), session.focus());
+    assert_eq!(replayed.runtime().now(), session.runtime().now());
+    for id in session.runtime().ids() {
+        assert_eq!(replayed.runtime().state(id), session.runtime().state(id));
+    }
+    assert_eq!(log.replay_with(render), frames);
+    // A replay logs the same reports again.
+    assert_eq!(replayed.log().inputs.len(), log.inputs.len());
+}
+
+#[test]
+fn a_log_taken_in_parts_replays_whole() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        "ticker",
+        Placement::new(0, rect(0., 0., 10., 10.)),
+    );
+    session.start();
+    session.advance_to(SessionTime::from_millis(100));
+    let mut log = session.take_log();
+    assert!(session.log().inputs.is_empty());
+    session.advance_to(SessionTime::from_millis(200));
+    session.advance_to(SessionTime::from_millis(300));
+    log.append(session.take_log());
+    let replayed = log.replay();
+    assert_eq!(replayed.deliveries(), session.deliveries());
+    assert_eq!(
+        replayed.runtime().state(ElementId(1)),
+        session.runtime().state(ElementId(1))
+    );
+}
+
+#[test]
+fn focus_and_size_reach_the_element() {
+    let mut session = Session::new([Slide::new(1), Slide::new(1)]);
+    session.start();
+    add(
+        &mut session,
+        1,
+        "probe",
+        Placement::new(0, rect(0., 0., 10., 10.)),
+    );
+    add(
+        &mut session,
+        2,
+        "probe",
+        Placement::new(0, rect(20., 0., 30., 5.)),
+    );
+    add(
+        &mut session,
+        3,
+        "probe",
+        Placement::new(1, rect(0., 0., 10., 10.)),
+    );
+    let size = |w, h| Event::Resize(Size::new(Abs::pt(w), Abs::pt(h)));
+    // The size comes first, then the step of the current slide.
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (1, size(10., 10.)),
+            (1, Event::StepEnter(1)),
+            (2, size(30., 5.)),
+            (2, Event::StepEnter(1)),
+            (3, size(10., 10.)),
+        ]
+    );
+    // Tab gives the focus, and the next Tab moves it.
+    session.tab(false);
+    assert_eq!(log_all(&mut session), [(1, Event::Focus(true))]);
+    session.tab(false);
+    assert_eq!(
+        log_all(&mut session),
+        [(1, Event::Focus(false)), (2, Event::Focus(true))]
+    );
+    // A click on the focused element changes nothing but the click; one
+    // elsewhere moves the focus before the click.
+    session.pointer(PointerKind::Click, pt(25., 1.));
+    assert_eq!(
+        log_all(&mut session),
+        [(2, pointer(PointerKind::Click, 5., 1.))]
+    );
+    session.pointer(PointerKind::Click, pt(5., 5.));
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (2, Event::Focus(false)),
+            (1, Event::Focus(true)),
+            (1, pointer(PointerKind::Click, 5., 5.)),
+        ]
+    );
+    // The focused element replaced in place keeps the focus.
+    add(
+        &mut session,
+        1,
+        "probe",
+        Placement::new(0, rect(0., 0., 12., 10.)),
+    );
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (1, size(12., 10.)),
+            (1, Event::Focus(true)),
+            (1, Event::StepEnter(1)),
+        ]
+    );
+    assert_eq!(session.focus(), Some(ElementId(1)));
+    // Leaving the slide takes the focus away first.
+    session.forward();
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (1, Event::Focus(false)),
+            (1, Event::StepLeave(1)),
+            (2, Event::StepLeave(1)),
+            (1, Event::SlideLeave),
+            (2, Event::SlideLeave),
+            (3, Event::StepEnter(1)),
+        ]
+    );
+    // A click on nothing takes the focus from the element that has it.
+    session.tab(false);
+    assert_eq!(log_all(&mut session), [(3, Event::Focus(true))]);
+    session.pointer(PointerKind::Click, pt(50., 50.));
+    assert_eq!(log_all(&mut session), [(3, Event::Focus(false))]);
+    assert_eq!(session.focus(), None);
+}
+
+#[test]
+fn the_host_cannot_deliver_the_sessions_own_events() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        "probe",
+        Placement::new(0, rect(0., 0., 10., 10.)),
+    );
+    session.start();
+    log_all(&mut session);
+    session.deliver(ElementId(1), Event::Focus(true));
+    session.deliver(ElementId(1), Event::Resize(Size::zero()));
+    assert_eq!(log_all(&mut session), []);
+    assert_eq!(session.focus(), None);
 }

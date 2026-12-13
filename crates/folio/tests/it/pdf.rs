@@ -1055,8 +1055,21 @@ fn check_pdf(
     assert!(problems.is_empty(), "{name}: {problems:#?}");
     let text = String::from_utf8_lossy(&pdf);
     assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"), "{name}");
+    // A deck's title and its deck sections are on no slide (D-1014-3,
+    // D-1014-5): its headings are those its slides hold, of any level.
+    let deck = folio::slides(world, Target::Pdf, variant)
+        .ok()
+        .flatten()
+        .is_some();
     for element in ["/S/Document", "/S/Title", "/S/Sect", "/S/H1", "/S/P"] {
-        assert!(text.contains(element), "{name} has no {element}");
+        match element {
+            "/S/Title" if deck => {}
+            "/S/H1" if deck => assert!(
+                (1..=6).any(|level| text.contains(&format!("/S/H{level}"))),
+                "{name} has no heading"
+            ),
+            _ => assert!(text.contains(element), "{name} has no {element}"),
+        }
     }
     assert!(text.contains("/Type/Outlines"), "{name}");
     assert_eq!(
@@ -2716,23 +2729,24 @@ fn step_pages_keep_each_slide_in_the_structure() {
     // before the title and list the last step draws: all keep their
     // nodes, in document order.
     let slide = "\
-  Sect
-    H1 \"Projectile motion\"
-    L
-      LI
-        Lbl
-        LBody
-          P
-      LI
-        Lbl
-        LBody
-          P
-            Formula alt=\"g\"
-    Div
+  Div
+    Sect
+      H1 \"Projectile motion\"
+      L
+        LI
+          Lbl
+          LBody
+            P
+        LI
+          Lbl
+          LBody
+            P
+              Formula alt=\"g\"
       Div
-        P
-    P
-    P
+        Div
+          P
+      P
+      P
 ";
     assert!(tree.contains(slide), "{tree}");
 }
