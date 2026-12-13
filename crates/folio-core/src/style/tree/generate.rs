@@ -351,6 +351,8 @@ fn other_trees<'db>(db: &'db dyn Db, build: Build<'db>) -> Vec<HashMap<Location,
         if name.v == *variant {
             continue;
         }
+        // Each other variant as it builds itself: a deck of a handout's
+        // own tree is not theirs.
         let other = Build::with_all(
             db,
             project,
@@ -361,6 +363,7 @@ fn other_trees<'db>(db: &'db dyn Db, build: Build<'db>) -> Vec<HashMap<Location,
             None,
             None,
             build.untargeted(db),
+            false,
         );
         let Some((tree, _)) = pre_pass(db, other).as_ref() else {
             continue;

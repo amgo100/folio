@@ -1,8 +1,9 @@
-// The students' handout (SPEC §10.4, §10.6): one page per slide in its
-// final state, the live graph as small multiples, the worked answers as
+// The students' handout (SPEC §10.4, §10.6): a document of pages, each
+// slide a picture of its last step at the top of a page with its handout
+// notes after it, the live graph as small multiples, the worked answers as
 // space to write in and the teacher's notes left out.
 doc {
-  animation: flatten;
+  presentation: handout;
 }
 
 live {

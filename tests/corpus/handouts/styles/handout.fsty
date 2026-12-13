@@ -1,0 +1,3 @@
+// The students' handout (SPEC §10.4): a document of A4 pages.
+doc  { presentation: handout; }
+page { page-size: A4; margin-top: 20mm; margin-bottom: 20mm; margin-inner: 20mm; margin-outer: 20mm; }
