@@ -28,7 +28,7 @@ use folio_component::{
     Abs, Fragment, FragmentItem, Location, Name, Point, Rect, Size, Target, Value,
 };
 use folio_core::live::{ParamSource, RegionSite, RuntimeValues};
-use folio_runtime::{ElementId, LiveRegionSet, LiveRegions, Region, RegionId};
+use folio_runtime::{ElementId, LiveRegionSet, LiveRegions, Region, RegionId, RenderKey};
 use folio_syntax::Span;
 
 use super::{Dynamics, LiveSlide};
@@ -176,8 +176,21 @@ impl Regions {
                     }
                     _ => (id, value),
                 });
-                region = region.param(name, source);
+                // A press count seeds the region's randomness.
+                if let Some((id, value)) = &source
+                    && dynamics
+                        .get(*id)
+                        .and_then(|d| d.presses_value())
+                        .is_some_and(|presses| presses == *value)
+                {
+                    region = region.reads_presses(name.clone());
+                }
+                region = match param.source {
+                    Some(ParamSource::Bound { .. }) => region.bound_param(name, source),
+                    _ => region.param(name, source),
+                };
             }
+            let region = region.seeded(region_seed(world, &site));
             let height = site.reserved.unwrap_or(laid_box.size.height);
             regions.push(LiveRegion {
                 region,
@@ -223,7 +236,16 @@ impl Regions {
             regions: self
                 .regions
                 .iter()
-                .map(|r| (r.id(), (r.site.span, r.region.slide, r.location)))
+                .map(|r| {
+                    let placed = Placed {
+                        span: r.site.span,
+                        slide: r.region.slide,
+                        location: r.location,
+                        reserved: r.reserved,
+                        accepts_overflow: r.accepts_overflow,
+                    };
+                    (r.id(), placed)
+                })
                 .collect(),
         }
     }
@@ -239,11 +261,39 @@ impl Regions {
 }
 
 /// A region rendered at some values: its box as layout sets it, with
-/// what it holds, positioned from the box's top-left corner.
+/// what it holds, positioned from the box's top-left corner, clipped to
+/// the height `reserve` gives it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rendering {
     /// The region's box.
     pub fragment: Fragment,
+    /// Where the rendering was taller than the height `reserve` gives
+    /// the region, and was clipped to it, how tall it was. The overflow
+    /// check of the static build looks for this (SPEC §10.6); one it
+    /// missed is warned of in the presenter view, unless the region's
+    /// `overflow` accepts it ([`Rendering::warns`]).
+    pub overflow: Option<Abs>,
+    /// Whether the region's `overflow` accepts a rendering taller than
+    /// its box: `clip` or `shrink`, which the runtime clips.
+    pub accepted: bool,
+}
+
+impl Rendering {
+    /// Whether the presenter view warns of the rendering: it was clipped,
+    /// and the region's `overflow` does not accept that.
+    pub fn warns(&self) -> bool {
+        self.overflow.is_some() && !self.accepted
+    }
+}
+
+/// Where a region stands, as its sub-pipeline renders it.
+#[derive(Debug, Clone, Copy)]
+struct Placed {
+    span: Span,
+    slide: usize,
+    location: Location,
+    reserved: Option<Abs>,
+    accepts_overflow: bool,
 }
 
 /// The sub-pipeline of a deck's live regions (SPEC §10.6, "Update path"),
@@ -255,7 +305,7 @@ pub struct RegionRenderer {
     /// The values each region rendered at last.
     values: RuntimeValues,
     variant: Option<Name>,
-    regions: HashMap<RegionId, (Span, usize, Location)>,
+    regions: HashMap<RegionId, Placed>,
 }
 
 impl std::fmt::Debug for RegionRenderer {
@@ -272,7 +322,7 @@ impl RegionRenderer {
     /// defaults, so that the first input event pays only for what it
     /// changes.
     pub fn warm(&mut self) {
-        let mut slides: Vec<usize> = self.regions.values().map(|(_, s, _)| *s).collect();
+        let mut slides: Vec<usize> = self.regions.values().map(|p| p.slide).collect();
         slides.sort_unstable();
         slides.dedup();
         for slide in slides {
@@ -289,16 +339,24 @@ impl RegionRenderer {
         }
     }
 
-    /// The region at a step of its slide with its values; `None` where it
-    /// cannot be rendered: the step does not show it, or the slide cannot
-    /// be laid out.
+    /// The region at a step of its slide with its values and the seed of
+    /// its randomness ([`folio_runtime::region_seed`]), clipped to the
+    /// height `reserve` gives it; `None` where it cannot be rendered: the
+    /// step does not show it, or the slide cannot be laid out.
     pub fn rendering(
         &mut self,
         region: RegionId,
         step: u32,
         values: &[(Name, Value)],
+        seed: u64,
     ) -> Option<Rendering> {
-        let &(span, slide, location) = self.regions.get(&region)?;
+        let &Placed {
+            span,
+            slide,
+            location,
+            reserved,
+            accepts_overflow,
+        } = self.regions.get(&region)?;
         // The other regions keep the values they rendered at last, so that
         // rendering one evaluates nothing of the others again.
         self.values.set(
@@ -306,6 +364,7 @@ impl RegionRenderer {
             values
                 .iter()
                 .map(|(name, value)| (EcoString::from(name.as_str()), value.clone())),
+            seed,
         );
         self.world.set_live_values(Some(self.values.clone()));
         let pages = stage(&self.world, || {
@@ -319,11 +378,22 @@ impl RegionRenderer {
             folio_core::layout::slide_step_pages(db, build, slide, step)
         })
         .ok()??;
-        pages.iter().find_map(|page| {
+        let group = pages.iter().find_map(|page| {
             let (_, group) = find_box(&page.fragment, location, Point::default())?;
-            Some(Rendering {
-                fragment: group.clone(),
-            })
+            Some(group.clone())
+        })?;
+        // Overflow that the static check missed is clipped to the box.
+        let (fragment, overflow) = match reserved {
+            Some(height) if group.size.height > height + Abs::pt(0.01) => (
+                folio_core::layout::clip_below(&group, height),
+                Some(group.size.height),
+            ),
+            _ => (group, None),
+        };
+        Some(Rendering {
+            fragment,
+            overflow,
+            accepted: accepts_overflow,
         })
     }
 }
@@ -331,13 +401,9 @@ impl RegionRenderer {
 impl LiveRegions for RegionRenderer {
     type Rendering = Arc<Rendering>;
 
-    fn render(
-        &mut self,
-        region: RegionId,
-        step: u32,
-        values: &[(Name, Value)],
-    ) -> Option<Self::Rendering> {
-        self.rendering(region, step, values).map(Arc::new)
+    fn render(&mut self, region: RegionId, key: &RenderKey) -> Option<Self::Rendering> {
+        self.rendering(region, key.step, &key.values, key.seed)
+            .map(Arc::new)
     }
 }
 
@@ -391,6 +457,26 @@ fn find_box(fragment: &Fragment, location: Location, offset: Point) -> Option<(P
         }
         find_box(inner, location, at)
     })
+}
+
+/// The region's own seed (SPEC §10.6): its `seed:`, an integer as it is
+/// and a string by FNV-1a, else its label by FNV-1a, else its source
+/// position by its node's identity, which lasts across edits.
+fn region_seed(world: &World, site: &RegionSite) -> u64 {
+    let fnv = |text: &str| {
+        text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+        })
+    };
+    match (&site.seed, &site.label) {
+        (Some(Value::Int(n)), _) => *n as u64,
+        (Some(Value::Str(text)), _) => fnv(text),
+        (_, Some(label)) => fnv(label),
+        _ => match world.node_id(site.span) {
+            Some(id) => id.into_raw().get(),
+            None => site.span.into_raw().get(),
+        },
+    }
 }
 
 /// The number of a region: its node's identity, mixed with which

@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoVec, eco_format};
 use folio_component::{
-    Abs, Color, Dash, FillRule, FragmentItem, LineCap, LineJoin, Location, Paint, Path, Point,
-    Ratio, Shape, Stroke,
+    Abs, Color, Dash, FillRule, Fragment, FragmentItem, LineCap, LineJoin, Location, Paint, Path,
+    Point, Ratio, Shape, Stroke,
 };
 use folio_draw::{
     BezPath, Frame, Geometry, Head, HeadKind, LabelRequest, Line, Mark, PathEl, Rgba, Side, Size,
@@ -215,7 +215,7 @@ pub(super) fn drawings(
 /// paragraph's do: what the step pages leave out after a pause in it, the
 /// span map and the structure find it there (#1276).
 fn boxed(mut alone: Alone, location: Location) -> Alone {
-    let mut own = folio_component::Fragment::new(alone.size).with_location(location);
+    let mut own = Fragment::new(alone.size).with_location(location);
     own.first_baseline = alone.baseline;
     // Its last line's baseline: that of the last run of text it holds.
     fn last_run(items: &EcoVec<(Point, FragmentItem)>) -> Option<Abs> {
@@ -407,6 +407,22 @@ pub fn backdrop_slice(
         cut_item(Point::new(at.x, at.y - offset), item, top, bottom, &mut out);
     }
     out
+}
+
+/// A fragment cut at `height` below its top (SPEC §10.6): what lies below
+/// that line left out, a shape that crosses it cut there, its stroke as
+/// the outline it paints, and anything else, such as a run of text, kept
+/// where its origin, a run's baseline, lies at or above it. The live
+/// runtime clips a live region's rendering to its reserved box so.
+pub fn clip_below(fragment: &Fragment, height: Abs) -> Fragment {
+    let mut out = Vec::new();
+    for (at, item) in fragment.items.iter().cloned() {
+        cut_item(at, item, None, Some(height.to_pt()), &mut out);
+    }
+    let mut clipped = fragment.clone();
+    clipped.items = out.into_iter().collect();
+    clipped.size.height = clipped.size.height.min(height);
+    clipped
 }
 
 /// `item` at `at`, cut to the band between `top` and `bottom` (either

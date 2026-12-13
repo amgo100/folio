@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use folio::live::{self, Dynamics, Regions};
 use folio::{BuildMode, Name};
-use folio_component::{FragmentItem, Key, Value};
+use folio_component::{FragmentItem, Key, SessionTime, Value};
 use folio_testkit::corpus;
 
 /// The `dynamic` corpus deck and its `slides` variant.
@@ -82,11 +82,11 @@ fn the_graph_is_rendered_again_at_the_sliders_values() {
     let mut renderer = regions.renderer(&world);
     let at = |renderer: &mut live::RegionRenderer, angle: i64| {
         renderer
-            .rendering(region.id(), 1, &[(name("angle"), Value::Int(angle))])
+            .rendering(region.id(), 1, &[(name("angle"), Value::Int(angle))], 0)
             .expect("a rendering")
     };
     let defaults = renderer
-        .rendering(region.id(), 1, &[])
+        .rendering(region.id(), 1, &[], 0)
         .expect("a rendering");
     let thirty = at(&mut renderer, 30);
     let sixty = at(&mut renderer, 60);
@@ -131,7 +131,13 @@ fn moving_a_slider_repaints_the_graph_from_the_session() {
     let mut set = regions.set(&world);
     session.start();
     session.go_to(2, 1);
-    let shown = set.shown(&session);
+    // Each look a second later, which no rate holds back.
+    let mut clock = 0;
+    let mut later = || {
+        clock += 1000;
+        SessionTime::from_millis(clock)
+    };
+    let shown = set.shown(&session, later()).regions;
     assert_eq!(shown.len(), 1);
     assert_eq!(set.renders(), 1);
     let first = shown[0].2.clone().expect("a rendering");
@@ -141,7 +147,7 @@ fn moving_a_slider_repaints_the_graph_from_the_session() {
     for _ in 0..5 {
         session.key(Key::Right);
         let started = Instant::now();
-        let shown = set.shown(&session);
+        let shown = set.shown(&session, later()).regions;
         times.push(started.elapsed());
         assert_eq!(
             shown[0].1.values[0],
@@ -158,7 +164,7 @@ fn moving_a_slider_repaints_the_graph_from_the_session() {
     // Back over the values it passed: all from the cache.
     for _ in 0..5 {
         session.key(Key::Left);
-        set.shown(&session);
+        set.shown(&session, later());
     }
     assert_eq!(set.renders(), 6);
     eprintln!("renderings after a key: {times:?}");
@@ -167,4 +173,71 @@ fn moving_a_slider_repaints_the_graph_from_the_session() {
 /// The angle slider of the graph's slide.
 fn shown_slider(dynamics: &Dynamics) -> folio_runtime::ElementId {
     dynamics.on_slide(2).next().unwrap().id
+}
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+
+/// A slide whose region is short but at an angle of 47°, which the
+/// overflow check does not render, where it is far taller than its box.
+fn tall_at_47(style: &str) -> folio::World {
+    let lines: String = (1..=30).map(|i| format!("Line {i}.\n\n")).collect();
+    let text = format!(
+        "#slide[\n  #slider(\"angle\", label: [Angle], min: 10, max: 80, step: 1, value: \
+         45)\n\n  #live(reserve: (100%, 2cm), (angle) => if angle == 47 [{lines}] else \
+         [Short.])\n]\n"
+    );
+    let mut world = folio::World::new(MANIFEST).unwrap();
+    world.set_source("styles/main.fsty", style).unwrap();
+    world.set_source("main.fol", &text).unwrap();
+    world
+}
+
+#[test]
+fn overflow_the_check_missed_is_clipped_and_warned() {
+    let world = tall_at_47("");
+    let compiled = folio::compile(&world, folio::Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != folio::Severity::Error),
+        "the static check passes: {:?}",
+        compiled.diagnostics
+    );
+    let (_, regions) = dynamics_and_regions_of(&world, None);
+    let region = &regions.regions()[0];
+    let reserved = region.reserved.expect("2cm");
+    let mut renderer = regions.renderer(&world);
+    let short = renderer
+        .rendering(region.id(), 1, &[(name("angle"), Value::Int(46))], 0)
+        .unwrap();
+    assert_eq!(short.overflow, None);
+    assert!(!short.warns());
+    let tall = renderer
+        .rendering(region.id(), 1, &[(name("angle"), Value::Int(47))], 0)
+        .unwrap();
+    let height = tall.overflow.expect("taller than its box");
+    assert!(height > reserved * 3.0, "{height:?}");
+    assert!(tall.warns());
+    assert!(tall.fragment.size.height <= reserved);
+    assert!(texts(&tall.fragment).len() < 30, "what lies below is cut");
+
+    // `overflow: clip` accepts it: clipped, without a warning.
+    let world = tall_at_47("live { overflow: clip; }");
+    let (_, regions) = dynamics_and_regions_of(&world, None);
+    let region = &regions.regions()[0];
+    let mut renderer = regions.renderer(&world);
+    let tall = renderer
+        .rendering(region.id(), 1, &[(name("angle"), Value::Int(47))], 0)
+        .unwrap();
+    assert!(tall.overflow.is_some());
+    assert!(!tall.warns());
+}
+
+fn dynamics_and_regions_of(world: &folio::World, variant: Option<&Name>) -> (Dynamics, Regions) {
+    let slide = |i| Ok(live::slide(world, variant, i)?.map(Arc::new));
+    let dynamics = Dynamics::new(world, variant, slide).unwrap();
+    let regions = Regions::new(world, variant, &dynamics, slide).unwrap();
+    (dynamics, regions)
 }

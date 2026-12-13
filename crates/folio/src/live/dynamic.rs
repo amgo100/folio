@@ -70,6 +70,14 @@ impl Dynamic {
         Some(published.name.clone())
     }
 
+    /// The press count the element publishes, if it publishes one, as a
+    /// button does: a live region that reads it is seeded by it (SPEC
+    /// §10.6).
+    pub(crate) fn presses_value(&self) -> Option<Name> {
+        let signature = self.behaviour.get().signature(&self.site.fields);
+        Some(signature.presses()?.name.clone())
+    }
+
     /// The element as the runtime's `Session::recompile` takes it.
     pub fn entry(&self) -> Entry {
         Entry::new(

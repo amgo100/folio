@@ -304,6 +304,17 @@ function showRuntime(views) {
   q("pause").hidden = !elements;
   q("start").disabled = !views.waiting;
   q("pause").textContent = views.paused ? "Resume" : "Pause";
+  // A live region rendered taller than its reserved box, which the
+  // overflow check missed: the audience sees it clipped (SPEC §10.6).
+  const clipped = (views.regions || []).filter((r) => r.overflow != null);
+  const warning = q("overflow");
+  warning.hidden = clipped.length === 0;
+  if (clipped.length > 0) {
+    const cm = (pt) => (pt / 72 * 2.54).toFixed(1);
+    const r = clipped[0];
+    warning.textContent = `A live region is clipped: it is ${cm(r.overflow)} cm tall, ` +
+      `its box ${cm(r.rect[3])} cm`;
+  }
 }
 q("pause").addEventListener("click", () => send({ type: "pause" }));
 
