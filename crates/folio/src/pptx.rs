@@ -394,7 +394,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             }
             // Its slides' text inherits its `body` placeholder, which
             // styles them as a rule on the `#slide`, titles included.
-            let slide_base = merge(&body, &base);
+            let slide_base = merge(&body, &merge(&body_style, &base));
             others.push((
                 other.name.clone(),
                 Master {
