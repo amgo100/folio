@@ -1081,6 +1081,166 @@ pub fn slide_step_pages(
     )
 }
 
+/// The pictures of the slides of a handout (SPEC §10.4), by the location
+/// of each `#slide` element: the first page of the slide in the deck of
+/// the handout ([`Build::deck_of_handout`]) at the step a handout shows
+/// ([`crate::db::HANDOUT`]), its last, with what that step hides left out,
+/// at the slide's size; a slide that lays nothing out is an empty page.
+/// `None` where the build makes no handout or its deck cannot be laid out.
+#[salsa::tracked(returns(ref))]
+pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
+    let handout = build.base(db);
+    let deck = handout.deck_of_handout(db);
+    let sequenced = crate::pipeline::sequence(db, deck).as_ref()?;
+    let slides = sequenced.slides.as_ref()?;
+    // The page numbers of the handout's pass, or those the handout
+    // settles on, which its passes lay out without this build: only of
+    // what the slides refer to, so that the deck is laid out once for
+    // every pass that leaves those as they were.
+    let numbers = slide_page_numbers(db, build, &sequenced.styled, slides);
+    let stepped = deck.handout_deck_step(db, numbers, crate::db::HANDOUT);
+    let pages = pages(db, stepped).as_ref()?;
+    let tree = step_styled(db, stepped)?;
+    let ranges = slide_ranges(pages, slides);
+    let mut pause_index = None;
+    let mut out = HashMap::new();
+    for (slide, range) in slides.slides.iter().zip(&ranges) {
+        let fragment = match pages.pages.get(range.start).filter(|_| !range.is_empty()) {
+            Some(page) => {
+                let at = slide.steps;
+                let hidden = crate::pipeline::steps::hidden(slide, at, &tree.root);
+                let state = slide.state(at);
+                let after_pause = if state.pauses.is_empty() {
+                    AfterPause::new()
+                } else {
+                    pause_index
+                        .get_or_insert_with(|| PauseIndex::new(db, stepped))
+                        .after(&state.pauses)
+                };
+                if hidden.is_empty() && after_pause.is_empty() {
+                    page.fragment.clone()
+                } else {
+                    hide(&page.fragment, &hidden, &after_pause)
+                }
+            }
+            None => Fragment::new(slides.size),
+        };
+        out.insert(slide.start, fragment);
+    }
+    Some(HandoutSlides(out))
+}
+
+/// The page numbers that the deck of the handout `build` shows
+/// ([`Build::handout_deck_step`]): the handout's, of the targets of the
+/// page-number references, query entries and page-numbered footnotes on
+/// its slides, or `None` where the slides hold none.
+fn slide_page_numbers(
+    db: &dyn Db,
+    build: Build<'_>,
+    deck: &Styled,
+    slides: &Slides,
+) -> Option<PageNumbers> {
+    let counted = crate::pipeline::resolve_counters(db, build.base(db)).as_ref()?;
+    let resolution = &counted.resolution;
+    if resolution.page_targets().is_empty() {
+        return None;
+    }
+    // Every element instance on a slide.
+    let starts: HashSet<Location> = slides.slides.iter().map(|s| s.start).collect();
+    let mut inside = HashSet::new();
+    fn walk(
+        node: &crate::style::StyledNode,
+        on_slide: bool,
+        starts: &HashSet<Location>,
+        inside: &mut HashSet<Location>,
+    ) {
+        let on_slide = on_slide || starts.contains(&node.location);
+        if on_slide {
+            inside.insert(node.location);
+        }
+        for child in &node.children {
+            walk(child, on_slide, starts, inside);
+        }
+    }
+    walk(&deck.root, false, &starts, &mut inside);
+    let mut seen = HashSet::new();
+    let references = resolution
+        .references
+        .iter()
+        .filter(|r| r.page.is_some() && inside.contains(&r.location))
+        .filter_map(|r| r.target)
+        .map(|t| t.location);
+    let entries = resolution
+        .queries
+        .iter()
+        .filter(|q| inside.contains(&q.location))
+        .flat_map(|q| match &q.result {
+            crate::resolve::query::QueryResult::List(entries) => {
+                entries.iter().map(|e| e.target).collect()
+            }
+            crate::resolve::query::QueryResult::Total(_) => Vec::new(),
+        });
+    let footnotes = resolution
+        .footnotes
+        .iter()
+        .filter(|f| resolution.footnotes_by_page() && inside.contains(&f.location))
+        .map(|f| f.location);
+    let used: Vec<Location> = references
+        .chain(entries)
+        .chain(footnotes)
+        .filter(|l| seen.insert(*l))
+        .collect();
+    if used.is_empty() {
+        return None;
+    }
+    let numbers = match build.pass(db) {
+        Some(numbers) => numbers.clone(),
+        None => crate::pipeline::resolve(db, build.base(db))
+            .as_ref()?
+            .resolution
+            .pages
+            .clone(),
+    };
+    let numbers = numbers.for_targets(used);
+    Some(PageNumbers {
+        // Which pass measured them is no part of what the deck shows.
+        pass: 0,
+        unsettled: numbers
+            .unsettled
+            .iter()
+            .filter(|l| numbers.pages.iter().any(|(t, _)| t == *l))
+            .copied()
+            .collect(),
+        ..numbers
+    })
+}
+
+/// The pictures of the slides of a handout ([`handout_slides`]): each a
+/// page of the slide's master, by the location of its `#slide` element.
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+pub struct HandoutSlides(HashMap<Location, Fragment>);
+
+impl HandoutSlides {
+    /// The picture of the slide whose `#slide` element is at `location`.
+    pub fn get(&self, location: Location) -> Option<&Fragment> {
+        self.0.get(&location)
+    }
+}
+
+impl Hash for HandoutSlides {
+    /// Independent of the map's order: the sum of a hash of each entry.
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let mut sum: u64 = 0;
+        for entry in &self.0 {
+            let mut hasher = Fx::default();
+            entry.hash(&mut hasher);
+            sum = sum.wrapping_add(hasher.finish());
+        }
+        state.write_usize(self.0.len());
+        state.write_u64(sum);
+    }
+}
+
 /// The pages of a deck's steps ([`deck_pages`]): `Some(None)` for a build
 /// without slides, whose pages are its plain ones, and `None` for one that
 /// could not be laid out, a step of it included.

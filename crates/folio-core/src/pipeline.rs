@@ -175,7 +175,7 @@ pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
     Some(match slides::split(db, build, &selected.styled, root) {
         Some((styled, slides)) => Sequenced {
             styled,
-            slides: Some(Arc::new(slides)),
+            slides: slides.map(Arc::new),
         },
         None => Sequenced {
             styled: selected.styled.clone(),
@@ -194,6 +194,22 @@ pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
 /// build and its passes ([`resolve_counters`]).
 #[salsa::tracked(returns(ref))]
 pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
+    // The deck of a handout shows the handout's page numbers, which its
+    // pass carries ([`Build::handout_deck_step`]); it settles none of its
+    // own, since the handout's pages hold what its references name.
+    if build.deck(db) {
+        let counted = resolve_counters(db, build.base(db)).as_ref()?;
+        let mut resolution = counted.resolution.clone();
+        if let Some(numbers) = build.pass(db)
+            && !resolution.page_targets().is_empty()
+        {
+            resolution.set_pages(numbers);
+        }
+        return Some(Resolved {
+            styled: counted.styled.clone(),
+            resolution,
+        });
+    }
     // A step of a deck resolves as the build does.
     if build.step(db).is_some() {
         return resolve(db, build.base(db)).clone();
@@ -223,9 +239,19 @@ pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
 #[salsa::tracked(returns(ref))]
 pub fn resolve_counters(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
     let sequenced = sequence(db, build).as_ref()?;
+    // The deck of a handout numbers what it shows as the handout does,
+    // whose tree also holds what stands outside the slides (SPEC §10.4).
+    let resolution = if build.deck(db) {
+        resolve_counters(db, build.without_deck(db).base(db))
+            .as_ref()?
+            .resolution
+            .clone()
+    } else {
+        resolve_tree(db, build, &sequenced.styled)
+    };
     Some(Resolved {
         styled: sequenced.styled.clone(),
-        resolution: resolve_tree(db, build, &sequenced.styled),
+        resolution,
     })
 }
 

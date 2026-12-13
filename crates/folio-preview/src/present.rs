@@ -28,9 +28,14 @@
 //! step, the step's page painted for them, in their reserved boxes,
 //! without laying anything out (SPEC §10.5, "No reflow").
 //!
+//! The presenter view (`/presenter`, #1301) is another window on the same
+//! presentation: it shows the current step and the next, drawn from the
+//! layouts it has, the slide's speaker notes, the time the presentation
+//! has taken and a navigator of the slides by deck section, from the
+//! deck's [`Outline`], which the server reads when it starts.
+//!
 //! The project is read once, when the presentation starts: edits made
-//! while it runs are not shown. Speaker notes, the presenter view and
-//! effects come later (#1301, #1302).
+//! while it runs are not shown. Effects come later (#1302).
 //!
 //! # Protocol
 //!
@@ -38,7 +43,8 @@
 //!
 //! | Path | What it serves |
 //! | --- | --- |
-//! | `/` | The audience view, with `/render.js`, `/present.js`, `/runtime.js` and `/present.css` |
+//! | `/` | The audience view, with `/render.js`, `/nav.js`, `/present.js`, `/runtime.js` and `/present.css` |
+//! | `/presenter` | The presenter view, with `/render.js`, `/nav.js`, `/presenter.js` and `/presenter.css` |
 //! | `/ws` | The websocket |
 //! | `/font/<n>`, `/glyphs/<n>?..`, `/figure/<hash>.svg` | As the preview serves them (see the crate's documentation), for the slides laid out |
 //!
@@ -62,6 +68,15 @@
 //!   window whose message made the change (0 for none) and the number it
 //!   gave that message, and why the slide shown could not be laid out, if
 //!   it could not;
+//! - to a presenter view, after it says it is one, `{"type": "notes",
+//!   "slides": [{"title": t | null, "notes": [p, ..]}, ..], "sections":
+//!   [{"title": t, "level": l, "first": s}, ..]}`: each slide's title and
+//!   speaker notes, a paragraph each, as plain text, and the deck
+//!   sections, each with its heading's text, its level and its first
+//!   slide; then `{"type": "clock", "elapsed": ms, "running": b}`, and
+//!   again whenever the clock starts, at the first move, or a presenter
+//!   view changes it: the time the presentation has taken, in
+//!   milliseconds, when the message was sent, and whether the clock runs.
 //! - for a deck with dynamic elements, `{"type": "views", "slide": s,
 //!   "step": k, "seq": n, "page": p, "elements": [..], "mirror": [..],
 //!   "waiting": w, "paused": b}` whenever they change on the place shown,
@@ -81,7 +96,13 @@
 //! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
 //! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
 //! it again, and `{"type": "pointer", "at": [x, y] | null, "seq": n}` to
-//! show the pointer, move it or hide it, numbering its messages upwards.
+//! show the pointer, move it or hide it, numbering its messages upwards. A
+//! presenter view sends `{"type": "presenter"}`, without a number, when it
+//! connects; `{"type": "clock", "action": "pause" | "resume" | "reset",
+//! "seq": n}` to pause the clock, run it again or set it to zero; and
+//! `{"type": "start", "seq": n}` and `{"type": "pause", "seq": n}` for the
+//! start key and the pause key (SPEC §10.5), which reach the dynamic
+//! elements' session as the audience view's S and K keys do.
 //! Every window hears of every change, its own too, so a window ignores a
 //! state that it made itself with a number below its last: its later
 //! message has overtaken it. For the dynamic elements, a window sends
@@ -89,9 +110,9 @@
 //! [x, y]}` for pointer input at a point of the slide, `{"type": "key",
 //! "key": k}` for a key for the focused element, as the DOM names it
 //! (`ArrowRight`, `Enter`, `a`), `{"type": "tab", "back": b}` for Tab and
-//! Shift+Tab, `{"type": "blur"}` to take the focus away, and `{"type":
-//! "start"}` and `{"type": "pause"}` for the presenter's start and pause
-//! keys. A window and the server ignore messages and fields they do not
+//! Shift+Tab, `{"type": "blur"}` to take the focus away, and the `start`
+//! and `pause` messages above for the presenter's start and pause keys.
+//! A window and the server ignore messages and fields they do not
 //! know.
 
 use std::collections::{HashMap, HashSet};
@@ -100,9 +121,10 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use folio::diag::{Files, TextFiles};
-use folio::live::{Position, Presentation};
+use folio::live::{Outline, Position, Presentation};
 use folio::loader::{LoadError, Loader};
 use folio::{BuildMode, Date, Diagnostic, FontCache, Name, Target, World};
 use folio_render::DisplayList;
@@ -135,6 +157,14 @@ const SCRIPT: &str = include_str!("viewer/present.js");
 const STYLE: &str = include_str!("viewer/present.css");
 /// The dynamic elements' script, loaded after `present.js`.
 const RUNTIME_SCRIPT: &str = include_str!("viewer/runtime.js");
+
+/// The presenter view, its script and its stylesheet.
+const PRESENTER_PAGE: &str = include_str!("viewer/presenter.html");
+const PRESENTER_SCRIPT: &str = include_str!("viewer/presenter.js");
+const PRESENTER_STYLE: &str = include_str!("viewer/presenter.css");
+
+/// The moves through a deck that both views make.
+const NAV: &str = include_str!("viewer/nav.js");
 
 /// What to present, and how.
 #[derive(Debug, Clone)]
@@ -252,6 +282,9 @@ struct Shared {
     /// How many steps each slide has.
     steps: Vec<u32>,
     variant: Option<Name>,
+    /// The slides' titles and speaker notes and the deck's sections, for
+    /// presenter views.
+    outline: Outline,
     fonts: Arc<FontTable>,
     state: Mutex<State>,
     /// What changed, for every window.
@@ -276,6 +309,71 @@ struct State {
     /// Why each slide that could not be laid out the last time it was
     /// asked for could not be.
     failed: HashMap<usize, String>,
+    /// The time the presentation has taken, which presenter views show.
+    clock: Clock,
+}
+
+/// The time a presentation has taken: it starts with the first move, or
+/// when a presenter view starts it, and a presenter view can pause it and
+/// set it back to zero.
+#[derive(Debug, Clone, Copy)]
+struct Clock {
+    /// The time counted up to the last pause or reset.
+    counted: Duration,
+    /// Since when it has run, or `None` while it is paused.
+    since: Option<Instant>,
+    /// Whether it has run, so that the first move starts it and no later
+    /// one runs it again once paused.
+    started: bool,
+}
+
+impl Clock {
+    /// A clock at zero, not started.
+    fn new() -> Self {
+        Self {
+            counted: Duration::ZERO,
+            since: None,
+            started: false,
+        }
+    }
+
+    /// Starts it at `now` unless it has run before. Returns whether it
+    /// started.
+    fn start(&mut self, now: Instant) -> bool {
+        if self.started {
+            return false;
+        }
+        self.set_running(true, now);
+        true
+    }
+
+    /// The time counted at `now`.
+    fn elapsed(&self, now: Instant) -> Duration {
+        self.counted + self.since.map_or(Duration::ZERO, |since| now - since)
+    }
+
+    /// Pauses it at `now`, or runs it again.
+    fn set_running(&mut self, run: bool, now: Instant) {
+        match (run, self.since) {
+            (true, None) => {
+                self.since = Some(now);
+                self.started = true;
+            }
+            (false, Some(_)) => {
+                self.counted = self.elapsed(now);
+                self.since = None;
+            }
+            _ => {}
+        }
+    }
+
+    /// Sets it back to zero at `now`, running or paused as it was.
+    fn reset(&mut self, now: Instant) {
+        self.counted = Duration::ZERO;
+        if self.since.is_some() {
+            self.since = Some(now);
+        }
+    }
 }
 
 /// A slide's step layouts, ready to send.
@@ -299,6 +397,8 @@ enum Note {
     Laid(usize),
     /// The dynamic elements of the slide shown changed.
     Views,
+    /// The presentation's clock was paused, run again or reset.
+    Clock,
 }
 
 /// The number of the next window.
@@ -400,6 +500,7 @@ impl Presenter {
             folio::svg_fonts(&world, Target::Live, variant.as_ref()).map_err(fail)?,
         ));
         let laid = encode_laid(&presentation, &HashMap::new());
+        let outline = presentation.outline(&world).map_err(fail)?;
 
         let listener = StdListener::bind((Ipv4Addr::LOCALHOST, options.port)).map_err(|e| {
             StartError::message(format!("cannot listen on 127.0.0.1:{}: {e}", options.port))
@@ -420,6 +521,7 @@ impl Presenter {
             port: addr.port(),
             steps,
             variant: variant.clone(),
+            outline,
             fonts,
             state: Mutex::new(State {
                 at: Position::START,
@@ -429,6 +531,7 @@ impl Presenter {
                 seq: 0,
                 laid,
                 failed,
+                clock: Clock::new(),
             }),
             notes,
             prepare: Mutex::new(prepare_tx.clone()),
@@ -486,6 +589,11 @@ impl Presenter {
     /// The audience view's address, with the token.
     pub fn url(&self) -> String {
         format!("http://{}/?token={}", self.addr, self.token)
+    }
+
+    /// The presenter view's address, with the token.
+    pub fn presenter_url(&self) -> String {
+        format!("http://{}/presenter?token={}", self.addr, self.token)
     }
 
     /// The variant presented, or `None` for a project without variants.
@@ -717,6 +825,15 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
         "/present.css" => {
             http::response("200 OK", "text/css; charset=utf-8", &[], STYLE.as_bytes())
         }
+        "/presenter" => server::html(PRESENTER_PAGE, &shared.token),
+        "/nav.js" => server::script(NAV),
+        "/presenter.js" => server::script(PRESENTER_SCRIPT),
+        "/presenter.css" => http::response(
+            "200 OK",
+            "text/css; charset=utf-8",
+            &[],
+            PRESENTER_STYLE.as_bytes(),
+        ),
         path => {
             if let Some(n) = path.strip_prefix("/font/") {
                 server::font(&shared.fonts, n)
@@ -792,12 +909,36 @@ enum FromWindow {
     },
     /// Escape: the focus leaves the dynamic elements.
     Blur,
-    /// The presenter's start key.
-    Start,
-    /// The presenter's pause key.
-    Pause,
+    /// The window is a presenter view, which is sent the notes and the
+    /// clock.
+    Presenter,
+    /// Pause the presentation's clock, run it again or set it to zero.
+    Clock {
+        action: ClockAction,
+        #[serde(default)]
+        seq: u64,
+    },
+    /// The presenter view's start button: the start key (SPEC §10.5).
+    Start {
+        #[serde(default)]
+        seq: u64,
+    },
+    /// The presenter view's pause button: the pause key (SPEC §10.5).
+    Pause {
+        #[serde(default)]
+        seq: u64,
+    },
     #[serde(other)]
     Other,
+}
+
+/// What a presenter view does to the presentation's clock.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ClockAction {
+    Pause,
+    Resume,
+    Reset,
 }
 
 /// The first message to a window.
@@ -819,6 +960,38 @@ struct SlideMessage<'a> {
     pages: Vec<usize>,
 }
 
+/// The slides' titles and speaker notes and the deck's sections, for a
+/// presenter view.
+#[derive(Serialize)]
+struct NotesMessage<'a> {
+    r#type: &'static str,
+    slides: Vec<NotesSlide<'a>>,
+    sections: Vec<NotesSection<'a>>,
+}
+
+#[derive(Serialize)]
+struct NotesSlide<'a> {
+    title: Option<&'a str>,
+    notes: &'a [String],
+}
+
+#[derive(Serialize)]
+struct NotesSection<'a> {
+    title: &'a str,
+    level: i64,
+    first: usize,
+}
+
+/// The presentation's clock, for a presenter view: the time it has
+/// counted, in milliseconds, when the message was sent, and whether it is
+/// running.
+#[derive(Serialize)]
+struct ClockMessage {
+    r#type: &'static str,
+    elapsed: u64,
+    running: bool,
+}
+
 /// The place shown.
 #[derive(Serialize)]
 struct StateMessage {
@@ -837,6 +1010,8 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
     let mut notes = shared.notes.subscribe();
     let mut stop = shared.stop.clone();
     let mut sent: HashSet<usize> = HashSet::new();
+    // Whether the window is a presenter view, which hears of the clock.
+    let mut presenter = false;
     // The windows count from 1, so that 0 is none.
     let me = WINDOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let deck = DeckMessage {
@@ -890,6 +1065,8 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
                     }
                     Ok(Note::Laid(_)) => Ok(()),
                     Ok(Note::Views) => send_views(&mut ws, &shared).await,
+                    Ok(Note::Clock) if presenter => send_clock(&mut ws, &shared).await,
+                    Ok(Note::Clock) => Ok(()),
                     // A window that fell behind is sent what it lacks and
                     // where the deck is.
                     Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -912,6 +1089,10 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
                         }
                         match result {
                             Ok(()) => match send_state(&mut ws, &shared).await {
+                                Ok(()) if presenter => match send_clock(&mut ws, &shared).await {
+                                    Ok(()) => send_views(&mut ws, &shared).await,
+                                    Err(e) => Err(e),
+                                },
                                 Ok(()) => send_views(&mut ws, &shared).await,
                                 Err(e) => Err(e),
                             },
@@ -929,7 +1110,16 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
                 if let Message::Text(text) = message
                     && let Ok(message) = serde_json::from_str::<FromWindow>(&text)
                 {
-                    received(&shared, me, message);
+                    if matches!(message, FromWindow::Presenter) {
+                        presenter = true;
+                        if send_notes(&mut ws, &shared).await.is_err()
+                            || send_clock(&mut ws, &shared).await.is_err()
+                        {
+                            return;
+                        }
+                    } else {
+                        received(&shared, me, message);
+                    }
                 }
             }
             _ = stop.changed() => {
@@ -947,7 +1137,11 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
         if let Some(runtime) = &shared.runtime {
             runtime.send(command);
         }
-        return;
+        // A presenter view's start and pause buttons number their messages,
+        // which are kept below; the rest go to the runtime alone.
+        if !matches!(message, FromWindow::Start { .. } | FromWindow::Pause { .. }) {
+            return;
+        }
     }
     let moved_to = {
         let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -956,7 +1150,10 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
         let seq = match message {
             FromWindow::Go { seq, .. }
             | FromWindow::Blank { seq, .. }
-            | FromWindow::Pointer { seq, .. } => seq,
+            | FromWindow::Pointer { seq, .. }
+            | FromWindow::Clock { seq, .. }
+            | FromWindow::Start { seq }
+            | FromWindow::Pause { seq } => seq,
             _ => return,
         };
         state.from = from;
@@ -971,6 +1168,10 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
                 state.at = at;
                 if let Some(runtime) = &shared.runtime {
                     runtime.send(Command::Go(at));
+                }
+                // The first move starts the clock.
+                if state.clock.start(Instant::now()) {
+                    let _ = shared.notes.send(Note::Clock);
                 }
                 // The pointer stays where it is on the same slide only.
                 if moved {
@@ -999,6 +1200,18 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
                 state.pointer = at;
                 None
             }
+            FromWindow::Clock { action, .. } => {
+                let now = Instant::now();
+                match action {
+                    ClockAction::Pause => state.clock.set_running(false, now),
+                    ClockAction::Resume => state.clock.set_running(true, now),
+                    ClockAction::Reset => state.clock.reset(now),
+                }
+                let _ = shared.notes.send(Note::Clock);
+                return;
+            }
+            // The runtime's session took these above.
+            FromWindow::Start { .. } | FromWindow::Pause { .. } => return,
             _ => return,
         }
     };
@@ -1024,8 +1237,8 @@ fn runtime_command(message: &FromWindow) -> Option<Command> {
         FromWindow::Key { key } => Command::Key(runtime::key(key)?),
         FromWindow::Tab { back } => Command::Tab(*back),
         FromWindow::Blur => Command::Blur,
-        FromWindow::Start => Command::Start,
-        FromWindow::Pause => Command::Pause,
+        FromWindow::Start { .. } => Command::Start,
+        FromWindow::Pause { .. } => Command::Pause,
         _ => return None,
     })
 }
@@ -1073,6 +1286,54 @@ async fn send_views(
         ws.send(Message::binary(page.to_vec())).await?;
     }
     Ok(())
+}
+
+/// Sends a presenter view the slides' notes and the deck's sections.
+async fn send_notes(
+    ws: &mut WebSocketStream<TcpStream>,
+    shared: &Shared,
+) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+    let outline = &shared.outline;
+    let message = NotesMessage {
+        r#type: "notes",
+        slides: outline
+            .slides
+            .iter()
+            .map(|slide| NotesSlide {
+                title: slide.title.as_deref(),
+                notes: &slide.notes,
+            })
+            .collect(),
+        sections: outline
+            .sections
+            .iter()
+            .map(|section| NotesSection {
+                title: &section.title,
+                level: section.level,
+                first: section.first,
+            })
+            .collect(),
+    };
+    let text = serde_json::to_string(&message).unwrap_or_default();
+    ws.send(Message::text(text)).await
+}
+
+/// Sends a presenter view the presentation's clock.
+async fn send_clock(
+    ws: &mut WebSocketStream<TcpStream>,
+    shared: &Shared,
+) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+    let message = {
+        let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        ClockMessage {
+            r#type: "clock",
+            elapsed: u64::try_from(state.clock.elapsed(Instant::now()).as_millis())
+                .unwrap_or(u64::MAX),
+            running: state.clock.since.is_some(),
+        }
+    };
+    let text = serde_json::to_string(&message).unwrap_or_default();
+    ws.send(Message::text(text)).await
 }
 
 /// Sends where the deck is.
@@ -1129,5 +1390,45 @@ mod tests {
         assert!(matches!(hidden, FromWindow::Pointer { at: None, .. }));
         let other: FromWindow = serde_json::from_str(r#"{"type":"later","x":1}"#).unwrap();
         assert!(matches!(other, FromWindow::Other));
+        let presenter: FromWindow = serde_json::from_str(r#"{"type":"presenter"}"#).unwrap();
+        assert!(matches!(presenter, FromWindow::Presenter));
+        let clock: FromWindow =
+            serde_json::from_str(r#"{"type":"clock","action":"reset","seq":3}"#).unwrap();
+        assert!(matches!(
+            clock,
+            FromWindow::Clock {
+                action: ClockAction::Reset,
+                seq: 3
+            }
+        ));
+        let start: FromWindow = serde_json::from_str(r#"{"type":"start","seq":4}"#).unwrap();
+        assert!(matches!(start, FromWindow::Start { seq: 4 }));
+        let pause: FromWindow = serde_json::from_str(r#"{"type":"pause"}"#).unwrap();
+        assert!(matches!(pause, FromWindow::Pause { seq: 0 }));
+    }
+
+    #[test]
+    fn the_clock_pauses_runs_and_resets() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut clock = Clock::new();
+        assert_eq!(clock.elapsed(at(500)), Duration::ZERO);
+        assert!(clock.start(start));
+        assert!(!clock.start(at(100)));
+        assert_eq!(clock.elapsed(at(500)), Duration::from_millis(500));
+        clock.set_running(false, at(1000));
+        assert_eq!(clock.elapsed(at(5000)), Duration::from_millis(1000));
+        clock.set_running(false, at(6000));
+        assert_eq!(clock.elapsed(at(7000)), Duration::from_millis(1000));
+        clock.set_running(true, at(8000));
+        assert_eq!(clock.elapsed(at(8250)), Duration::from_millis(1250));
+        clock.reset(at(9000));
+        assert_eq!(clock.elapsed(at(9100)), Duration::from_millis(100));
+        clock.set_running(false, at(9100));
+        clock.reset(at(9500));
+        assert_eq!(clock.elapsed(at(9900)), Duration::ZERO);
+        // A paused clock stays paused at the next move.
+        assert!(!clock.start(at(9900)));
+        assert_eq!(clock.since, None);
     }
 }

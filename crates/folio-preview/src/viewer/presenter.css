@@ -1,0 +1,181 @@
+/* The presenter view of `folio present`: the current step, the next, the
+   speaker notes, the time and a navigator of the deck's slides. */
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #1e1e1e;
+  color: #eee;
+  font: 15px system-ui, sans-serif;
+  overflow: hidden;
+}
+body {
+  display: grid;
+  grid-template-columns: minmax(150px, 16%) minmax(0, 1fr) minmax(0, 36%);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "bar bar bar" "nav current side";
+  gap: 8px;
+  padding: 8px;
+  box-sizing: border-box;
+}
+#bar {
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#bar .spacer {
+  flex: 1;
+}
+#bar .group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#place {
+  font-weight: 600;
+}
+#blanked {
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #a33;
+}
+#clock {
+  min-width: 4.5em;
+  text-align: right;
+  font: 600 24px ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+#clock.paused {
+  color: #aaa;
+}
+button {
+  font: inherit;
+  padding: 3px 10px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  background: #333;
+  color: #eee;
+  cursor: pointer;
+}
+button:hover {
+  background: #444;
+}
+button[aria-pressed="true"] {
+  background: #a33;
+}
+#navigator {
+  grid-area: nav;
+  overflow-y: auto;
+  border-right: 1px solid #333;
+  padding-right: 6px;
+}
+#navigator h3 {
+  margin: 10px 0 2px;
+  font-size: 13px;
+  color: #9ab;
+  cursor: pointer;
+}
+#navigator ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#navigator li button {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  padding: 3px 6px;
+  text-align: left;
+  font-size: 13px;
+  color: #ddd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#navigator li button:hover {
+  background: #333;
+}
+#navigator li button[aria-current="true"] {
+  background: #2d5a88;
+  color: #fff;
+}
+#current-area {
+  grid-area: current;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+#side {
+  grid-area: side;
+  display: grid;
+  grid-template-rows: minmax(0, 45%) minmax(0, 1fr);
+  gap: 8px;
+  min-height: 0;
+}
+#side section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#side h2 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #9ab;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+#next-box {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+.slide {
+  position: relative;
+  background: #fff;
+}
+.slide canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#notes {
+  flex: 1;
+  overflow-y: auto;
+  font-size: 20px;
+  line-height: 1.4;
+}
+#notes p {
+  margin: 0 0 0.6em;
+}
+#notes .none {
+  color: #888;
+  font-style: italic;
+}
+#status, #next-status {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 4px;
+  background: rgba(40, 40, 40, 0.9);
+  color: #eee;
+  font-size: 14px;
+  pointer-events: none;
+}
+#next-status {
+  top: 50%;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+}
+#status:empty, #next-status:empty {
+  display: none;
+}
