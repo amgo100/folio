@@ -32,8 +32,3 @@ page footer {
   content: continuation-note() "\u{2003}" turn-over();
   font: "Source Sans 3"; font-size: 9pt; font-weight: 700; align: end;
 }
-
-
-// The worked-answers deck (SPEC §13.1): the exam component declares each
-// question a slide, which the mark scheme's PowerPoint build makes a deck
-// of (D-1314-1).

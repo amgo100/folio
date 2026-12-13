@@ -427,7 +427,9 @@ pub(crate) fn split(
     // slides (#967). Select keeps the names of the elements it changes,
     // and the only element it adds, `script-number`, is inline.
     let project = build.project(db);
-    let (explicit, declarable) = slide_uses(db, build);
+    let uses = slide_uses(db, build);
+    let explicit = uses.explicit;
+    let declarable = uses.unknown || !uses.declared.is_empty();
     let presentation = presentation(styled);
     // Whether the elements components declare slides may start slides: in
     // a deck, which an `auto` build is only where a `#slide` survives
@@ -445,6 +447,7 @@ pub(crate) fn split(
         let mut find = Find {
             db,
             project,
+            uses: &uses,
             declared,
             starts: HashSet::new(),
             components: HashSet::new(),
@@ -826,11 +829,37 @@ fn deck_target(db: &dyn Db, build: Build<'_>) -> bool {
     )
 }
 
-/// What a build's document holds of slides, before Select: whether it
-/// holds an element of the kind `slide`, and whether it holds an element
-/// a component declares a slide (D-1314-1). Both are `true` where the
-/// document could not be built.
-fn slide_uses(db: &dyn Db, build: Build<'_>) -> (bool, bool) {
+/// What a build's document holds of slides, before Select (D-1314-1).
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+struct SlideUses {
+    /// Whether it holds an element of the kind `slide`, or could not be
+    /// built.
+    explicit: bool,
+    /// The elements it holds that components declare slides.
+    declared: HashSet<folio_component::QualifiedName>,
+    /// Whether it could not be built, so that any element a component
+    /// declares a slide may be one.
+    unknown: bool,
+}
+
+impl SlideUses {
+    /// Whether an element is one a component declares a slide.
+    fn declares(
+        &self,
+        db: &dyn Db,
+        project: Project,
+        name: &folio_component::QualifiedName,
+    ) -> bool {
+        if self.unknown {
+            starts_slide(db, project, name)
+        } else {
+            self.declared.contains(name)
+        }
+    }
+}
+
+/// What a build's document holds of slides, before Select.
+fn slide_uses(db: &dyn Db, build: Build<'_>) -> SlideUses {
     let project = build.project(db);
     let Some(uses) = crate::model::uses(
         db,
@@ -838,29 +867,38 @@ fn slide_uses(db: &dyn Db, build: Build<'_>) -> (bool, bool) {
         build.variant(db).clone(),
         build.version(db).clone(),
     ) else {
-        return (true, true);
+        return SlideUses {
+            explicit: true,
+            declared: HashSet::new(),
+            unknown: true,
+        };
     };
     let explicit = uses.names.iter().any(|name| {
         crate::model::schema(db, project, name).map(|schema| schema.kind)
             == Some(ElementKind::Slide)
     });
-    let declarable = uses
+    let declared = uses
         .names
         .iter()
-        .any(|name| starts_slide(db, project, name));
-    (explicit, declarable)
+        .filter(|name| starts_slide(db, project, name))
+        .cloned()
+        .collect();
+    SlideUses {
+        explicit,
+        declared,
+        unknown: false,
+    }
 }
 
 /// Whether a build whose `doc` element's `presentation` is `auto` may be
 /// a deck (SPEC §11.3, D-1314-1), for the style stage, which styles a
 /// deck's text by its slide master's placeholders before Sequence finds
-/// its slides: where its document holds a `#slide`, or its target makes
-/// decks and its document holds an element a component declares a slide.
-/// A `#slide` the variant hides counts, as Select comes after Style.
+/// its slides: where its target makes decks, whatever its document
+/// holds, or its document holds a `#slide`. A `#slide` the variant hides
+/// counts, as Select comes after Style.
 #[salsa::tracked]
 pub(crate) fn auto_deck<'db>(db: &'db dyn Db, build: Build<'db>) -> bool {
-    let (explicit, declarable) = slide_uses(db, build);
-    explicit || (declarable && deck_target(db, build))
+    deck_target(db, build) || slide_uses(db, build).explicit
 }
 
 /// Whether a component declares the element of a name a slide (SPEC §3.2,
@@ -1222,6 +1260,8 @@ type Key = (Location, NodeName);
 struct Find<'a> {
     db: &'a dyn Db,
     project: Project,
+    /// The elements the document holds that components declare slides.
+    uses: &'a SlideUses,
     /// Whether the elements components declare slides start slides
     /// ([`Presentation`]).
     declared: bool,
@@ -1259,7 +1299,7 @@ impl Find<'_> {
                 let declared = !inside
                     && self.declared
                     && kind == Some(ElementKind::Block)
-                    && starts_slide(self.db, self.project, &element.name);
+                    && self.uses.declares(self.db, self.project, &element.name);
                 if (kind == Some(ElementKind::Slide) || declared) && !inside && !above.is_empty() {
                     self.holds.extend(above.iter().cloned());
                     self.starts.insert(key.clone());
