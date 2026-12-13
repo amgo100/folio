@@ -2683,6 +2683,9 @@ fn a_presentation_draws_its_controls_in_chromium() {
     }
     let dir = controls_project();
     let presenter = present_controls(dir.path());
-    node("present-controls.cjs", &[&presenter.url()]);
+    node(
+        "present-controls.cjs",
+        &[&presenter.url(), &presenter.presenter_url()],
+    );
     presenter.stop();
 }

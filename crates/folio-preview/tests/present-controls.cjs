@@ -1,7 +1,7 @@
 // Drives the dynamic elements of `folio present`'s audience view in
 // Chromium (#1303, #135, #1304, #134):
 //
-//     node present-controls.cjs <the presentation's URL with its token>
+//     node present-controls.cjs <the presentation's URL with its token> [<the presenter view's URL>]
 //
 // The deck is the controls deck of `preview.rs`: a slider, a stepper, a
 // toggle, a choice, a button and a countdown the button starts, then a
@@ -9,7 +9,8 @@
 // the mouse and the keyboard as a presenter would, and reads what the view
 // shows in its accessible mirror (`#mirror`), and that the slide's canvas
 // changes as a value does. It exits with 1 and a message on standard error
-// when a check fails. Needs Node.js with Playwright and Chromium.
+// when a check fails. With the presenter view's URL, it also checks that
+// the presenter view's Pause button resumes the paused countdown. Needs Node.js with Playwright and Chromium.
 'use strict';
 
 const { chromium } = require('playwright');
@@ -17,7 +18,7 @@ const { chromium } = require('playwright');
 const TIMEOUT = 30000;
 
 async function main() {
-  const [url] = process.argv.slice(2);
+  const [url, presenterUrl] = process.argv.slice(2);
   if (!url) throw new Error('usage: node present-controls.cjs <URL>');
   const browser = await chromium.launch();
   const problems = [];
@@ -119,6 +120,21 @@ async function main() {
     // The pause key holds it.
     await page.keyboard.press('k');
     await wait(() => (document.querySelector('#runtime .dynamic').dataset.states || '').includes('paused'), null, 'the countdown paused');
+    if (presenterUrl) {
+      // The presenter view shows its Pause button as Resume, and pressing
+      // it lets the countdown run again.
+      const presenter = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      presenter.on('pageerror', (e) => problems.push(String(e)));
+      await presenter.goto(presenterUrl);
+      await presenter.waitForFunction(() => {
+        const el = document.getElementById('pause');
+        return el && !el.hidden && el.textContent === 'Resume';
+      }, null, { timeout: TIMEOUT }).catch(() => {
+        throw new Error('timed out waiting for the presenter view\'s Resume button');
+      });
+      await presenter.click('#pause');
+      await wait(() => !(document.querySelector('#runtime .dynamic').dataset.states || '').includes('paused'), null, 'the countdown resumed by the presenter view');
+    }
     if (problems.length) throw new Error(problems.join('\n'));
   } finally {
     await browser.close();
