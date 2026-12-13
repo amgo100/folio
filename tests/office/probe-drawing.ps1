@@ -324,6 +324,8 @@ function Stop-Office {
 function Invoke-File($key, $block, $path, $edit = "", $method = "export",
                      $readWrite = $false, $blankText = $false, $limit = $Timeout) {
   Write-Host "$key ..."
+  # Before the job: a run stopped during it must still put the options back.
+  if ($method -eq "export-quiet") { $script:quietRan = $true }
   $progress = Join-Path $Out "$key.progress.txt"
   $json = Join-Path $Out "$key.json"
   $pdf = Join-Path $Out "$key.pdf"
@@ -495,7 +497,11 @@ function Restore-WordOptions($now) {
   $check = Get-WordInfo
   if ($null -eq $check.error -and $check.background_save -eq $script:wordBefore.background_save -and
       $check.print_background -eq $script:wordBefore.print_background) {
-    $msg = "restored Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background)"
+    $msg = if ($null -ne $now.error) {
+      "set Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background), as before the run, to be sure (they could not be read after the job: $($now.error))"
+    } else {
+      "restored Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background)"
+    }
   } else {
     $why = @(@($now.error, $check.error) | Where-Object { $_ }) -join "; "
     $msg = "COULD NOT RESTORE Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background) (now $($check.background_save) and $($check.print_background)$(if ($why) { "; $why" })); set them in Word's Options > Advanced"
@@ -521,7 +527,6 @@ function Restore-WordOptionsIfChanged {
 function Restore-AfterJob($method) {
   Restore-Settings
   if ($method -eq "export-quiet") {
-    $script:quietRan = $true
     Restore-WordOptionsIfChanged
     Restore-Settings
   }
@@ -583,7 +588,7 @@ public static class FolioWindows {
 '@
   # Once, before any window is listed or screen taken, so that sizes are in
   # one unit (physical pixels) and a screenshot covers the whole desktop.
-  [void][FolioWindows]::SetProcessDPIAware()
+  try { [void][FolioWindows]::SetProcessDPIAware() } catch { Write-Host "note: could not make the probe DPI-aware (screenshots may be cut): $_" }
 } catch { Write-Host "note: cannot list windows at a timeout: $_" }
 function Get-OfficeWindows {
   $list = @()
@@ -776,7 +781,12 @@ if ($runWord) {
   Restore-Settings
   if ($null -ne $wordBefore) {
   $wordAfter = Get-WordInfo
-  if ($quietRan) { try { Restore-WordOptions $wordAfter } catch { Write-Host "COULD NOT RESTORE (Word's options): $_" } }
+  if ($quietRan) {
+    try { Restore-WordOptions $wordAfter } catch {
+      $msg = "COULD NOT RESTORE (Word's options): $($_.Exception.Message); check BackgroundSave and PrintBackground in Word's Options > Advanced"
+      Write-Host $msg; $restored += $msg; $results.settings_restored = $restored
+    }
+  }
   # Again, for anything the check's own Word changed (a Word ended while
   # loading an add-in can add it to the disabled items).
   Restore-Settings
