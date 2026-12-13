@@ -659,12 +659,14 @@ fn promote_writes_both_files() {
 }
 
 #[test]
-fn rejects_what_is_not_supported_yet() {
+fn presents_nothing_without_slides() {
+    // `folio present` checks the build and refuses a document without
+    // slides, writing nothing.
     let dir = project(&[("folio.toml", MANIFEST), ("main.fol", "Text.\n")]);
-    let output = folio(dir.path(), &["present"]);
-    assert_eq!(output.status.code(), Some(2));
+    let output = folio(dir.path(), &["present", "--port", "0"]);
+    assert_eq!(output.status.code(), Some(1));
     assert!(
-        stderr(&output).contains("is not yet supported"),
+        stderr(&output).contains("there is nothing to present"),
         "{}",
         stderr(&output)
     );
