@@ -743,28 +743,51 @@ fn joined(
                         let Some(&copy) = copies.get(&(n, *key)) else {
                             continue;
                         };
-                        // The shape in view leaves as its copy enters.
-                        let shown = steps[n].get(key).is_some_and(|s| s.shown);
-                        if shown && let Some(&old) = current.get(key) {
-                            animated.push(Animated {
-                                target: Target::Shape(old),
-                                paragraph: None,
-                                effect: Effect {
-                                    class: Class::Exit,
-                                    preset: Preset::Fade,
-                                    duration: SWAP,
-                                },
-                            });
-                        }
+                        let owner = match *key {
+                            Key::Shape(owner, _) => owner,
+                            _ => None,
+                        };
+                        // The shape in view fades out as its copy fades in;
+                        // a copy of a shape out of view enters as the shape
+                        // would.
+                        let before = steps[n].get(key).filter(|s| s.shown);
+                        let fade = |class| Effect {
+                            class,
+                            preset: Preset::Fade,
+                            duration: SWAP,
+                        };
+                        let entrance = match (before, current.get(key)) {
+                            (Some(_), Some(&old)) => {
+                                animated.push(Animated {
+                                    target: Target::Shape(old),
+                                    paragraph: None,
+                                    effect: fade(Class::Exit),
+                                });
+                                fade(Class::Entrance)
+                            }
+                            _ => effect(owner, Class::Entrance, controls),
+                        };
                         animated.push(Animated {
                             target: Target::Shape(copy),
                             paragraph: None,
-                            effect: Effect {
-                                class: Class::Entrance,
-                                preset: Preset::Fade,
-                                duration: SWAP,
-                            },
+                            effect: entrance,
                         });
+                        // A copy is drawn as it stands, not grown: it
+                        // grows as the step has it, and pulses where the
+                        // step starts a pulse.
+                        let was = before.and_then(|s| s.emphasis);
+                        if let Some(Emph::Effect { effect, .. }) =
+                            steps[n + 1].get(key).and_then(|s| s.emphasis)
+                            && (effect.preset == Preset::Grow
+                                || (effect.preset == Preset::Pulse
+                                    && steps[n + 1].get(key).and_then(|s| s.emphasis) != was))
+                        {
+                            animated.push(Animated {
+                                target: Target::Shape(copy),
+                                paragraph: None,
+                                effect,
+                            });
+                        }
                         current.insert(*key, copy);
                         continue;
                     }

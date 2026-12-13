@@ -297,8 +297,9 @@ that only bring whole paragraphs, pictures and shapes into view, take
 them away or emphasise them, are one slide with a click for each step,
 playing each element's `entrance` and `exit`, an `#alert` on a whole
 paragraph as its `emphasis-effect`, and a `:step` rule that restyles a
-drawing, picture or table as a fade from one copy of it to another; other
-steps are slides of their own:
+drawing, a table or a picture outside the layout's picture placeholders
+as a fade from one copy of it to another; other steps are slides of their
+own:
 
 - **PDF.** Each page shows the slide as it stands at that step. The pages
   of a slide's steps are numbered 4a, 4b, 4c. The PDF is tagged, and meets

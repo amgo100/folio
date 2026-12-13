@@ -808,5 +808,20 @@ fn both_copies_of_a_swapped_drawing_are_checked() {
         let name = Name::new(variant).unwrap();
         let found = folio::check_leaks(&world, Target::Pptx, Some(&name), None).unwrap();
         assert!(found.is_empty(), "{variant}: {found:?}");
+        // The steps are one slide with both pictures.
+        let compiled = folio::compile(&world, Target::Pptx, Some(&name)).unwrap();
+        let bytes = compiled.output.expect("a PPTX build writes a file");
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        assert!(
+            archive.by_name("ppt/slides/slide2.xml").is_err(),
+            "{variant}"
+        );
+        let mut slide = String::new();
+        std::io::Read::read_to_string(
+            &mut archive.by_name("ppt/slides/slide1.xml").unwrap(),
+            &mut slide,
+        )
+        .unwrap();
+        assert_eq!(slide.matches("<p:pic>").count(), 2, "{variant}");
     }
 }

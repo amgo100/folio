@@ -2354,11 +2354,18 @@ fn a_picture_a_step_hides_keeps_its_space_above_the_body() {
             .parse()
             .unwrap()
     };
-    // One slide where the steps swap the changing drawing (#1293); on
-    // every slide the steps make, the body stands at the same place.
-    for n in 2..=slide_count(&parts) {
-        assert_eq!(body_y(1), body_y(n));
-    }
+    // One slide, where the steps swap the changing drawing (#1293), its
+    // body below the tall drawing that step 1 hides.
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let tall = &slide[slide.find(r#"descr="Tall.""#).expect("the tall drawing")..];
+    let number = |name: &str| -> i64 {
+        let at = tall.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
+        tall[at..at + tall[at..].find('"').unwrap()]
+            .parse()
+            .unwrap()
+    };
+    assert!(body_y(1) >= number("y") + number("cy"), "{slide}");
 }
 
 /// #1291: steps that only bring whole paragraphs into view are one slide
