@@ -64,7 +64,9 @@ pub use self::selector::{
     Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName, NodeView,
     Position, Pseudo, Role, Selector, Specificity, Subject,
 };
-pub use self::state::{ElementStates, Repainted, StateStyle, StateStyles, repaint, state_styles};
+pub use self::state::{
+    ElementStates, Repainted, StateStyle, StateStyles, repaint, state_style, state_styles,
+};
 pub use self::template::{
     Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,
     BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,

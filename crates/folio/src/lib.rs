@@ -819,11 +819,13 @@ pub fn states(
 /// A page of a variant of the world's document for a target repainted for
 /// an element in some states, as its view reports them (SPEC §3.5,
 /// §10.5): the page [`pages`] lays out, with what the rules on those
-/// states change painted anew, and the area that changed
-/// ([`style::repaint`]). A change of state runs no layout query: it reads
-/// the pages laid out before and the build's state styles ([`states`]),
-/// which do not depend on the states. `None` when the page does not exist
-/// or the document could not be laid out.
+/// states change painted anew, and the element's box on the page, which
+/// covers what any change of its states repaints ([`style::repaint`]). A
+/// change of state runs no query: it reads the pages laid out before and
+/// the build's state styles ([`states`]), which do not depend on the
+/// states. An element no state rule matches is the page unchanged, with no
+/// box. `None` when the page does not exist or the document could not be
+/// laid out.
 ///
 /// Fails when an edit to the world cancels it, or a query panics in a
 /// long-lived world ([`Failed`]).
@@ -840,16 +842,22 @@ pub fn repaint(
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         let fragment = &layout::pages(db, build).as_ref()?.pages.get(page)?.fragment;
         let styled = style::styles(db, build).as_ref()?;
-        let state = style::state_styles(db, build)
+        let Some(element) = style::state_styles(db, build)
             .as_ref()
-            .and_then(|s| s.element(element)?.in_view(states).cloned());
-        Some(match state {
-            Some(state) => style::repaint(fragment, &state, &styled.properties),
-            None => style::Repainted {
+            .and_then(|s| s.element(element).cloned())
+        else {
+            return Some(style::Repainted {
                 fragment: fragment.clone(),
                 area: None,
-            },
-        })
+            });
+        };
+        let state = style::state_style(db, build, &element, states);
+        Some(style::repaint(
+            fragment,
+            &element,
+            state.as_ref(),
+            &styled.properties,
+        ))
     })
 }
 

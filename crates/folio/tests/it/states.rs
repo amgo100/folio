@@ -357,6 +357,8 @@ fn a_change_of_state_repaints_without_layout() {
     for (states, fill) in [
         (&["on"][..], Some(&red)),
         (&["blinking"][..], Some(&blue)),
+        // No rule names both: each applies, the later one last.
+        (&["on", "blinking"][..], Some(&blue)),
         (&["on", "waiting"][..], Some(&red)),
         (&[][..], None),
         (&["on"][..], Some(&red)),
@@ -368,30 +370,28 @@ fn a_change_of_state_repaints_without_layout() {
         runs(&painted.fragment, &mut after);
         // Every glyph keeps its text, in order.
         assert_eq!(text(&after), text(&before));
-        let lit: String = after
-            .iter()
-            .filter(|(_, paint)| Some(paint) == fill)
-            .map(|(t, _)| t.as_str())
-            .collect();
         match fill {
-            Some(_) => {
+            Some(fill) => {
+                let lit: String = after
+                    .iter()
+                    .filter(|(_, paint)| paint == fill)
+                    .map(|(t, _)| t.as_str())
+                    .collect();
                 assert_eq!(
                     lit.split_whitespace().collect::<Vec<_>>(),
                     ["lit", "bold"],
                     "{after:?}"
                 );
-                let area = painted.area.unwrap();
-                assert!(area.size.width > folio::Abs::zero());
             }
-            None => {
-                assert_eq!(painted.fragment, pages.pages[0].fragment);
-                assert!(painted.area.is_none());
-            }
+            None => assert_eq!(painted.fragment, pages.pages[0].fragment),
         }
-        seen.push(painted.area);
+        let area = painted.area.unwrap();
+        assert!(area.size.width > folio::Abs::zero());
+        seen.push(area);
     }
-    // The same states paint the same area.
-    assert_eq!(seen[0], seen[4]);
+    // The element's box is the same in every state, so it covers what any
+    // change repaints.
+    assert!(seen.iter().all(|area| *area == seen[0]), "{seen:?}");
     let ran = log.lock().unwrap().clone();
     assert!(ran.is_empty(), "queries ran on a change of state: {ran:?}");
 }
