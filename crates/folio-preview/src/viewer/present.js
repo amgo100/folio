@@ -80,7 +80,7 @@ function show() {
     statusEl.textContent = "";
     report(exact, ms);
   } else if (slides.size) {
-    statusEl.textContent = `Laying out slide ${at.slide + 1}…`;
+    statusEl.textContent = failure || `Laying out slide ${at.slide + 1}…`;
   }
   showPointer();
 }
@@ -168,9 +168,20 @@ function setBlank(on) {
   send({ type: "blank", on });
 }
 
+// This window's number, and the number of its last message: a state it
+// made itself with a lower number has been overtaken by a later message.
+let windowId = 0;
+let seq = 0;
+
 function send(message) {
-  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    seq += 1;
+    socket.send(JSON.stringify({ ...message, seq }));
+  }
 }
+
+// Why the slide shown could not be laid out, if it could not.
+let failure = "";
 
 // A slide number typed before Enter.
 let typed = "";
@@ -261,6 +272,8 @@ function connect() {
     const message = JSON.parse(event.data);
     if (message.type === "deck") {
       steps = message.steps || [];
+      windowId = message.window || 0;
+      seq = 0;
     } else if (message.type === "slide") {
       incoming = {
         steps: message.steps, pages: message.pages,
@@ -270,14 +283,17 @@ function connect() {
       slides.set(message.slide, incoming);
       warmed.delete(message.slide);
       if (incoming.left === 0) incoming.complete = true;
-    } else if (message.type === "error") {
-      statusEl.textContent = `Cannot lay out slide ${message.slide + 1}: see the terminal. Moving again retries.`;
     } else if (message.type === "state") {
+      if (windowId && message.from === windowId && message.seq < seq) return;
+      const was = failure;
+      failure = message.error
+        ? `Cannot lay out slide ${message.slide + 1}: ${message.error}. Moving to it again tries again.`
+        : "";
       const moved = message.slide !== at.slide || message.step !== at.step;
       at = { slide: message.slide, step: message.step };
       blank = message.blank;
       pointer = message.pointer;
-      if (moved || !shownPage.list) show();
+      if (moved || !shownPage.list || failure !== was) show();
       else {
         blankEl.hidden = !blank;
         showPointer();

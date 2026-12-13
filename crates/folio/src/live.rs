@@ -288,7 +288,8 @@ fn steps_of(slides: &Slides, slide: usize) -> u32 {
 
 /// A deck for the live target, with the slides laid out around the one
 /// shown: what the presenter keeps of a build (SPEC §10.4: all step
-/// layouts of the current and next slide precomputed).
+/// layouts of the current and next slide precomputed; SPEC §11.4: and of
+/// the slide before).
 ///
 /// A presentation is of the world's revision it was made in and of the
 /// variant's unversioned build: after an edit, make a new one, whose
@@ -331,20 +332,32 @@ impl Presentation {
     /// the slide before, where they are not laid out yet, so that the
     /// presenter can move to any step of them at once, and lets go of the
     /// layouts of the other slides. A slide that cannot be laid out stays
-    /// without its layouts. Fails as [`slide`] does.
-    pub fn prepare(&mut self, world: &World, slide: usize) -> Result<(), Failed> {
+    /// without its layouts, and the others are still laid out. Fails as
+    /// [`slide`] does, with the first slide that failed, in that order.
+    pub fn prepare(&mut self, world: &World, slide: usize) -> Result<(), (usize, Failed)> {
         let keep = slide.saturating_sub(1)..=slide + 1;
         for (i, laid) in self.laid.iter_mut().enumerate() {
             if !keep.contains(&i) {
                 *laid = None;
             }
         }
-        self.lay_out(world, slide)?;
-        self.lay_out(world, slide + 1)?;
+        let mut order = vec![slide, slide + 1];
         if slide > 0 {
-            self.lay_out(world, slide - 1)?;
+            order.push(slide - 1);
         }
-        Ok(())
+        let mut first = None;
+        for i in order {
+            if let Err(failed) = self.lay_out(world, i) {
+                first.get_or_insert((i, failed));
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
+
+    /// Lays out every step of slide `slide`, where it is not laid out yet,
+    /// and keeps the layouts of the other slides. Fails as [`slide`] does.
+    pub fn prepare_one(&mut self, world: &World, slide: usize) -> Result<(), Failed> {
+        self.lay_out(world, slide)
     }
 
     /// Lays out every step of every slide not laid out yet. Fails as

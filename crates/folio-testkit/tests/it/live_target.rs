@@ -79,7 +79,7 @@ fn lesson_steps_are_its_pdf_step_pages() {
 }
 
 #[test]
-fn a_presentation_prepares_the_current_and_next_slide() {
+fn a_presentation_prepares_the_current_next_and_previous_slide() {
     let (world, slides) = lesson();
     let mut presentation = Presentation::new(&world, Some(&slides))
         .unwrap()

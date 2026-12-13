@@ -38,7 +38,8 @@
 //! On the websocket, the server sends:
 //!
 //! - first, `{"type": "deck", "protocol": 1, "variant": v | null,
-//!   "steps": [k, ..]}`: how many steps each slide has, in order;
+//!   "steps": [k, ..], "window": w}`: how many steps each slide has, in
+//!   order, and the window's own number;
 //! - for each slide laid out that the window does not have yet,
 //!   `{"type": "slide", "slide": s, "steps": [l, ..], "pages": [n, ..]}`:
 //!   the layout each of its steps shows, by index, and how many pages each
@@ -47,16 +48,22 @@
 //!   followed by a whole display list in `folio-render`'s wire format
 //!   ([`folio_render::wire::encode`], every image's bytes in it);
 //! - `{"type": "state", "slide": s, "step": k, "blank": b, "pointer":
-//!   [x, y] | null}` whenever the place shown changes, and once after the
-//!   first slides: the slide (from 0), the step (from 1), whether the
-//!   screen is blanked, and where the pointer is on the slide, in points
-//!   from its top-left corner.
+//!   [x, y] | null, "from": w, "seq": n, "error": e | null}` whenever the
+//!   place shown changes, and once after the first slides: the slide (from
+//!   0), the step (from 1), whether the screen is blanked, where the
+//!   pointer is on the slide, in points from its top-left corner, the
+//!   window whose message made the change (0 for none) and the number it
+//!   gave that message, and why the slide shown could not be laid out, if
+//!   it could not.
 //!
-//! A window sends `{"type": "go", "slide": s, "step": k}` to move,
-//! `{"type": "blank", "on": b}` to blank the screen or show it again, and
-//! `{"type": "pointer", "at": [x, y] | null}` to show the pointer, move
-//! it or hide it. A window and the server ignore messages and fields they
-//! do not know.
+//! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
+//! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
+//! it again, and `{"type": "pointer", "at": [x, y] | null, "seq": n}` to
+//! show the pointer, move it or hide it, numbering its messages upwards.
+//! Every window hears of every change, its own too, so a window ignores a
+//! state that it made itself with a number below its last: its later
+//! message has overtaken it. A window and the server ignore messages and
+//! fields they do not know.
 
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener as StdListener};
@@ -225,8 +232,14 @@ struct State {
     at: Position,
     blank: bool,
     pointer: Option<[f32; 2]>,
+    /// The window that made the last change, and the number it gave it.
+    from: u64,
+    seq: u64,
     /// The slides laid out, encoded, by index.
     laid: HashMap<usize, Arc<Encoded>>,
+    /// Why each slide that could not be laid out the last time it was
+    /// asked for could not be.
+    failed: HashMap<usize, String>,
 }
 
 /// A slide's step layouts, ready to send.
@@ -243,13 +256,11 @@ struct Encoded {
 /// A change every window hears of.
 #[derive(Debug, Clone, Copy)]
 enum Note {
-    /// The place shown, the blank screen or the pointer, as the window
-    /// with this number changed it, which already shows it.
-    State(u64),
+    /// The place shown, the blank screen, the pointer or a slide that
+    /// could not be laid out.
+    State,
     /// A slide was laid out.
     Laid(usize),
-    /// Around this slide, a slide could not be laid out.
-    Failed(usize),
 }
 
 /// The number of the next window.
@@ -339,7 +350,13 @@ impl Presenter {
             .iter()
             .map(|slide| slide.steps.max(1))
             .collect();
-        presentation.prepare(&world, 0).map_err(fail)?;
+        // Only the first slide must be laid out to start; the second is
+        // tried again as any slide is.
+        presentation.prepare_one(&world, 0).map_err(fail)?;
+        let mut failed = HashMap::new();
+        if let Err((i, e)) = presentation.prepare(&world, 0) {
+            failed.insert(i, reason(&e));
+        }
         let fonts = Arc::new(FontTable::new(
             &folio::fonts(&world).map_err(fail)?,
             folio::svg_fonts(&world, Target::Live, variant.as_ref()).map_err(fail)?,
@@ -369,7 +386,10 @@ impl Presenter {
                 at: Position::START,
                 blank: false,
                 pointer: None,
+                from: 0,
+                seq: 0,
                 laid,
+                failed,
             }),
             notes,
             prepare: Mutex::new(prepare_tx.clone()),
@@ -570,13 +590,26 @@ fn lay_out(
         if slide == STOP {
             return;
         }
-        // A slide that fails is asked for again with the next move to it;
-        // the windows hear of it meanwhile.
-        if presentation.prepare(&world, slide).is_err() {
-            let _ = shared.notes.send(Note::Failed(slide));
-        }
+        // A slide that fails is tried again with the next move to it, and
+        // the windows show why while it is shown.
+        let result = presentation.prepare(&world, slide);
         let new: Vec<usize> = {
             let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            let before = state.failed.len();
+            for i in [Some(slide), slide.checked_sub(1), Some(slide + 1)]
+                .into_iter()
+                .flatten()
+            {
+                if presentation.slide(i).is_some() {
+                    state.failed.remove(&i);
+                }
+            }
+            if let Err((i, e)) = &result {
+                state.failed.insert(*i, reason(e));
+            }
+            if result.is_err() || state.failed.len() != before {
+                let _ = shared.notes.send(Note::State);
+            }
             let laid = encode_laid(&presentation, &state.laid);
             let new = laid
                 .keys()
@@ -589,6 +622,14 @@ fn lay_out(
         for i in new {
             let _ = shared.notes.send(Note::Laid(i));
         }
+    }
+}
+
+/// Why a slide could not be laid out, for the windows to show.
+fn reason(failed: &folio::Failed) -> String {
+    match failed {
+        folio::Failed::Internal(diagnostic) => diagnostic.message.to_string(),
+        folio::Failed::Cancelled => "the layout was cancelled".to_owned(),
     }
 }
 
@@ -683,12 +724,18 @@ enum FromWindow {
     Go {
         slide: usize,
         step: u32,
+        #[serde(default)]
+        seq: u64,
     },
     Blank {
         on: bool,
+        #[serde(default)]
+        seq: u64,
     },
     Pointer {
         at: Option<[f32; 2]>,
+        #[serde(default)]
+        seq: u64,
     },
     #[serde(other)]
     Other,
@@ -701,6 +748,7 @@ struct DeckMessage<'a> {
     protocol: u32,
     variant: Option<&'a str>,
     steps: &'a [u32],
+    window: u64,
 }
 
 /// The message before a slide's display lists.
@@ -720,6 +768,9 @@ struct StateMessage {
     step: u32,
     blank: bool,
     pointer: Option<[f32; 2]>,
+    from: u64,
+    seq: u64,
+    error: Option<String>,
 }
 
 /// Serves a window until it goes or the server stops.
@@ -727,12 +778,14 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
     let mut notes = shared.notes.subscribe();
     let mut stop = shared.stop.clone();
     let mut sent: HashSet<usize> = HashSet::new();
+    // The windows count from 1, so that 0 is none.
     let me = WINDOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let deck = DeckMessage {
         r#type: "deck",
         protocol: PRESENT_PROTOCOL,
         variant: shared.variant.as_ref().map(Name::as_str),
         steps: &shared.steps,
+        window: me,
     };
     let Ok(text) = serde_json::to_string(&deck) else {
         return;
@@ -759,12 +812,7 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
         tokio::select! {
             note = notes.recv() => {
                 let result = match note {
-                    Ok(Note::State(from)) if from != me => send_state(&mut ws, &shared).await,
-                    Ok(Note::State(_)) => Ok(()),
-                    Ok(Note::Failed(slide)) => {
-                        let text = serde_json::json!({"type": "error", "slide": slide}).to_string();
-                        ws.send(Message::text(text)).await
-                    }
+                    Ok(Note::State) => send_state(&mut ws, &shared).await,
                     Ok(Note::Laid(i)) if !sent.contains(&i) => {
                         let encoded = {
                             let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -831,8 +879,8 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
 fn received(shared: &Shared, from: u64, message: FromWindow) {
     let moved_to = {
         let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        match message {
-            FromWindow::Go { slide, step } => {
+        let (moved_to, seq) = match message {
+            FromWindow::Go { slide, step, seq } => {
                 let at = clamp(&shared.steps, Position { slide, step });
                 if at == state.at {
                     return;
@@ -843,27 +891,35 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
                 if moved {
                     state.pointer = None;
                 }
-                moved.then_some(at.slide)
+                // A slide not laid out, as one that failed, is asked for
+                // again.
+                let ask = moved || !state.laid.contains_key(&at.slide);
+                (ask.then_some(at.slide), seq)
             }
-            FromWindow::Blank { on } => {
+            FromWindow::Blank { on, seq } => {
                 if state.blank == on {
                     return;
                 }
                 state.blank = on;
-                None
+                (None, seq)
             }
-            FromWindow::Pointer { at } => {
+            FromWindow::Pointer { at, seq } => {
                 let at = at.filter(|[x, y]| x.is_finite() && y.is_finite());
                 if state.pointer == at {
                     return;
                 }
                 state.pointer = at;
-                None
+                (None, seq)
             }
             FromWindow::Other => return,
-        }
+        };
+        state.from = from;
+        state.seq = seq;
+        moved_to
     };
-    let _ = shared.notes.send(Note::State(from));
+    // Every window hears of it, the one that made it too: a window drops a
+    // state its own later change has overtaken by its number.
+    let _ = shared.notes.send(Note::State);
     if let Some(slide) = moved_to {
         let _ = shared
             .prepare
@@ -915,6 +971,9 @@ async fn send_state(
             step: state.at.step,
             blank: state.blank,
             pointer: state.pointer,
+            from: state.from,
+            seq: state.seq,
+            error: state.failed.get(&state.at.slide).cloned(),
         }
     };
     let text = serde_json::to_string(&message).unwrap_or_default();
@@ -938,12 +997,19 @@ mod tests {
     #[test]
     fn window_messages_parse() {
         let go: FromWindow = serde_json::from_str(r#"{"type":"go","slide":2,"step":1}"#).unwrap();
-        assert!(matches!(go, FromWindow::Go { slide: 2, step: 1 }));
+        assert!(matches!(
+            go,
+            FromWindow::Go {
+                slide: 2,
+                step: 1,
+                ..
+            }
+        ));
         let pointer: FromWindow =
             serde_json::from_str(r#"{"type":"pointer","at":[1.5,2]}"#).unwrap();
-        assert!(matches!(pointer, FromWindow::Pointer { at: Some(_) }));
+        assert!(matches!(pointer, FromWindow::Pointer { at: Some(_), .. }));
         let hidden: FromWindow = serde_json::from_str(r#"{"type":"pointer","at":null}"#).unwrap();
-        assert!(matches!(hidden, FromWindow::Pointer { at: None }));
+        assert!(matches!(hidden, FromWindow::Pointer { at: None, .. }));
         let other: FromWindow = serde_json::from_str(r#"{"type":"later","x":1}"#).unwrap();
         assert!(matches!(other, FromWindow::Other));
     }
