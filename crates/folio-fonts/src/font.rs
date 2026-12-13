@@ -80,27 +80,71 @@ impl Font {
     /// How far below the baseline each glyph's outline reaches, as a
     /// fraction of the em (positive below; 0 for a glyph that stays above
     /// it or draws nothing, such as a space), in its default instance;
-    /// `None` for a glyph the face does not have.
+    /// `None` for a glyph the face does not have or cannot draw.
     pub fn depths(&self, glyphs: impl IntoIterator<Item = u16>) -> Vec<Option<f64>> {
         let face = self.font_ref();
-        let metrics = face.glyph_metrics(
-            skrifa::instance::Size::unscaled(),
-            skrifa::instance::LocationRef::default(),
-        );
-        let outlines = face.outline_glyphs();
+        let size = skrifa::instance::Size::unscaled();
+        let location = skrifa::instance::LocationRef::default();
+        let metrics = face.glyph_metrics(size, location);
+        let mut outlines = None;
         let em = f64::from(self.0.metrics.units_per_em.max(1));
+        let depth = |y_min: f32| (-f64::from(y_min) / em).max(0.0);
         glyphs
             .into_iter()
             .map(|glyph| {
                 let id = skrifa::GlyphId::new(u32::from(glyph));
-                match metrics.bounds(id) {
-                    Some(bounds) => Some((-f64::from(bounds.y_min) / em).max(0.0)),
-                    // A glyph with an outline of no points draws nothing.
-                    None => outlines.get(id).map(|_| 0.0),
+                if let Some(bounds) = metrics.bounds(id) {
+                    return Some(depth(bounds.y_min));
                 }
+                // No bounds: drawn, to tell an outline of no points, which
+                // draws nothing, from one that fails to draw.
+                let outline = outlines
+                    .get_or_insert_with(|| face.outline_glyphs())
+                    .get(id)?;
+                let mut pen = Lowest(None);
+                outline
+                    .draw(
+                        skrifa::outline::DrawSettings::unhinted(size, location),
+                        &mut pen,
+                    )
+                    .ok()?;
+                Some(pen.0.map_or(0.0, depth))
             })
             .collect()
     }
+}
+
+/// A pen that keeps the lowest point of an outline, control points
+/// included.
+struct Lowest(Option<f32>);
+
+impl Lowest {
+    fn at(&mut self, y: f32) {
+        self.0 = Some(self.0.map_or(y, |low| low.min(y)));
+    }
+}
+
+impl skrifa::outline::OutlinePen for Lowest {
+    fn move_to(&mut self, _: f32, y: f32) {
+        self.at(y);
+    }
+
+    fn line_to(&mut self, _: f32, y: f32) {
+        self.at(y);
+    }
+
+    fn quad_to(&mut self, _: f32, cy0: f32, _: f32, y: f32) {
+        self.at(cy0);
+        self.at(y);
+    }
+
+    fn curve_to(&mut self, _: f32, cy0: f32, _: f32, cy1: f32, _: f32, y: f32) {
+        self.at(cy0);
+        self.at(cy1);
+        self.at(y);
+    }
+
+    fn close(&mut self) {}
 }
 
 impl PartialEq for Font {
@@ -476,6 +520,32 @@ impl Debug for Coverage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn depths_reach_below_the_baseline_in_ems() {
+        // A TrueType face and a CFF one: a space draws nothing, a `g`
+        // reaches below the baseline, an `x` does not, and a glyph past
+        // the face's last is not known.
+        for name in ["STIXTwoText-Regular.ttf", "SourceSerif4-Regular.otf"] {
+            let file = crate::bundled()
+                .iter()
+                .find(|f| format!("{:?}", f.origin()).contains(name))
+                .cloned()
+                .unwrap_or_else(|| panic!("{name} is bundled"));
+            let font = file.faces().unwrap()[0].clone();
+            let glyph = |c: char| {
+                u16::try_from(font.font_ref().charmap().map(c).unwrap().to_u32()).unwrap()
+            };
+            let depths = font.depths([glyph(' '), glyph('g'), glyph('x'), u16::MAX]);
+            assert_eq!(depths[0], Some(0.0), "{name}");
+            assert!(
+                depths[1].unwrap() > 0.1 && depths[1].unwrap() < 0.5,
+                "{name}: {depths:?}"
+            );
+            assert!(depths[2].unwrap() < 0.02, "{name}: {depths:?}");
+            assert_eq!(depths[3], None, "{name}");
+        }
+    }
 
     #[test]
     fn coverage_merges_ranges() {

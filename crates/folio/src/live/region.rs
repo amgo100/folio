@@ -440,7 +440,7 @@ impl LiveRegions for RegionRenderer {
 /// How far below its baseline a run of text paints: the lowest its glyphs'
 /// outlines reach, with the shifts of the glyphs it moves down, measured
 /// once per face and glyph (`depths`); a glyph the face lacks reaches the
-/// face's descender, and the glyphs of a face not known an em.
+/// face's descender, and a run of a face not known an em.
 fn run_depth(
     fonts: Option<&crate::Fonts>,
     depths: &mut HashMap<(u32, u16), Option<f64>>,
@@ -450,27 +450,24 @@ fn run_depth(
     let font = fonts
         .and_then(|fonts| fonts.faces().get(usize::try_from(face).ok()?))
         .and_then(|face| face.font());
-    let descender = font
-        .as_ref()
-        .map_or(1.0, |font| -font.metrics().to_em(font.metrics().descender));
-    if let Some(font) = &font {
-        let missing: Vec<u16> = run
-            .glyphs
-            .iter()
-            .map(|g| g.id)
-            .filter(|id| !depths.contains_key(&(face, *id)))
-            .collect();
-        for (id, depth) in missing.iter().zip(font.depths(missing.iter().copied())) {
-            depths.insert((face, *id), depth);
-        }
+    let Some(font) = font else {
+        return run.size;
+    };
+    let descender = -font.metrics().to_em(font.metrics().descender);
+    let missing: Vec<u16> = run
+        .glyphs
+        .iter()
+        .map(|g| g.id)
+        .filter(|id| !depths.contains_key(&(face, *id)))
+        .collect();
+    for (id, depth) in missing.iter().zip(font.depths(missing.iter().copied())) {
+        depths.insert((face, *id), depth);
     }
     let em = run
         .glyphs
         .iter()
         .map(|glyph| {
-            let depth = font
-                .as_ref()
-                .and_then(|_| depths.get(&(face, glyph.id)).copied().flatten());
+            let depth = depths.get(&(face, glyph.id)).copied().flatten();
             depth.unwrap_or(descender) - glyph.y_offset.get()
         })
         .fold(0.0, f64::max);
