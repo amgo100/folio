@@ -231,6 +231,7 @@ impl Regions {
         world.set_live_values(Some(RuntimeValues::new()));
         RegionRenderer {
             world,
+            fonts: None,
             values: RuntimeValues::new(),
             variant: self.variant.clone(),
             regions: self
@@ -315,6 +316,9 @@ pub struct RegionRenderer {
     values: RuntimeValues,
     variant: Option<Name>,
     regions: HashMap<RegionId, Placed>,
+    /// The faces glyph runs name, read once, which the clip measures runs
+    /// by.
+    fonts: Option<crate::Fonts>,
 }
 
 impl std::fmt::Debug for RegionRenderer {
@@ -366,11 +370,12 @@ impl RegionRenderer {
             placed.location,
             placed.accepts_overflow,
         );
-        // A step past those its static layout has is as its last step.
+        // A step past those its static layout has is as its last step; a
+        // step that hides the region has no box to render.
         let height = usize::try_from(step.max(1) - 1)
             .ok()
             .and_then(|i| placed.heights.get(i).copied())
-            .unwrap_or_else(|| placed.heights.last().copied().flatten());
+            .unwrap_or_else(|| placed.heights.last().copied().flatten())?;
         // The other regions keep the values they rendered at last, so that
         // rendering one evaluates nothing of the others again.
         self.values.set(
@@ -397,12 +402,16 @@ impl RegionRenderer {
             Some(group.clone())
         })?;
         // Overflow that the static check missed is clipped to the box.
-        let (fragment, overflow) = match height {
-            Some(height) if group.size.height > height + Abs::pt(0.01) => (
-                folio_core::layout::clip_below(&group, height),
-                Some(group.size.height),
-            ),
-            _ => (group, None),
+        let (fragment, overflow) = if group.size.height > height + Abs::pt(0.01) {
+            if self.fonts.is_none() {
+                self.fonts = crate::fonts(&self.world).ok();
+            }
+            let fonts = self.fonts.as_ref();
+            let clipped =
+                folio_core::layout::clip_below(&group, height, &|run| run_depth(fonts, run));
+            (clipped, Some(group.size.height))
+        } else {
+            (group, None)
         };
         Some(Rendering {
             fragment,
@@ -419,6 +428,28 @@ impl LiveRegions for RegionRenderer {
         self.rendering(region, key.step, &key.values, key.seed)
             .map(Arc::new)
     }
+}
+
+/// How far below its baseline a run of text paints: the lowest its glyphs'
+/// outlines reach, with the shifts of the glyphs it moves down; a glyph the
+/// face gives no bounds for reaches the face's descender, and a run whose
+/// face is not known an em.
+fn run_depth(fonts: Option<&crate::Fonts>, run: &folio_component::GlyphRun) -> Abs {
+    let font = fonts
+        .and_then(|fonts| fonts.faces().get(usize::try_from(run.font.0).ok()?))
+        .and_then(|face| face.font());
+    let Some(font) = font else {
+        return run.size;
+    };
+    let descender = -font.metrics().to_em(font.metrics().descender);
+    let depths = font.depths(run.glyphs.iter().map(|g| g.id));
+    let em = run
+        .glyphs
+        .iter()
+        .zip(depths)
+        .map(|(glyph, depth)| depth.unwrap_or(descender) - glyph.y_offset.get())
+        .fold(0.0, f64::max);
+    run.size * em
 }
 
 /// A page with the box of each region in `renderings` replaced by its

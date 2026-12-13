@@ -330,7 +330,7 @@ where
     /// region shows what it showed, and [`Shown::next`] says when to ask
     /// again. A region on a step other than the one it showed last
     /// renders at once, as does one at values its cache holds, and a
-    /// rendering that failed is tried again at the same values after
+    /// rendering that failed is tried again at the same inputs after
     /// [`BOUND_INTERVAL`].
     pub fn shown(&mut self, session: &Session, now: SessionTime) -> Shown<L::Rendering> {
         let Some((slide, step)) = session.current() else {
@@ -346,17 +346,11 @@ where
             .map(|r| {
                 let key = self.key(session, r, step);
                 let interval = match self.showing.get(&r.id) {
-                    // A rendering that failed is tried again at the slower
-                    // rate, so that one that keeps failing does not lay
-                    // its slide out every frame; a change waits a frame.
-                    Some(showing)
-                        if match showing.rendering {
-                            None => showing.key == key,
-                            Some(_) => inputs_alike(r, &showing.key, &key),
-                        } =>
-                    {
-                        BOUND_INTERVAL
-                    }
+                    // Unchanged inputs, which a rendering that failed and
+                    // is tried again has too, wait the slower interval, so
+                    // that one that keeps failing does not lay its slide
+                    // out every frame.
+                    Some(showing) if inputs_alike(r, &showing.key, &key) => BOUND_INTERVAL,
                     _ => INPUT_INTERVAL,
                 };
                 (r.id, key, interval)

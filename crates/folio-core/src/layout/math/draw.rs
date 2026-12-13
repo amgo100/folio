@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoVec, eco_format};
 use folio_component::{
-    Abs, Color, Dash, FillRule, Fragment, FragmentItem, LineCap, LineJoin, Location, Paint, Path,
-    Point, Ratio, Shape, Stroke,
+    Abs, Color, Dash, FillRule, Fragment, FragmentItem, GlyphRun, LineCap, LineJoin, Location,
+    Paint, Path, Point, Ratio, Shape, Stroke,
 };
 use folio_draw::{
     BezPath, Frame, Geometry, Head, HeadKind, LabelRequest, Line, Mark, PathEl, Rgba, Side, Size,
@@ -412,35 +412,34 @@ pub fn backdrop_slice(
 /// A fragment cut at `height` below its top (SPEC §10.6): the live runtime
 /// clips a live region's rendering to its box so. Nothing it keeps paints
 /// below the line: a shape that crosses it is cut there, its stroke as the
-/// outline it paints; a run of text is kept only where its baseline, with
-/// its descenders ([`DESCENT`]) and the glyphs it shifts down, lies above
-/// the line; an image or an object only
-/// where its whole box does; and each group kept is no taller than the
-/// part of it above the line, nor are its baselines lower.
-pub fn clip_below(fragment: &Fragment, height: Abs) -> Fragment {
+/// outline it paints; a run of text is kept only where it reaches no lower
+/// than the line, by `depth`, how far below its baseline its glyphs'
+/// outlines reach; an image or an object only where its whole box does;
+/// and each group kept is no taller than the part of it above the line,
+/// nor are its baselines lower.
+pub fn clip_below(fragment: &Fragment, height: Abs, depth: &dyn Fn(&GlyphRun) -> Abs) -> Fragment {
     let mut clipped = fragment.clone();
-    clipped.items = clip_items(fragment, height.to_pt()).into_iter().collect();
+    clipped.items = clip_items(fragment, height.to_pt(), depth)
+        .into_iter()
+        .collect();
     clipped.size.height = clipped.size.height.min(height);
     clipped.first_baseline = clipped.first_baseline.min(height);
     clipped.last_baseline = clipped.last_baseline.min(height);
     clipped
 }
 
-/// How far below its baseline a run of text paints, as a part of its size,
-/// beyond the glyphs it shifts down: the descenders of the fonts Folio
-/// bundles. A large operator or a stretched delimiter of a formula, whose
-/// outline reaches deeper, can paint below the line; the clip reads no
-/// font.
-const DESCENT: f64 = 0.3;
-
 /// The items of `fragment` that paint above `bottom`, from its top.
-fn clip_items(fragment: &Fragment, bottom: f64) -> Vec<(Point, FragmentItem)> {
+fn clip_items(
+    fragment: &Fragment,
+    bottom: f64,
+    depth: &dyn Fn(&GlyphRun) -> Abs,
+) -> Vec<(Point, FragmentItem)> {
     let mut out = Vec::new();
     for (at, item) in fragment.items.iter().cloned() {
         let y = at.y.to_pt();
         match item {
             FragmentItem::Group(group) => {
-                let inner = clip_items(&group, bottom - y);
+                let inner = clip_items(&group, bottom - y, depth);
                 if !inner.is_empty() {
                     let mut kept = group;
                     kept.items = inner.into_iter().collect();
@@ -455,14 +454,7 @@ fn clip_items(fragment: &Fragment, bottom: f64) -> Vec<(Point, FragmentItem)> {
             FragmentItem::Text(_) | FragmentItem::Object(_) | FragmentItem::Image(_) => {
                 // How far below its position the item paints.
                 let depth = match &item {
-                    FragmentItem::Text(run) => {
-                        let shift = run
-                            .glyphs
-                            .iter()
-                            .map(|g| -g.y_offset.at(run.size).to_pt())
-                            .fold(0.0, f64::max);
-                        run.size.to_pt() * DESCENT + shift
-                    }
+                    FragmentItem::Text(run) => depth(run).to_pt(),
                     FragmentItem::Object(object) => object.size.height.to_pt(),
                     FragmentItem::Image(image) => image.size.height.to_pt(),
                     _ => f64::INFINITY,

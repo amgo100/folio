@@ -76,6 +76,26 @@ impl Font {
     pub fn font_ref(&self) -> FontRef<'_> {
         FontRef::from_index(&self.0.data, self.0.index).expect("the face parsed when it was loaded")
     }
+
+    /// How far below the baseline each glyph's outline reaches, as a
+    /// fraction of the em (positive below; 0 for a glyph that stays above
+    /// it), in its default instance; `None` for a glyph the face cannot
+    /// give bounds for.
+    pub fn depths(&self, glyphs: impl IntoIterator<Item = u16>) -> Vec<Option<f64>> {
+        let face = self.font_ref();
+        let metrics = face.glyph_metrics(
+            skrifa::instance::Size::unscaled(),
+            skrifa::instance::LocationRef::default(),
+        );
+        let em = f64::from(self.0.metrics.units_per_em.max(1));
+        glyphs
+            .into_iter()
+            .map(|glyph| {
+                let bounds = metrics.bounds(skrifa::GlyphId::new(u32::from(glyph)))?;
+                Some((-f64::from(bounds.y_min) / em).max(0.0))
+            })
+            .collect()
+    }
 }
 
 impl PartialEq for Font {

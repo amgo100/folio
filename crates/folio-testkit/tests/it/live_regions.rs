@@ -227,7 +227,12 @@ fn overflow_the_check_missed_is_clipped_and_warned() {
     assert!(height > reserved * 3.0, "{height:?}");
     assert!(tall.warns());
     assert!(tall.fragment.size.height <= reserved);
-    assert_paints_within(&tall.fragment, 0.0, reserved.to_pt());
+    assert_paints_within(
+        &folio::fonts(&world).unwrap(),
+        &tall.fragment,
+        0.0,
+        reserved.to_pt(),
+    );
     assert!(texts(&tall.fragment).len() < 30, "what lies below is cut");
 
     // `overflow: clip` accepts it: clipped, without a warning.
@@ -253,31 +258,36 @@ fn a_region_without_a_reserved_height_is_clipped_to_its_static_box() {
         .rendering(region.id(), 1, &[(name("angle"), Value::Int(47))], 0)
         .unwrap();
     assert!(tall.overflow.expect("taller than its box") > height * 3.0);
-    assert_paints_within(&tall.fragment, 0.0, height.to_pt());
+    assert_paints_within(
+        &folio::fonts(&world).unwrap(),
+        &tall.fragment,
+        0.0,
+        height.to_pt(),
+    );
 }
 
 /// Checks that nothing in `fragment`, at `top` from the region's box, paints
-/// below `bottom`: no group, image or object is taller and no run of text
-/// reaches lower.
-fn assert_paints_within(fragment: &folio_component::Fragment, top: f64, bottom: f64) {
+/// below `bottom`: no group, image or object is taller and no glyph's
+/// outline, in the font `fonts` gives it, reaches lower.
+fn assert_paints_within(
+    fonts: &folio::Fonts,
+    fragment: &folio_component::Fragment,
+    top: f64,
+    bottom: f64,
+) {
     assert!(top + fragment.size.height.to_pt() <= bottom + 0.01);
     for (at, item) in fragment.items.iter() {
         let y = top + at.y.to_pt();
         match item {
-            FragmentItem::Group(inner) => assert_paints_within(inner, y, bottom),
-            // A run's descenders, which reach less than a third of its
-            // size, below its lowest glyph.
+            FragmentItem::Group(inner) => assert_paints_within(fonts, inner, y, bottom),
             FragmentItem::Text(run) => {
-                let shift = run
-                    .glyphs
-                    .iter()
-                    .map(|g| -g.y_offset.at(run.size).to_pt())
-                    .fold(0.0, f64::max);
-                assert!(
-                    y + shift + run.size.to_pt() * 0.3 <= bottom + 0.01,
-                    "{:?} at {y}",
-                    run.text
-                )
+                let font = fonts.faces()[run.font.0 as usize].font().unwrap();
+                let depths = font.depths(run.glyphs.iter().map(|g| g.id));
+                for (glyph, depth) in run.glyphs.iter().zip(depths) {
+                    let lowest =
+                        y + (depth.unwrap_or(0.0) - glyph.y_offset.get()) * run.size.to_pt();
+                    assert!(lowest <= bottom + 0.01, "{:?} reaches {lowest}", run.text);
+                }
             }
             FragmentItem::Image(image) => assert!(y + image.size.height.to_pt() <= bottom + 0.01),
             FragmentItem::Object(object) => {
