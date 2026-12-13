@@ -87,10 +87,13 @@ impl Segment {
 /// fraction `u` of the motion's time has passed; `slide` is the slide's
 /// width and height in points, and `duration` the motion's in
 /// milliseconds. The fewest segments of equal time whose playback stays
-/// within [`TOLERANCE`] of `position`, or [`MAX_SEGMENTS`] where none does.
+/// within [`TOLERANCE`] of `position`, or the closest of at most
+/// [`MAX_SEGMENTS`] where none does; no more segments than milliseconds,
+/// so that each takes one at least and together they take `duration`.
 pub fn fit(position: &dyn Fn(f64) -> [f64; 2], slide: [f64; 2], duration: u32) -> Vec<Segment> {
     let mut best: Option<(f64, Vec<Curve>)> = None;
-    for n in 1..=MAX_SEGMENTS {
+    let most = MAX_SEGMENTS.min(duration.max(1) as usize);
+    for n in 1..=most {
         let curves = curves(position, n);
         let off = deviation(position, &curves, slide);
         if off <= TOLERANCE {
@@ -119,7 +122,7 @@ pub fn fit(position: &dyn Fn(f64) -> [f64; 2], slide: [f64; 2], duration: u32) -
                         units(p[1] / slide[1].max(f64::MIN_POSITIVE)),
                     ]
                 }),
-                duration: u32::try_from((at(k + 1) - at(k)).max(1)).unwrap_or(u32::MAX),
+                duration: u32::try_from(at(k + 1) - at(k)).unwrap_or(u32::MAX),
             }
         })
         .collect()
@@ -460,6 +463,15 @@ mod tests {
             SLIDE,
         );
         assert!(worst <= TOLERANCE + 0.01, "{worst}");
+    }
+
+    #[test]
+    fn a_short_motion_takes_no_longer_than_it_lasts() {
+        let falling = |u: f64| [0.0, 400.0 * u * u];
+        let segments = fit(&falling, SLIDE, 5);
+        assert!(segments.len() <= 5);
+        assert!(segments.iter().all(|s| s.duration >= 1));
+        assert_eq!(segments.iter().map(|s| s.duration).sum::<u32>(), 5);
     }
 
     #[test]

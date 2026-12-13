@@ -369,6 +369,24 @@ fn a_motion_starts_with_the_click_of_its_step() {
 }
 
 #[test]
+fn a_motion_plays_only_while_its_drawing_shows() {
+    // The drawing leaves after the first step; the ball would fly on the
+    // third, unseen.
+    let gone = moving("start: on-step(3)")
+        .replace("  #animate(", "  #uncover(\"1\")[#animate(")
+        .replace(
+            "  ])\n]\n",
+            "  ])]\n\n  #pause\n\n  Then.\n\n  #pause\n\n  Last.\n]\n",
+        );
+    let (slides, _) = pptx_slides(&gone);
+    assert_eq!(slides.len(), 1, "one slide with clicks");
+    let slide = &slides[0];
+    assert!(slide.contains("presetClass=\"exit\""), "{slide}");
+    assert!(!slide.contains("<p:animMotion "), "{slide}");
+    assert_eq!(picture_frames(slide).len(), 1, "the final state alone");
+}
+
+#[test]
 fn what_does_not_only_translate_keeps_its_final_state() {
     // The ball grows as it flies: it changes otherwise.
     let grows = moving("start: on-step(1)").replace(

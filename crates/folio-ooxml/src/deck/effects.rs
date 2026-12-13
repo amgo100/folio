@@ -253,8 +253,6 @@ pub(crate) fn write_timing(
     resolve: &dyn Fn(Target) -> Option<(u32, Built)>,
 ) {
     use super::motion::Begin;
-    type Effect<'a> = (&'a Animated, u32, Built);
-    type Moving<'a> = (&'a super::motion::Motion, u32);
     // The motions that start with the click of each number, 0 for the
     // slide's start, with their shapes.
     let moving = |click: usize| -> Vec<Moving<'_>> {
@@ -262,11 +260,11 @@ pub(crate) fn write_timing(
             .iter()
             .filter(|m| matches!(m.begin, Begin::Click(n) if n as usize == click))
             .filter(|m| !m.segments.is_empty())
-            .filter_map(|m| resolve(m.target).map(|(id, _)| (m, id)))
+            .filter_map(|m| resolve(m.target).map(|(id, built)| (m, id, built)))
             .collect()
     };
     let starting = moving(0);
-    let clicks: Vec<(Vec<Effect<'_>>, Vec<Moving<'_>>)> = animation
+    let clicks: Vec<(Vec<Clicked<'_>>, Vec<Moving<'_>>)> = animation
         .clicks
         .iter()
         .enumerate()
@@ -326,9 +324,9 @@ pub(crate) fn write_timing(
         w.end("p:stCondLst");
         w.start("p:childTnLst", &[]);
         // The first after the slide's start, the others with it.
-        for (n, &(motion, shape)) in starting.iter().enumerate() {
+        for (n, &(motion, shape, built)) in starting.iter().enumerate() {
             let first = if n == 0 { "afterEffect" } else { "withEffect" };
-            write_motion(w, &mut ids, &mut groups, motion, shape, first);
+            write_motion(w, &mut ids, &mut groups, (motion, shape, built), first);
         }
         w.end("p:childTnLst");
         w.end("p:cTn");
@@ -390,13 +388,13 @@ pub(crate) fn write_timing(
             w.end("p:par");
         }
         // The click's motion, with its effects, or played by it alone.
-        for (n, &(motion, shape)) in motions.iter().enumerate() {
+        for (n, &(motion, shape, built)) in motions.iter().enumerate() {
             let first = if n == 0 && click.is_empty() {
                 "clickEffect"
             } else {
                 "withEffect"
             };
-            write_motion(w, &mut ids, &mut groups, motion, shape, first);
+            write_motion(w, &mut ids, &mut groups, (motion, shape, built), first);
         }
         w.end("p:childTnLst");
         w.end("p:cTn");
@@ -436,14 +434,19 @@ pub(crate) fn write_timing(
     w.end("p:timing");
 }
 
+/// An effect of a click with its shape's id and build.
+type Clicked<'a> = (&'a Animated, u32, Built);
+
+/// A motion with its shape's id and build.
+type Moving<'a> = (&'a super::motion::Motion, u32, Built);
+
 /// A motion's stages (`super::motion::write_stages`), each segment a
 /// build group of its own on the shape.
 fn write_motion(
     w: &mut XmlWriter,
     ids: &mut Ids,
     groups: &mut Vec<Group>,
-    motion: &super::motion::Motion,
-    shape: u32,
+    (motion, shape, built): Moving<'_>,
     first: &str,
 ) {
     let mut next = || ids.next();
@@ -452,7 +455,7 @@ fn write_motion(
         groups.push(Group {
             shape,
             by_paragraph: None,
-            built: Built::Picture,
+            built,
             paragraphs: Vec::new(),
         });
         grp

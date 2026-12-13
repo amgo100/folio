@@ -157,6 +157,31 @@ fn moved(
     if cx.render.svg_of(boxed, Some(&alt)).as_ref() != Some(&image) {
         return 0;
     }
+    // The click that brings the drawing into view, if one does: what moves
+    // waits for it.
+    let enters = slide
+        .animation
+        .clicks
+        .iter()
+        .position(|click| {
+            click.iter().any(|a| {
+                a.target == Target::Shape(index)
+                    && a.paragraph.is_none()
+                    && a.effect.class == Class::Entrance
+            })
+        })
+        .map_or(0, |k| k as u32 + 1);
+    // The click the motion starts on, if this slide plays it. A drawing
+    // its slide hides then keeps its final state: the motion would play
+    // unseen.
+    let begin = shown
+        .contains(&start)
+        .then(|| (start - shown.start()).max(enters));
+    if let Some(begin) = begin
+        && !visible(slide, index, begin)
+    {
+        return 0;
+    }
     // The picture is of the drawing's box in its line, the drawing inside
     // it at `at`; EMU per point of it.
     let at = super::inner_box(boxed, location, Point::zero()).map_or(Point::zero(), |(at, _)| at);
@@ -196,20 +221,6 @@ fn moved(
     if let Shape::Picture { picture, .. } = &mut slide.shapes[index] {
         picture.image = image;
     }
-    // The click that brings the drawing into view, if one does: what moves
-    // waits for it.
-    let enters = slide
-        .animation
-        .clicks
-        .iter()
-        .position(|click| {
-            click.iter().any(|a| {
-                a.target == Target::Shape(index)
-                    && a.paragraph.is_none()
-                    && a.effect.class == Class::Entrance
-            })
-        })
-        .map_or(0, |k| k as u32 + 1);
     let added = movers.len();
     for (n, (track, _, shape)) in movers.into_iter().enumerate() {
         let at = index + 1 + n;
@@ -227,9 +238,9 @@ fn moved(
                 .collect();
             click.extend(with);
         }
-        if !shown.contains(&start) {
+        let Some(begin) = begin else {
             continue;
-        }
+        };
         // From where it stands at the start, in points on the slide.
         let first = track.offsets.first().copied().unwrap_or_default();
         let samples: Vec<[f64; 2]> = track
@@ -251,11 +262,32 @@ fn moved(
         let segments = fit(&|u| interpolate(&samples, u), slide_pt, duration as u32);
         slide.motions.push(Motion {
             target,
-            begin: Begin::Click((start - shown.start()).max(enters)),
+            begin: Begin::Click(begin),
             segments,
         });
     }
     added
+}
+
+/// Whether the shape at `index` is in view after click `click` (0 for the
+/// slide's start): its last entrance or exit up to it says, and before any,
+/// it is in view unless its first such effect is an entrance.
+fn visible(slide: &DeckSlide, index: usize, click: u32) -> bool {
+    let whole = |a: &&Animated| {
+        a.target == Target::Shape(index)
+            && a.paragraph.is_none()
+            && matches!(a.effect.class, Class::Entrance | Class::Exit)
+    };
+    let clicks = &slide.animation.clicks;
+    let mut shown = clicks
+        .iter()
+        .flatten()
+        .find(whole)
+        .is_none_or(|a| a.effect.class != Class::Entrance);
+    for a in clicks.iter().take(click as usize).flatten().filter(whole) {
+        shown = a.effect.class == Class::Entrance;
+    }
+    shown
 }
 
 /// Puts `shape` at `at` among a slide's shapes, the effects and motions on
