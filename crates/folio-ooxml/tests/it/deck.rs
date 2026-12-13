@@ -11,7 +11,7 @@ use std::io::{Cursor, Read};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{
     Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame, Layout,
-    LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Shape, Shrink, Table,
+    LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Section, Shape, Shrink, Table,
     TableCell, TextBody, TextColumns, TextStyle,
 };
 use folio_ooxml::media::Image;
@@ -240,6 +240,12 @@ fn deck() -> Deck {
         template: None,
         fonts: Vec::new(),
         pictures: Vec::new(),
+        // The title slide in an unnamed section of its own, the others in
+        // one of theirs (SPEC §11.3).
+        sections: vec![Section {
+            name: "Waves on a string".into(),
+            first: 1,
+        }],
     }
 }
 
@@ -395,6 +401,38 @@ fn deck_package() {
     assert!(
         presentation.contains("<p:notesMasterIdLst>"),
         "{presentation}"
+    );
+    // The sections (SPEC §11.3): the title slide in an unnamed one, the
+    // others in theirs, after the presentation's other content, with ids
+    // made from the sections, as PowerPoint writes GUIDs.
+    let at = presentation.find("<p:extLst>").expect("a section list");
+    assert!(at > presentation.find("<p:notesSz").unwrap());
+    let sections = &presentation[at..];
+    assert!(
+        sections.contains(r#"<p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}">"#),
+        "{sections}"
+    );
+    let names: Vec<&str> = sections
+        .match_indices(r#"<p14:section name=""#)
+        .map(|(i, m)| {
+            let rest = &sections[i + m.len()..];
+            &rest[..rest.find('"').unwrap()]
+        })
+        .collect();
+    assert_eq!(names, ["", "Waves on a string"]);
+    let opening = &sections[..sections.find("Waves on a string").unwrap()];
+    assert_eq!(opening.matches("<p14:sldId ").count(), 1, "{sections}");
+    assert!(opening.contains(r#"<p14:sldId id="256"/>"#), "{sections}");
+    assert_eq!(sections.matches("<p14:sldId ").count(), 3, "{sections}");
+    let ids: Vec<&str> = sections
+        .match_indices(r#" id="{"#)
+        .map(|(i, _)| &sections[i + 5..i + 43])
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    assert!(
+        ids.iter().all(|id| id.ends_with('}') && id.len() == 38),
+        "{ids:?}"
     );
 
     // Every run and picture is logged with its provenance, in file order.

@@ -1367,8 +1367,39 @@ fn group(
     (!children.is_empty()).then(|| TagGroup::with_children(tag, children))
 }
 
-/// The outline: a bookmark for each heading, nested by level.
-pub(crate) fn outline(headings: Vec<Heading>) -> Outline {
+/// The outline: a bookmark for each heading, nested by level, and one for
+/// each of `groups` before the headings on its pages, which it holds: a
+/// heading is a level deeper for each group whose pages hold its page.
+pub(crate) fn outline(headings: Vec<Heading>, groups: &[crate::BookmarkGroup]) -> Outline {
+    // The groups, each before the first heading on or after its first
+    // page, then the headings, each as deep as the groups that hold it.
+    let mut groups: Vec<&crate::BookmarkGroup> =
+        groups.iter().filter(|g| !g.pages.is_empty()).collect();
+    groups.sort_by_key(|g| (g.pages.start, g.level));
+    let mut marks: Vec<Heading> = Vec::with_capacity(headings.len() + groups.len());
+    let mut waiting = groups.iter().peekable();
+    for (level, text, page, y) in headings {
+        while let Some(group) = waiting.next_if(|g| g.pages.start <= page) {
+            marks.push((
+                group.level.max(1),
+                group.title.clone(),
+                group.pages.start,
+                0.0,
+            ));
+        }
+        let held = groups.iter().filter(|g| g.pages.contains(&page)).count();
+        let level = level.saturating_add(u16::try_from(held).unwrap_or(u16::MAX));
+        marks.push((level, text, page, y));
+    }
+    for group in waiting {
+        marks.push((
+            group.level.max(1),
+            group.title.clone(),
+            group.pages.start,
+            0.0,
+        ));
+    }
+    let headings = marks;
     let mut outline = Outline::new();
     // The open bookmarks, outermost first.
     let mut open: Vec<(u16, OutlineNode)> = Vec::new();

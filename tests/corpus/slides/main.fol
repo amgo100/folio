@@ -1,10 +1,10 @@
 #doc(title: [Kinematics], subject: "Year 12 physics")
 
-#slide[
-  = Kinematics
+// A deck section whose heading the slides' stylesheet gives a layout, so
+// that it is a section-header slide (SPEC §11.3).
+= Kinematics
 
-  Describing motion without asking what causes it.
-]
+Describing motion without asking what causes it.
 
 #slide[
   == Velocity

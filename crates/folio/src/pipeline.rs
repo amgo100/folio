@@ -32,6 +32,7 @@ use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::{Fonts, fonts};
 use folio_core::layout::{GridLayout, Pages, deck_pages, lines, pages};
 use folio_core::lint::{ContentFinder, holds_style_values};
+use folio_core::pipeline::slides::Slides;
 use folio_core::pipeline::step_styled;
 use folio_core::pipeline::{resolution, selected_root};
 use folio_core::project::ProjectPath;
@@ -190,7 +191,21 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         .as_ref()
         .map(|l| l.grids.iter().cloned().collect())
         .unwrap_or_default();
-    let structure = structure(&text.root, text, &grids, resolution(db, build));
+    let sequenced = folio_core::pipeline::sequence(db, build);
+    let slides = sequenced.as_ref().and_then(|s| s.slides.as_deref());
+    // The sections that hold a deck's slides under a heading on no slide
+    // show no heading (SPEC §11.3).
+    let untitled: HashSet<Location> = slides
+        .map(|slides| {
+            slides
+                .sections
+                .iter()
+                .filter(|section| section.slide.is_none())
+                .filter_map(|section| section.holder)
+                .collect()
+        })
+        .unwrap_or_default();
+    let structure = structure(&text.root, text, &grids, resolution(db, build), &untitled);
     // A field that is not shown reads as a shown one would (#414).
     let plain = |field: &str| match root.field(field) {
         Some(Value::Content(content)) => Some(field_reading(db, build, content)),
@@ -301,6 +316,10 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
             .iter()
             .filter_map(|(page, effect)| Some((*page, pdf_transition(effect)?)))
             .collect();
+        if let Some(slides) = slides {
+            let titles = section_titles(db, build, root, slides);
+            navigation.groups = bookmark_groups(slides, &titles, deck);
+        }
     }
     // Problems without a source of their own concern the document.
     let whole = document_span(db, build, root.span);
@@ -931,7 +950,99 @@ fn navigation(
         links,
         page_labels: Vec::new(),
         transitions: Vec::new(),
+        groups: Vec::new(),
     }
+}
+
+/// The title of each deck section of `slides` (SPEC §11.3), in order: its
+/// heading as a shown block of it would read ([`field_reading`]), its
+/// spaces as one, as a bookmark's text is; `None` for a heading without
+/// text.
+pub(crate) fn section_titles(
+    db: &dyn Db,
+    build: Build<'_>,
+    root: &Element,
+    slides: &Slides,
+) -> Vec<Option<EcoString>> {
+    let wanted: HashSet<Location> = slides.sections.iter().map(|s| s.heading).collect();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let headings: std::collections::HashMap<Location, &Element> =
+        folio_core::mapping::elements_at(root, &wanted)
+            .into_iter()
+            .map(|e| (e.location, e))
+            .collect();
+    slides
+        .sections
+        .iter()
+        .map(
+            |section| match headings.get(&section.heading)?.field(BODY) {
+                Some(Value::Content(body)) => clean(field_reading(db, build, body)),
+                _ => None,
+            },
+        )
+        .collect()
+}
+
+/// The bookmarks of a deck's sections whose headings are on no slide
+/// (SPEC §11.1, §11.3): each at its level among the deck sections, from 1
+/// for one inside none, holding the pages of its slides, from the first
+/// page of its first slide to that of the first slide after it outside
+/// it. A section whose heading is a section-header slide has that
+/// heading's bookmark instead, and its slides' headings are below it.
+fn bookmark_groups(
+    slides: &Slides,
+    titles: &[Option<EcoString>],
+    pages: &Pages,
+) -> Vec<folio_pdf::BookmarkGroup> {
+    let firsts = folio_core::layout::slide_starts(pages, slides);
+    // The first page of the slides from `slide` on.
+    let from = |slide: usize| {
+        firsts
+            .get(slide..)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .next()
+            .copied()
+            .unwrap_or(pages.pages.len())
+    };
+    let sections = &slides.sections;
+    // The sections around each that have a bookmark, innermost last: a
+    // group, or a section-header slide's heading.
+    let mut around: Vec<usize> = Vec::new();
+    let mut groups = Vec::new();
+    for (i, section) in sections.iter().enumerate() {
+        while around
+            .last()
+            .is_some_and(|&outer| sections[outer].level >= section.level)
+        {
+            around.pop();
+        }
+        let level = u16::try_from(around.len() + 1).unwrap_or(u16::MAX);
+        if section.slide.is_some() {
+            around.push(i);
+            continue;
+        }
+        // A heading without text gives no bookmark.
+        let Some(title) = titles.get(i).cloned().flatten() else {
+            continue;
+        };
+        around.push(i);
+        // It ends where the next section of its level or a higher one
+        // starts.
+        let end = sections[i + 1..]
+            .iter()
+            .find(|next| next.level <= section.level)
+            .map_or(slides.slides.len(), |next| next.first);
+        groups.push(folio_pdf::BookmarkGroup {
+            title,
+            level,
+            pages: from(section.first)..from(end),
+        });
+    }
+    groups
 }
 
 /// A slide's `transition` as a PDF page transition (SPEC §10.2, §10.4): its
@@ -1121,11 +1232,13 @@ pub(crate) fn structure(
     text: &Text,
     grids: &[GridLayout],
     resolution: Option<&Resolution>,
+    untitled: &HashSet<Location>,
 ) -> Tag {
     let s = Structure {
         text,
         grids,
         resolution,
+        untitled,
     };
     s.of(block, false)
 }
@@ -1136,6 +1249,10 @@ struct Structure<'a> {
     grids: &'a [GridLayout],
     /// What Resolve gave the build: the markers of list items.
     resolution: Option<&'a Resolution>,
+    /// The sections that show no heading of theirs: those that hold the
+    /// slides of a deck section whose heading is on no slide, which are
+    /// groups, not sections (SPEC §11.1, §11.3).
+    untitled: &'a HashSet<Location>,
 }
 
 impl Structure<'_> {
@@ -1207,7 +1324,10 @@ fn located(span: Span, location: Location) -> Location {
 /// no node (SPEC §7.8).
 fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
     let text = s.text;
-    let role = role(&block.element, block.part.as_ref().map(|p| p.as_str()));
+    let mut role = role(&block.element, block.part.as_ref().map(|p| p.as_str()));
+    if role == Role::Section && s.untitled.contains(&block.location) {
+        role = Role::Group;
+    }
     // The node of its span, as its boxes name it, with its instance.
     let mut tag = Tag::new(role, located(block.span, block.location));
     // A float may be drawn out of reading order (SPEC §7.5, #791); its
