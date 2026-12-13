@@ -691,12 +691,17 @@ impl Session {
 
     /// Delivers an event that the core works out to an element, such as
     /// `Triggered` when a start condition is met or `Control` from the
-    /// presenter (SPEC §10.5), with the `Input` it sets off.
+    /// presenter (SPEC §10.5), with the `Input` it sets off. `Focus` and
+    /// `Resize` are the session's own, which it sends as the focus moves
+    /// and boxes change, so it does not deliver them for the host.
     pub fn deliver(&mut self, id: ElementId, event: Event) {
         self.log.inputs.push(HostInput::Deliver {
             id,
             event: event.clone(),
         });
+        if matches!(event, Event::Focus(_) | Event::Resize(_)) {
+            return;
+        }
         if self.runtime.contains(id) {
             self.cascade(VecDeque::from([(id, event)]));
         }

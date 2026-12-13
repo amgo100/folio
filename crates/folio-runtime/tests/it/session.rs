@@ -950,3 +950,20 @@ fn focus_and_size_reach_the_element() {
     assert_eq!(log_all(&mut session), [(3, Event::Focus(false))]);
     assert_eq!(session.focus(), None);
 }
+
+#[test]
+fn the_host_cannot_deliver_the_sessions_own_events() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        "probe",
+        Placement::new(0, rect(0., 0., 10., 10.)),
+    );
+    session.start();
+    log_all(&mut session);
+    session.deliver(ElementId(1), Event::Focus(true));
+    session.deliver(ElementId(1), Event::Resize(Size::zero()));
+    assert_eq!(log_all(&mut session), []);
+    assert_eq!(session.focus(), None);
+}

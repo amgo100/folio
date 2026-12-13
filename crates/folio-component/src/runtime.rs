@@ -246,8 +246,8 @@ pub enum Event {
     Focus(bool),
     /// The size of the element's reserved box, which pointer positions
     /// are measured in: delivered first when the element is added, before
-    /// any other event, so that a slider can map a position on its track
-    /// to a value.
+    /// any other event, and again whenever a recompile changes the box's
+    /// size, so that a slider can map a position on its track to a value.
     Resize(Size),
     /// A tick of the session clock, at the element's tick rate.
     Tick(SessionTime),

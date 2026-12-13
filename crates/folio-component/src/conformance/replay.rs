@@ -285,12 +285,13 @@ fn script(signature: &RuntimeSignature) -> Vec<Event> {
             kind: PointerKind::Up,
             pos: at(12.0, 3.0),
         },
+        // A click focuses the element first, as the session does.
+        Event::Focus(true),
         Event::Pointer {
             kind: PointerKind::Click,
             pos: at(12.0, 3.0),
         },
     ];
-    events.push(Event::Focus(true));
     events.extend(
         [
             Key::Up,
