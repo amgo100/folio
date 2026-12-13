@@ -1493,6 +1493,11 @@ slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%,
 
 The live target renders slides and pages from fragments as display lists, in Folio Studio and in browser windows served by `folio present`. It is the only target with transitions, continuous animation, dynamic elements and interactive inputs (§10.5, §10.6).
 
+- **Steps as display lists.** A live build lays each step of a slide out as PDF's step page of it is laid out (§10.4): as a build of the deck at that step, with what the step leaves out not laid out, what it hides keeping its space undrawn, and its emphasis and `:step` restyles applied; the page cache serves the slides a step leaves as they were. Each page of a step becomes a display list (§12.2). A slide keeps each distinct layout once: steps whose display lists are equal share one. PDF's sample pages of live regions (§10.6) have no counterpart, since the live target shows the regions live.
+- **Precomputed.** The presenter keeps the step layouts of the current slide and the next laid out, and lays out the next slide's when it moves on, so that moving to the next step, or back, draws display lists that exist (§14.1).
+- **Moving through a deck.** Forward goes to the next step of the slide, and from a slide's last step to the first of the next; back goes to the step before, and from a slide's first step to the last of the slide before. The next and previous slide commands land on a slide's first step; the previous slide command first returns to the first step of the slide shown when it is past it.
+- **What exists.** `folio::live` (#1300): `live::slide` lays out every step of one slide of a live build into a `LiveSlide` (its distinct layouts, each a page's display lists with its pages, and the layout of each step), from `layout::slide_step_pages`; `Presentation` holds a deck's slides and those laid out so far, with `prepare(slide)` for the slide and the next; `Position` moves through steps and slides as above.
+
 ### 11.5 Fidelity
 
 | Aspect | PDF | DOCX | PPTX | Live |
