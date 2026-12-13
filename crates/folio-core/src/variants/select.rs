@@ -138,6 +138,7 @@ pub fn select(
         props,
         display: builtin_id!("display"),
         show_only: builtin_id!("show-only"),
+        handout: is_handout(props, node),
         warned: HashSet::new(),
         spaces: EcoVec::new(),
     };
@@ -291,6 +292,9 @@ struct Select<'a> {
     props: &'a Properties,
     display: PropId,
     show_only: PropId,
+    /// Whether the build is a handout (`presentation: handout`), which
+    /// leaves out speaker notes (D-1014-4).
+    handout: bool,
     /// The display modes already warned of in this build.
     warned: HashSet<&'static str>,
     /// The spaces found so far.
@@ -758,7 +762,16 @@ impl Select<'_> {
                 _ => Shown::Removed,
             };
         }
-        match node.style.value(self.props, self.display) {
+        let display = node.style.value(self.props, self.display);
+        // A handout leaves out speaker notes, unless a stylesheet shows
+        // them, which the leak check reports (SPEC §6.4, D-1014-4).
+        if self.handout
+            && element.is_some_and(is_speaker)
+            && matches!(display, None | Some(Style::Auto))
+        {
+            return Shown::Removed;
+        }
+        match display {
             Some(Style::None) => Shown::Removed,
             Some(Style::Keyword(mode)) => match mode.as_str() {
                 "hidden" => Shown::Space(SpaceKind::Hidden),
@@ -878,6 +891,20 @@ impl Select<'_> {
 
 /// Whether an element is a block, whose box `hidden` and `answer-space`
 /// keep ([`crate::model::is_block`]), but not the `doc` element.
+/// Whether the build whose `doc` element is styled as `root` is a handout:
+/// its `presentation` is `handout` (SPEC §11.3, D-1014-6).
+pub fn is_handout(props: &Properties, root: &StyledNode) -> bool {
+    matches!(
+        root.style.value(props, builtin_id!("presentation")),
+        Some(Style::Keyword(k)) if k.as_str() == "handout"
+    )
+}
+
+/// Whether an element is speaker notes: a `#speaker` (SPEC §10.1).
+pub fn is_speaker(element: &Element) -> bool {
+    element.name.namespace.is_none() && element.name.name.as_str() == "speaker"
+}
+
 pub(crate) fn is_block(element: &Element) -> bool {
     crate::model::is_block(element.kind)
         && !(element.name.namespace.is_none() && element.name.name.as_str() == "doc")

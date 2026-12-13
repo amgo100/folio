@@ -86,6 +86,25 @@ after a slide are its notes. The title slide is a `#slide` too:
 ]
 ```
 
+Speaker notes go in a `#speaker` inside the slide. They are on none of
+the slide's pages; PowerPoint shows them on the slide's notes page, a
+paragraph for each of their blocks, and a handout leaves them out:
+
+```fol
+#slide[
+  == The principle of moments
+
+  For a body in equilibrium, the sum of the clockwise moments about a
+  point equals the sum of the anticlockwise moments.
+
+  #speaker[
+    Balance the metre rule on the pivot before showing the slide.
+  ]
+]
+```
+
+A `#speaker` anywhere but in a `#slide` is an error.
+
 `presentation` on `doc` chooses what a build of a document with slides
 makes: `deck`, the default, makes the slides, and `handout` a document of
 pages, which for now sets the slides as blocks of its pages, with a

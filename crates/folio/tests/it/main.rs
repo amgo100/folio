@@ -109,6 +109,7 @@ mod sized;
 mod slides;
 mod sources_read;
 mod span_map;
+mod speaker;
 mod stages;
 mod step_pages;
 mod steps;

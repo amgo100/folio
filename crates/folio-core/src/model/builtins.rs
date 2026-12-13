@@ -303,6 +303,14 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         element("slide", ElementKind::Slide, true)
             .body(content(Blocks))
             .build(),
+        // Speaker notes (SPEC §10.1, §11.3, D-1014-4): `#speaker[..]`
+        // holds the notes of the slide it stands in, and stands only in a
+        // `#slide`. Its slide role is always `notes`: it is never on a
+        // slide's pages, PPTX writes it to the slide's notes page, and a
+        // handout leaves it out.
+        element("speaker", Block, true)
+            .body(content(Blocks))
+            .build(),
         // Step controls (SPEC §10.1): `#pause` shows what follows it on its
         // slide from the next step; `#only(on: "2-4")[..]` is present on
         // those steps only, `#uncover(on: "3-")[..]` keeps its space and is
