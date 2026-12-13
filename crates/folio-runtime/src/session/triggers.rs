@@ -131,6 +131,21 @@ enum Run {
     Held { elapsed: Duration },
 }
 
+/// The state in which a dynamic element reports that it is paused, which
+/// the pause key reads (SPEC §10.5, #1363).
+pub const PAUSED: &str = "paused";
+
+/// What moves on a slide, as the pause key reads it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Motion {
+    /// A timeline runs, or an element runs.
+    Moving,
+    /// Nothing moves, and a timeline is held or an element is paused.
+    Paused,
+    /// Neither.
+    Still,
+}
+
 /// The session's record of start conditions and presenter controls.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Triggers {
@@ -221,7 +236,7 @@ impl Session {
         }
         // Starting is meant to set things moving: a paused slide resumes
         // first.
-        if self.current.is_some_and(|(slide, _)| self.is_paused(slide)) {
+        if self.current.is_some_and(|(slide, _)| self.is_held(slide)) {
             self.toggle_pause();
         }
         let mut events = VecDeque::new();
@@ -245,8 +260,18 @@ impl Session {
         let Some((slide, _)) = self.current else {
             return;
         };
-        let pause = self.triggers.paused.insert(slide);
-        if !pause {
+        // The key flips what the slide's elements and timelines do, as
+        // they report it (#1363): it pauses a slide where something moves,
+        // and resumes one where nothing moves and something is paused,
+        // such as a countdown a click paused; else it flips the flag.
+        let pause = match self.motion(slide) {
+            Motion::Moving => true,
+            Motion::Paused => false,
+            Motion::Still => !self.triggers.paused.contains(&slide),
+        };
+        if pause {
+            self.triggers.paused.insert(slide);
+        } else {
             self.triggers.paused.remove(&slide);
         }
         let control = if pause {
@@ -272,6 +297,47 @@ impl Session {
             }
         }
         self.cascade(events);
+    }
+
+    /// Whether something on a slide moves, as its elements report it: a
+    /// running timeline, or an element that accepts `Control`, asks for
+    /// ticks and is not in the state `paused`; else whether something is
+    /// paused: a held timeline, or such an element in the state `paused`.
+    fn motion(&self, slide: usize) -> Motion {
+        let mut paused = false;
+        for id in self.on_slide(slide) {
+            if !self.runtime.signature(id).is_some_and(|sig| sig.control) {
+                continue;
+            }
+            if self.runtime.view(id).is_some_and(|view| view.is(PAUSED)) {
+                paused = true;
+            } else if self.runtime.tick_rate(id).is_some() {
+                return Motion::Moving;
+            }
+        }
+        for (&id, (timeline, run)) in &self.triggers.timelines {
+            if timeline.slide != slide {
+                continue;
+            }
+            match run {
+                Run::Held { .. } => paused = true,
+                Run::Running { .. } if self.timeline_active(id) => return Motion::Moving,
+                _ => {}
+            }
+        }
+        if paused { Motion::Paused } else { Motion::Still }
+    }
+
+    /// Whether a slide is held, as the presenter view shows it: the
+    /// presenter paused it, or nothing on it moves and something on it is
+    /// paused, such as a countdown a click paused (#1363). The pause key
+    /// resumes a held slide.
+    pub fn is_held(&self, slide: usize) -> bool {
+        match self.motion(slide) {
+            Motion::Moving => false,
+            Motion::Paused => true,
+            Motion::Still => self.is_paused(slide),
+        }
     }
 
     /// The elements and timelines of the current slide that are waiting

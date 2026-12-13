@@ -277,7 +277,7 @@ impl Runner {
         let focus = self.session.focus();
         let mirror = self.session.mirror();
         let waiting = self.session.waiting().len();
-        let paused = self.session.is_paused(slide);
+        let paused = self.session.is_held(slide);
         if let Some(last) = &self.last
             && last.place == (slide, step)
             && last.views == views
@@ -500,7 +500,7 @@ fn views_message(
         elements,
         mirror,
         waiting: session.waiting().len(),
-        paused: session.is_paused(slide),
+        paused: session.is_held(slide),
     };
     serde_json::to_string(&message).unwrap_or_default()
 }

@@ -88,8 +88,9 @@
 //!   "role": r, "label": l | null, "text": t | null, "now": v | null,
 //!   "min": a | null, "max": b | null, "checked": c | null, "options":
 //!   [..], "states": [..], "focused": f}` with its ARIA role; how many
-//!   elements wait for the start key; and whether the presenter paused the
-//!   slide. Where `page` is true, a binary message follows, to every
+//!   elements wait for the start key; and whether the slide is held: the
+//!   presenter paused it, or nothing on it moves and something on it is
+//!   paused, such as a countdown a click paused (`Session::is_held`). Where `page` is true, a binary message follows, to every
 //!   window but a presenter view, as a slide's
 //!   page is sent but with `0xFFFFFFFF` for the layout and the step for the
 //!   page: the step's page painted for the elements' views and drawn
