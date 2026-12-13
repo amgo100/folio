@@ -241,11 +241,9 @@ on the slide's first page, in a viewer that shows page transitions.
 `entrance` and `exit` name effects for an element in the same way:
 how what a step brings into view comes in, and how what it takes away
 goes. PowerPoint plays them where a step only shows or hides whole
-paragraphs, pictures or shapes (see [PDF and PowerPoint](#pdf-and-powerpoint)):
-
-```fsty
-uncover { entrance: fade 250ms; }
-```
+paragraphs, pictures or shapes (see [PDF and PowerPoint](#pdf-and-powerpoint)),
+so `entrance: fade 250ms` on `uncover` fades in what each `#uncover`
+reveals.
 
 ## PDF and PowerPoint
 
