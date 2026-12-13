@@ -1410,6 +1410,12 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
         };
         // The plain build's, which show every primitive any step shows.
         let all = framed_at(0);
+        // The steps that animations with frames name to start on.
+        let named_starts = if animated[s] {
+            animation_starts(db, build)
+        } else {
+            HashMap::new()
+        };
         // An animation starts on the first step that shows it from the
         // step its `start` names, the first for any other start; one that
         // no such step shows has no frames and shows its final state.
@@ -1433,10 +1439,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                 }
             }
             for (location, steps) in shown_on {
-                let named = all
-                    .get(&location)
-                    .and_then(|laid| laid.frames.as_ref()?.start)
-                    .unwrap_or(1);
+                let named = named_starts.get(&location).copied().unwrap_or(1);
                 if let Some(&start) = steps.iter().filter(|&&at| at >= named).min() {
                     starts.insert(location, start);
                 }
@@ -1562,9 +1565,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
             // and their final state after it.
             let runs = |location: &Location| starts.get(location) == Some(&at);
             let frames_of = |location: &Location| {
-                framed[location].laid.frames.as_ref().map_or(0, |frames| {
-                    u32::try_from(frames.states.len()).unwrap_or(u32::MAX)
-                })
+                u32::try_from(framed[location].laid.states.len()).unwrap_or(u32::MAX)
             };
             let m = step_pages
                 .iter()
@@ -1702,6 +1703,24 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
     }))
 }
 
+/// The step that each animation with sampled frames names in its `start`
+/// (`on-step(n)`, SPEC §10.3), by the location of the drawing that shows
+/// its final state.
+fn animation_starts(db: &dyn Db, build: Build<'_>) -> HashMap<Location, u32> {
+    let Some(text) = text(db, build).as_ref() else {
+        return HashMap::new();
+    };
+    text.paragraphs
+        .iter()
+        .flat_map(|paragraph| &paragraph.objects)
+        .filter_map(|object| {
+            let drawing = object.drawing.as_ref()?;
+            let start = drawing.start.filter(|_| !drawing.states.is_empty())?;
+            Some((object.location, start))
+        })
+        .collect()
+}
+
 /// Whether each slide of a deck shows an animation with sampled frames
 /// (SPEC §10.3) on its plain pages, `plain`: only on the step pages of PDF.
 fn framed_slides(db: &dyn Db, build: Build<'_>, plain: &Pages, slides: &Slides) -> Vec<bool> {
@@ -1771,7 +1790,7 @@ fn with_states(
             let laid = framed.laid;
             Some((
                 laid.metrics.ascent,
-                laid.frames.as_ref()?.states.get(index)?,
+                laid.states.get(index)?,
                 &framed.left_out,
             ))
         });
