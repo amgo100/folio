@@ -42,7 +42,7 @@ impl GroupId {
     pub const GRAPHICS: Self = Self(8);
     /// `entrance`, `exit`, `transition`, ...
     pub const ANIMATION: Self = Self(9);
-    /// `reveal`, `slide-break`, `overflow`, ...
+    /// `reveal`, `presentation`, `overflow`, ...
     pub const SLIDES: Self = Self(10);
     /// `export-name`, `export-as`, `docx-*`, `pptx-*`.
     pub const EXPORT: Self = Self(11);
@@ -327,7 +327,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     if property.group == GroupId::SLIDES
         && matches!(
             property.name.name.as_str(),
-            "slide-break"
+            "presentation"
                 | "slide-role"
                 | "slide-layout"
                 | "reveal"
@@ -423,6 +423,9 @@ pub(super) fn confusable(name: &str) -> Option<EcoString> {
              it prints"
         ),
         "text-align" => "use `align`".into(),
+        "slide-break" => "slides are explicit: write each slide as a `#slide[..]`, and set \
+                          `presentation: handout` on `doc` for a document of pages (SPEC §11.3)"
+            .into(),
         "text-indent" => "use `indent`".into(),
         _ if name.starts_with("font") => eco_format!(
             "the font properties are `font`, `font-size`, `font-weight` and `font-style`"
@@ -1185,13 +1188,13 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("slide-layout", any_of([Auto, Str]), Value::Auto, Layout);
-    // SPEC §11.3: the selectors of the blocks that start slides, read on
-    // the `doc` element. `#slide` elements start slides unless a variant
-    // sets it to `none` or to selectors that do not name them.
+    // SPEC §11.3 (D-1014-6): what a build of a document with slides makes,
+    // read on the `doc` element: `deck`, its slides, or `handout`, a
+    // document of pages.
     prop(
-        "slide-break",
-        Any,
-        Value::Array(EcoVec::from([Value::Str("slide".into())])),
+        "presentation",
+        kw(&["deck", "handout"]),
+        word("deck"),
         Layout,
     );
     // How many levels of bullets a slide master's `body` placeholder has,

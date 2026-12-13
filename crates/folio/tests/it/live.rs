@@ -126,9 +126,7 @@ fn a_region_stands_on_an_explicit_slide() {
     let found = errors(&w);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        found[0]
-            .message
-            .contains("only an explicit `#slide` can hold it"),
+        found[0].message.contains("only a `#slide` can hold it"),
         "{found:?}"
     );
 }
@@ -286,13 +284,13 @@ fn sample_pages_are_no_leak() {
 #[test]
 fn a_region_in_inputs_off_a_slide_is_an_error() {
     let w = world(
-        "doc { slide-break: heading; }\n",
-        "= One\n\n#inputs[#toggle(\"t\") #live((t) => [Value #t])]\n",
+        "",
+        "#slide[One.]\n\n#inputs[#toggle(\"t\") #live((t) => [Value #t])]\n",
     );
     assert!(
         errors(&w)
             .iter()
-            .any(|d| d.message.contains("only an explicit `#slide` can hold it")),
+            .any(|d| d.message.contains("only a `#slide` can hold it")),
         "{:?}",
         errors(&w)
     );

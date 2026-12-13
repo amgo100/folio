@@ -1,19 +1,21 @@
 # Slides
 
 Folio writes a lesson's slides from the same kind of source as a paper.
-Headings start slides, a stylesheet says how they look, and the steps
-inside a slide are written where the content is:
+Each slide is a `#slide[...]`, a stylesheet says how they look, and the
+steps inside a slide are written where the content is:
 
 ```fol
-== The moment of a force
+#slide[
+  == The moment of a force
 
-The moment of a force is the force times the perpendicular distance from the pivot to its line of action.
+  The moment of a force is the force times the perpendicular distance from the pivot to its line of action.
 
-#uncover("2-")[It is measured in newton metres, N m.]
+  #uncover("2-")[It is measured in newton metres, N m.]
 
-#only("3")[A longer spanner gives a larger moment for the same force.]
+  #only("3")[A longer spanner gives a larger moment for the same force.]
 
-#alert("3")[The distance is measured to the line of action.]
+  #alert("3")[The distance is measured to the line of action.]
+]
 ```
 
 This is one slide with three steps. A build writes it as three pages of a
@@ -59,22 +61,8 @@ shared-counters = ["figure"]
 
 ## Where slides start
 
-`slide-break` on `doc` names the elements that start a slide. The
-`lesson` example starts one at each level-2 heading and at each `#slide`:
-
-```fsty
-doc {
-  font: "Source Serif 4";
-  slide-break: heading[level=2], slide;
-  slide-overflow: auto;
-  slide-fit-margin: 5%;
-}
-```
-
-`#slide[...]` is a slide written out in full, whatever the stylesheet
-says. Use it for a slide whose heading should not start a slide of its
-own, or for one that holds controls (see [Timers and
-controls](#timers-and-controls)):
+A slide is a `#slide[...]`, and nothing else is. The `lesson` example
+writes each slide that way, its heading inside it as its title:
 
 ```fol
 #slide[
@@ -86,21 +74,22 @@ controls](#timers-and-controls)):
 ]
 ```
 
-`slide-break` is `slide` by default, so a document without the rule has a
-slide only at each `#slide`. The `explore` example writes every slide
-that way.
-
-What comes before the first slide break is a slide of its own. In both
-examples it is the title slide: the document's title, and a line under
-it.
+What stands outside the slides is on no slide. A heading there starts a
+section of the deck, and the other blocks are notes for a handout: those
+after a slide are its notes. The title slide is a `#slide` too:
 
 ```fol
-#doc(title: [Moments], subject: "Year 11 physics")
+#slide[
+  = Moments
 
-// The document's title and this line make the title slide.
-
-Forces and turning, lesson 4
+  Forces and turning, lesson 4
+]
 ```
+
+`presentation` on `doc` chooses what a build of a document with slides
+makes: `deck`, the default, makes the slides, and `handout` a document of
+pages, which for now sets the slides as blocks of its pages, with a
+warning.
 
 ## Masters, layouts and roles
 
@@ -139,7 +128,7 @@ nothing asks for another.
   PowerPoint shows on the notes page;
 - `auto`, the default: body text.
 
-The `lesson` example makes headings and the document's title the titles,
+The `lesson` example makes headings the titles,
 footnotes the speaker notes, and figures of the class `picture` pictures,
 on a layout with room for one:
 
@@ -153,6 +142,9 @@ doc > title {
 
 heading {
   slide-role: title;
+}
+
+slide {
   transition: fade 300ms;
 }
 
@@ -203,8 +195,8 @@ Stylesheets add steps too:
   ```
 
   A rule in the content, `#rule list { reveal: true; }`, does it only for
-  the lists inside the element that holds the rule: a `#slide[...]`, or
-  the section of the heading it follows.
+  the lists inside the element that holds the rule, such as a
+  `#slide[...]`.
 - `step: next` makes an element appear on the step after the last one its
   slide has named. Worked answers appear one after another:
 
@@ -243,7 +235,7 @@ alert {
 `transition` names how a slide comes in: `appear`, `fade`, `wipe`,
 `fly-in` or `zoom`, optionally with a side and a duration, such as
 `fade 300ms` or `wipe(from-left) 400ms`. A transition that names no duration
-takes the `duration` of the block that starts the slide. The PDF plays it
+takes the `duration` of the `#slide`. The PDF plays it
 on the slide's first page, in a viewer that shows page transitions.
 `entrance` and `exit` name effects for an element in the same way. Folio
 checks them, but no output plays them yet (see [Known
@@ -267,7 +259,7 @@ deck:
   in turn, so a slide's steps are slides 4, 5, 6 there.
 
 Text too long for a slide's body is fitted in PowerPoint by
-`slide-overflow`. It is read on the block that starts the slide, and both
+`slide-overflow`. It is read on the `#slide`, and both
 it and `slide-fit-margin` are inherited, so a rule on `doc` sets them for
 the deck:
 

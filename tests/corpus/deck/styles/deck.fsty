@@ -16,7 +16,6 @@ slide-layout "Picture with Caption" {
   picture: area(50%, 25%, 45%, 65%);
 }
 
-doc               { slide-break: heading[level=2], slide; }
 heading[level=2]  { slide-role: title; }
 figure.photo      { slide-role: picture; slide-layout: "Picture with Caption"; }
 sidenote          { slide-role: notes; }
