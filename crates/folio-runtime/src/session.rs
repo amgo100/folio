@@ -437,7 +437,7 @@ impl Session {
         for &id in &rebound {
             events.extend(self.bound_inputs(id));
         }
-        self.recompile_triggers(was_shown, &fresh, &starts);
+        self.recompile_triggers(was_shown, shown, &fresh, &starts);
         let mut queue = VecDeque::from(events);
         for id in self.order.clone() {
             // A replaced element's binders hold what it published last; a

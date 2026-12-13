@@ -107,7 +107,7 @@ impl Timeline {
     /// The time parameter after running for `elapsed`: from `from` to `to`
     /// in proportion, in whole microseconds, and `to` from the end on.
     fn at(&self, elapsed: Duration) -> Duration {
-        if elapsed >= self.duration || self.duration.is_zero() {
+        if elapsed >= self.duration || self.duration.as_micros() == 0 {
             return self.to;
         }
         let span = self.to.saturating_sub(self.from).as_micros();
@@ -163,7 +163,11 @@ impl Session {
         let mut old = std::mem::take(&mut self.triggers.timelines);
         self.triggers.timeline_order.clear();
         for (id, timeline) in timelines {
-            if self.triggers.timelines.contains_key(&id) || self.placements.contains_key(&id) {
+            if self.placements.contains_key(&id) {
+                old.remove(&id);
+                continue;
+            }
+            if self.triggers.timelines.contains_key(&id) {
                 continue;
             }
             let run = match old.remove(&id) {
@@ -173,14 +177,32 @@ impl Session {
                     Run::Waiting
                 }
             };
-            if matches!(run, Run::Held { .. }) {
-                self.triggers.paused.insert(timeline.slide);
-            }
             self.triggers.timelines.insert(id, (timeline, run));
             self.triggers.timeline_order.push(id);
         }
         for id in old.into_keys() {
             self.triggers.triggered.remove(&id);
+        }
+        let shown = self.current.map(|(slide, _)| slide);
+        self.repause(shown.filter(|&slide| self.is_paused(slide)));
+    }
+
+    /// Works out which slides are paused after the elements or timelines
+    /// changed: the slide `kept` (the slide shown, which keeps its flag),
+    /// and every slide with something the pause holds.
+    fn repause(&mut self, kept: Option<usize>) {
+        let triggers = &mut self.triggers;
+        triggers.paused.clear();
+        triggers.paused.extend(kept);
+        for id in &triggers.held {
+            if let Some(placement) = self.placements.get(id) {
+                triggers.paused.insert(placement.slide);
+            }
+        }
+        for (timeline, run) in triggers.timelines.values() {
+            if matches!(run, Run::Held { .. }) {
+                triggers.paused.insert(timeline.slide);
+            }
         }
     }
 
@@ -459,10 +481,14 @@ impl Session {
         }
     }
 
-    /// Forgets that an element was triggered or held, when it is replaced.
+    /// Forgets that an element was triggered or held, when it is replaced,
+    /// and a timeline under its number.
     pub(super) fn forget_triggers(&mut self, id: ElementId) {
         self.triggers.triggered.remove(&id);
         self.triggers.held.remove(&id);
+        if self.triggers.timelines.remove(&id).is_some() {
+            self.triggers.timeline_order.retain(|&t| t != id);
+        }
     }
 
     /// The start condition of each dynamic element.
@@ -478,6 +504,10 @@ impl Session {
     /// event is applied here; whether it was one.
     pub(super) fn note_delivery(&mut self, id: ElementId, event: &Event) -> bool {
         let now = self.runtime.now();
+        let element = self.placements.contains_key(&id);
+        if element && !self.runtime.contains(id) {
+            return false;
+        }
         match event {
             Event::Triggered(_) => {
                 self.triggers.triggered.insert(id);
@@ -489,6 +519,9 @@ impl Session {
                 self.triggers.held.remove(&id);
             }
             _ => {}
+        }
+        if element {
+            return false;
         }
         let Some((timeline, run)) = self.triggers.timelines.get_mut(&id) else {
             return false;
@@ -527,6 +560,7 @@ impl Session {
     pub(super) fn recompile_triggers(
         &mut self,
         was_shown: Option<(usize, u32)>,
+        followed: Option<usize>,
         fresh: &[ElementId],
         starts: &BTreeMap<ElementId, Option<Start>>,
     ) {
@@ -539,29 +573,33 @@ impl Session {
             .map(|(&id, _)| id)
             .collect();
         let fresh = restarted.as_slice();
+        // A timeline whose number an element now has is the element.
+        let placements = &self.placements;
         let triggers = &mut self.triggers;
-        let present = |id: &ElementId| {
-            self.placements.contains_key(id) || triggers.timelines.contains_key(id)
-        };
+        triggers
+            .timelines
+            .retain(|id, _| !placements.contains_key(id));
+        triggers
+            .timeline_order
+            .retain(|id| !placements.contains_key(id));
+        let present =
+            |id: &ElementId| placements.contains_key(id) || triggers.timelines.contains_key(id);
         triggers
             .triggered
             .retain(|id| present(id) && !fresh.contains(id));
         triggers
             .held
-            .retain(|id| self.placements.contains_key(id) && !fresh.contains(id));
-        let shown_paused = was_shown.is_some_and(|(slide, _)| triggers.paused.contains(&slide));
-        triggers.paused.clear();
-        if shown_paused && let Some((slide, _)) = self.current {
-            triggers.paused.insert(slide);
-        }
-        for id in &triggers.held {
-            triggers.paused.insert(self.placements[id].slide);
-        }
-        for (timeline, run) in triggers.timelines.values() {
-            if matches!(run, Run::Held { .. }) {
-                triggers.paused.insert(timeline.slide);
-            }
-        }
+            .retain(|id| placements.contains_key(id) && !fresh.contains(id));
+        // The slide shown keeps its flag where the host followed it; held
+        // timelines count once the host has set them again, at their new
+        // slides.
+        let kept = was_shown
+            .filter(|(slide, _)| triggers.paused.contains(slide))
+            .and(followed)
+            .and(self.current.map(|(slide, _)| slide));
+        let timelines = std::mem::take(&mut self.triggers.timelines);
+        self.repause(kept);
+        self.triggers.timelines = timelines;
     }
 }
 

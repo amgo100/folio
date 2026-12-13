@@ -684,3 +684,54 @@ fn a_replaced_element_or_a_changed_start_waits_again() {
     );
     assert_eq!(session.waiting(), [ElementId(2)]);
 }
+
+#[test]
+fn a_held_timeline_keeps_its_slide_paused_where_an_edit_moves_it() {
+    let timeline = |slide| {
+        Timeline::new(
+            slide,
+            rect(0., 0., 100., 100.),
+            Duration::ZERO,
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+            Start::Manual,
+        )
+    };
+    let mut session = Session::new([Slide::new(1), Slide::new(1)]);
+    session.set_timelines([(ElementId(5), timeline(1))]);
+    session.go_to(1, 1);
+    session.start_key();
+    session.pause_key();
+    session.go_to(0, 1);
+    assert!(session.is_paused(1));
+
+    // A slide is inserted before both; the host sets the timelines again.
+    session.recompile([Slide::new(1); 3], [], Some(1));
+    session.set_timelines([(ElementId(5), timeline(2))]);
+    assert_eq!(session.current(), Some((1, 1)));
+    assert!(!session.is_paused(0));
+    assert!(!session.is_paused(1));
+    assert!(session.is_paused(2));
+
+    // Removed, it leaves no slide paused.
+    session.set_timelines([]);
+    assert!(!session.is_paused(2));
+
+    // A duration under a microsecond ends at once.
+    session.set_timelines([(
+        ElementId(6),
+        Timeline::new(
+            1,
+            rect(0., 0., 100., 100.),
+            Duration::ZERO,
+            Duration::from_secs(1),
+            Duration::from_nanos(500),
+            Start::Manual,
+        ),
+    )]);
+    session.start_key();
+    assert_eq!(
+        session.timeline_time(ElementId(6)),
+        Some(Duration::from_secs(1))
+    );
+}
