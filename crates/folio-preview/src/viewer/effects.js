@@ -24,7 +24,7 @@
 // fly-in, zoom) fades instead, and growing and pulsing are left out.
 //
 // It reads what the view declares: `shownPage`, `at`, `slides`,
-// `listAt`, `forward`, `show` and `onPainted`; and what `render.js`
+// `forward`, `show` and `onPainted`; and what `render.js`
 // declares: `zoom`, `draw`, `drawGlyphs`, `drawPath`, `imageOf`,
 // `drawOriented`, `css`, `FRAME_THICKNESS` and
 // `MAX_CANVAS_PIXELS`.
