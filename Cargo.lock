@@ -735,6 +735,7 @@ dependencies = [
  "folio",
  "folio-component",
  "folio-pdf",
+ "folio-runtime",
  "folio-testkit",
  "semver",
 ]
@@ -770,6 +771,7 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "folio-runtime",
  "folio-testkit",
  "semver",
 ]

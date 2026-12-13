@@ -1,24 +1,28 @@
 //! The timer component of Folio (SPEC §13.4): `#countdown`, a dynamic
 //! element (§10.5) that counts down on a live slide.
 //!
-//! This version gives the countdown its static half: its schema, its
-//! signature (the states `waiting`, `running`, `paused`, `warning` and
-//! `expired`, the published values `remaining` and `elapsed`, and
-//! `Control` when it is pausable) and its static fallback, the time it
-//! starts from (`05:00`), which PDF, DOCX and PPTX show. Counting comes
-//! with the live runtime.
+//! The countdown has a static half: its schema, its signature (the states
+//! `waiting`, `running`, `paused`, `warning` and `expired`, the published
+//! values `remaining` and `elapsed`, and `Control` when it is pausable)
+//! and its static fallback, the time it starts from (`05:00`), which PDF,
+//! DOCX and PPTX show. Its live half counts down on the session clock in
+//! the live runtime: the core triggers it by its start condition (§10.3),
+//! it pauses and resumes by the presenter's `Control` or a click, and it
+//! counts by the ticks it asks for (see [`Countdown`]).
 //!
 //! The component depends only on `folio-component` (SPEC §2.2), and is
 //! versioned with the compiler.
 
 #![forbid(unsafe_code)]
 
+use std::time::Duration;
+
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
-    ElementSchema, FallbackPiece, FieldDecl, FieldType, Instance, Name, PublishedValue,
-    RuntimeBehaviour, RuntimeDecl, RuntimeSignature, StaticFallback, Target, Value, ValueKind,
-    published_value,
+    Body, Component, ComponentManifest, ComponentName, ContentKind, Control, Declarations,
+    ElementKind, ElementSchema, Event, FallbackPiece, FieldDecl, FieldType, Instance, Name,
+    PointerKind, PublishedValue, RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime,
+    StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View, published_value,
 };
 
 /// The component's name, which is also its namespace.
@@ -28,6 +32,12 @@ pub const COUNTDOWN: &str = "countdown";
 
 /// The states of a countdown (SPEC §13.4), which are mutually exclusive.
 pub const STATES: [&str; 5] = ["waiting", "running", "paused", "warning", "expired"];
+
+/// How often a running countdown asks for a tick: it counts the time
+/// between its ticks, so that it starts, pauses and resumes at the first
+/// tick after the event, to within this long (or one frame of a host that
+/// moves its clock less often).
+pub const TICK: Duration = Duration::from_millis(10);
 
 /// The default stylesheet.
 const SHEET: &str = include_str!("timer.fsty");
@@ -93,8 +103,148 @@ pub fn schemas() -> EcoVec<ElementSchema> {
 }
 
 /// A countdown's behaviour (SPEC §13.4).
+///
+/// It waits until the core triggers it, by its start condition (§10.3),
+/// then runs from its full duration down to 0, when it expires. A trigger
+/// restarts it from its full duration, unless it is running or paused and
+/// its `retrigger` is `ignore`. When it is pausable, `Control(Pause)` and
+/// `Control(Resume)` pause and resume it, and so does a click unless its
+/// start is `on-click` (a click then triggers it, through the core);
+/// neither ever retriggers it. It is `warning` while it runs with no more
+/// than `warn-at` left.
+///
+/// Events carry no time but ticks do, so a running countdown asks for a
+/// tick every [`TICK`] and counts the time between its ticks: the first
+/// tick after it starts or resumes counts one [`TICK`], and it pauses at
+/// its last tick.
 #[derive(Debug, Default, Copy, Clone)]
 pub struct Countdown;
+
+/// Where a countdown stands, as its state blob holds it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Phase {
+    /// Not started.
+    Waiting,
+    /// Running, having run `elapsed` by its last tick, at `last`, or not
+    /// yet ticked since it started or resumed.
+    Running {
+        elapsed: Duration,
+        last: Option<SessionTime>,
+    },
+    /// Paused after running `elapsed`.
+    Paused { elapsed: Duration },
+    /// Run down to 0.
+    Expired,
+}
+
+impl Phase {
+    fn read(state: &StateBlob) -> Self {
+        let bytes = state.bytes();
+        let word = |at: usize| {
+            bytes
+                .get(at..at + 8)
+                .and_then(|b| b.try_into().ok())
+                .map(u64::from_le_bytes)
+                .unwrap_or(0)
+        };
+        let elapsed = Duration::from_micros(word(1));
+        match bytes.first() {
+            Some(1) => Self::Running {
+                elapsed,
+                last: (bytes.get(9) == Some(&1)).then(|| SessionTime::from_micros(word(10))),
+            },
+            Some(2) => Self::Paused { elapsed },
+            Some(3) => Self::Expired,
+            _ => Self::Waiting,
+        }
+    }
+
+    fn write(self, state: &mut StateBlob) {
+        let micros = |d: Duration| u64::try_from(d.as_micros()).unwrap_or(u64::MAX);
+        let mut bytes = Vec::with_capacity(18);
+        match self {
+            Self::Waiting => bytes.push(0),
+            Self::Running { elapsed, last } => {
+                bytes.push(1);
+                bytes.extend(micros(elapsed).to_le_bytes());
+                match last {
+                    Some(at) => {
+                        bytes.push(1);
+                        bytes.extend(at.as_micros().to_le_bytes());
+                    }
+                    None => bytes.push(0),
+                }
+            }
+            Self::Paused { elapsed } => {
+                bytes.push(2);
+                bytes.extend(micros(elapsed).to_le_bytes());
+            }
+            Self::Expired => bytes.push(3),
+        }
+        state.set(&bytes);
+    }
+
+    /// Whether it is running or paused, which `retrigger: ignore` keeps.
+    fn active(self) -> bool {
+        matches!(self, Self::Running { .. } | Self::Paused { .. })
+    }
+}
+
+/// The fields of a countdown that its live half reads.
+struct Fields {
+    duration: Duration,
+    warn_at: Option<Duration>,
+    pausable: bool,
+    on_click: bool,
+    ignore: bool,
+}
+
+impl Fields {
+    fn of(fields: &Instance) -> Self {
+        let seconds = |value: Option<&Value>| match value {
+            Some(Value::Duration(s)) if s.get().is_finite() => Some(Duration::from_micros(
+                (s.get().max(0.0) * 1e6).round() as u64,
+            )),
+            _ => None,
+        };
+        let trigger = match fields.field("start") {
+            Some(Value::Dict(entries)) => entries
+                .iter()
+                .find(|(k, _)| k.as_str() == "trigger")
+                .and_then(|(_, v)| match v {
+                    Value::Str(s) => Some(s.as_str()),
+                    Value::Keyword(k) => Some(k.as_str()),
+                    _ => None,
+                }),
+            _ => None,
+        };
+        Self {
+            duration: seconds(fields.field("duration")).unwrap_or_default(),
+            warn_at: seconds(fields.field("warn-at")),
+            pausable: !matches!(fields.field("pausable"), Some(Value::Bool(false))),
+            // No start condition starts it on a click.
+            on_click: matches!(trigger, None | Some("on-click")),
+            ignore: matches!(
+                fields.field("retrigger"),
+                Some(Value::Str(s)) if s.as_str() == "ignore"
+            ) || matches!(
+                fields.field("retrigger"),
+                Some(Value::Keyword(k)) if k.as_str() == "ignore"
+            ),
+        }
+    }
+
+    /// The time it has run in a phase, at most its duration.
+    fn elapsed(&self, phase: Phase) -> Duration {
+        match phase {
+            Phase::Waiting => Duration::ZERO,
+            Phase::Running { elapsed, .. } | Phase::Paused { elapsed } => {
+                elapsed.min(self.duration)
+            }
+            Phase::Expired => self.duration,
+        }
+    }
+}
 
 impl RuntimeBehaviour for Countdown {
     fn signature(&self, fields: &Instance) -> RuntimeSignature {
@@ -130,6 +280,103 @@ impl RuntimeBehaviour for Countdown {
         StaticFallback::new([FallbackPiece::Text(clock(duration(fields)))])
     }
 
+    fn init(&self, _: &Instance) -> StateBlob {
+        let mut state = StateBlob::new();
+        Phase::Waiting.write(&mut state);
+        state
+    }
+
+    fn on_event(&self, fields: &Instance, state: &mut StateBlob, event: &Event) {
+        let f = Fields::of(fields);
+        let phase = Phase::read(state);
+        let next = match (event, phase) {
+            // `on-step(n)` never restarts it while it runs or is paused,
+            // whatever `retrigger` says (SPEC §10.5): a click pause is the
+            // countdown's own, which the core does not see.
+            (Event::Triggered(Trigger::Step(_)), phase) if phase.active() => phase,
+            (Event::Triggered(_), phase) if f.ignore && phase.active() => phase,
+            (Event::Triggered(_), _) => Phase::Running {
+                elapsed: Duration::ZERO,
+                last: None,
+            },
+            (Event::Tick(now), Phase::Running { elapsed, last }) => {
+                let elapsed = match last {
+                    Some(last) => elapsed.saturating_add(now.since(last)),
+                    None => elapsed.saturating_add(TICK),
+                };
+                if elapsed >= f.duration {
+                    Phase::Expired
+                } else {
+                    Phase::Running {
+                        elapsed,
+                        last: Some(*now),
+                    }
+                }
+            }
+            (Event::Control(Control::Pause), Phase::Running { elapsed, .. }) if f.pausable => {
+                Phase::Paused { elapsed }
+            }
+            (Event::Control(Control::Resume), Phase::Paused { elapsed }) if f.pausable => {
+                Phase::Running {
+                    elapsed,
+                    last: None,
+                }
+            }
+            (
+                Event::Pointer {
+                    kind: PointerKind::Click,
+                    ..
+                },
+                phase,
+            ) if f.pausable && !f.on_click => match phase {
+                Phase::Running { elapsed, .. } => Phase::Paused { elapsed },
+                Phase::Paused { elapsed } => Phase::Running {
+                    elapsed,
+                    last: None,
+                },
+                phase => phase,
+            },
+            (_, phase) => phase,
+        };
+        if next != phase {
+            next.write(state);
+        }
+    }
+
+    fn tick_rate(&self, _: &Instance, state: &StateBlob) -> Option<Duration> {
+        matches!(Phase::read(state), Phase::Running { .. }).then_some(TICK)
+    }
+
+    fn view(&self, fields: &Instance, state: &StateBlob) -> View {
+        let f = Fields::of(fields);
+        let phase = Phase::read(state);
+        let elapsed = f.elapsed(phase);
+        let remaining = f.duration - elapsed;
+        let state = match phase {
+            Phase::Waiting => "waiting",
+            Phase::Running { .. } if f.warn_at.is_some_and(|w| remaining <= w) => "warning",
+            Phase::Running { .. } => "running",
+            Phase::Paused { .. } => "paused",
+            Phase::Expired => "expired",
+        };
+        // The published values at the signature's defaults before it
+        // starts, as the field gives them.
+        let (remaining, elapsed) = match phase {
+            Phase::Waiting => (
+                Value::Duration(duration(fields).into()),
+                Value::Duration(0.0.into()),
+            ),
+            _ => (
+                Value::Duration(remaining.as_secs_f64().into()),
+                Value::Duration(elapsed.as_secs_f64().into()),
+            ),
+        };
+        View::new()
+            .state(name(state))
+            .value(name("remaining"), remaining)
+            .value(name("elapsed"), elapsed)
+    }
+
     /// The time left: the clock shows `remaining` (SPEC §13.4).
     fn text(&self, fields: &Instance, values: &[(Name, Value)]) -> Option<EcoVec<FallbackPiece>> {
         let remaining = match published_value(values, "remaining") {
@@ -140,12 +387,10 @@ impl RuntimeBehaviour for Countdown {
     }
 }
 
-/// A countdown's duration in seconds, 0 where it has none.
+/// A countdown's duration in seconds, in whole microseconds as its live
+/// half counts, 0 where it has none.
 fn duration(fields: &Instance) -> f64 {
-    match fields.field("duration") {
-        Some(Value::Duration(seconds)) => seconds.get().max(0.0),
-        _ => 0.0,
-    }
+    Fields::of(fields).duration.as_secs_f64()
 }
 
 /// A time as a countdown shows it: minutes and seconds (`05:00`), and the
