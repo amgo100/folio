@@ -115,6 +115,10 @@ pub(crate) fn present(args: &PresentArgs) -> ExitCode {
         presenter.url()
     );
     outln!("Open it in a browser and press F for full screen. Press Ctrl-C to stop.");
+    outln!(
+        "The presenter view, with the notes, the next step and the time: {}",
+        presenter.presenter_url()
+    );
     match presenter.wait() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(e.to_string()),

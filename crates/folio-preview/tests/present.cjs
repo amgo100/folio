@@ -11,6 +11,13 @@
 // back. It prints `step <slide> <step> <ms>` for each step and exits with
 // 1 and a message on standard error when a check fails. Needs Node.js
 // with Playwright and Chromium.
+//
+//     node present.cjs presenter <the audience view's URL> <the presenter view's URL>
+//
+// opens the audience view and the presenter view: the presenter view must
+// show the current step and the next, the slide's speaker notes and the
+// time, move the audience view by key, from its navigator and with its
+// blank button, and follow the audience view.
 'use strict';
 
 const { chromium } = require('playwright');
@@ -19,12 +26,12 @@ const TIMEOUT = 30000;
 // One frame at 60 Hz, in milliseconds.
 const FRAME = 1000 / 60;
 
-async function open(browser, url, problems) {
+async function open(browser, url, problems, report = 'folioPresented') {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   page.on('pageerror', (e) => problems.push(String(e)));
   const reports = [];
   let wake = null;
-  await page.exposeFunction('folioPresented', (state) => {
+  await page.exposeFunction(report, (state) => {
     reports.push(state);
     if (wake) wake();
   });
@@ -46,7 +53,57 @@ async function open(browser, url, problems) {
   return page;
 }
 
+const same = (a, b) => a && b && a.slide === b.slide && a.step === b.step;
+
+async function presenterView() {
+  const [, audienceUrl, presenterUrl] = process.argv.slice(2);
+  const browser = await chromium.launch();
+  const problems = [];
+  try {
+    const a = await open(browser, audienceUrl, problems);
+    const p = await open(browser, presenterUrl, problems, 'folioPresenter');
+    // The first step, the next drawn beside it, and the slide's notes.
+    const first = await p.until((r) => r.slide === 0 && r.step === 1 && r.outline && (!r.next || r.nextShown), 'the first step, the next and the notes');
+    const notes = await p.evaluate(() => [...document.querySelectorAll('#notes p')].map((e) => e.textContent));
+    if (first.notes.length ? notes.join('\n') !== first.notes.join('\n') : notes.length !== 1) {
+      throw new Error(`the notes shown are not the slide's: ${JSON.stringify(notes)}`);
+    }
+    if (!/^\d+:\d\d$/.test(await p.textContent('#clock'))) throw new Error('no time shown');
+    // The presenter moves on; the audience follows.
+    const next = first.next;
+    p.reports.length = 0;
+    await p.keyboard.press('ArrowRight');
+    const moved = await p.until((r) => same(r, next), 'the next step in the presenter view');
+    await a.until((r) => same(r, moved), 'the next step in the audience view');
+    // The navigator moves both to a slide's first step.
+    const buttons = await p.$$('#navigator li button');
+    if (buttons.length < 2) throw new Error(`the navigator lists ${buttons.length} slides`);
+    const last = buttons.length - 1;
+    await buttons[last].click();
+    await p.until((r) => r.slide === last && r.step === 1, 'the last slide in the presenter view');
+    await a.until((r) => r.slide === last && r.step === 1, 'the last slide in the audience view');
+    const current = await p.$$eval('#navigator [aria-current="true"]', (e) => e.length);
+    if (current !== 1) throw new Error('the navigator does not mark the current slide');
+    // The audience view moves the presenter view.
+    a.reports.length = 0;
+    await a.keyboard.press('Home');
+    await p.until((r) => r.slide === 0 && r.step === 1, 'the first slide again in the presenter view');
+    // The blank button blanks the audience view.
+    await p.click('#blank');
+    await a.waitForFunction(() => !document.getElementById('blank').hidden, null, { timeout: TIMEOUT });
+    await p.click('#blank');
+    await a.waitForFunction(() => document.getElementById('blank').hidden, null, { timeout: TIMEOUT });
+    // The timer pauses.
+    await p.click('#clock-run');
+    await p.waitForFunction(() => document.getElementById('clock').classList.contains('paused'), null, { timeout: TIMEOUT });
+    if (problems.length) throw new Error(problems.join('\n'));
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
+  if (process.argv[2] === 'presenter') return presenterView();
   const [url, count] = process.argv.slice(2);
   if (!url || !count) throw new Error('usage: node present.cjs <URL> <steps>');
   const browser = await chromium.launch();

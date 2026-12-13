@@ -463,6 +463,7 @@ a PowerPoint deck show its last frame.
 $ folio present
 Presenting slides: 20 slides at http://127.0.0.1:41877/?token=5c1f…
 Open it in a browser and press F for full screen. Press Ctrl-C to stop.
+The presenter view, with the notes, the next step and the time: http://127.0.0.1:41877/presenter?token=5c1f…
 ```
 
 Open the address, press F for full screen, and move with the arrow keys,
@@ -473,6 +474,13 @@ on the address shows the same place, so a second screen follows the
 first. The project is read when the presentation starts: restart it to
 show your edits.
 
+The second address opens the presenter view, for your own screen while
+the projector shows the first. It shows the current step and the next,
+the slide's speaker notes, the time since you started (with buttons to
+pause and reset it), and a list of the slides grouped by the headings
+between them, where a click goes to that slide. It moves the deck with
+the same keys, and its Blank button blanks the projector.
+
 ## Known limits at present
 
 - **Few effects play yet.** The PDF plays no `entrance` or `exit`, and
@@ -481,9 +489,9 @@ show your edits.
   `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet; the
   PDF does.
 - **Live presentations show steps only.** `folio present` shows the
-  slides and their steps, but no effects or transitions yet, and no
-  presenter view with speaker notes. Timers, controls and live regions
-  show their fallbacks there too.
+  slides and their steps, but no effects or transitions yet. Timers,
+  controls and live regions show their fallbacks there too, and the
+  presenter view's start and pause buttons for them come with them.
 - **Inline formulas in PowerPoint** are written as their reading, in
   italics, with a warning; display formulas are pictures. PowerPoint
   gets editable equations later. A quantity or number alone (`#qty`,
