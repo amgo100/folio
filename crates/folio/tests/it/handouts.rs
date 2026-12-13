@@ -297,6 +297,10 @@ fn a_word_handout_shows_each_slide_as_a_picture_with_its_notes() {
         let name = file.name().unwrap().into_owned();
         if name.starts_with("word/media/") && name.ends_with(".svg") {
             media += 1;
+            // A picture of the slide's text, not an empty frame.
+            let mut svg = String::new();
+            std::io::Read::read_to_string(&mut file, &mut svg).unwrap();
+            assert!(svg.matches("<path").count() > 10, "{name}: {svg}");
         }
         if name == "word/document.xml" {
             std::io::Read::read_to_string(&mut file, &mut document).unwrap();
