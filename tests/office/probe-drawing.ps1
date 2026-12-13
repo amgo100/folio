@@ -185,10 +185,11 @@ $wordJob = {
         $info.options_before = [ordered]@{
           background_save = $word.Options.BackgroundSave; print_background = $word.Options.PrintBackground
         }
-        $word.Options.BackgroundSave = $false
-        $word.Options.PrintBackground = $false
-        try { $doc.ExportAsFixedFormat($pdf, 17) }
-        finally {
+        try {
+          $word.Options.BackgroundSave = $false
+          $word.Options.PrintBackground = $false
+          $doc.ExportAsFixedFormat($pdf, 17)
+        } finally {
           $word.Options.BackgroundSave = $info.options_before.background_save
           $word.Options.PrintBackground = $info.options_before.print_background
         }
@@ -343,6 +344,7 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
       $shot = Join-Path $Out "$key.screen.png"
       try {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        try { [void][FolioWindows]::SetProcessDPIAware() } catch {}
         $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
         $bmp = New-Object System.Drawing.Bitmap $area.Width, $area.Height
         $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -465,7 +467,12 @@ function Get-WordInfo {
 # Puts Word's options back to what they were before the run, if a quiet
 # export left them changed.
 function Restore-WordOptions($now) {
-  if ($null -eq $script:wordBefore -or $null -ne $script:wordBefore.error -or $null -ne $now.error) { return }
+  if ($null -eq $script:wordBefore) { return }  # not read yet: nothing to compare with
+  if ($null -ne $script:wordBefore.error -or $null -ne $now.error) {
+    $msg = "COULD NOT CHECK Word's BackgroundSave and PrintBackground ($($script:wordBefore.error)$($now.error)); check them in Word's Options > Advanced"
+    Write-Host $msg; $script:restored += $msg; $results.settings_restored = $script:restored
+    return
+  }
   if ($now.background_save -eq $script:wordBefore.background_save -and
       $now.print_background -eq $script:wordBefore.print_background) { return }
   $job = Start-Job -ArgumentList $script:wordBefore.background_save, $script:wordBefore.print_background -ScriptBlock {
@@ -480,9 +487,22 @@ function Restore-WordOptions($now) {
   [void](Wait-Job $job -Timeout 60)
   Stop-Office
   Remove-Job $job -Force
-  $msg = "restored Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background)"
+  # Read again: say restored only if it is.
+  $check = Get-WordInfo
+  if ($null -eq $check.error -and $check.background_save -eq $script:wordBefore.background_save -and
+      $check.print_background -eq $script:wordBefore.print_background) {
+    $msg = "restored Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background)"
+  } else {
+    $msg = "COULD NOT RESTORE Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background) (now $($check.background_save) and $($check.print_background)$($check.error)); set them in Word's Options > Advanced"
+  }
   Write-Host $msg; $script:restored += $msg
   $results.settings_restored = $script:restored
+}
+# What a job may have changed, put back after it: the registry and Word's
+# resiliency lists always, Word's options after a quiet export.
+function Restore-AfterJob($method) {
+  Restore-Settings
+  if ($method -eq "export-quiet") { Restore-WordOptions (Get-WordInfo) }
 }
 # Windows' printers, read-only.
 function Get-Printers {
@@ -510,6 +530,8 @@ public static class FolioWindows {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  // So that a screenshot covers the whole desktop at any display scaling.
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
   static string Text(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
   static string Class(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
@@ -609,8 +631,9 @@ $printers = Get-Printers
 $results.settings_before = [ordered]@{
   registry = $regBefore; word_resiliency_items = $resiliencyBefore; word = $wordBefore
   printers = $printers
-  print_to_pdf = [bool]($printers | Where-Object { $_ -like "Microsoft Print to PDF*" })
-  xps_writer = [bool]($printers | Where-Object { $_ -like "Microsoft XPS Document Writer*" })
+  # Unknown (null) where the printers could not be read.
+  print_to_pdf = if ($printers -like "could not read*") { $null } else { [bool]($printers | Where-Object { $_ -like "Microsoft Print to PDF*" }) }
+  xps_writer = if ($printers -like "could not read*") { $null } else { [bool]($printers | Where-Object { $_ -like "Microsoft XPS Document Writer*" }) }
 }
 Save-Results
 Write-Host "settings before: $(($regBefore.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }) -join '; ')"
@@ -631,15 +654,15 @@ $selftestDir = Join-Path $here "selftest"
 $minimal = Join-Path $selftestDir "selftest-minimal.docx"
 $ways = [ordered]@{}
 "self-test (at most $SelfTestTimeout s each)"
-# Without side effects first: the add-in's state and a format measure.py
-# cannot read come last. Printing to Microsoft Print to PDF is left out: it
+# Without side effects first: the ways that change a setting for their own
+# Word (Word's options, the add-in's state), each put back, and a format
+# measure.py cannot read come last. Printing to Microsoft Print to PDF is left out: it
 # sets Windows' default printer, which under "Let Windows manage my default
 # printer" cannot be reliably put back.
 $wayList = @("export-visible", "export-full", "export", "saveas", "export-quiet", "export-nopdfmaker", "xps")
 foreach ($way in $wayList) {
   $e = Invoke-File "selftest-blank-$way" $wordJob "" -method $way -blankText $true -limit $SelfTestTimeout
-  Restore-Settings
-  if ($way -eq "export-quiet") { Restore-WordOptions (Get-WordInfo) }
+  Restore-AfterJob $way
   $ways[$way] = [bool]($e.wrote_file -and -not ($e.timeout -or $e.error))
 }
 [void](Invoke-File "selftest-pptx" $pptJob (Join-Path $selftestDir "selftest.pptx") -limit $SelfTestTimeout)
@@ -648,7 +671,7 @@ $chosen = $null
 foreach ($way in $ways.Keys) {
   if (-not $ways[$way]) { continue }
   $e = Invoke-File "selftest-minimal-$way" $wordJob $minimal -method $way -limit $SelfTestTimeout
-  Restore-Settings
+  Restore-AfterJob $way
   if ($e.wrote_file -and -not ($e.timeout -or $e.error)) { $chosen = @{ method = $way; rw = $false }; break }
 }
 if ($chosen) {
@@ -670,7 +693,7 @@ if (-not $chosen) {
 if ($runWord) {
   foreach ($f in @(Get-ChildItem $docx -Filter "drawingml-*.docx") + @(Get-ChildItem $docx -Filter "decorations-*.docx")) {
     [void](Invoke-File $f.BaseName $wordJob $f.FullName -method $chosen.method -readWrite $chosen.rw)
-    Restore-Settings
+    Restore-AfterJob $chosen.method
   }
 } else {
   "skipping the Word fixtures (-Force runs them anyway)"
@@ -714,7 +737,7 @@ if ($runWord) {
   foreach ($key in $edits.Keys) {
     $file, $edit = $edits[$key]
     [void](Invoke-File $key $wordJob (Join-Path $docx "$file.docx") $edit -method $chosen.method -readWrite $chosen.rw)
-    Restore-Settings
+    Restore-AfterJob $chosen.method
   }
 }
 
@@ -732,7 +755,9 @@ if ($runWord) {
   # loading an add-in can add it to the disabled items).
   Restore-Settings
   $results.word_after = $wordAfter
-  if ("$($wordAfter.pdfmaker)" -ne "$($wordBefore.pdfmaker)") {
+  if ($wordBefore.error -or $wordAfter.error) {
+    Write-Host "could not compare PDFMaker in Word before and after: $($wordBefore.error) $($wordAfter.error); check File > Options > Add-ins"
+  } elseif ("$($wordAfter.pdfmaker)" -ne "$($wordBefore.pdfmaker)") {
     Write-Host "PDFMaker in Word is now '$($wordAfter.pdfmaker)', was '$($wordBefore.pdfmaker)': check File > Options > Add-ins"
   } else { Write-Host "PDFMaker in Word as before: $($wordBefore.pdfmaker)" }
   }
