@@ -312,3 +312,20 @@ fn powerpoint_writes_the_decks_master() {
         "{messages:?}"
     );
 }
+
+#[test]
+fn a_section_header_slide_takes_its_headings_properties() {
+    let world = deck_world(
+        "heading[level=1] { slide-layout: \"Section Header\"; slide-background: #00ff00; \
+         slide-master: \"Wide\"; }\n",
+        "= Motion\n\n#slide[\n  == Velocity\n\n  The rate of change.\n]\n",
+    );
+    let found = slides_of(&world);
+    assert_eq!(found.slides.len(), 2, "{found:#?}");
+    assert_eq!(found.slides[0].master.as_deref(), Some("Wide"));
+    assert_eq!(found.slides[1].master.as_deref(), Some("Plain"));
+    let pages = pages_of(&world);
+    let fill = background(&pages.pages[0]).expect("the heading's background");
+    assert!(fill.contains("r: 0, g: 255, b: 0"), "{fill}");
+    assert_eq!(background(&pages.pages[1]), None);
+}

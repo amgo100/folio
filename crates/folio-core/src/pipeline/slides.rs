@@ -644,6 +644,24 @@ pub(crate) fn split(
     ))
 }
 
+/// The slide master a slide's node names by its computed `slide-master`
+/// (SPEC §11.3), if it names one.
+fn slide_master(styled: &Styled, node: &StyledNode) -> Option<EcoString> {
+    match styled.value(node, "slide-master") {
+        Some(folio_component::Value::Str(name)) => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// A slide's own background: its node's computed `slide-background`
+/// (SPEC §11.3), if it is a colour.
+fn slide_background(styled: &Styled, node: &StyledNode) -> Option<folio_component::Color> {
+    match styled.value(node, "slide-background") {
+        Some(folio_component::Value::Color(color)) => Some(*color),
+        _ => None,
+    }
+}
+
 /// The warning that a `slide-master` names no master the stylesheets
 /// define.
 fn undefined_master(span: Span, name: &str) -> Diagnostic {
@@ -1077,14 +1095,8 @@ impl Plan<'_> {
                 steps: 1,
                 controls: EcoVec::new(),
                 transition: None,
-                master: match self.styled.value(node, "slide-master") {
-                    Some(folio_component::Value::Str(name)) => Some(name.clone()),
-                    _ => None,
-                },
-                background: match self.styled.value(node, "slide-background") {
-                    Some(folio_component::Value::Color(color)) => Some(*color),
-                    _ => None,
-                },
+                master: slide_master(self.styled, node),
+                background: slide_background(self.styled, node),
             });
             // What a slide's pages show: anything other than speaker notes.
             self.shown.push(node.children.iter().any(|child| {
@@ -1154,6 +1166,10 @@ impl Plan<'_> {
                     steps: 1,
                     controls: EcoVec::new(),
                     transition: None,
+                    // The heading is the slide, so it gives what a
+                    // `#slide` element gives.
+                    master: slide_master(self.styled, node),
+                    background: slide_background(self.styled, node),
                 });
                 // Its title is the heading, whatever the heading's
                 // `slide-role`, which makes it no picture or speaker note.
