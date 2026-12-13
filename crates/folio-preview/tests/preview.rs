@@ -2893,7 +2893,8 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     assert!(views["now"].as_u64().unwrap() >= views["clock"].as_u64().unwrap());
     assert!(running["elapsed"].as_u64().unwrap() < 1_000_000);
     // While it runs, no views and no painted page are sent, only the
-    // slides laid out ahead.
+    // slides laid out ahead and the state of the move, which may come
+    // after the views.
     let quiet = Instant::now() + Duration::from_millis(1500);
     while let Some(left) = quiet.checked_duration_since(Instant::now()) {
         ws.get_mut().set_read_timeout(Some(left)).unwrap();
@@ -2908,7 +2909,10 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
             }
             Ok(Message::Text(text)) => {
                 let message: Value = serde_json::from_str(&text).unwrap();
-                assert_eq!(message["type"], "slide", "sent while it runs: {message}");
+                assert!(
+                    message["type"] == "slide" || message["type"] == "state",
+                    "sent while it runs: {message}"
+                );
             }
             Ok(Message::Binary(bytes)) => {
                 let layout = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
