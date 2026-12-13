@@ -29,8 +29,10 @@ use crate::eval::{Content, Element, Node, Value};
 use crate::model::document;
 use crate::project::FormattingMode;
 
+mod animate;
 mod sites;
 
+pub use self::animate::{Animation, Frame, animations, frame, frame_area, paint_frames};
 pub use self::sites::{BindSite, Site, StartSite, area, paint, sites};
 
 /// The code of the checks' diagnostics.

@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use folio::live::{self, Dynamics, LiveSlide, Position};
+use folio::live::{self, Animations, Dynamics, LiveSlide, Position};
 use folio::{Name, World};
 use folio_component::{Abs, Key, Point, PointerKind, SessionTime, Value, View};
 use folio_render::DisplayList;
@@ -29,6 +29,7 @@ use serde::Serialize;
 use tokio::sync::broadcast;
 
 use super::Note;
+use super::animate;
 
 /// How often the session clock moves on while an element wants ticks: a
 /// frame at 60 Hz.
@@ -74,20 +75,19 @@ pub(crate) struct Runtime {
 }
 
 impl Runtime {
-    /// Finds the dynamic elements of the presented deck and starts their
-    /// session at the deck's first step; `None` for a deck without any,
-    /// or whose elements cannot be found.
+    /// Finds the dynamic elements and the animations of the presented deck
+    /// and starts their session at the deck's first step; `None` for a
+    /// deck without either, or whose elements cannot be found.
     pub(crate) fn start(
         world: &World,
         variant: Option<&Name>,
         notes: broadcast::Sender<Note>,
     ) -> Option<Self> {
         let world = world.clone();
-        let dynamics = Dynamics::new(&world, variant, |i| {
-            Ok(live::slide(&world, variant, i)?.map(Arc::new))
-        })
-        .ok()?;
-        if dynamics.elements().is_empty() {
+        let slide = |i| Ok(live::slide(&world, variant, i)?.map(Arc::new));
+        let dynamics = Dynamics::new(&world, variant, slide).ok()?;
+        let animations = Animations::new(&world, variant, &dynamics, slide).unwrap_or_default();
+        if dynamics.elements().is_empty() && animations.is_empty() {
             return None;
         }
         let (tx, rx) = mpsc::channel();
@@ -98,11 +98,14 @@ impl Runtime {
             thread::Builder::new()
                 .name("folio-present-runtime".into())
                 .spawn(move || {
+                    let mut session = dynamics.session();
+                    session.set_timelines(animations.timelines());
                     let mut runner = Runner {
                         world,
                         variant,
-                        session: dynamics.session(),
+                        session,
                         dynamics,
+                        animations,
                         started: Instant::now(),
                         slides: BTreeMap::new(),
                         last: None,
@@ -157,6 +160,7 @@ struct Runner {
     world: World,
     variant: Option<Name>,
     dynamics: Dynamics,
+    animations: Animations,
     session: Session,
     started: Instant,
     /// The slides laid out for painting, by index.
@@ -171,6 +175,8 @@ struct Runner {
 struct Seen {
     place: (usize, u32),
     views: Vec<(ElementId, View)>,
+    /// The times the slide's animations are drawn at.
+    times: Vec<(ElementId, Duration)>,
     focus: Option<ElementId>,
     mirror: Vec<MirrorItem>,
     /// How many elements wait for the start key, and whether the slide
@@ -216,10 +222,12 @@ impl Runner {
         }
     }
 
-    /// Whether an element wants ticks.
+    /// Whether an element wants ticks, or an animation of the slide shown
+    /// runs.
     fn ticking(&self) -> bool {
         let runtime = self.session.runtime();
         runtime.ids().any(|id| runtime.tick_rate(id).is_some())
+            || animate::running(&self.session, &self.animations)
     }
 
     /// Moves the session clock to the time the presentation has run.
@@ -257,6 +265,7 @@ impl Runner {
             .on_slide(slide)
             .filter_map(|d| Some((d.id, runtime.view(d.id)?)))
             .collect();
+        let times = animate::times(&self.session, &self.animations, slide);
         let focus = self.session.focus();
         let mirror = self.session.mirror();
         let waiting = self.session.waiting().len();
@@ -264,6 +273,7 @@ impl Runner {
         if let Some(last) = &self.last
             && last.place == (slide, step)
             && last.views == views
+            && last.times == times
             && last.focus == focus
             && last.mirror == mirror
             && last.waiting == waiting
@@ -271,10 +281,13 @@ impl Runner {
         {
             return;
         }
-        // The page is painted anew only where a view changed.
+        // The page is painted anew only where a view or an animation's time
+        // changed.
         let page = match &self.last {
-            Some(last) if last.place == (slide, step) && last.views == views => last.page.clone(),
-            _ => self.paint(slide, step, &views),
+            Some(last) if last.place == (slide, step) && last.views == views && last.times == times => {
+                last.page.clone()
+            }
+            _ => self.paint(slide, step, &views, &times),
         };
         self.seq += 1;
         let json = views_message(
@@ -293,6 +306,7 @@ impl Runner {
         self.last = Some(Seen {
             place: (slide, step),
             views,
+            times,
             focus,
             mirror,
             waiting,
@@ -301,9 +315,15 @@ impl Runner {
         });
     }
 
-    /// The binary message of a step's page painted for views, or `None`
-    /// where the views change nothing on it.
-    fn paint(&mut self, slide: usize, step: u32, views: &[(ElementId, View)]) -> Option<Arc<[u8]>> {
+    /// The binary message of a step's page painted for views and drawn with
+    /// its animations at `times`, or `None` where they change nothing on it.
+    fn paint(
+        &mut self,
+        slide: usize,
+        step: u32,
+        views: &[(ElementId, View)],
+        times: &[(ElementId, Duration)],
+    ) -> Option<Arc<[u8]>> {
         let laid = match self.slides.get(&slide) {
             Some(laid) => laid.clone(),
             None => {
@@ -315,7 +335,7 @@ impl Runner {
             }
         };
         let page = laid.at(step).pages.first()?;
-        let painted = self
+        let viewed = self
             .dynamics
             .paint(&self.world, page, slide, step, |id| {
                 views
@@ -323,7 +343,13 @@ impl Runner {
                     .find(|(v, _)| *v == id)
                     .map(|(_, view)| view.clone())
             })
-            .ok()??;
+            .ok()
+            .flatten();
+        let base = viewed.as_ref().unwrap_or(page);
+        let painted = match animate::paint(&self.world, &self.animations, base, slide, step, times) {
+            Some(drawn) => drawn,
+            None => viewed?,
+        };
         let list = DisplayList::from_fragment(&painted.fragment);
         let mut message = Vec::new();
         for n in [u32::try_from(slide).unwrap_or(u32::MAX), PAINTED, step] {

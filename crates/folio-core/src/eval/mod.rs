@@ -102,6 +102,7 @@
 //! the thread that compiles.
 
 mod animate;
+pub(crate) use self::animate::{is_still as animation_is_still, state_at as animation_state_at};
 mod captures;
 mod content;
 mod decl;

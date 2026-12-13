@@ -2689,3 +2689,38 @@ fn a_presentation_draws_its_controls_in_chromium() {
     );
     presenter.stop();
 }
+
+#[test]
+fn a_presentation_runs_its_animation_frame_by_frame() {
+    // `tests/corpus/dynamic`: the projectile of SPEC §10.3 on the last
+    // slide, starting on its first step and running for 4 s (#133).
+    let presenter = present_corpus("dynamic");
+    let mut ws = present_socket(&presenter);
+    // Before its slide is shown it waits; on the slide, before its step is
+    // entered moving forward, it would show `from`. Going there starts it.
+    ws.send(Message::text(r#"{"type":"go","slide":3,"step":1,"seq":1}"#))
+        .unwrap();
+    let started = std::time::Instant::now();
+    let mut pages: Vec<Vec<u8>> = Vec::new();
+    while started.elapsed() < Duration::from_millis(1500) {
+        let (_, page) = views_until(&mut ws, |v| v["slide"] == 3);
+        if let Some(page) = page {
+            pages.push(page);
+        }
+    }
+    // Frames come at the display's rate, give or take a loaded machine:
+    // at least ten a second, each drawn anew.
+    assert!(pages.len() >= 15, "{} frames in 1.5 s", pages.len());
+    pages.dedup();
+    assert!(pages.len() >= 15, "{} distinct frames", pages.len());
+    // Once it has run its duration, the slide shows its final state, as
+    // laid out: a `views` message without a page.
+    loop {
+        let (views, page) = views_until(&mut ws, |v| v["slide"] == 3);
+        if page.is_none() && views["page"] == false {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "still running");
+    }
+    presenter.stop();
+}

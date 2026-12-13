@@ -616,6 +616,57 @@ fn lay_out(
     (lower_drawing(resolved), problems)
 }
 
+/// A frame of a continuous animation's drawing (SPEC §10.3): `drawing`, as
+/// the text stage collected its final state, with each primitive whose
+/// geometry `kind` gives anew moved there, drawn in the units of the final
+/// state's layout `resolved` and with its labels as that layout set them,
+/// so that only where things stand changes. What it draws is placed from
+/// the start of the final state's baseline, so that the drawing's own
+/// origin stays where it is on the page, whatever the frame's extent.
+pub(crate) fn redraw(
+    drawing: &TextDrawing,
+    resolved: &ResolvedDrawing,
+    kind: &mut dyn FnMut(&DrawItem) -> Option<DrawKind>,
+) -> EcoVec<(Point, FragmentItem)> {
+    let (ux, uy) = (resolved.units.0.to_pt(), resolved.units.1.to_pt());
+    let mut frame = drawing.clone();
+    if ux > 0.0 && uy > 0.0 {
+        frame.unit = resolved.units.0;
+        frame.aspect = folio_component::Scalar::new(uy / ux);
+        frame.width = None;
+        frame.height = None;
+        frame.fraction = None;
+    }
+    for item in frame.items.make_mut() {
+        if let Some(moved) = kind(item) {
+            item.kind = moved;
+        }
+    }
+    let set: HashMap<usize, Alone> = resolved
+        .labels
+        .iter()
+        .map(|label| {
+            let alone = Alone {
+                size: label.size,
+                baseline: Abs::zero(),
+                items: label.items.clone(),
+            };
+            (label.paragraph, alone)
+        })
+        .collect();
+    let mut label = |index: usize| set.get(&index).cloned();
+    let (moved, _) = resolve(&frame, &mut label);
+    let shift = Point::new(
+        resolved.offset.x - moved.offset.x,
+        resolved.offset.y - moved.offset.y,
+    );
+    lower_drawing(moved)
+        .items
+        .into_iter()
+        .map(|(at, item)| (at + shift, item))
+        .collect()
+}
+
 /// What a resolved drawing draws, from the top-left corner of its box: its
 /// fragments as the targets that draw fragments place them, for a writer
 /// that needs its picture without the page it stands on, such as the
@@ -851,6 +902,7 @@ pub(super) fn resolve(
         let empty = ResolvedDrawing {
             size: folio_component::Size::zero(),
             offset: Point::zero(),
+            units: (Abs::pt(frame.unit_x), Abs::pt(frame.unit_y)),
             items: EcoVec::new(),
             labels: EcoVec::new(),
             alt: drawing.alt.clone(),
@@ -1007,6 +1059,7 @@ pub(super) fn resolve(
     let resolved = ResolvedDrawing {
         size: folio_component::Size::new(Abs::pt(bounds.width()), Abs::pt(bounds.height())),
         offset: Point::new(Abs::pt(dx), Abs::pt(dy)),
+        units: (Abs::pt(frame.unit_x), Abs::pt(frame.unit_y)),
         items: items.into_iter().collect(),
         labels: resolved_labels,
         alt: drawing.alt.clone(),

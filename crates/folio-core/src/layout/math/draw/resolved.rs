@@ -35,6 +35,11 @@ pub struct ResolvedDrawing {
     /// Where the point `(0, 0)` of the drawing's own coordinates lies,
     /// measured as its geometry is: from the start of its baseline.
     pub offset: Point,
+    /// The lengths on the page of a unit of its `x` and of its `y`, as its
+    /// `unit`, `aspect`, `width` and `height` make them (SPEC §9.2): a
+    /// frame of a continuous animation is drawn in its final state's
+    /// units (§10.3).
+    pub units: (Abs, Abs),
     /// Its primitives, in document order. A group's primitives stand in
     /// their places; each names the groups that hold it
     /// ([`ResolvedItem::groups`]).

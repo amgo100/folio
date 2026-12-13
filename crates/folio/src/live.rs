@@ -25,8 +25,10 @@ use folio_render::DisplayList;
 
 use crate::{Failed, Page, Slide, Slides, World, stage};
 
+mod animate;
 mod dynamic;
 
+pub use self::animate::{Animated, Animations};
 pub use self::dynamic::{Dynamic, Dynamics};
 
 /// One distinct layout of a slide: the pages it takes at a step, usually

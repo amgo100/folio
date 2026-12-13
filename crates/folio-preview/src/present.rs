@@ -77,7 +77,8 @@
 //!   again whenever the clock starts, at the first move, or a presenter
 //!   view changes it: the time the presentation has taken, in
 //!   milliseconds, when the message was sent, and whether the clock runs.
-//! - for a deck with dynamic elements, `{"type": "views", "slide": s,
+//! - for a deck with dynamic elements or `#animate` elements, `{"type":
+//!   "views", "slide": s,
 //!   "step": k, "seq": n, "page": p, "elements": [..], "mirror": [..],
 //!   "waiting": w, "paused": b}` whenever they change on the place shown,
 //!   and once after the first state: each element of the slide as `{"id":
@@ -91,8 +92,11 @@
 //!   slide. Where `page` is true, a binary message follows, to every
 //!   window but a presenter view, as a slide's
 //!   page is sent but with `0xFFFFFFFF` for the layout and the step for the
-//!   page: the step's page painted for the elements' views, which the
-//!   window shows in place of the step's layout until the next `views`.
+//!   page: the step's page painted for the elements' views and drawn
+//!   with its animations at the times their timelines have reached, which
+//!   the window shows in place of the step's layout until the next
+//!   `views`. While an animation of the slide shown runs, a `views`
+//!   message and its page follow every frame (SPEC §10.3).
 //!
 //! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
 //! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
@@ -144,6 +148,7 @@ use crate::engine::FontTable;
 use crate::http;
 use crate::server::{self, RENDER};
 
+mod animate;
 mod runtime;
 
 /// What the layout thread is sent to end.
