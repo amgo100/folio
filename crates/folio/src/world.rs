@@ -976,6 +976,88 @@ impl World {
             .collect()
     }
 
+    /// A world of its own with what this one holds now: the same sources,
+    /// files, fonts, manifest and settings, file ids and node ids, in a
+    /// database that no handle of this world shares, so that changing
+    /// one leaves the other alone and neither waits for the other's
+    /// queries. Nothing of it is computed yet. The live runtime renders
+    /// live regions in one (SPEC §10.6, "Update path";
+    /// [`World::set_live_values`]): since nothing else of it changes,
+    /// what it holds is set as durable, and a change of values checks
+    /// again only what depends on them. The world's event hook is not
+    /// carried over.
+    pub fn detached(&self) -> World {
+        let old = &self.db;
+        let project = self.project;
+        let db = Database::new(None);
+        let sources = project
+            .sources(old)
+            .iter()
+            .map(|(path, file)| {
+                let file = SourceFile::builder(path.clone(), file.source(old).clone())
+                    .durability(Durability::HIGH)
+                    .new(&db);
+                (path.clone(), file)
+            })
+            .collect();
+        let files = project
+            .files(old)
+            .iter()
+            .map(|(path, file)| {
+                let file = DataFile::builder(path.clone(), file.id(old), file.content(old).clone())
+                    .durability(Durability::HIGH)
+                    .new(&db);
+                (path.clone(), file)
+            })
+            .collect();
+        let detached = Project::builder(
+            project.manifest(old).clone(),
+            project.lockfile(old).clone(),
+            sources,
+            files,
+            project.unreadable(old).clone(),
+            project.bundled_fonts(old).clone(),
+            project.fonts(old).clone(),
+            project.system_fonts(old).clone(),
+            *project.mode(old),
+            project.components(old).clone(),
+            *project.today(old),
+            *project.limits(old),
+        )
+        .durability(Durability::HIGH)
+        .live(project.live(old).clone())
+        .live_durability(Durability::LOW)
+        .new(&db);
+        World {
+            db,
+            project: detached,
+            ids: self.ids.clone(),
+            nodes: self.nodes.clone(),
+            manifest_text: self.manifest_text.clone(),
+            lockfile_text: self.lockfile_text.clone(),
+            text_starts: self.text_starts.clone(),
+            kept: self.kept.as_ref().map(|_| Arc::default()),
+            strict_a11y: self.strict_a11y,
+        }
+    }
+
+    /// Sets the values that the live regions of the world's documents
+    /// render at, as the live runtime does in a world of its own
+    /// ([`World::detached`]; SPEC §10.6): each region then renders at
+    /// its values alone, its own at the defaults where `values` names no
+    /// value of it, with no samples and no overflow check. `None`, as in
+    /// every world the runtime does not render in, renders each region as
+    /// the static targets show it.
+    pub fn set_live_values(&mut self, values: Option<folio_core::live::RuntimeValues>) {
+        if self.project.live(&self.db) == &values {
+            return;
+        }
+        self.project
+            .set_live(&mut self.db)
+            .with_durability(Durability::LOW)
+            .to(values);
+    }
+
     /// Whether the world serves a long-lived process
     /// ([`WorldBuilder::long_lived`]).
     pub fn is_long_lived(&self) -> bool {

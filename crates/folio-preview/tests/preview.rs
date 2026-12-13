@@ -2692,6 +2692,58 @@ fn a_presentation_runs_its_controls_by_mouse_and_keyboard() {
     presenter.stop();
 }
 
+/// The paths a binary page message draws, in order.
+fn page_paths(bytes: &[u8]) -> Vec<folio_render::PathShape> {
+    let wire::Message::List(list) = wire::decode(&bytes[12..]).expect("a valid wire message")
+    else {
+        panic!("a display list");
+    };
+    list.items
+        .iter()
+        .filter_map(|item| match &item.command {
+            folio_render::Command::Path(path) => Some(path.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_presentation_repaints_its_live_region_as_a_slider_moves() {
+    // `tests/corpus/dynamic`: the third slide's graph reads its sliders.
+    let presenter = present_corpus("dynamic");
+    let mut ws = present_socket(&presenter);
+    let send = |ws: &mut WebSocket<TcpStream>, text: &str| ws.send(Message::text(text)).unwrap();
+    send(&mut ws, r#"{"type":"go","slide":2,"step":1,"seq":1}"#);
+    let (first, _) = views_until(&mut ws, |v| v["slide"] == 2);
+    let regions = first["regions"].as_array().unwrap();
+    assert_eq!(regions.len(), 1, "{first}");
+    let rect: Vec<f64> = regions[0]["rect"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    assert!(rect[3] > 200.0, "8cm reserved: {rect:?}");
+
+    // The angle slider, moved by the keyboard, a degree at a time: each
+    // move repaints the graph.
+    send(&mut ws, r#"{"type":"tab","back":false}"#);
+    let mut pages = Vec::new();
+    for angle in [44.0, 43.0, 42.0] {
+        send(&mut ws, r#"{"type":"key","key":"ArrowLeft"}"#);
+        let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == angle);
+        pages.push(page.expect("the region is repainted"));
+    }
+    let paths: Vec<_> = pages.iter().map(|p| page_paths(p)).collect();
+    assert_ne!(paths[0], paths[1], "the trajectory moves");
+    assert_ne!(paths[1], paths[2]);
+    // Back to a value it showed: the same page, from the region's cache.
+    send(&mut ws, r#"{"type":"key","key":"ArrowRight"}"#);
+    let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == 43.0);
+    assert_eq!(page_paths(&page.unwrap()), paths[1]);
+    presenter.stop();
+}
+
 #[test]
 fn a_presentation_draws_its_controls_in_chromium() {
     // The audience view in Chromium (`tests/present-controls.cjs`): each
@@ -2708,6 +2760,41 @@ fn a_presentation_draws_its_controls_in_chromium() {
         "present-controls.cjs",
         &[&presenter.url(), &presenter.presenter_url()],
     );
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_runs_its_animation_frame_by_frame() {
+    // `tests/corpus/dynamic`: the projectile of SPEC §10.3 on the last
+    // slide, starting on its first step and running for 4 s (#133).
+    let presenter = present_corpus("dynamic");
+    let mut ws = present_socket(&presenter);
+    // Before its slide is shown it waits; on the slide, before its step is
+    // entered moving forward, it would show `from`. Going there starts it.
+    ws.send(Message::text(r#"{"type":"go","slide":3,"step":1,"seq":1}"#))
+        .unwrap();
+    let started = Instant::now();
+    let mut pages: Vec<Vec<u8>> = Vec::new();
+    while started.elapsed() < Duration::from_millis(1500) {
+        let (_, page) = views_until(&mut ws, |v| v["slide"] == 3);
+        if let Some(page) = page {
+            pages.push(page);
+        }
+    }
+    // Frames come at the display's rate, give or take a loaded machine:
+    // at least ten a second, each drawn anew.
+    assert!(pages.len() >= 15, "{} frames in 1.5 s", pages.len());
+    pages.dedup();
+    assert!(pages.len() >= 15, "{} distinct frames", pages.len());
+    // Once it has run its duration, the slide shows its final state, as
+    // laid out: a `views` message without a page.
+    loop {
+        let (views, page) = views_until(&mut ws, |v| v["slide"] == 3);
+        if page.is_none() && views["page"] == false {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "still running");
+    }
     presenter.stop();
 }
 

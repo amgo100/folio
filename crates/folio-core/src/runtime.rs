@@ -29,8 +29,10 @@ use crate::eval::{Content, Element, Node, Value};
 use crate::model::document;
 use crate::project::FormattingMode;
 
+mod animate;
 mod sites;
 
+pub use self::animate::{Animation, Frame, animations, frame, frame_area, paint_frames};
 pub use self::sites::{BindSite, Site, StartSite, area, paint, sites};
 
 /// The code of the checks' diagnostics.
@@ -309,7 +311,7 @@ impl Cx<'_> {
 }
 
 /// The component of an element that is an input scope.
-fn is_scope<'h>(host: &'h ComponentHost, element: &Element) -> Option<&'h Registered> {
+pub(crate) fn is_scope<'h>(host: &'h ComponentHost, element: &Element) -> Option<&'h Registered> {
     let namespace = element.name.namespace.as_ref()?;
     host.components()
         .find(|c| &c.manifest.namespace() == namespace)

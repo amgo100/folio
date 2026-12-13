@@ -450,6 +450,13 @@ fn out_of_range(
             )),
             _ => None,
         },
+        // SPEC §10.3: an animation samples 2 to 60 frames.
+        "animation-frames" => match computed {
+            Value::Int(n) if !(2..=60).contains(n) => Some(eco_format!(
+                "an animation samples from 2 to 60 frames, not {n}"
+            )),
+            _ => None,
+        },
         "font-weight" => match computed {
             Value::Int(n) if !(1..=1000).contains(n) => {
                 Some(eco_format!("a font weight is from 1 to 1000, not {n}"))

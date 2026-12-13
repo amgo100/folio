@@ -48,6 +48,7 @@ mod floats;
 mod fonts;
 mod footnote_settle;
 mod footnotes;
+mod frames;
 mod generators;
 mod graphics;
 mod grid;

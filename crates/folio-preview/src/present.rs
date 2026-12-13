@@ -100,26 +100,35 @@
 //!   again whenever the clock starts, at the first move, or a presenter
 //!   view changes it: the time the presentation has taken, in
 //!   milliseconds, when the message was sent, and whether the clock runs.
-//! - for a deck with dynamic elements, `{"type": "views", "slide": s,
-//!   "step": k, "seq": n, "page": p, "painted": d, "elements": [..],
-//!   "mirror": [..], "waiting": w, "paused": b, "ack": a}` whenever they
-//!   change on the place shown, and once after the first state: the views'
-//!   own number, counted up by the server, and each element of the slide
-//!   as `{"id": i, "rect": [x, y, w, h], "hidden": b, "focused": b,
-//!   "states": [..]}`, its number as a string and its reserved box in
-//!   points; the accessible mirror of the elements the step shows (SPEC
-//!   §10.6), each `{"id": i, "role": r, "label": l | null, "text": t |
-//!   null, "now": v | null, "min": a | null, "max": b | null, "checked": c
-//!   | null, "options": [..], "states": [..], "focused": f}` with its ARIA
-//!   role; how many elements wait for the start key; whether the presenter
-//!   paused the slide; and the number of the window's own last message the
-//!   dynamic elements' session had taken when it made the views. Where
-//!   `page` is true, the step shows its page painted for the views,
-//!   numbered `d`, which the window shows in place of the step's layout
-//!   until the next `views`: a binary message brings it, to every window
-//!   but a presenter view and unless the window was sent that page last,
-//!   as a slide's page is sent but with `0xFFFFFFFF` for the layout and the
-//!   step for the page.
+//! - for a deck with dynamic elements or `#animate` elements, `{"type":
+//!   "views", "slide": s, "step": k, "seq": n, "page": p, "painted": d,
+//!   "elements": [..], "regions": [..], "mirror": [..], "waiting": w,
+//!   "paused": b, "ack": a}` whenever they change on the place shown, and
+//!   once after the first state: the views' own number, counted up by the
+//!   server; each element of the slide as `{"id": i, "rect": [x, y, w, h],
+//!   "hidden": b, "focused": b, "states": [..]}`, its number as a string
+//!   and its reserved box in points; each live region the step shows as
+//!   `{"id": i, "rect": [x, y, w, h]}`, whose box the painted page renders
+//!   again whenever what the region reads changes (SPEC §10.6); the
+//!   accessible mirror of the elements the step shows (SPEC §10.6), each
+//!   `{"id": i, "role": r, "label": l | null, "text": t | null, "now": v |
+//!   null, "min": a | null, "max": b | null, "checked": c | null,
+//!   "options": [..], "states": [..], "focused": f}` with its ARIA role;
+//!   how many elements wait for the start key; whether the slide is held:
+//!   the presenter paused it, or nothing on it moves and something on it
+//!   is paused, such as a countdown a click paused (`Session::is_held`);
+//!   and the number of the window's own last message the dynamic elements'
+//!   session had taken when it made the views. Where `page` is true, the
+//!   step shows its page painted for the views, numbered `d`: the step's
+//!   page painted for the elements' views, with each live region's box
+//!   rendered at what it reads, and drawn with its animations at the times
+//!   their timelines have reached, which the window shows in place of the
+//!   step's layout until the next `views`. A binary message brings it, to
+//!   every window but a presenter view and unless the window was sent that
+//!   page last, as a slide's page is sent but with `0xFFFFFFFF` for the
+//!   layout and the step for the page. While an animation of the slide
+//!   shown runs, a `views` message and its page follow every frame (SPEC
+//!   §10.3).
 //!
 //! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
 //! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
@@ -204,6 +213,7 @@ use crate::engine::FontTable;
 use crate::http;
 use crate::server::{self, RENDER};
 
+mod animate;
 mod effects;
 mod runtime;
 

@@ -70,6 +70,16 @@ impl Counts {
     }
 }
 
+/// What a state of an animation is, as its box is shared (SPEC §10.3).
+enum State<'s> {
+    /// One `#draw` alone, with its node.
+    Drawing(&'s Element, &'s StyledNode),
+    /// One `#draw` alone, which the build leaves out.
+    Absent,
+    /// Anything else.
+    Other,
+}
+
 /// Whether an element is content for some variants.
 fn is_variant_block(element: &Element) -> bool {
     is_builtin(&element.name, "in-variant") || is_builtin(&element.name, "except-variant")
@@ -130,6 +140,11 @@ pub struct TextDrawing {
     /// Whether Office files get it as editable shapes (`export-as:
     /// native`, SPEC §9.4) rather than a picture.
     pub native: bool,
+    /// The other sampled states of the animation it is a state of (SPEC
+    /// §10.3), each a drawing: layout gives it the box of the union of
+    /// theirs and its own, so that a slide keeps one layout whichever
+    /// state it shows. Empty for a drawing that is no such state.
+    pub states: EcoVec<Arc<TextDrawing>>,
 }
 
 /// A drawing's `width` as a part of its line's width (D-1141-1), which
@@ -397,6 +412,14 @@ impl Collector<'_> {
     /// Collects a `draw` element: a paragraph of the element whose one
     /// object is the drawing.
     pub(super) fn drawing(&mut self, element: &Element, node: &StyledNode) {
+        // The other states of an animation it is the shown state of.
+        let states = match self.states.take() {
+            Some((location, states)) if location == element.location => states,
+            other => {
+                self.states = other;
+                EcoVec::new()
+            }
+        };
         // A drawing that `hidden` or `answer-space` leaves out draws
         // nothing where it stands, not even its description: its space is
         // measured from the drawing as the variant would show it (SPEC
@@ -404,6 +427,113 @@ impl Collector<'_> {
         if self.left_out(element.location) {
             return;
         }
+        let mut drawing = self.drawing_of(element, node);
+        drawing.states = states;
+        let style = &node.style;
+        let mut builder = self.builder();
+        builder.object_with(style, element, node.location, None, None);
+        if let Some(object) = builder.objects.last_mut() {
+            object.drawing = Some(Arc::new(drawing));
+        }
+        self.finish(builder, style, element);
+    }
+
+    /// The location of the drawing that the animation `element`, whose
+    /// node is `node`, shows, with its other states as drawings, where its
+    /// stylesheets ask for frames (SPEC §10.3). `None` where it has none,
+    /// or where the build leaves its drawing out, or where a state is not
+    /// one drawing alone, which is warned of, as its states then keep
+    /// boxes of their own.
+    pub(super) fn animation_states(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+    ) -> Option<(Location, EcoVec<Arc<TextDrawing>>)> {
+        let aside = self
+            .animations
+            .iter()
+            .find(|states| states.location == element.location)?;
+        let mut shown = None;
+        let mut drawings = Vec::new();
+        let mut alone = true;
+        match self.state_drawing(element, node) {
+            State::Drawing(drawing, _) => shown = Some(drawing.location),
+            // Nothing of it is shown, so it has no box to share.
+            State::Absent => return None,
+            State::Other => alone = false,
+        }
+        if alone {
+            for (state, state_node) in &aside.states {
+                match self.state_drawing(state, state_node) {
+                    State::Drawing(drawing, drawing_node) => drawings.push((drawing, drawing_node)),
+                    State::Absent => {}
+                    State::Other => {
+                        alone = false;
+                        break;
+                    }
+                }
+            }
+        }
+        if !alone {
+            if self
+                .reported
+                .insert(eco_format!("animation-states:{:?}", element.span))
+            {
+                diag::report(
+                    self.db,
+                    Diagnostic::warning(
+                        element.span,
+                        "the states of this animation are not each one drawing, so each keeps \
+                         a box of its own and what is around it may move from frame to frame",
+                    )
+                    .with_hint("make the animation's function return one `#draw` alone"),
+                );
+            }
+            return None;
+        }
+        let drawings = drawings
+            .into_iter()
+            .map(|(drawing, drawing_node)| Arc::new(self.drawing_of(drawing, drawing_node)))
+            .collect();
+        Some((shown?, drawings))
+    }
+
+    /// The drawing that a state of an animation, the animation `state`
+    /// with the state as its body and its node, is alone, if it is one
+    /// alone: its only element a `#draw`, with nothing but spaces beside
+    /// it.
+    fn state_drawing<'s>(&self, state: &'s Element, node: &'s StyledNode) -> State<'s> {
+        let Some(eval::Value::Content(body)) = state.field(BODY) else {
+            return State::Other;
+        };
+        let mut found = None;
+        for item in body.nodes() {
+            match item {
+                eval::Node::Space(_) | eval::Node::Parbreak(_) => {}
+                eval::Node::Element(e) if found.is_none() => found = Some(e),
+                _ => return State::Other,
+            }
+        }
+        let Some(drawing) = found else {
+            return State::Other;
+        };
+        // What a generator draws in a sampled state is not drawn, so only
+        // a `#draw` shares its box.
+        if !is_builtin(&drawing.name, "draw") {
+            return State::Other;
+        }
+        let mut kids = StyledChildren::new(node);
+        match kids.element(drawing) {
+            Some(drawing_node) => State::Drawing(drawing, drawing_node),
+            // Left out of the build, by `display: none` or a step.
+            None => State::Absent,
+        }
+    }
+
+    /// The drawing of a `draw` element or one a component generates: its
+    /// primitives with what their computed styles ask for, its labels as
+    /// paragraphs of the build in no block.
+    fn drawing_of(&mut self, element: &Element, node: &StyledNode) -> TextDrawing {
         let mut items = Vec::new();
         if let Some(eval::Value::Content(body)) = element.field(BODY) {
             let mut kids = StyledChildren::new(node);
@@ -507,7 +637,7 @@ impl Collector<'_> {
             }
             None => Scalar::new(1.0),
         };
-        let drawing = TextDrawing {
+        TextDrawing {
             unit,
             width,
             height,
@@ -520,13 +650,8 @@ impl Collector<'_> {
             },
             decorative: false,
             native: self.native(style),
-        };
-        let mut builder = self.builder();
-        builder.object_with(style, element, node.location, None, None);
-        if let Some(object) = builder.objects.last_mut() {
-            object.drawing = Some(Arc::new(drawing));
+            states: EcoVec::new(),
         }
-        self.finish(builder, style, element);
     }
 
     /// Whether a drawing's style asks for editable shapes in Office files
@@ -612,6 +737,7 @@ impl Collector<'_> {
             alt: None,
             decorative: true,
             native: drawing.native,
+            states: EcoVec::new(),
         };
         // Layout keys drawings by location: each of an element's drawings
         // takes one of its own, made from its first primitive's span.
@@ -975,76 +1101,21 @@ impl Collector<'_> {
         hidden: bool,
         groups: &EcoVec<Location>,
     ) -> Option<DrawItem> {
-        let points = |name: &str| -> EcoVec<DrawPoint> {
-            match element.field(name) {
-                Some(eval::Value::Array(points)) => points
-                    .as_slice()
-                    .iter()
-                    .filter_map(|p| match p {
-                        eval::Value::Array(xy) => match xy.as_slice() {
-                            [x, y] => {
-                                Some((Scalar::new(eval_number(x)?), Scalar::new(eval_number(y)?)))
-                            }
-                            _ => None,
-                        },
-                        _ => None,
-                    })
-                    .collect(),
-                _ => EcoVec::new(),
-            }
-        };
-        let flag = |name: &str| matches!(element.field(name), Some(eval::Value::Bool(true)));
         let mut label_content = match element.field("label") {
             Some(eval::Value::Content(content)) => Some(("label", content)),
             _ => None,
         };
         let kind = match element.name.name.as_str() {
-            "shape" => {
-                let geometry = match element.field("geometry") {
-                    Some(eval::Value::Str(g)) => g.clone(),
-                    _ => return None,
-                };
-                let radii = match (element.field("radius"), element.field("radii")) {
-                    (Some(r), _) if eval_number(r).is_some() => {
-                        let r = Scalar::new(eval_number(r)?);
-                        (r, r)
-                    }
-                    (_, Some(eval::Value::Array(radii))) => match radii.as_slice() {
-                        [rx, ry] => (Scalar::new(eval_number(rx)?), Scalar::new(eval_number(ry)?)),
-                        _ => (Scalar::ZERO, Scalar::ZERO),
-                    },
-                    _ => (Scalar::ZERO, Scalar::ZERO),
-                };
-                DrawKind::Shape {
-                    geometry,
-                    points: points("points"),
-                    radii,
-                }
-            }
-            "path" => DrawKind::Path {
-                points: points("points"),
-                closed: flag("closed"),
-                smooth: flag("smooth"),
-            },
-            "arrow" => DrawKind::Arrow {
-                points: points("points"),
-            },
+            "shape" | "path" | "arrow" => primitive_kind(element)?,
             "label" => {
-                let at = match element.field("at") {
-                    Some(eval::Value::Array(xy)) => match xy.as_slice() {
-                        [x, y] => (Scalar::new(eval_number(x)?), Scalar::new(eval_number(y)?)),
-                        _ => return None,
-                    },
-                    _ => return None,
-                };
                 label_content = match element.field(BODY) {
                     Some(eval::Value::Content(content)) => Some((BODY, content)),
                     _ => None,
                 };
-                DrawKind::Label { at }
+                primitive_kind(element)?
             }
             "axis" => {
-                let ends = points("points");
+                let ends = points(element, "points");
                 let range = match element.field("range") {
                     Some(eval::Value::Array(r)) => match r.as_slice() {
                         [a, b] => (Scalar::new(eval_number(a)?), Scalar::new(eval_number(b)?)),
@@ -1500,6 +1571,76 @@ impl Collector<'_> {
             diag::report(self.db, Diagnostic::warning(span, message));
         }
     }
+}
+
+/// The points of a primitive's field `name`, in its drawing's units;
+/// points that are not two numbers are left out.
+fn points(element: &Element, name: &str) -> EcoVec<DrawPoint> {
+    match element.field(name) {
+        Some(eval::Value::Array(points)) => points
+            .as_slice()
+            .iter()
+            .filter_map(|p| match p {
+                eval::Value::Array(xy) => match xy.as_slice() {
+                    [x, y] => Some((Scalar::new(eval_number(x)?), Scalar::new(eval_number(y)?))),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect(),
+        _ => EcoVec::new(),
+    }
+}
+
+/// What a `shape`, `path`, `arrow` or `label` primitive is and where, from
+/// its fields alone (SPEC §9.1): `None` for another element, or one whose
+/// geometry is not given. An axis, whose ticks are paragraphs of the
+/// build, is collected with its style.
+pub(crate) fn primitive_kind(element: &Element) -> Option<DrawKind> {
+    let flag = |name: &str| matches!(element.field(name), Some(eval::Value::Bool(true)));
+    Some(match element.name.name.as_str() {
+        "shape" => {
+            let geometry = match element.field("geometry") {
+                Some(eval::Value::Str(g)) => g.clone(),
+                _ => return None,
+            };
+            let radii = match (element.field("radius"), element.field("radii")) {
+                (Some(r), _) if eval_number(r).is_some() => {
+                    let r = Scalar::new(eval_number(r)?);
+                    (r, r)
+                }
+                (_, Some(eval::Value::Array(radii))) => match radii.as_slice() {
+                    [rx, ry] => (Scalar::new(eval_number(rx)?), Scalar::new(eval_number(ry)?)),
+                    _ => (Scalar::ZERO, Scalar::ZERO),
+                },
+                _ => (Scalar::ZERO, Scalar::ZERO),
+            };
+            DrawKind::Shape {
+                geometry,
+                points: points(element, "points"),
+                radii,
+            }
+        }
+        "path" => DrawKind::Path {
+            points: points(element, "points"),
+            closed: flag("closed"),
+            smooth: flag("smooth"),
+        },
+        "arrow" => DrawKind::Arrow {
+            points: points(element, "points"),
+        },
+        "label" => {
+            let at = match element.field("at") {
+                Some(eval::Value::Array(xy)) => match xy.as_slice() {
+                    [x, y] => (Scalar::new(eval_number(x)?), Scalar::new(eval_number(y)?)),
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            DrawKind::Label { at }
+        }
+        _ => return None,
+    })
 }
 
 /// The dash pattern a style word names for a line `width` wide; dots are

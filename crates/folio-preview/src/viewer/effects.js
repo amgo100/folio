@@ -408,16 +408,22 @@ function changeOf(control, a, b) {
   return null;
 }
 
-// The effect an item plays, if any: that of the nearest control holding
-// it whose state the change changes.
+// The change an item plays, if any: that of the nearest control holding
+// it that shows or hides it on the step change, else that of the nearest
+// alert that starts.
 function changeOfChain(effects, chain, a, b) {
+  // What brings it into view or takes it out comes first, as in the
+  // PowerPoint writer: an alert that starts as it comes into view does not
+  // keep it from playing its entrance.
+  let emphasis = null;
   for (const c of effects.chains[chain] || []) {
     const control = effects.controls[c];
     if (!control) continue;
     const change = changeOf(control, a, b);
-    if (change) return { control, change };
+    if (change === "emph") emphasis = emphasis || { control, change };
+    else if (change) return { control, change };
   }
-  return null;
+  return emphasis;
 }
 
 // An item's signature: equal for items that draw the same.

@@ -2,6 +2,7 @@
 
 mod hidden;
 mod recompile;
+mod regions;
 mod runtime;
 mod session;
 mod triggers;
