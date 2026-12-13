@@ -2443,3 +2443,42 @@ fn deck_sections_are_powerpoints_sections() {
     assert_eq!(section("Forces"), [257, 258, 259, 260]);
     assert_eq!(section("Energy"), [261, 262]);
 }
+
+#[test]
+fn transitions_are_powerpoints_on_each_slides_first_slide() {
+    // SPEC §10.2, §11.3 (#1294): each slide's `transition` as the nearest
+    // PowerPoint transition with its duration, on the first of the slides
+    // its steps make only.
+    let styles = format!(
+        "{MASTER}\nslide {{ transition: fade 300ms; }}\n\
+         slide.wiped {{ transition: wipe(from-top); duration: 1s; }}\n\
+         slide.plain {{ transition: none; }}\n"
+    );
+    let world = world(
+        &styles,
+        "#slide[== Faded\n\n#only(\"1\")[Only on one.]\n\nOn both.\n\n#only(\"2\")[Only on two.]]\n\n\
+         #slide(class: \"wiped\")[== Wiped\n\nText.]\n\n\
+         #slide(class: \"plain\")[== Plain\n\nText.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The first slide's steps split: the transition is on the first only.
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    assert!(
+        first.contains(
+            "<p:transition p14:dur=\"300\"><p:fade/></p:transition></mc:Choice>\
+             <mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback>"
+        ),
+        "{first}"
+    );
+    let second = part(&parts, "ppt/slides/slide2.xml");
+    assert!(second.contains("Only on two."), "{second}");
+    assert!(!second.contains("p:transition"), "{second}");
+    let wiped = part(&parts, "ppt/slides/slide3.xml");
+    assert!(
+        wiped.contains("<p:transition spd=\"slow\"><p:wipe dir=\"d\"/></p:transition>"),
+        "{wiped}"
+    );
+    let plain = part(&parts, "ppt/slides/slide4.xml");
+    assert!(!plain.contains("p:transition"), "{plain}");
+}
