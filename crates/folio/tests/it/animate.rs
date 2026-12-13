@@ -304,6 +304,68 @@ fn a_translating_shape_is_a_picture_of_its_own_in_pptx() {
     // left of the drawing, not where it lands at the right.
     let centre = ball.0 + ball.2 / 2;
     assert!((centre - drawing.0).abs() < 20_000, "{ball:?} {drawing:?}");
+    // It moves as the slide comes in, along chained motion paths of equal
+    // time that add up to the animation's 4 seconds, the first from where
+    // it stands.
+    let slide = &slides[0];
+    assert!(slide.contains("evt=\"onBegin\""), "{slide}");
+    let paths = slide.matches("<p:animMotion ").count();
+    assert!((4..=40).contains(&paths), "{paths}");
+    assert!(slide.contains("path=\"M 0.000000 0.000000 C "), "{slide}");
+    let total: u64 = slide
+        .split("<p:animMotion ")
+        .skip(1)
+        .map(|m| {
+            let at = m.find("dur=\"").unwrap() + 5;
+            m[at..].split('"').next().unwrap().parse::<u64>().unwrap()
+        })
+        .sum();
+    assert_eq!(total, 4000);
+    // Each segment has its build group on the ball.
+    assert_eq!(slide.matches("presetClass=\"path\"").count(), paths);
+    assert_eq!(slide.matches("<p:bldP ").count(), paths);
+}
+
+#[test]
+fn a_motion_starts_with_the_click_of_its_step() {
+    // Two steps: a paragraph appears on the second, and the ball flies
+    // with it.
+    let text =
+        moving("start: on-step(2)").replace("  ])\n]\n", "  ])\n\n  #pause\n\n  It lands.\n]\n");
+    let (slides, _) = pptx_slides(&text);
+    assert_eq!(slides.len(), 1, "one slide with a click");
+    let slide = &slides[0];
+    assert!(!slide.contains("evt=\"onBegin\""), "{slide}");
+    assert_eq!(slide.matches("<p:cond delay=\"indefinite\"/>").count(), 1);
+    assert!(slide.matches("<p:animMotion ").count() >= 4);
+    // The click's entrance first, the motion with it.
+    assert_eq!(slide.matches("nodeType=\"clickEffect\"").count(), 1);
+    assert_eq!(slide.matches("<p:cond delay=\"indefinite\"/>").count(), 1);
+    // Where PowerPoint shows the steps as two slides, as for a pause in a
+    // paragraph, the ball stands at the start on the first and flies as
+    // the second comes in.
+    let split = moving("start: on-step(2)").replace("  ])\n]\n", "  ])\n\n  It #pause lands.\n]\n");
+    let (slides, _) = pptx_slides(&split);
+    assert_eq!(slides.len(), 2);
+    assert_eq!(picture_frames(&slides[0]).len(), 2);
+    assert!(!slides[0].contains("<p:animMotion "));
+    assert!(slides[1].contains("evt=\"onBegin\""));
+    assert_eq!(picture_frames(&slides[0]), picture_frames(&slides[1]));
+    // A drawing that comes into view on the step that starts it: the ball
+    // comes in with it, and flies.
+    let late = moving("start: on-step(2)").replace(
+        "  = The path of a ball\n",
+        "  = The path of a ball\n\n  Watch.\n\n  #pause\n",
+    );
+    let (slides, _) = pptx_slides(&late);
+    assert_eq!(slides.len(), 1);
+    let slide = &slides[0];
+    let entrances = slide.matches("presetClass=\"entr\"").count();
+    assert!(
+        entrances >= 3,
+        "the drawing, the ball and the text: {entrances}"
+    );
+    assert!(slide.contains("presetClass=\"path\""));
 }
 
 #[test]

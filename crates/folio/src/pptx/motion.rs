@@ -11,7 +11,8 @@
 //! PowerPoint's playback ([`folio_ooxml::deck::motion::fit`]). The rest of
 //! the drawing, what does not move or changes otherwise, keeps its final
 //! state, as do drawings written as shapes (`export-as: native`) and
-//! animations that start other than on a step.
+//! animations that start other than on a step. A moving picture comes
+//! into view and leaves it with its drawing's.
 
 use std::collections::HashMap;
 use std::ops::{Range, RangeInclusive};
@@ -21,7 +22,7 @@ use folio_core::db::{Build, Db};
 use folio_core::layout::drawing_items;
 use folio_core::layout::resolved::ResolvedDrawing;
 use folio_core::motion::{Animation, INTERVALS, Start, Track};
-use folio_ooxml::deck::effects::Target;
+use folio_ooxml::deck::effects::{Animated, Target};
 use folio_ooxml::deck::motion::{Begin, Motion, fit, interpolate};
 use folio_ooxml::deck::{DeckPicture, DeckSlide, Shape};
 use folio_ooxml::pptx::Frame;
@@ -158,6 +159,18 @@ fn place(
             };
             let target = Target::Shape(slide.shapes.len());
             slide.shapes.push(shape);
+            // It comes into view and leaves it with its drawing.
+            for click in &mut slide.animation.clicks {
+                let with: Vec<Animated> = click
+                    .iter()
+                    .filter(|a| a.target == Target::Shape(index) && a.paragraph.is_none())
+                    .map(|a| Animated {
+                        target,
+                        ..a.clone()
+                    })
+                    .collect();
+                click.extend(with);
+            }
             if !shown.contains(&start) {
                 continue;
             }
