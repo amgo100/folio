@@ -39,6 +39,9 @@
 //!   a [`StaticFallback`] for static targets, and whose live half (a
 //!   [`StateBlob`] changed by [`Event`]s, ticks and a [`View`]) the live
 //!   runtime drives; inputs among them, and the elements that scope inputs.
+//! - **States**: [`StateDecl`]s, the named states of an element, which
+//!   stylesheets address as pseudo-classes (`countdown:warning`); rules on
+//!   them may set paint properties and `state-effect` only.
 //! - **Target mappings**: the targets a component maps its elements to
 //!   ([`ComponentManifest::targets`], [`MappingDecl`]) and the fallback each
 //!   element declares for the others; [`resolve_mapping`] works out the
@@ -76,6 +79,7 @@ mod names;
 mod property;
 mod registry;
 mod runtime;
+mod state;
 mod template;
 mod text;
 mod value;
@@ -118,6 +122,7 @@ pub use self::runtime::{
     RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StaticFallback,
     Trigger, ValueKind, View, published_value,
 };
+pub use self::state::{RESERVED_STATES, StateDecl};
 pub use self::template::TemplateDecl;
 pub use self::text::{FontId, Glyph, GlyphRun, Location, SourceRef};
 pub use self::value::{FieldType, PropertyType, Value};

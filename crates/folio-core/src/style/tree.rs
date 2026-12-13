@@ -24,7 +24,9 @@ use super::explain::Recorded;
 use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
-use super::rules::{Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StepRule, cascade};
+use super::rules::{
+    Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StateRule, StepRule, cascade,
+};
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
 use super::template::{self, Expansion, Restyle, Template};
 use super::value::{Declared, Values, check_property};
@@ -58,6 +60,10 @@ pub struct Styled {
     /// variant and target, collected for step styling like those of the
     /// cascade ([`Cascade::step_rules`]).
     pub step_rules: EcoVec<StepRule>,
+    /// The rules on component states of scoped rules in content, which
+    /// apply in the variant and target, collected for state styling like
+    /// those of the cascade ([`Cascade::state_rules`]).
+    pub state_rules: EcoVec<StateRule>,
     /// The elements at whose `width` a declaration in a stylesheet or a
     /// scoped rule warned that it has no effect, which the text stage does
     /// not warn of again (SPEC §5.2).
@@ -602,6 +608,7 @@ fn style_walk(
         masters,
         root,
         step_rules: walker.step_rules,
+        state_rules: walker.state_rules,
         width_reported: compiler.width_reported.take(),
         slides: cascade.slides.clone(),
         document: None,
@@ -636,6 +643,7 @@ impl<'a> Walker<'a> {
             compiler,
             compiled: HashMap::new(),
             step_rules: EcoVec::new(),
+            state_rules: EcoVec::new(),
             styler: Styler::new_shared(&cascade.properties, db.style_interner()),
             memo: crate::hash::FastMap::default(),
             font_declarations: EcoVec::new(),
@@ -859,6 +867,8 @@ struct Walker<'a> {
     compiled: HashMap<Span, Vec<Rule>>,
     /// The `:step` rules among them.
     step_rules: EcoVec<StepRule>,
+    /// The rules on component states among them.
+    state_rules: EcoVec<StateRule>,
     styler: Styler<'a>,
     /// Computed styles by parent style and declarations, with the `font`
     /// declaration among them that the style takes, if any.
@@ -1719,6 +1729,7 @@ impl<'a> Walker<'a> {
             self.scoped_needs.add(&rule.selector);
         }
         self.step_rules.extend(compiled.steps);
+        self.state_rules.extend(compiled.states);
         self.compiled.insert(node.span(), compiled.rules);
     }
 
