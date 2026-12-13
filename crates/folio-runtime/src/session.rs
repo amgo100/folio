@@ -230,6 +230,7 @@ impl Session {
             placement: placement.clone(),
         });
         self.runtime.insert(id, behaviour, fields);
+        self.forget_triggers(id);
         let slide = placement.slide;
         if self.placements.insert(id, placement).is_none() {
             self.order.push(id);
@@ -306,6 +307,7 @@ impl Session {
         };
         self.slides = slides;
         let was_shown = self.current;
+        let starts = self.starts();
         self.current = match self.current {
             _ if self.slides.is_empty() => None,
             None => None,
@@ -406,7 +408,7 @@ impl Session {
         for &id in &rebound {
             events.extend(self.bound_inputs(id));
         }
-        self.recompile_triggers(was_shown, &fresh);
+        self.recompile_triggers(was_shown, &fresh, &starts);
         let mut queue = VecDeque::from(events);
         for id in self.order.clone() {
             // A replaced element's binders hold what it published last; a
@@ -686,7 +688,11 @@ impl Session {
 
     /// Delivers an event that the core works out to an element, such as
     /// `Triggered` when a start condition is met or `Control` from the
-    /// presenter (SPEC §10.5), with the `Input` it sets off.
+    /// presenter (SPEC §10.5), with the `Input` it sets off. The session
+    /// works out start conditions and the presenter's keys itself
+    /// ([`Session::start_key`], [`Session::pause_key`]); a `Control` sent
+    /// here holds or releases the element but leaves its slide's paused
+    /// flag as it is.
     pub fn deliver(&mut self, id: ElementId, event: Event) {
         self.log.inputs.push(HostInput::Deliver {
             id,

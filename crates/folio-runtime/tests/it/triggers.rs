@@ -603,3 +603,84 @@ fn replaying_the_log_reproduces_triggers_and_controls() {
         Some(Duration::from_millis(600))
     );
 }
+
+#[test]
+fn what_starts_on_a_paused_slide_starts_held() {
+    let mut session = Session::new([Slide::new(2)]);
+    add(&mut session, 1, "run", at(0, 0.).start(Start::Step(2)));
+    add(&mut session, 2, "run", at(0, 100.).start(Start::Manual));
+    session.set_timelines([(
+        ElementId(3),
+        Timeline::new(
+            0,
+            rect(0., 100., 100., 100.),
+            Duration::ZERO,
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+            Start::Step(2),
+        ),
+    )]);
+    session.start();
+    session.pause_key();
+    log(&mut session);
+
+    // Entering step 2 on the paused slide: the element is triggered and
+    // held, the timeline held at its start.
+    session.forward();
+    assert_eq!(
+        triggers(&mut session),
+        [
+            (1, Event::Triggered(Trigger::Step(2))),
+            (1, Event::Control(Control::Pause)),
+            (3, Event::Triggered(Trigger::Step(2))),
+        ]
+    );
+    run_to(&mut session, 500);
+    assert_eq!(session.timeline_time(ElementId(3)), Some(Duration::ZERO));
+    assert_eq!(read(session.runtime().state(ElementId(1)).unwrap()), -5);
+
+    // The start key resumes the slide, then starts the waiting element.
+    session.start_key();
+    assert_eq!(
+        triggers(&mut session),
+        [
+            (1, Event::Control(Control::Resume)),
+            (2, Event::Control(Control::Resume)),
+            (3, Event::Control(Control::Resume)),
+            (2, Event::Triggered(Trigger::Presenter)),
+        ]
+    );
+    assert!(!session.is_paused(0));
+    run_to(&mut session, 1000);
+    assert_eq!(
+        session.timeline_time(ElementId(3)),
+        Some(Duration::from_millis(500))
+    );
+}
+
+#[test]
+fn a_replaced_element_or_a_changed_start_waits_again() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(&mut session, 1, "run", at(0, 0.).start(Start::Manual));
+    add(&mut session, 2, "run", at(0, 100.).start(Start::Click));
+    session.start();
+    session.start_key();
+    click(&mut session, 100.);
+    assert_eq!(session.waiting(), []);
+
+    // Replaced by `add`, it waits again.
+    add(&mut session, 1, "run", at(0, 0.).start(Start::Manual));
+    assert_eq!(session.waiting(), [ElementId(1)]);
+    session.start_key();
+
+    // An edit makes the clicked one manual: it waits for the start key.
+    session.recompile(
+        [Slide::new(1)],
+        [
+            entry(1, "run", at(0, 0.).start(Start::Manual)),
+            entry(2, "run", at(0, 100.).start(Start::Manual)),
+        ],
+        Some(0),
+    );
+    assert_eq!(session.waiting(), [ElementId(2)]);
+}

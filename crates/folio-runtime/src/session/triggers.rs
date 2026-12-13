@@ -110,7 +110,7 @@ impl Timeline {
         if elapsed >= self.duration || self.duration.is_zero() {
             return self.to;
         }
-        let span = (self.to - self.from).as_micros();
+        let span = self.to.saturating_sub(self.from).as_micros();
         let part = span * elapsed.as_micros() / self.duration.as_micros();
         self.from + Duration::from_micros(u64::try_from(part).unwrap_or(u64::MAX))
     }
@@ -148,10 +148,12 @@ pub(super) struct Triggers {
 
 impl Session {
     /// Sets the `#animate` timelines of the presentation, in document
-    /// order, numbered by node identity as dynamic elements are: a timeline
-    /// kept under its number keeps where it stands, at its new place and
-    /// times; a new one waits for its start condition; one left out is
-    /// dropped. The host sets them when it starts the session and after
+    /// order, numbered by node identity as dynamic elements are, so that
+    /// no timeline has the number of a dynamic element (one that does is
+    /// left out): a timeline kept under its number with the same start
+    /// condition keeps where it stands, at its new place and times; a new
+    /// one, or one whose start condition changed, waits for it; one left
+    /// out is dropped. The host sets them when it starts the session and after
     /// each [`Session::recompile`].
     pub fn set_timelines(&mut self, timelines: impl IntoIterator<Item = (ElementId, Timeline)>) {
         let timelines: Vec<(ElementId, Timeline)> = timelines.into_iter().collect();
@@ -161,12 +163,12 @@ impl Session {
         let mut old = std::mem::take(&mut self.triggers.timelines);
         self.triggers.timeline_order.clear();
         for (id, timeline) in timelines {
-            if self.triggers.timelines.contains_key(&id) {
+            if self.triggers.timelines.contains_key(&id) || self.placements.contains_key(&id) {
                 continue;
             }
             let run = match old.remove(&id) {
-                Some((_, run)) => run,
-                None => {
+                Some((before, run)) if before.start == timeline.start => run,
+                _ => {
                     self.triggers.triggered.remove(&id);
                     Run::Waiting
                 }
@@ -185,19 +187,25 @@ impl Session {
     /// The presenter's start key, or the presenter view's start button
     /// (SPEC §10.5): `Triggered(Presenter)` to every element and timeline
     /// of the current slide that is waiting, in document order, dynamic
-    /// elements first; when none is waiting, it acts as the pause key.
+    /// elements first, resuming the slide first if it is paused; when none
+    /// is waiting, it acts as the pause key.
     pub fn start_key(&mut self) {
         self.log.inputs.push(HostInput::StartKey);
         let waiting = self.waiting();
         if waiting.is_empty() {
             self.toggle_pause();
-        } else {
-            let events = waiting
-                .into_iter()
-                .map(|id| (id, Event::Triggered(Trigger::Presenter)))
-                .collect();
-            self.cascade(events);
+            return;
         }
+        // Starting is meant to set things moving: a paused slide resumes
+        // first.
+        if self.current.is_some_and(|(slide, _)| self.is_paused(slide)) {
+            self.toggle_pause();
+        }
+        let mut events = VecDeque::new();
+        for id in waiting {
+            self.push_trigger(id, Trigger::Presenter, &mut events);
+        }
+        self.cascade(events);
     }
 
     /// The presenter's pause key, or the presenter view's pause button
@@ -339,14 +347,14 @@ impl Session {
         // Not while running or paused, whatever `retrigger` says.
         for id in elements.chain(timelines) {
             if !self.is_active(id) {
-                events.push_back((id, Event::Triggered(Trigger::Step(step))));
+                self.push_trigger(id, Trigger::Step(step), events);
             }
         }
     }
 
     /// The `on-click` start of the element under a click, and of the
-    /// timeline under it, the last of the current slide whose box holds
-    /// the point.
+    /// last timeline of the current slide that starts `on-click` and whose
+    /// box holds the point.
     pub(super) fn click_triggers(
         &self,
         hit: Option<ElementId>,
@@ -364,13 +372,14 @@ impl Session {
             .copied()
             .find(|id| {
                 let (timeline, _) = &self.triggers.timelines[id];
-                timeline.slide == slide && contains(timeline.rect, pos)
+                timeline.slide == slide
+                    && timeline.start == Start::Click
+                    && contains(timeline.rect, pos)
             });
         let element = hit.filter(|id| self.placements[id].start == Some(Start::Click));
-        let timeline = timeline.filter(|id| self.triggers.timelines[id].0.start == Start::Click);
         for id in element.into_iter().chain(timeline) {
             if self.retriggers(id) {
-                events.push_back((id, Event::Triggered(Trigger::Click)));
+                self.push_trigger(id, Trigger::Click, events);
             }
         }
     }
@@ -423,9 +432,45 @@ impl Session {
             if let Start::Label { label, .. } = start
                 && self.retriggers(id)
             {
-                queue.push_back((id, Event::Triggered(Trigger::Label(label))));
+                self.push_trigger(id, Trigger::Label(label), queue);
             }
         }
+    }
+
+    /// Queues `Triggered` for an element or timeline. On a slide the
+    /// presenter has paused, what starts starts held, as everything on it
+    /// is: a timeline at its start, and a dynamic element that accepts
+    /// `Control` gets `Control(Pause)` after the trigger, so that the
+    /// pause key sets everything moving at once.
+    fn push_trigger(
+        &self,
+        id: ElementId,
+        trigger: Trigger,
+        queue: &mut VecDeque<(ElementId, Event)>,
+    ) {
+        queue.push_back((id, Event::Triggered(trigger)));
+        let Some(placement) = self.placements.get(&id) else {
+            return;
+        };
+        if self.is_paused(placement.slide)
+            && self.runtime.signature(id).is_some_and(|sig| sig.control)
+        {
+            queue.push_back((id, Event::Control(Control::Pause)));
+        }
+    }
+
+    /// Forgets that an element was triggered or held, when it is replaced.
+    pub(super) fn forget_triggers(&mut self, id: ElementId) {
+        self.triggers.triggered.remove(&id);
+        self.triggers.held.remove(&id);
+    }
+
+    /// The start condition of each dynamic element.
+    pub(super) fn starts(&self) -> BTreeMap<ElementId, Option<Start>> {
+        self.placements
+            .iter()
+            .map(|(&id, placement)| (id, placement.start.clone()))
+            .collect()
     }
 
     /// Notes an event on its way to an element or timeline: a trigger
@@ -448,12 +493,16 @@ impl Session {
         let Some((timeline, run)) = self.triggers.timelines.get_mut(&id) else {
             return false;
         };
+        let paused = self.triggers.paused.contains(&timeline.slide);
         let elapsed = |run: &Run| match *run {
             Run::Waiting => Duration::ZERO,
             Run::Running { since, before } => before.saturating_add(now.since(since)),
             Run::Held { elapsed } => elapsed,
         };
         *run = match (event, *run) {
+            (Event::Triggered(_), _) if paused => Run::Held {
+                elapsed: Duration::ZERO,
+            },
             (Event::Triggered(_), _) => Run::Running {
                 since: now,
                 before: Duration::ZERO,
@@ -471,14 +520,25 @@ impl Session {
     }
 
     /// Carries the start conditions and controls across a recompile: a
-    /// new element, or one whose behaviour changed, waits again; a removed
+    /// new element, or one whose behaviour or start condition changed,
+    /// waits again; a removed
     /// one is forgotten; the slide shown keeps its paused flag, and every
     /// slide with an element or timeline that the pause holds is paused.
     pub(super) fn recompile_triggers(
         &mut self,
         was_shown: Option<(usize, u32)>,
         fresh: &[ElementId],
+        starts: &BTreeMap<ElementId, Option<Start>>,
     ) {
+        let restarted: Vec<ElementId> = self
+            .placements
+            .iter()
+            .filter(|(id, placement)| {
+                fresh.contains(id) || starts.get(id).is_some_and(|s| *s != placement.start)
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        let fresh = restarted.as_slice();
         let triggers = &mut self.triggers;
         let present = |id: &ElementId| {
             self.placements.contains_key(id) || triggers.timelines.contains_key(id)
