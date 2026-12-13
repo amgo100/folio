@@ -21,5 +21,6 @@ fit             { stroke: 0.8pt dashed $series-2; show-equation: true; }
 // clear of the answer line beside it in the mark scheme.
 fit { label-position: middle; label-side: below-right; }
 
-// In PowerPoint the question is one slide, of the whole document, until
-// a paper's questions can make a deck under explicit slides (#1314).
+// In PowerPoint the question is a slide of its own: `problem` is declared
+// a slide, which a PowerPoint build makes a deck of (D-1314-1).
+problem heading { slide-role: title; }

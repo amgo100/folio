@@ -124,16 +124,22 @@ function setBlank(on) {
   send({ type: "blank", on });
 }
 
-// This window's number, and the number of its last message: a state it
-// made itself with a lower number has been overtaken by a later message.
-let windowId = 0;
+// The number of this window's last message, of its last message that
+// moved the place shown and of its last that moved the pointer: a state
+// that acknowledges less than one of them has been overtaken by the
+// window's later message, the place or the pointer it gives.
 let seq = 0;
+let placeSeq = 0;
+let pointerSeq = 0;
 
+// Sends a message, numbered; returns whether it was sent.
 function send(message) {
-  if (socket && socket.readyState === WebSocket.OPEN) {
-    seq += 1;
-    socket.send(JSON.stringify({ ...message, seq }));
-  }
+  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+  seq += 1;
+  if (movesPlace(message)) placeSeq = seq;
+  if (message.type === "pointer") pointerSeq = seq;
+  socket.send(JSON.stringify({ ...message, seq }));
+  return true;
 }
 
 // Why a slide could not be laid out, and which: `{ slide, text }` or null.
@@ -229,8 +235,6 @@ function connect() {
     const message = JSON.parse(event.data);
     if (message.type === "deck") {
       steps = message.steps || [];
-      windowId = message.window || 0;
-      seq = 0;
     } else if (message.type === "slide") {
       incoming = {
         steps: message.steps, pages: message.pages,
@@ -243,7 +247,7 @@ function connect() {
       warmed.delete(message.slide);
       if (incoming.left === 0) incoming.complete = true;
     } else if (message.type === "state") {
-      if (windowId && message.from === windowId && message.seq < seq) return;
+      if ((message.ack || 0) < placeSeq) return;
       const was = failure ? failure.text : "";
       failure = message.error
         ? {
@@ -254,7 +258,8 @@ function connect() {
       const moved = message.slide !== at.slide || message.step !== at.step;
       at = { slide: message.slide, step: message.step };
       blank = message.blank;
-      pointer = message.pointer;
+      // The pointer this window moved since leads the state's.
+      if ((message.ack || 0) >= pointerSeq) pointer = message.pointer;
       if (moved || !shownPage.list || (failure ? failure.text : "") !== was) show();
       else {
         blankEl.hidden = !blank;
@@ -266,6 +271,11 @@ function connect() {
     }
   };
   ws.onopen = () => {
+    // A connection numbers its messages from 1 again, before it sends any.
+    seq = 0;
+    placeSeq = 0;
+    pointerSeq = 0;
+    if (typeof runtimeConnected === "function") runtimeConnected();
     statusEl.textContent = "";
   };
   ws.onclose = () => {

@@ -51,8 +51,9 @@ pub(crate) struct MotionKey<'db> {
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(crate) enum Sampled {
     /// The primitives that translate, grouped by how they move; empty where
-    /// nothing does.
-    Tracks(EcoVec<Track>),
+    /// nothing does. With whether its drawings are a pure translation:
+    /// every primitive of each moves by one offset or stays.
+    Tracks(EcoVec<Track>, bool),
     /// The function reads `variant` or `version`: sampled again for the
     /// build's.
     NeedsVariant,
@@ -91,25 +92,27 @@ pub(crate) fn sampled_motion<'db>(db: &'db dyn Db, key: MotionKey<'db>) -> Sampl
     let outcome = vm.tracks(key.instance(db));
     vm.forget_made();
     match outcome {
-        Ok(tracks) => Sampled::Tracks(tracks),
+        Ok((tracks, pure)) => Sampled::Tracks(tracks, pure),
         Err(Stop::NeedsVariant) => Sampled::NeedsVariant,
         // Its errors are evaluation's to report, at `to`; a time where
         // the function fails gives it no motion.
-        Err(Stop::Error(_) | Stop::Reported) => Sampled::Tracks(EcoVec::new()),
+        Err(Stop::Error(_) | Stop::Reported) => Sampled::Tracks(EcoVec::new(), false),
     }
 }
 
 impl Vm<'_> {
-    /// The tracks of the animation `element` (see the module docs).
-    fn tracks(&mut self, element: &Element) -> EvalResult<EcoVec<Track>> {
+    /// The tracks of the animation `element` (see the module docs), and
+    /// whether it is a pure translation.
+    fn tracks(&mut self, element: &Element) -> EvalResult<(EcoVec<Track>, bool)> {
+        let none = (EcoVec::new(), false);
         let Some((from, to)) = super::animate::times(element) else {
-            return Ok(EcoVec::new());
+            return Ok(none);
         };
         if to <= from {
-            return Ok(EcoVec::new());
+            return Ok(none);
         }
         let Some(last) = self.animation_state(element, to)? else {
-            return Ok(EcoVec::new());
+            return Ok(none);
         };
         let finals = drawings(&last);
         // Per drawing, whether it can move; per primitive, its offsets so
@@ -119,14 +122,15 @@ impl Vm<'_> {
             .iter()
             .map(|d| vec![Some(Vec::with_capacity(INTERVALS + 1)); d.primitives.len()])
             .collect();
+        let mut pure = true;
         for k in 0..INTERVALS {
             let at = from + (to - from) * k as f64 / INTERVALS as f64;
             let Some(state) = self.animation_state(element, at)? else {
-                return Ok(EcoVec::new());
+                return Ok(none);
             };
             let states = drawings(&state);
             if states.len() != finals.len() {
-                return Ok(EcoVec::new());
+                return Ok(none);
             }
             for (d, (now, last)) in states.iter().zip(&finals).enumerate() {
                 if !alive[d] {
@@ -147,6 +151,7 @@ impl Vm<'_> {
                 }
             }
         }
+        pure &= alive.iter().all(|a| *a) && offsets.iter().flatten().all(Option::is_some);
         let mut out: Vec<Track> = Vec::new();
         for (d, primitives) in offsets.into_iter().enumerate() {
             if !alive[d] {
@@ -176,7 +181,7 @@ impl Vm<'_> {
                 }
             }
         }
-        Ok(out.into_iter().collect())
+        Ok((out.into_iter().collect(), pure))
     }
 }
 

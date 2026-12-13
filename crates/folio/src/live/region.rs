@@ -28,7 +28,7 @@ use folio_component::{
     Abs, Fragment, FragmentItem, Location, Name, Point, Rect, Size, Target, Value,
 };
 use folio_core::live::{ParamSource, RegionSite, RuntimeValues};
-use folio_runtime::{ElementId, LiveRegionSet, LiveRegions, Region, RegionId};
+use folio_runtime::{ElementId, LiveRegionSet, LiveRegions, Region, RegionId, RenderKey};
 use folio_syntax::Span;
 
 use super::{Dynamics, LiveSlide};
@@ -176,8 +176,21 @@ impl Regions {
                     }
                     _ => (id, value),
                 });
-                region = region.param(name, source);
+                // A press count seeds the region's randomness.
+                if let Some((id, value)) = &source
+                    && dynamics
+                        .get(*id)
+                        .and_then(|d| d.presses_value())
+                        .is_some_and(|presses| presses == *value)
+                {
+                    region = region.reads_presses(name.clone());
+                }
+                region = match param.source {
+                    Some(ParamSource::Bound { .. }) => region.bound_param(name, source),
+                    _ => region.param(name, source),
+                };
             }
+            let region = region.seeded(region_seed(world, &site));
             let height = site.reserved.unwrap_or(laid_box.size.height);
             regions.push(LiveRegion {
                 region,
@@ -218,12 +231,28 @@ impl Regions {
         world.set_live_values(Some(RuntimeValues::new()));
         RegionRenderer {
             world,
+            fonts: None,
+            depths: HashMap::new(),
             values: RuntimeValues::new(),
             variant: self.variant.clone(),
             regions: self
                 .regions
                 .iter()
-                .map(|r| (r.id(), (r.site.span, r.region.slide, r.location)))
+                .map(|r| {
+                    let placed = Placed {
+                        span: r.site.span,
+                        slide: r.region.slide,
+                        location: r.location,
+                        heights: (1..=r.boxes.len())
+                            .map(|step| {
+                                let step = u32::try_from(step).unwrap_or(u32::MAX);
+                                Some(r.rect_on(step)?.size.height)
+                            })
+                            .collect(),
+                        accepts_overflow: r.accepts_overflow,
+                    };
+                    (r.id(), placed)
+                })
                 .collect(),
         }
     }
@@ -239,11 +268,43 @@ impl Regions {
 }
 
 /// A region rendered at some values: its box as layout sets it, with
-/// what it holds, positioned from the box's top-left corner.
+/// what it holds, positioned from the box's top-left corner, clipped to
+/// the height of its box ([`LiveRegion::rect_on`]): the height `reserve`
+/// gives it, else that of its static rendering.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rendering {
     /// The region's box.
     pub fragment: Fragment,
+    /// Where the rendering was taller than the region's box, and was
+    /// clipped to it, how tall it was. The overflow check of the static
+    /// build looks for this where `reserve` gives a height (SPEC §10.6);
+    /// one it missed, or one of a region without that height, is warned
+    /// of in the presenter view, unless the region's `overflow` accepts
+    /// it ([`Rendering::warns`]).
+    pub overflow: Option<Abs>,
+    /// Whether the region's `overflow` accepts a rendering taller than
+    /// its box: `clip` or `shrink`, which the runtime clips.
+    pub accepted: bool,
+}
+
+impl Rendering {
+    /// Whether the presenter view warns of the rendering: it was clipped,
+    /// and the region's `overflow` does not accept that.
+    pub fn warns(&self) -> bool {
+        self.overflow.is_some() && !self.accepted
+    }
+}
+
+/// Where a region stands, as its sub-pipeline renders it.
+#[derive(Debug, Clone)]
+struct Placed {
+    span: Span,
+    slide: usize,
+    location: Location,
+    /// The height of its box on each step of its slide, from the first
+    /// ([`LiveRegion::rect_on`]); `None` on a step that hides it.
+    heights: Vec<Option<Abs>>,
+    accepts_overflow: bool,
 }
 
 /// The sub-pipeline of a deck's live regions (SPEC §10.6, "Update path"),
@@ -255,7 +316,13 @@ pub struct RegionRenderer {
     /// The values each region rendered at last.
     values: RuntimeValues,
     variant: Option<Name>,
-    regions: HashMap<RegionId, (Span, usize, Location)>,
+    regions: HashMap<RegionId, Placed>,
+    /// The faces glyph runs name, read once, which the clip measures runs
+    /// by.
+    fonts: Option<crate::Fonts>,
+    /// How far below the baseline each glyph measured reaches, in ems, by
+    /// face and glyph, kept across renderings.
+    depths: HashMap<(u32, u16), Option<f64>>,
 }
 
 impl std::fmt::Debug for RegionRenderer {
@@ -272,7 +339,7 @@ impl RegionRenderer {
     /// defaults, so that the first input event pays only for what it
     /// changes.
     pub fn warm(&mut self) {
-        let mut slides: Vec<usize> = self.regions.values().map(|(_, s, _)| *s).collect();
+        let mut slides: Vec<usize> = self.regions.values().map(|p| p.slide).collect();
         slides.sort_unstable();
         slides.dedup();
         for slide in slides {
@@ -289,16 +356,30 @@ impl RegionRenderer {
         }
     }
 
-    /// The region at a step of its slide with its values; `None` where it
-    /// cannot be rendered: the step does not show it, or the slide cannot
-    /// be laid out.
+    /// The region at a step of its slide with its values and the seed of
+    /// its randomness ([`folio_runtime::region_seed`]), clipped to the
+    /// height of its box on that step; `None` where it cannot be rendered: the
+    /// step does not show it, or the slide cannot be laid out.
     pub fn rendering(
         &mut self,
         region: RegionId,
         step: u32,
         values: &[(Name, Value)],
+        seed: u64,
     ) -> Option<Rendering> {
-        let &(span, slide, location) = self.regions.get(&region)?;
+        let placed = self.regions.get(&region)?;
+        let (span, slide, location, accepts_overflow) = (
+            placed.span,
+            placed.slide,
+            placed.location,
+            placed.accepts_overflow,
+        );
+        // A step past those its static layout has is as its last step; a
+        // step that hides the region has no box to render.
+        let height = usize::try_from(step.max(1) - 1)
+            .ok()
+            .and_then(|i| placed.heights.get(i).copied())
+            .unwrap_or_else(|| placed.heights.last().copied().flatten())?;
         // The other regions keep the values they rendered at last, so that
         // rendering one evaluates nothing of the others again.
         self.values.set(
@@ -306,6 +387,7 @@ impl RegionRenderer {
             values
                 .iter()
                 .map(|(name, value)| (EcoString::from(name.as_str()), value.clone())),
+            seed,
         );
         self.world.set_live_values(Some(self.values.clone()));
         let pages = stage(&self.world, || {
@@ -319,11 +401,29 @@ impl RegionRenderer {
             folio_core::layout::slide_step_pages(db, build, slide, step)
         })
         .ok()??;
-        pages.iter().find_map(|page| {
+        let group = pages.iter().find_map(|page| {
             let (_, group) = find_box(&page.fragment, location, Point::default())?;
-            Some(Rendering {
-                fragment: group.clone(),
-            })
+            Some(group.clone())
+        })?;
+        // Overflow that the static check missed is clipped to the box.
+        let (fragment, overflow) = if group.size.height > height + Abs::pt(0.01) {
+            if self.fonts.is_none() {
+                self.fonts = crate::fonts(&self.world).ok();
+            }
+            let fonts = self.fonts.as_ref();
+            let depths = std::cell::RefCell::new(std::mem::take(&mut self.depths));
+            let clipped = folio_core::layout::clip_below(&group, height, &|run| {
+                run_depth(fonts, &mut depths.borrow_mut(), run)
+            });
+            self.depths = depths.into_inner();
+            (clipped, Some(group.size.height))
+        } else {
+            (group, None)
+        };
+        Some(Rendering {
+            fragment,
+            overflow,
+            accepted: accepts_overflow,
         })
     }
 }
@@ -331,14 +431,50 @@ impl RegionRenderer {
 impl LiveRegions for RegionRenderer {
     type Rendering = Arc<Rendering>;
 
-    fn render(
-        &mut self,
-        region: RegionId,
-        step: u32,
-        values: &[(Name, Value)],
-    ) -> Option<Self::Rendering> {
-        self.rendering(region, step, values).map(Arc::new)
+    fn render(&mut self, region: RegionId, key: &RenderKey) -> Option<Self::Rendering> {
+        self.rendering(region, key.step, &key.values, key.seed)
+            .map(Arc::new)
     }
+}
+
+/// How far below its baseline a run of text paints: the lowest its glyphs'
+/// outlines reach, with the shifts of the glyphs it moves down, measured
+/// once per face and glyph (`depths`); a glyph the face lacks reaches the
+/// face's descender, and a glyph of a face not known an em.
+fn run_depth(
+    fonts: Option<&crate::Fonts>,
+    depths: &mut HashMap<(u32, u16), Option<f64>>,
+    run: &folio_component::GlyphRun,
+) -> Abs {
+    let face = run.font.0;
+    let font = fonts
+        .and_then(|fonts| fonts.faces().get(usize::try_from(face).ok()?))
+        .and_then(|face| face.font());
+    let descender = font
+        .as_ref()
+        .map_or(1.0, |font| -font.metrics().to_em(font.metrics().descender));
+    if let Some(font) = &font {
+        let missing: Vec<u16> = run
+            .glyphs
+            .iter()
+            .map(|g| g.id)
+            .filter(|id| !depths.contains_key(&(face, *id)))
+            .collect();
+        for (id, depth) in missing.iter().zip(font.depths(missing.iter().copied())) {
+            depths.insert((face, *id), depth);
+        }
+    }
+    let em = run
+        .glyphs
+        .iter()
+        .map(|glyph| {
+            let depth = font
+                .as_ref()
+                .and_then(|_| depths.get(&(face, glyph.id)).copied().flatten());
+            depth.unwrap_or(descender) - glyph.y_offset.get()
+        })
+        .fold(0.0, f64::max);
+    run.size * em
 }
 
 /// A page with the box of each region in `renderings` replaced by its
@@ -391,6 +527,26 @@ fn find_box(fragment: &Fragment, location: Location, offset: Point) -> Option<(P
         }
         find_box(inner, location, at)
     })
+}
+
+/// The region's own seed (SPEC §10.6): its `seed:`, an integer as it is
+/// and a string by FNV-1a, else its label by FNV-1a, else its source
+/// position by its node's identity, which lasts across edits.
+fn region_seed(world: &World, site: &RegionSite) -> u64 {
+    let fnv = |text: &str| {
+        text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+        })
+    };
+    match (&site.seed, &site.label) {
+        (Some(Value::Int(n)), _) => *n as u64,
+        (Some(Value::Str(text)), _) => fnv(text),
+        (_, Some(label)) => fnv(label),
+        _ => match world.node_id(site.span) {
+            Some(id) => id.into_raw().get(),
+            None => site.span.into_raw().get(),
+        },
+    }
 }
 
 /// The number of a region: its node's identity, mixed with which

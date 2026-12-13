@@ -9,7 +9,7 @@ https://claude.ai/artifact/9Po7tAqiim7gjwQoQANm5g
 main
 
 ## audience
-A teacher writing exams, notes and slides in Folio, today through the `folio` command line and AI coding agents that read its diagnostics; later Folio Studio.
+A teacher writing exams, notes and slides in Folio, today through the `folio` command line and AI coding agents that read its diagnostics; next in Teaching Assistant, which embeds Folio, and Folio Studio (§12.4, §15).
 
 ## read
 `CLAUDE.md` (all of it), `docs/SPEC.md` (§1.5 terminology, §2–§3, and the sections the issue names), `tests/README.md`.

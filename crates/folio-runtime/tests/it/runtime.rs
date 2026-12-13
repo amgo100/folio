@@ -10,7 +10,9 @@ use folio_component::{
     Name, Point, PointerKind, PublishedValue, QualifiedName, RuntimeBehaviour, RuntimeSignature,
     SessionTime, StateBlob, StaticFallback, Target, Value, ValueKind, View,
 };
-use folio_runtime::{Behaviour, ElementId, LiveRegions, RegionId, Runtime, SessionClock};
+use folio_runtime::{
+    Behaviour, ElementId, LiveRegions, RegionId, RenderKey, Runtime, SessionClock,
+};
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap()
@@ -390,11 +392,16 @@ fn view_value_replaces_one_of_the_same_name() {
 #[test]
 fn a_closure_is_a_live_region_pipeline() {
     let mut calls = 0;
-    let mut pipeline = |region: RegionId, step: u32, values: &[(Name, Value)]| {
+    let mut pipeline = |region: RegionId, key: &RenderKey| {
         calls += 1;
-        Some(format!("{}:{}:{}", region.0, step, values.len()))
+        Some(format!("{}:{}:{}", region.0, key.step, key.values.len()))
     };
-    let rendering = pipeline.render(RegionId(4), 2, &[(name("x"), Value::Int(1))]);
+    let key = RenderKey {
+        step: 2,
+        values: [(name("x"), Value::Int(1))].into_iter().collect(),
+        seed: 0,
+    };
+    let rendering = pipeline.render(RegionId(4), &key);
     assert_eq!(rendering.as_deref(), Some("4:2:1"));
     assert_eq!(calls, 1);
 }

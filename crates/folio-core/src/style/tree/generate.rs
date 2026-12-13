@@ -38,8 +38,17 @@ pub(super) fn apply(
     db: &dyn Db,
     build: Build<'_>,
     pre: &(Styled, EcoVec<(Location, Span)>),
-) -> (Styled, EcoVec<(Location, Span)>) {
+) -> StyledDrawn {
     apply_into(db, build, pre, None)
+}
+
+/// What [`apply`] gives: the styles, the `font` declarations and how each
+/// instance was drawn ([`GeneratedDrawing`]).
+pub(super) type StyledDrawn = (Styled, EcoVec<(Location, Span)>, EcoVec<GeneratedDrawing>);
+
+/// The first walk's styles, where nothing is drawn.
+fn unchanged((styled, fonts): &(Styled, EcoVec<(Location, Span)>)) -> StyledDrawn {
+    (styled.clone(), fonts.clone(), EcoVec::new())
 }
 
 /// [`apply`], recording into `explain`, when given, what the style of each
@@ -51,10 +60,10 @@ pub(super) fn apply_into(
     build: Build<'_>,
     pre: &(Styled, EcoVec<(Location, Span)>),
     explain: Option<&mut RecordedStyles>,
-) -> (Styled, EcoVec<(Location, Span)>) {
+) -> StyledDrawn {
     let project = build.project(db);
     let Some(host) = crate::db::component_host(db, project).as_ref() else {
-        return pre.clone();
+        return unchanged(pre);
     };
     let variant = build.variant(db).clone();
     let version = build.version(db).clone();
@@ -64,10 +73,10 @@ pub(super) fn apply_into(
         .as_ref()
         .is_some_and(|uses| uses.names.iter().any(|name| host.generates(name)));
     if !draws {
-        return pre.clone();
+        return unchanged(pre);
     }
     let Some(doc) = document(db, project, variant.clone(), version.clone()).as_ref() else {
-        return pre.clone();
+        return unchanged(pre);
     };
     let (styled, fonts) = pre;
     let mut sites = Vec::new();
@@ -81,7 +90,7 @@ pub(super) fn apply_into(
         &mut sites,
     );
     if sites.is_empty() {
-        return pre.clone();
+        return unchanged(pre);
     }
     let props = &styled.properties;
 
@@ -90,6 +99,7 @@ pub(super) fn apply_into(
     // instances.
     let others = other_trees(db, build);
     let mut bodies: HashMap<Location, Content> = HashMap::new();
+    let mut generated = EcoVec::new();
     for site in &sites {
         let Some(registered) = host.generator(&site.element.name) else {
             continue;
@@ -215,7 +225,14 @@ pub(super) fn apply_into(
             // for the build's variant and version alone.
             Drawn::NeedsVariant => {
                 let mode = Some((variant.clone(), version.clone()));
-                let key = DrawKey::new(db, project, file, site.element.clone(), inputs, mode);
+                let key = DrawKey::new(
+                    db,
+                    project,
+                    file.clone(),
+                    site.element.clone(),
+                    inputs.clone(),
+                    mode,
+                );
                 match drawing(db, key) {
                     Drawn::Body(body) => Some(body.clone()),
                     _ => None,
@@ -224,10 +241,15 @@ pub(super) fn apply_into(
         };
         if let Some(body) = body {
             bodies.insert(site.element.location, body);
+            generated.push(GeneratedDrawing {
+                location: site.element.location,
+                file,
+                inputs,
+            });
         }
     }
     if bodies.is_empty() {
-        return pre.clone();
+        return unchanged(pre);
     }
 
     // The document with each drawing joined to its instance.
@@ -242,7 +264,7 @@ pub(super) fn apply_into(
         }
     }
     let root = join(&doc.root, &bodies, &affected);
-    restyle(
+    let (styled, fonts) = restyle(
         db,
         build,
         (styled, fonts),
@@ -250,7 +272,8 @@ pub(super) fn apply_into(
         affected,
         originals,
         explain,
-    )
+    );
+    (styled, fonts, generated)
 }
 
 /// The build of `styled`, whose `font` declarations are `fonts`, styled

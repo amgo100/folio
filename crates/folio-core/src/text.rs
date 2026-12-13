@@ -667,6 +667,7 @@ fn collector<'a>(
         drawn_from: draw::DrawnFrom::default(),
         animations: &styled.frames,
         states: None,
+        in_state: false,
     }
 }
 
@@ -753,6 +754,11 @@ struct Collector<'a> {
     /// which the drawing of its shown state, at the location given, shares
     /// its box with (SPEC §10.3).
     states: Option<(Location, EcoVec<Arc<TextDrawing>>)>,
+    /// Whether the drawing being collected is a sampled state of an
+    /// animation, which Select has not seen (SPEC §10.3): what it would
+    /// leave out, content for other variants and `display: none`, is left
+    /// out as it is collected.
+    in_state: bool,
     /// The build, for the text a link shows ([`crate::model::link_text`]).
     build: Build<'a>,
     /// The elements whose `width` the style stage warned of
