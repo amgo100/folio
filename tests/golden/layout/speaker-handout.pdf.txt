@@ -17,7 +17,7 @@ page 1 419.53 × 595.28, 2 line(s)
                     box (0.00, 25.39) 301.04 × 25.90 main.fol:6:3 baselines 9.48..23.57
                       text (0.00, 9.48) SourceSerif4-Regular 6.97 w 301.04 103 glyph(s) "An object moving in a circle at a constant speed is accelerating, because the direction of its velocity"
                       text (0.00, 23.57) SourceSerif4-Regular 6.97 w 27.32 8 glyph(s) "changes."
-            shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 188.15) L(0.00, 188.15) Z stroke #808080ff 0.50 Butt Miter
+            shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
 page 2 419.53 × 595.28, 1 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 188.15..188.15
     box (0.00, 0.00) 334.49 × 190.35 main.fol:1:2 baselines 188.15..188.15
@@ -49,7 +49,7 @@ page 2 419.53 × 595.28, 1 line(s)
                             text (7.90, 9.24) NewCMMath-Regular 4.88 w 2.26 1 glyph(s) "𝑟"
                             shape (6.82, 4.96) M(0.00, 0.00) L(4.43, 0.00) L(4.43, 0.28) L(0.00, 0.28) Z fill #000000ff NonZero main.fol:21:24
                           text (60.01, 9.48) SourceSerif4-Regular 6.97 w 2.09 1 glyph(s) "."
-            shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 188.15) L(0.00, 188.15) Z stroke #808080ff 0.50 Butt Miter
+            shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
 page 3 419.53 × 595.28, 1 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 188.15..188.15
     box (0.00, 0.00) 334.49 × 190.35 main.fol:1:2 baselines 188.15..188.15
@@ -71,4 +71,4 @@ page 3 419.53 × 595.28, 1 line(s)
                         box (0.00, 0.00) 290.59 × 11.82 main.fol:30:5 baselines 9.48..9.48
                           text (0.00, 9.48) SourceSerif4-Regular 6.97 w 7.20 3 glyph(s) "2.\u{a0}"
                           text (7.20, 9.48) SourceSerif4-Regular 6.97 w 153.72 51 glyph(s) "What provides the centripetal force on a satellite?"
-            shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 188.15) L(0.00, 188.15) Z stroke #808080ff 0.50 Butt Miter
+            shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
