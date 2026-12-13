@@ -2459,15 +2459,19 @@ impl Collector<'_> {
                 .unwrap_or(Value::Auto),
             alt,
         };
-        // Word and PowerPoint do not show a handout's slides yet (#1289).
-        if matches!(self.build.target(self.db), Target::Docx | Target::Pptx) {
+        // PowerPoint does not show a handout's slides: a deck's slides are
+        // its own (SPEC §10.4).
+        if self.build.target(self.db) == Target::Pptx {
             self.report_once(
-                EcoString::from("handout-office"),
+                EcoString::from("handout-pptx"),
                 Diagnostic::warning(
                     element.span,
-                    "this target does not show the slides of a handout yet, so it leaves them out",
+                    "a PowerPoint file does not show the slides of a handout, so it leaves them out",
                 )
-                .with_hint("build the handout as a PDF to show its slides"),
+                .with_hint(
+                    "build the handout as a PDF or a Word document, or the deck as a PowerPoint \
+                     file",
+                ),
             );
         }
         let mut builder = self.builder();

@@ -19,7 +19,7 @@ page 1 595.28 × 841.89, 4 line(s)
                       text (0.00, 18.32) SourceSans3-Bold 15.06 w 114.86 17 glyph(s) fill #1f5fa8ff "Projectile motion"
                     box (0.00, 34.02) 433.70 × 17.03 main.fol:33:3 baselines 13.66..13.66
                       text (0.00, 13.66) SourceSerif4-Regular 10.04 w 162.29 36 glyph(s) "Year 12 physics: mechanics, lesson 7"
-            shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+            shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 2 595.28 × 841.89, 2 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 15.95..307.03
     box (0.00, 0.00) 481.89 × 309.23 main.fol:1:2 baselines 15.95..307.03
@@ -42,7 +42,7 @@ page 2 595.28 × 841.89, 2 line(s)
                           text (0.00, 13.66) SourceSerif4-Regular 10.04 w 433.70 105 glyph(s) "Which of these stays the same all through the flight: its speed, its velocity, or its horizontal velocity?"
                         box (0.00, 81.38) 433.70 × 15.88 main.fol:47:4 baselines 13.14..13.14
                           text (0.00, 13.14) SourceCodePro-Regular 10.04 w 30.12 5 glyph(s) "03:00"
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 3 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -74,7 +74,7 @@ page 3 595.28 × 841.89, 1 line(s)
                             box (0.00, 0.00) 418.64 × 17.03 main.fol:59:5 baselines 13.66..13.66
                               text (0.00, 13.66) SourceSerif4-Regular 10.04 w 5.40 2 glyph(s) "•\u{a0}"
                               text (5.40, 13.66) SourceSerif4-Regular 10.04 w 303.62 69 glyph(s) "Explain why a launch at 45° gives the greatest range on level ground."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 4 595.28 × 841.89, 2 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 15.95..307.03
     box (0.00, 0.00) 481.89 × 309.23 main.fol:1:2 baselines 15.95..307.03
@@ -116,7 +116,7 @@ page 4 595.28 × 841.89, 2 line(s)
                           box (249.91, 7.38) 3.62 × 6.40 main.fol:71:71
                             text (0.00, 6.28) NewCMMath-Regular 10.04 w 3.62 1 glyph(s) fill #c0392bff "𝑡"
                           text (253.53, 13.66) SourceSerif4-Regular 10.04 w 3.01 1 glyph(s) fill #c0392bff "."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 5 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -156,7 +156,7 @@ page 5 595.28 × 841.89, 1 line(s)
                             text (149.87, 13.66) SourceSerif4-Regular 10.04 w 133.97 33 glyph(s) "The ball at the top of its flight."
                         box (0.00, 121.37) 433.70 × 17.03 main.fol:86:4 baselines 13.66..13.66
                           text (0.00, 13.66) SourceSerif4-Regular 10.04 w 252.25 61 glyph(s) "Only its weight acts, so there is no horizontal force at all."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 6 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -220,7 +220,7 @@ page 6 595.28 × 841.89, 1 line(s)
                             text (7.42, 7.08) NewCMMath-Regular 10.04 w 12.40 3 glyph(s) "sin"
                             text (21.49, 7.08) NewCMMath-Regular 10.04 w 4.85 1 glyph(s) "𝜃"
                           text (168.45, 13.66) SourceSerif4-Regular 10.04 w 3.01 1 glyph(s) "."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 7 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -325,7 +325,7 @@ page 7 595.28 × 841.89, 1 line(s)
                             text (0.00, 4.44) NewCMMath-Regular 10.04 w 7.81 1 glyph(s) fill #c0392bff "−"
                             text (7.81, 4.44) NewCMMath-Regular 10.04 w 5.04 1 glyph(s) fill #c0392bff "𝑔"
                           text (260.02, 13.66) SourceSerif4-Regular 10.04 w 3.01 1 glyph(s) fill #c0392bff "."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 8 595.28 × 841.89, 2 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..297.31
     box (0.00, 0.00) 481.89 × 300.99 main.fol:1:2 baselines 271.06..297.31
@@ -378,7 +378,7 @@ page 8 595.28 × 841.89, 2 line(s)
                           text (236.19, 7.08) NewCMMath-Regular 10.04 w 4.85 1 glyph(s) "𝜃"
                           text (222.84, 20.76) NewCMMath-Regular 10.04 w 5.04 1 glyph(s) "𝑔"
                           shape (209.68, 11.16) M(0.00, 0.00) L(31.36, 0.00) L(31.36, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:129:9
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
         box (0.00, 282.34) 481.89 × 18.66 main.fol:132:1 baselines 14.97..14.97
           text (0.00, 14.97) SourceSerif4-Regular 11.00 w 118.75 25 glyph(s) "Learn the time of flight, "
           text (118.75, 14.97) SourceSerif4-Regular 11.00 w 52.37 10 glyph(s) "Equation\u{a0}2"
@@ -440,7 +440,7 @@ page 9 595.28 × 841.89, 2 line(s)
                             text (0.00, 6.86) NewCMMath-Regular 10.04 w 10.04 2 glyph(s) "45"
                             text (10.04, 6.86) NewCMMath-Regular 10.04 w 3.76 1 glyph(s) "°"
                           text (244.24, 13.66) SourceSerif4-Regular 10.04 w 3.01 1 glyph(s) "."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
         box (0.00, 282.34) 481.89 × 18.66 main.fol:144:1 baselines 14.97..14.97
           text (0.00, 14.97) SourceSerif4-Regular 11.00 w 402.06 84 glyph(s) "The range is the same for two launch angles that add up to 90°, such as 30° and 60°."
 page 10 595.28 × 841.89, 1 line(s)
@@ -488,7 +488,7 @@ page 10 595.28 × 841.89, 1 line(s)
                         box (0.00, 196.61) 433.70 × 22.77 main.fol:159:4 baselines 11.38..22.77
                           shape (0.00, 11.26) M(0.00, 0.00) L(433.70, 0.00) stroke #000000ff 0.25 Butt Miter main.fol:159:4
                           shape (0.00, 22.64) M(0.00, 0.00) L(433.70, 0.00) stroke #000000ff 0.25 Butt Miter main.fol:159:4
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 11 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -534,7 +534,7 @@ page 11 595.28 × 841.89, 1 line(s)
                             text (26.09, 13.91) NewCMMath-Regular 7.03 w 3.39 1 glyph(s) "𝜃"
                             shape (1.00, 7.74) M(0.00, 0.00) L(28.48, 0.00) L(28.48, 0.40) L(0.00, 0.40) Z fill #000000ff NonZero main.fol:172:44
                           text (175.70, 13.71) SourceSerif4-Regular 10.04 w 55.18 13 glyph(s) ", a parabola."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 12 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -630,7 +630,7 @@ page 12 595.28 × 841.89, 1 line(s)
                             text (199.14, 13.66) SourceSerif4-Regular 10.04 w 108.49 25 glyph(s) " for three launch angles."
                         box (0.00, 162.57) 433.70 × 17.03 main.fol:186:4 baselines 13.66..13.66
                           text (0.00, 13.66) SourceSerif4-Regular 10.04 w 203.59 46 glyph(s) "Angles that add up to 90° give the same range."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 13 595.28 × 841.89, 2 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 15.95..307.03
     box (0.00, 0.00) 481.89 × 309.23 main.fol:1:2 baselines 15.95..307.03
@@ -728,7 +728,7 @@ page 13 595.28 × 841.89, 2 line(s)
                                   text (0.00, 2.00) NewCMMath-Regular 4.52 w 3.80 1 glyph(s) "m"
                           box (0.00, 98.97) 433.70 × 17.03 main.fol:196:4 baselines 13.66..13.66
                             text (136.41, 13.66) SourceSerif4-Regular 10.04 w 160.87 34 glyph(s) "Measured ranges against the model."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 14 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -937,7 +937,7 @@ page 14 595.28 × 841.89, 1 line(s)
                                   box (65.90, 6.81) 13.80 × 7.08 main.fol:211:4
                                     text (0.00, 6.86) NewCMMath-Regular 10.04 w 10.04 2 glyph(s) "60"
                                     text (10.04, 6.86) NewCMMath-Regular 10.04 w 3.76 1 glyph(s) "°"
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 15 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -969,7 +969,7 @@ page 15 595.28 × 841.89, 1 line(s)
                               text (5.40, 13.66) SourceSerif4-Regular 10.04 w 266.47 60 glyph(s) "A spinning ball can also be lifted or pushed down by the air."
                         box (0.00, 125.97) 433.70 × 17.03 main.fol:229:4 baselines 13.66..13.66
                           text (0.00, 13.66) SourceSerif4-Regular 10.04 w 294.26 67 glyph(s) fill #c0392bff "We neglect air resistance in every question unless it is mentioned."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 16 595.28 × 841.89, 2 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 15.95..307.03
     box (0.00, 0.00) 481.89 × 309.23 main.fol:1:2 baselines 15.95..307.03
@@ -1024,7 +1024,7 @@ page 16 595.28 × 841.89, 2 line(s)
                               text (0.00, 13.66) SourceSerif4-Regular 10.04 w 5.91 2 glyph(s) "•\u{a0}"
                               text (5.91, 13.66) SourceSerif4-Regular 10.04 w 412.73 92 glyph(s) "Forgetting that the time of flight links the two motions; find it from the vertical motion and"
                               text (0.00, 33.95) SourceSerif4-Regular 10.04 w 145.41 34 glyph(s) "then use it in the horizontal one."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 17 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -1067,7 +1067,7 @@ page 17 595.28 × 841.89, 1 line(s)
                               text (10.37, 13.66) SourceSerif4-Regular 10.04 w 157.09 36 glyph(s) "At what speed does it hit the water?"
                         box (0.00, 125.97) 433.70 × 15.88 main.fol:259:4 baselines 13.14..13.14
                           text (0.00, 13.14) SourceCodePro-Regular 10.04 w 30.12 5 glyph(s) "05:00"
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 18 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -1091,7 +1091,7 @@ page 18 595.28 × 841.89, 1 line(s)
                         box (0.00, 98.88) 433.70 × 22.77 main.fol:269:4 baselines 11.38..22.77
                           shape (0.00, 11.26) M(0.00, 0.00) L(433.70, 0.00) stroke #000000ff 0.25 Butt Miter main.fol:269:4
                           shape (0.00, 22.64) M(0.00, 0.00) L(433.70, 0.00) stroke #000000ff 0.25 Butt Miter main.fol:269:4
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 19 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -1126,7 +1126,7 @@ page 19 595.28 × 841.89, 1 line(s)
                             box (0.00, 0.00) 418.64 × 17.03 main.fol:280:5 baselines 13.66..13.66
                               text (0.00, 13.66) SourceSerif4-Regular 10.04 w 5.40 2 glyph(s) "•\u{a0}"
                               text (5.40, 13.66) SourceSerif4-Regular 10.04 w 195.65 46 glyph(s) "On level ground, the range is greatest at 45°."
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 20 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
@@ -1147,4 +1147,4 @@ page 20 595.28 × 841.89, 1 line(s)
                           text (0.00, 13.66) SourceSerif4-Regular 10.04 w 72.38 15 glyph(s) "I have answered"
                         box (0.00, 81.38) 433.70 × 15.88 main.fol:290:4 baselines 13.14..13.14
                           text (0.00, 13.14) SourceCodePro-Regular 10.04 w 30.12 5 glyph(s) "01:00"
-              shape (0.00, 0.00) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 271.06) L(0.00, 271.06) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
