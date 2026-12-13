@@ -109,8 +109,11 @@
 //!   server; each element of the slide as `{"id": i, "rect": [x, y, w, h],
 //!   "hidden": b, "focused": b, "states": [..]}`, its number as a string
 //!   and its reserved box in points; each live region the step shows as
-//!   `{"id": i, "rect": [x, y, w, h]}`, whose box the painted page renders
-//!   again whenever what the region reads changes (SPEC §10.6); the
+//!   `{"id": i, "rect": [x, y, w, h], "overflow": h | null}`, whose box the
+//!   painted page renders again whenever what the region reads changes
+//!   (SPEC §10.6), with `overflow` the height in points of a rendering
+//!   taller than the box, which the overflow check missed and the page
+//!   shows clipped; the
 //!   accessible mirror of the elements the step shows (SPEC §10.6), each
 //!   `{"id": i, "role": r, "label": l | null, "text": t | null, "now": v |
 //!   null, "min": a | null, "max": b | null, "checked": c | null,

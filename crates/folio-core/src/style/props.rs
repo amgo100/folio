@@ -1208,13 +1208,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Paint,
     );
-    // SPEC §11.3 (D-1014-6): what a build of a document with slides makes,
-    // read on the `doc` element: `deck`, its slides, or `handout`, a
-    // document of pages.
+    // SPEC §11.3 (D-1014-6, D-1314-1): what a build of a document with
+    // slides makes, read on the `doc` element: `auto`, a deck where it has
+    // a `#slide` and in PowerPoint and live builds, `deck`, its slides in
+    // every target, or `handout`, a document of pages.
     prop(
         "presentation",
-        kw(&["deck", "handout"]),
-        word("deck"),
+        kw(&["auto", "deck", "handout"]),
+        word("auto"),
         Layout,
     );
     // How many levels of bullets a slide master's `body` placeholder has,

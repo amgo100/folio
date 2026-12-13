@@ -148,10 +148,14 @@ published (SPEC §16.1).
 - **A footer on every slide in PowerPoint**: the slide master's `footer {
   content: field(doc.title) " · " slide-number(); }` becomes PowerPoint's
   footer, its slide number one PowerPoint keeps up to date.
-- **Go through a mark scheme in a lesson**: write each question in a
-  `#slide`, build it as a PowerPoint deck and each question is a slide, titled *Question 1 (6 marks)*, with its parts and their marks
+- **Go through a mark scheme in a lesson**: build the mark scheme as a
+  PowerPoint deck, from the paper's own source, and each question is a
+  slide, titled *Question 1 (6 marks)*, with its parts and their marks
   as on the paper, the answers revealed one per step and the notes for the
-  marker in the speaker notes. `step: next` makes any element appear on a
+  marker in the speaker notes, while the PDF stays the paper;
+  `presentation: deck` makes PDF slides of the questions too. Your own
+  elements can be slides the same way, with `slide: true` in their
+  `#element` declaration. `step: next` makes any element appear on a
   step of its own from a stylesheet.
 - **Pictures above text stay clear of it in PowerPoint**: where a slide
   sets a picture, table or drawing above its text, the body placeholder

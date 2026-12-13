@@ -51,6 +51,3 @@ render aside {
   backdrop: shape(rect((0%, 0%), (0% + 3pt, 100%)), class: "bar");
 }
 aside > backdrop shape.bar { stroke: none; fill: $accent; }
-
-// In PowerPoint the notes are one slide until a document's elements can
-// make a deck under explicit slides (#1314).

@@ -2728,19 +2728,75 @@ fn a_presentation_repaints_its_live_region_as_a_slider_moves() {
     // The angle slider, moved by the keyboard, a degree at a time: each
     // move repaints the graph.
     send(&mut ws, r#"{"type":"tab","back":false}"#);
-    let mut pages = Vec::new();
+    // A move soon after the last rendering waits out its frame, and the
+    // page that shows it follows.
+    let mut paths: Vec<Vec<folio_render::PathShape>> = Vec::new();
     for angle in [44.0, 43.0, 42.0] {
         send(&mut ws, r#"{"type":"key","key":"ArrowLeft"}"#);
-        let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == angle);
-        pages.push(page.expect("the region is repainted"));
+        loop {
+            let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == angle);
+            let Some(page) = page else { continue };
+            let now = page_paths(&page);
+            if paths.last() != Some(&now) {
+                paths.push(now);
+                break;
+            }
+        }
     }
-    let paths: Vec<_> = pages.iter().map(|p| page_paths(p)).collect();
     assert_ne!(paths[0], paths[1], "the trajectory moves");
     assert_ne!(paths[1], paths[2]);
     // Back to a value it showed: the same page, from the region's cache.
     send(&mut ws, r#"{"type":"key","key":"ArrowRight"}"#);
     let (_, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == 43.0);
     assert_eq!(page_paths(&page.unwrap()), paths[1]);
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_clips_a_live_region_that_outgrows_its_box_and_warns() {
+    // A region that only an angle of 47°, which the overflow check does
+    // not render, makes far taller than its box.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("folio.toml"),
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
+    )
+    .unwrap();
+    let lines: String = (1..=30).map(|i| format!("Line {i}.\n\n")).collect();
+    std::fs::write(
+        dir.path().join("main.fol"),
+        format!(
+            "#slide[\n  #slider(\"angle\", label: [Angle], min: 10, max: 80, step: 1, \
+             value: 45)\n\n  #live(reserve: (100%, 2cm), (angle) => if angle == 47 \
+             [{lines}] else [Short.])\n]\n"
+        ),
+    )
+    .unwrap();
+    let presenter = present_controls(dir.path());
+    let mut ws = present_socket(&presenter);
+    let send = |ws: &mut WebSocket<TcpStream>, text: &str| ws.send(Message::text(text)).unwrap();
+    let (first, _) = views_until(&mut ws, |v| v["slide"] == 0);
+    assert_eq!(first["regions"][0]["overflow"], Value::Null);
+    send(&mut ws, r#"{"type":"tab","back":false}"#);
+    send(&mut ws, r#"{"type":"key","key":"ArrowRight"}"#);
+    send(&mut ws, r#"{"type":"key","key":"ArrowRight"}"#);
+    let (clipped, page) = views_until(&mut ws, |v| {
+        mirror_item(v, "slider", 0)["now"] == 47.0 && v["regions"][0]["overflow"] != Value::Null
+    });
+    let region = &clipped["regions"][0];
+    let box_height = region["rect"][3].as_f64().unwrap();
+    assert!(
+        region["overflow"].as_f64().unwrap() > box_height * 3.0,
+        "{region}"
+    );
+    assert!(page.is_some());
+    // Back to 46: the warning goes.
+    send(&mut ws, r#"{"type":"key","key":"ArrowLeft"}"#);
+    let (fine, _) = views_until(&mut ws, |v| {
+        mirror_item(v, "slider", 0)["now"] == 46.0 && v["regions"][0]["overflow"] == Value::Null
+    });
+    assert_eq!(fine["regions"][0]["overflow"], Value::Null);
     presenter.stop();
 }
 

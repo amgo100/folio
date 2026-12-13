@@ -14,6 +14,7 @@ use crate::mapping::MappingDecl;
 use crate::names::{ComponentName, Name, Target};
 use crate::property::PropertyDecl;
 use crate::runtime::{RuntimeBehaviour, RuntimeDecl};
+use crate::slide::SlideDecl;
 use crate::state::StateDecl;
 use crate::template::TemplateDecl;
 use crate::value::Value;
@@ -283,6 +284,9 @@ pub struct Declarations {
     /// The named states of its elements (SPEC §3.2), which stylesheets
     /// address as paint-only pseudo-classes (`countdown:warning`).
     pub states: EcoVec<StateDecl>,
+    /// The elements whose instances start a slide in a deck build (SPEC
+    /// §3.2, §11.3, D-1314-1), such as the exam component's `question`.
+    pub slides: EcoVec<SlideDecl>,
 }
 
 impl Declarations {

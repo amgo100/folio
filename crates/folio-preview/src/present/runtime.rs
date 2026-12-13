@@ -25,7 +25,12 @@
 //! whenever what they read changes, through their sub-pipeline in a world
 //! of the thread's own ([`Regions::renderer`]), each region's renderings
 //! cached; the page is painted with each region's box replaced
-//! ([`live::compose`]).
+//! ([`live::compose`]). A region renders again at most once a frame for a
+//! change of its inputs, so that a drag is coalesced to the display frame
+//! rate, and ten times a second for a change of bound values alone; the
+//! thread wakes when a change it held back is due. A rendering taller than
+//! the region's reserved box is clipped to it, and the `views` message
+//! tells the presenter view, which warns of it.
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -156,6 +161,8 @@ impl Runtime {
                         dynamics,
                         animations,
                         regions,
+                        region_due: None,
+                        clipped: Vec::new(),
                         started: Instant::now(),
                         slides: BTreeMap::new(),
                         last: None,
@@ -216,6 +223,11 @@ struct Runner {
     animations: Animations,
     /// The live regions, with their renderings.
     regions: Option<(Regions, LiveRegionSet<RegionRenderer>)>,
+    /// When a region's change that its rate held back is due.
+    region_due: Option<SessionTime>,
+    /// The regions shown whose rendering was clipped to their box, with
+    /// how tall it was, which the presenter view warns of.
+    clipped: Vec<(RegionId, f64)>,
     session: Session,
     started: Instant,
     /// The slides laid out for painting, by index.
@@ -236,8 +248,10 @@ struct Seen {
     views: Vec<(ElementId, View)>,
     /// The times the slide's animations are drawn at.
     times: Vec<(ElementId, Duration)>,
-    /// What each live region shown was rendered at.
-    regions: Vec<(RegionId, RenderKey)>,
+    /// What each live region shown was rendered at, and whether it was
+    /// rendered: a rendering that failed and is tried again repaints
+    /// once it renders.
+    regions: Vec<(RegionId, RenderKey, bool)>,
     focus: Option<ElementId>,
     mirror: Vec<MirrorItem>,
     /// How many elements wait for the start key, and whether the slide
@@ -267,7 +281,7 @@ impl Runner {
         // drawing the last one took, and one that falls behind is skipped.
         let mut due = Instant::now();
         loop {
-            let wait = if self.ticking() {
+            let mut wait = if self.ticking() {
                 // A frame more than one late is skipped: frames go on
                 // from now.
                 let now = Instant::now();
@@ -278,6 +292,10 @@ impl Runner {
             } else {
                 Duration::from_secs(3600)
             };
+            // A region's change held back until its time comes.
+            if let Some(at) = self.region_due {
+                wait = wait.min(at.since(self.now()));
+            }
             match commands.recv_timeout(wait) {
                 Ok(Some(command)) => {
                     self.tick();
@@ -310,9 +328,14 @@ impl Runner {
             || animate::running(&self.session, &self.animations)
     }
 
+    /// The time the presentation has run.
+    fn now(&self) -> SessionTime {
+        SessionTime::from_duration(self.started.elapsed())
+    }
+
     /// Moves the session clock to the time the presentation has run.
     fn tick(&mut self) {
-        let now = SessionTime::from_duration(self.started.elapsed());
+        let now = self.now();
         self.session.advance_to(now);
     }
 
@@ -354,13 +377,18 @@ impl Runner {
             .collect();
         let times = animate::times(&self.session, &self.animations, slide);
         // The live regions shown, rendered at what they read now.
+        let now = self.now();
         let rendered = match &mut self.regions {
-            Some((_, set)) => set.shown(&self.session),
+            Some((_, set)) => {
+                let shown = set.shown(&self.session, now);
+                self.region_due = shown.next;
+                shown.regions
+            }
             None => Vec::new(),
         };
-        let regions: Vec<(RegionId, RenderKey)> = rendered
+        let regions: Vec<(RegionId, RenderKey, bool)> = rendered
             .iter()
-            .map(|(id, key, _)| (*id, key.clone()))
+            .map(|(id, key, rendering)| (*id, key.clone(), rendering.is_some()))
             .collect();
         let focus = self.session.focus();
         let mirror = self.session.mirror();
@@ -417,6 +445,11 @@ impl Runner {
                     .into_iter()
                     .filter_map(|(id, _, rendering)| Some((id, rendering?)))
                     .collect();
+                self.clipped = renderings
+                    .iter()
+                    .filter(|(_, r)| r.warns())
+                    .filter_map(|(id, r)| Some((*id, r.overflow?.to_pt())))
+                    .collect();
                 let page = self.paint(slide, step, &views, &renderings, &times);
                 self.painted += u64::from(page.is_some());
                 page
@@ -425,7 +458,9 @@ impl Runner {
         self.seq += 1;
         let message = views_message(
             &self.dynamics,
-            self.regions.as_ref().map(|(regions, _)| regions),
+            self.regions
+                .as_ref()
+                .map(|(regions, _)| (regions, self.clipped.as_slice())),
             &self.session,
             slide,
             step,
@@ -532,6 +567,9 @@ struct RegionMessage {
     id: String,
     /// Its box on the slide, in points: x, y, width, height.
     rect: [f64; 4],
+    /// Where its rendering was taller than its box, which the overflow
+    /// check missed, and was clipped to it, how tall it was, in points.
+    overflow: Option<f64>,
 }
 
 /// An item of the accessible mirror.
@@ -576,7 +614,8 @@ struct ViewsMessage {
 
 fn views_message(
     dynamics: &Dynamics,
-    regions: Option<&Regions>,
+    // The live regions, with how tall each clipped rendering shown was.
+    regions: Option<(&Regions, &[(RegionId, f64)])>,
     session: &Session,
     slide: usize,
     step: u32,
@@ -607,9 +646,13 @@ fn views_message(
         .collect();
     let regions = regions
         .into_iter()
-        .flat_map(|regions| regions.on_slide(slide))
-        .filter_map(|r| Some((r, r.rect_on(step)?)))
-        .map(|(r, rect)| RegionMessage {
+        .flat_map(|(regions, clipped)| regions.on_slide(slide).map(move |r| (r, clipped)))
+        .filter_map(|(r, clipped)| Some((r, clipped, r.rect_on(step)?)))
+        .map(|(r, clipped, rect)| RegionMessage {
+            overflow: clipped
+                .iter()
+                .find(|(id, _)| *id == r.id())
+                .map(|(_, h)| *h),
             id: r.id().0.to_string(),
             rect: [
                 rect.origin.x.to_pt(),

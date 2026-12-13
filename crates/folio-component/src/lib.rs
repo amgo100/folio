@@ -79,6 +79,7 @@ mod names;
 mod property;
 mod registry;
 mod runtime;
+mod slide;
 mod state;
 mod template;
 mod text;
@@ -122,6 +123,7 @@ pub use self::runtime::{
     RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StaticFallback,
     Trigger, ValueKind, View, published_value,
 };
+pub use self::slide::SlideDecl;
 pub use self::state::{RESERVED_STATES, StateDecl};
 pub use self::template::TemplateDecl;
 pub use self::text::{FontId, Glyph, GlyphRun, Location, SourceRef};

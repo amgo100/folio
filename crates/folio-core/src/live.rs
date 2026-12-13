@@ -446,13 +446,17 @@ fn centimetres(length: folio_component::Abs) -> String {
 /// The values the live runtime renders live regions at, in its own world
 /// ([`crate::db::Project::live`]; SPEC §10.6, "Update path"): for each
 /// region, by the span of its `#live` call, the values of the parameters
-/// it does not read at their defaults. A region that a loop or a function
-/// makes more than once renders each at the same values; the runtime
-/// renders one region at a time and reads only that one's box.
+/// it does not read at their defaults, and the seed of its randomness. A
+/// region that a loop or a function makes more than once renders each at
+/// the same values; the runtime renders one region at a time and reads
+/// only that one's box.
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
 pub struct RuntimeValues {
-    regions: Vec<(Span, EcoVec<(EcoString, PlainValue)>)>,
+    regions: Vec<(Span, RegionValues, u64)>,
 }
+
+/// The values of a region's parameters, by name.
+type RegionValues = EcoVec<(EcoString, PlainValue)>;
 
 impl RuntimeValues {
     /// No region at other values than its defaults.
@@ -461,12 +465,19 @@ impl RuntimeValues {
     }
 
     /// Sets the values a region renders at, by parameter, in place of
-    /// those set before; a parameter left out takes its default.
-    pub fn set(&mut self, region: Span, values: impl IntoIterator<Item = (EcoString, PlainValue)>) {
+    /// those set before, and the seed of its randomness (SPEC §10.6),
+    /// which the random functions of the scripting language are to read;
+    /// a parameter left out takes its default.
+    pub fn set(
+        &mut self,
+        region: Span,
+        values: impl IntoIterator<Item = (EcoString, PlainValue)>,
+        seed: u64,
+    ) {
         let values: EcoVec<_> = values.into_iter().collect();
-        match self.regions.iter_mut().find(|(span, _)| *span == region) {
-            Some((_, old)) => *old = values,
-            None => self.regions.push((region, values)),
+        match self.regions.iter_mut().find(|(span, ..)| *span == region) {
+            Some(entry) => *entry = (region, values, seed),
+            None => self.regions.push((region, values, seed)),
         }
     }
 
@@ -474,8 +485,17 @@ impl RuntimeValues {
     pub fn values(&self, region: Span) -> &[(EcoString, PlainValue)] {
         self.regions
             .iter()
-            .find(|(span, _)| *span == region)
-            .map_or(&[], |(_, values)| values.as_slice())
+            .find(|(span, ..)| *span == region)
+            .map_or(&[], |(_, values, _)| values.as_slice())
+    }
+
+    /// The seed of a region's randomness; `None` for one the runtime has
+    /// set nothing for.
+    pub fn seed(&self, region: Span) -> Option<u64> {
+        self.regions
+            .iter()
+            .find(|(span, ..)| *span == region)
+            .map(|(.., seed)| *seed)
     }
 }
 
