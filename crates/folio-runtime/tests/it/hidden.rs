@@ -395,4 +395,11 @@ fn any_move_to_another_step_releases_the_pointer() {
     session.recompile([Slide::new(1), Slide::new(1)], [knob], Some(0));
     assert_eq!(session.current(), Some((0, 1)));
     assert_eq!(session.capture(), None);
+
+    // One that only renumbers the slide shown keeps it.
+    session.pointer(PointerKind::Down, pt(30., 10.));
+    let knob = entry("knob", Placement::new(1, rect(0., 0., 50., 20.)));
+    session.recompile([Slide::new(1), Slide::new(1)], [knob], Some(1));
+    assert_eq!(session.current(), Some((1, 1)));
+    assert_eq!(session.capture(), Some(ElementId(1)));
 }

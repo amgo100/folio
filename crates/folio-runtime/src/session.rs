@@ -471,6 +471,10 @@ impl Session {
                 (Some(a), Some(b)) if a != b => {
                     events.push((id, Event::StepLeave(a)));
                     events.push((id, Event::StepEnter(b)));
+                    // Another step releases the pointer, as a move does.
+                    if self.capture == Some(id) {
+                        self.capture = None;
+                    }
                 }
                 (Some(a), None) => {
                     events.push((id, Event::StepLeave(a)));
@@ -502,11 +506,6 @@ impl Session {
         }
         for &id in &rebound {
             events.extend(self.bound_inputs(id));
-        }
-        // A recompile that moves the presentation releases the pointer, as
-        // any move to another step does.
-        if self.current != was_shown {
-            self.capture = None;
         }
         self.recompile_triggers(was_shown, shown, &fresh, &starts);
         let mut queue = VecDeque::from(events);

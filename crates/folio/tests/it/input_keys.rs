@@ -140,3 +140,14 @@ fn a_variant_that_hides_an_earlier_slide_keeps_the_later_keys() {
     assert_eq!(notes.len(), 3);
     assert_eq!(slides[..], notes[1..]);
 }
+
+#[test]
+fn an_input_scope_outside_a_slide_does_not_count() {
+    let slide = "#let g() = inputs[#stepper(\"n\", min: 0, max: 9)]\n\n#slide[#g()]\n";
+    let before = keys(&world(MANIFEST, slide), None);
+    assert_eq!(before.len(), 1);
+    // The same scope's node called outside a slide first, which the build
+    // reports, leaves the slide's key alone.
+    let outside = slide.replace("#slide[#g()]", "#g()\n\n#slide[#g()]");
+    assert_eq!(keys(&world(MANIFEST, &outside), None), before);
+}
