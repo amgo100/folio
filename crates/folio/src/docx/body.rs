@@ -56,6 +56,14 @@ pub(super) enum Item {
     /// A drawing with `export-as: native` (SPEC §9.4): its shapes as
     /// layout resolves it, its picture where they cannot express it.
     Native(Box<NativeDrawing>),
+    /// A slide of a handout (SPEC §10.4, §11.2): the picture layout sets
+    /// in its line, with its description; its description in italics
+    /// where layout has none.
+    Slide {
+        location: Location,
+        alt: String,
+        provenance: ProvenanceId,
+    },
     /// The space `hidden` or `answer-space` keeps without ruled lines:
     /// the height layout gives it.
     Space {
@@ -906,6 +914,12 @@ impl<'a> Cx<'a> {
                                     "an image cannot be converted for Word, so it is left out",
                                 ),
                             }
+                        } else if let Some(slide) = &object.slide {
+                            items.push(Item::Slide {
+                                location: object.location,
+                                alt: slide.alt.to_string(),
+                                provenance: self.id(object.span, object.location),
+                            });
                         } else if let Some(chunk) = object.math
                             && !seen_math.contains(&chunk.formula)
                         {
@@ -1586,6 +1600,7 @@ pub(super) fn finish(
     let mut wanted = HashSet::new();
     let mut natives = Vec::new();
     let mut spaces = false;
+    let mut slides = false;
     for item in drafts.iter().flat_map(|d| &d.items) {
         match item {
             Item::Laid { location, .. } => {
@@ -1596,6 +1611,7 @@ pub(super) fn finish(
                 natives.push(native.location);
             }
             Item::Space { .. } => spaces = true,
+            Item::Slide { .. } => slides = true,
             Item::Inline(_) | Item::Styled { .. } | Item::Table(_) => {}
         }
     }
@@ -1621,6 +1637,16 @@ pub(super) fn finish(
     let boxes = pages
         .map(|p| drawing::boxes(p, &wanted))
         .unwrap_or_default();
+    // The pictures of a handout's slides, as the same layout pass set
+    // them in their lines (SPEC §10.4).
+    let slide_lines = match slides {
+        false => None,
+        true => {
+            let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+            let pass = cx.build.pass_of(cx.db, settled);
+            folio_core::layout::lines(cx.db, pass).as_ref()
+        }
+    };
     // The drawings written as shapes, as the same layout pass resolved
     // them (SPEC §9.4).
     let resolved: HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>> =
@@ -1825,6 +1851,27 @@ pub(super) fn finish(
                             provenance,
                         })),
                         None => {}
+                    }
+                }
+                Item::Slide {
+                    location,
+                    alt,
+                    provenance,
+                } => {
+                    let picture = slide_lines
+                        .and_then(|lines| lines.maths.slide(location))
+                        .filter(|f| drawing::shown(f.size))
+                        .and_then(|f| cx.render.export(f, &alt, provenance));
+                    match picture {
+                        Some(picture) => paragraph.content.push(Inline::Picture(picture)),
+                        None => paragraph.content.push(Inline::Run(Run {
+                            text: alt,
+                            format: RunFormat {
+                                italic: Some(true),
+                                ..RunFormat::default()
+                            },
+                            provenance,
+                        })),
                     }
                 }
                 Item::Native(native) => {

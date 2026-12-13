@@ -8,12 +8,13 @@ styles = ["styles/deck.fsty"]
 # SPEC §10.4, §11.3, D-1014-5 … -7: one lesson as step pages, and as a
 # handout (`presentation: handout`): each slide a picture of its last
 # step at the top of a page, followed by its handout notes, with the
-# deck's introduction and a deck section's opening text where they stand.
+# deck's introduction and a deck section's opening text where they stand;
+# in Word, each slide a picture and its notes paragraphs (§11.2).
 [variants.deck]
 targets = ["pdf"]
 
 [variants.handout]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 styles = ["styles/handout.fsty"]
 
 # The same handout with smaller slides, several to a page.

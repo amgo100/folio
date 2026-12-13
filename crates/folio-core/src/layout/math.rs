@@ -174,6 +174,16 @@ impl Maths {
         Some((metrics, &laid.items))
     }
 
+    /// The picture of a handout's slide as layout sets it in its line
+    /// (SPEC §10.4): the slide's page, scaled and framed, at the top left
+    /// of its box.
+    pub fn slide(&self, location: Location) -> Option<&Fragment> {
+        match self.images.0.get(&location)?.items.first()? {
+            (_, FragmentItem::Group(group)) => Some(group),
+            _ => None,
+        }
+    }
+
     /// The sizes of a paragraph's objects as the paragraph builder reads
     /// them, or none when no object of it is a formula or an image.
     pub fn metrics(&self, objects: &[TextObject]) -> EcoVec<ObjectMetrics> {
@@ -331,10 +341,14 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         collected.paragraphs.len(),
         &collected.maths,
     );
-    // The pictures of a handout's slides (SPEC §10.4), which only a PDF
-    // handout draws so far; an Office handout leaves its slides out with
-    // the text stage's warning.
-    let pictures = if build.target(db) == folio_component::Target::Pdf
+    // The pictures of a handout's slides (SPEC §10.4), which a PDF handout
+    // draws and a Word handout writes as pictures; a PowerPoint handout
+    // leaves its slides out with the text stage's warning.
+    let draws = matches!(
+        build.target(db),
+        folio_component::Target::Pdf | folio_component::Target::Docx
+    );
+    let pictures = if draws
         && collected
             .paragraphs
             .iter()
@@ -344,7 +358,7 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
     } else {
         None
     };
-    let mut warned = build.is_pass(db) || build.target(db) != folio_component::Target::Pdf;
+    let mut warned = build.is_pass(db) || !draws;
     for (paragraph, slot) in collected.paragraphs.iter().zip(&slots) {
         if !paragraph
             .objects
@@ -462,13 +476,18 @@ pub(super) fn laid_slide(
     group.size = size;
     group.source = source_ref(object.span);
     group.instance = object.location.instance;
-    // A hairline around the slide, which shows its edge on white paper.
+    // A hairline around the slide, which shows its edge on white paper,
+    // inside its box, so that a picture of the box shows all of it.
+    let hairline = Abs::pt(0.5);
     let frame = Shape::stroked(
-        Path::rect(size.width, size.height),
-        Stroke::solid(Color::rgb(0x80, 0x80, 0x80), Abs::pt(0.5)),
+        Path::rect(
+            (size.width - hairline).max(Abs::zero()),
+            (size.height - hairline).max(Abs::zero()),
+        ),
+        Stroke::solid(Color::rgb(0x80, 0x80, 0x80), hairline),
     );
     group.items.push((
-        Point::zero(),
+        Point::new(hairline / 2.0, hairline / 2.0),
         FragmentItem::shape(frame, SourceRef::DETACHED),
     ));
     let items = EcoVec::from([(

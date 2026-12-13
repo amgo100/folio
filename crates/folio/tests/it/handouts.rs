@@ -8,7 +8,7 @@ use folio::{Fragment, FragmentItem, Name, Pages, Target, World};
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         lang = \"en\"\nstyles = [\"styles/deck.fsty\"]\n\n\
                         [variants.deck]\ntargets = [\"pdf\"]\n\n\
-                        [variants.handout]\ntargets = [\"pdf\"]\n\
+                        [variants.handout]\ntargets = [\"pdf\", \"docx\"]\n\
                         styles = [\"styles/handout.fsty\"]\n\n\
                         [numbering-groups.lesson]\nvariants = [\"deck\", \"handout\"]\n\
                         shared-counters = [\"figure\"]\n";
@@ -268,4 +268,50 @@ fn width_on_the_slides_of_a_deck_is_warned_of() {
         handout.iter().all(|m| !m.contains("`width`")),
         "{handout:?}"
     );
+}
+
+#[test]
+fn a_word_handout_shows_each_slide_as_a_picture_with_its_notes() {
+    // SPEC §11.2: each slide a picture of its last step, as the PDF
+    // handout draws it, described by its title, and its handout notes as
+    // paragraphs after it.
+    let world = world("");
+    let compiled = folio::compile(&world, Target::Docx, variant("handout").as_ref()).unwrap();
+    let found: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        found
+            .iter()
+            .all(|m| !m.contains("slides of a handout") && !m.contains("laid out")),
+        "{found:?}"
+    );
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut document = String::new();
+    let mut media = 0;
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).unwrap();
+        let name = file.name().unwrap().into_owned();
+        if name.starts_with("word/media/") && name.ends_with(".svg") {
+            media += 1;
+        }
+        if name == "word/document.xml" {
+            std::io::Read::read_to_string(&mut file, &mut document).unwrap();
+        }
+    }
+    // Two slides, each its own picture.
+    assert_eq!(media, 2, "{document}");
+    assert_eq!(document.matches("<pic:pic").count(), 2, "{document}");
+    assert!(document.contains("descr=\"Balanced forces\""), "{document}");
+    assert!(document.contains("descr=\"Figures\""), "{document}");
+    // The notes are text; what is on the slides is only in the pictures.
+    assert!(document.contains("Handout words."), "{document}");
+    assert!(!document.contains("Second point."), "{document}");
+    // The handout passes the leak check.
+    let leaks =
+        folio::check_leaks(&world, Target::Docx, variant("handout").as_ref(), None).unwrap();
+    assert!(leaks.is_empty(), "{leaks:?}");
 }
