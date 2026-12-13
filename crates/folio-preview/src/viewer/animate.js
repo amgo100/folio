@@ -12,7 +12,7 @@
 // drawing's box. The protocol is documented in `folio-preview`'s
 // `present` module.
 //
-// It reads what `present.js` declares (`shownPage`, `at`, `show`) and what
+// It reads what `present.js` declares (`shownPage`, `at`, `socket`) and what
 // `render.js` declares (`decode`, `draw`), and, where they are loaded,
 // `runtimeListAt` (`runtime.js`) and `playing` (`effects.js`).
 "use strict";
@@ -43,6 +43,12 @@ let composed = null;
 
 // Whether a display frame is asked for.
 let animationFrameAsked = false;
+
+// A new connection asks for the tables, which only a view that draws
+// animations is sent.
+function animationConnected() {
+  if (socket && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "animations" }));
+}
 
 // A slide's table.
 function animationTable(message) {

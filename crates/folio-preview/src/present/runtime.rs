@@ -109,13 +109,22 @@ impl Shown {
     /// the window's last message the session had taken.
     pub(crate) fn json(&self, window: u64) -> String {
         let ack = self.acks.get(&window).copied().unwrap_or(0);
-        // The session's time as it is sent, which a window runs its
-        // animations' clocks from (#1306).
-        let now = u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX);
         // The message is a JSON object: the `ack` goes before its brace.
         match self.json.strip_suffix('}') {
-            Some(open) => format!("{open},\"ack\":{ack},\"now\":{now}}}"),
+            Some(open) => format!("{open},\"ack\":{ack}}}"),
             None => self.json.clone(),
+        }
+    }
+
+    /// The `views` message as it is sent to a window: [`Shown::json`],
+    /// with the session's time as it is sent, which a window runs its
+    /// animations' clocks from (#1306).
+    pub(crate) fn sent(&self, window: u64) -> String {
+        let now = u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let json = self.json(window);
+        match json.strip_suffix('}') {
+            Some(open) => format!("{open},\"now\":{now}}}"),
+            None => json,
         }
     }
 }
@@ -258,7 +267,12 @@ impl Runtime {
     /// Ends the runtime's thread and the sampling thread.
     pub(crate) fn stop(&self) {
         self.halt.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.sampler.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(thread) = self
+            .sampler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             let _ = thread.join();
         }
         let _ = self
@@ -536,8 +550,7 @@ impl Runner {
         );
         let now = self.session.runtime().now();
         message.clock = now.as_micros();
-        message.animations =
-            animate::run_messages(&self.animations, &runs, fragment.as_ref(), now);
+        message.animations = animate::run_messages(&self.animations, &runs, fragment.as_ref(), now);
         *shown.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shown {
             json: serde_json::to_string(&message).unwrap_or_default(),
             acks: self.acks.clone(),

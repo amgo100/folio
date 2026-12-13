@@ -140,8 +140,9 @@
 //!   was sent, so that a running timeline has run `e + n − c` when it
 //!   arrives. Timelines change only on events, so the message is not sent
 //!   as they run: the window runs their clocks;
-//! - for each slide with animations that move, once, as soon as they are
-//!   sampled (#1306; not to a presenter view, which draws none),
+//! - for each slide with animations that move, once, to a window that has
+//!   asked for them and as soon as they are sampled (#1306), the slide
+//!   shown first,
 //!   `{"type": "animation", "slide": s, "animations": [{"id": i, "from":
 //!   a, "to": b, "duration": d, "start": n | null, "frames": f, "steps":
 //!   [[p | null, ..], ..]}, ..]}`: each animation's number, its times in
@@ -163,7 +164,10 @@
 //!   corner, and the items themselves where that frame is the final
 //!   state or has not arrived (SPEC §10.3).
 //!
-//! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
+//! An audience view sends `{"type": "animations"}`, without a number, when
+//! it connects, to be sent the animations' tables (#1306): a presenter
+//! view, which draws none, does not. A window sends `{"type": "go",
+//! "slide": s, "step": k, "seq": n}` to
 //! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
 //! it again, and `{"type": "pointer", "at": [x, y] | null, "seq": n}` to
 //! show the pointer, move it or hide it, numbering its messages upwards. A
@@ -1053,6 +1057,9 @@ enum FromWindow {
     /// The window is a presenter view, which is sent the notes and the
     /// clock.
     Presenter,
+    /// The window draws the animations itself, and is sent their tables
+    /// (#1306).
+    Animations,
     /// Pause the presentation's clock, run it again or set it to zero.
     Clock {
         action: ClockAction,
@@ -1087,7 +1094,7 @@ impl FromWindow {
             | FromWindow::Key { seq, .. }
             | FromWindow::Tab { seq, .. }
             | FromWindow::Blur { seq } => Some(seq),
-            FromWindow::Presenter | FromWindow::Other => None,
+            FromWindow::Presenter | FromWindow::Animations | FromWindow::Other => None,
         }
     }
 }
@@ -1188,8 +1195,9 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
     let mut notes = shared.notes.subscribe();
     let mut stop = shared.stop.clone();
     let mut sent: HashSet<usize> = HashSet::new();
-    // The slides whose animations' tables the window has (#1306).
-    let mut tables: HashSet<usize> = HashSet::new();
+    // The slides whose animations' tables the window has, once it asks
+    // for them (#1306).
+    let mut tables: Option<HashSet<usize>> = None;
     // Whether the window is a presenter view, which hears of the clock.
     let mut presenter = false;
     // The last `state` and `views` messages sent: a change heard of again,
@@ -1220,9 +1228,6 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
             return;
         }
         sent.insert(encoded.slide);
-    }
-    if send_tables(&mut ws, &shared, &mut tables).await.is_err() {
-        return;
     }
     if send_state(&mut ws, &shared, me, &mut said).await.is_err() {
         return;
@@ -1263,9 +1268,10 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
                         send_views(&mut ws, &shared, presenter, me, &mut said).await
                     }
                     Ok(Note::ViewsFor(_)) => Ok(()),
-                    // A presenter view draws no animation.
-                    Ok(Note::Animation) if presenter => Ok(()),
-                    Ok(Note::Animation) => send_tables(&mut ws, &shared, &mut tables).await,
+                    Ok(Note::Animation) => match &mut tables {
+                        Some(sent) => send_tables(&mut ws, &shared, sent).await,
+                        None => Ok(()),
+                    },
                     // A window that fell behind is sent what it lacks and
                     // where the deck is.
                     Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -1286,8 +1292,10 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
                                 break;
                             }
                         }
-                        if result.is_ok() && !presenter {
-                            result = send_tables(&mut ws, &shared, &mut tables).await;
+                        if result.is_ok()
+                            && let Some(sent) = &mut tables
+                        {
+                            result = send_tables(&mut ws, &shared, sent).await;
                         }
                         match result {
                             Ok(()) => match send_state(&mut ws, &shared, me, &mut said).await {
@@ -1317,6 +1325,11 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
                         if send_notes(&mut ws, &shared).await.is_err()
                             || send_clock(&mut ws, &shared).await.is_err()
                         {
+                            return;
+                        }
+                    } else if matches!(message, FromWindow::Animations) {
+                        let sent = tables.get_or_insert_with(HashSet::new);
+                        if send_tables(&mut ws, &shared, sent).await.is_err() {
                             return;
                         }
                     } else {
@@ -1521,7 +1534,16 @@ async fn send_tables(
     let Some(runtime) = &shared.runtime else {
         return Ok(());
     };
-    for (slide, table) in runtime.tables() {
+    // The slide shown first, then the nearest.
+    let at = shared
+        .state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .at
+        .slide;
+    let mut all = runtime.tables();
+    all.sort_by_key(|(slide, _)| slide.abs_diff(at));
+    for (slide, table) in all {
         if !sent.insert(slide) {
             continue;
         }
@@ -1550,7 +1572,10 @@ async fn send_views(
     if said.views.as_deref() == Some(json.as_str()) {
         return Ok(());
     }
-    said.views = Some(json.clone());
+    said.views = Some(json);
+    // With the session's time as it is sent, which the comparison above
+    // leaves out (#1306).
+    let json = shown.sent(me);
     // A painted page the window has is not sent again: the views name it.
     let again = matches!((&said.page, &shown.page), (Some(a), Some(b)) if Arc::ptr_eq(a, b));
     said.page = shown.page.clone();

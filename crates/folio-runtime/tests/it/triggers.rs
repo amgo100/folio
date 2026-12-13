@@ -11,8 +11,7 @@ use folio_component::{
     StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View,
 };
 use folio_runtime::{
-    Behaviour, ElementId, Entry, Placement, Retrigger, Session, Slide, Start, Timeline,
-    TimelineRun,
+    Behaviour, ElementId, Entry, Placement, Retrigger, Session, Slide, Start, Timeline, TimelineRun,
 };
 
 use crate::session::{log, name, pt, read, rect};
@@ -412,7 +411,10 @@ fn where_a_timeline_stands_changes_only_on_events() {
         ),
     )]);
     session.start();
-    assert_eq!(session.timeline_run(ElementId(10)), Some(TimelineRun::Waiting));
+    assert_eq!(
+        session.timeline_run(ElementId(10)),
+        Some(TimelineRun::Waiting)
+    );
     assert_eq!(session.timeline_run(ElementId(11)), None);
     session.advance_to(ms(500));
     session.forward();

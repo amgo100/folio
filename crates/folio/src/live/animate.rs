@@ -258,8 +258,7 @@ impl Animations {
                     if animated.animation.still || t == animated.animation.to {
                         return none();
                     }
-                    let Some(frame) =
-                        folio_core::runtime::frame(db, build, &animated.animation, t)
+                    let Some(frame) = folio_core::runtime::frame(db, build, &animated.animation, t)
                     else {
                         return none();
                     };

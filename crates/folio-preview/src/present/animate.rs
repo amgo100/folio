@@ -42,6 +42,10 @@ pub(crate) const RATE: u64 = 60;
 /// shows the nearest frame.
 pub(crate) const MAX_FRAMES: u64 = 1800;
 
+/// How many frames are sampled at a time, between which sampling stops
+/// when the presentation does.
+const CHUNK: usize = 30;
+
 /// The layout index that a frame's binary message carries.
 pub(crate) const ANIMATION: u32 = 0xFFFF_FFFE;
 
@@ -72,29 +76,31 @@ pub(crate) struct Place(usize, usize, f32, f32);
 
 /// Where each of `draws` stands in the display list of a page, as
 /// [`DisplayList::from_fragment`] makes it: `None` for one the page does
-/// not show.
+/// not show, or shows hidden, drawing nothing.
 pub(crate) fn places(page: &Fragment, draws: &[Location]) -> Vec<Option<Place>> {
     if draws.is_empty() {
         return Vec::new();
     }
-    let list = DisplayList::from_fragment(page);
+    places_in(page, &DisplayList::from_fragment(page), draws)
+}
+
+/// [`places`] in the page's display list, made once for several
+/// animations.
+fn places_in(page: &Fragment, list: &DisplayList, draws: &[Location]) -> Vec<Option<Place>> {
     draws
         .iter()
         .map(|&draw| {
-            let inner = innermost(page, draw)?;
-            let span = Span::from(draw);
-            // The innermost box of the instance is the last of its boxes
-            // in painting order, as boxes nest.
-            let (index, item) = list
-                .items
-                .iter()
-                .enumerate()
-                .rev()
-                .find(|(_, item)| item.span == span && matches!(item.command, Command::Box(_)))?;
+            let mut next = 0;
+            let (index, inner) = locate(page, draw, &mut next)?;
+            // The walk counts items as the list does; the item it finds
+            // must be the drawing's box.
+            let item = list.items.get(index)?;
             let Command::Box(rect) = item.command else {
                 return None;
             };
-            // A drawing whose step hides it draws nothing there.
+            if item.span != Span::from(draw) {
+                return None;
+            }
             let count = DisplayList::from_fragment(inner).items.len();
             (count > 0 && index + count < list.items.len())
                 .then_some(Place(index, count, rect.x, rect.y))
@@ -102,18 +108,34 @@ pub(crate) fn places(page: &Fragment, draws: &[Location]) -> Vec<Option<Place>> 
         .collect()
 }
 
-/// The innermost box of an instance in a fragment, as
-/// [`folio::live::Animations::sample`] finds it.
-fn innermost(fragment: &Fragment, location: Location) -> Option<&Fragment> {
+/// The innermost box of an instance in a fragment, the first in painting
+/// order, as [`folio::live::Animations::sample`] finds it, with the index
+/// of its `Box` item in the fragment's display list, counting from `next`
+/// the items [`DisplayList::from_fragment`] makes: a box for each nested
+/// fragment before its items, and one for each run of glyphs, shape,
+/// object and image.
+fn locate<'f>(
+    fragment: &'f Fragment,
+    location: Location,
+    next: &mut usize,
+) -> Option<(usize, &'f Fragment)> {
     for (_, item) in fragment.items.iter() {
-        let FragmentItem::Group(inner) = item else {
-            continue;
-        };
-        if let Some(found) = innermost(inner, location) {
-            return Some(found);
-        }
-        if inner.location() == location {
-            return Some(inner);
+        match item {
+            FragmentItem::Group(inner) => {
+                let index = *next;
+                *next += 1;
+                if let Some(found) = locate(inner, location, next) {
+                    return Some(found);
+                }
+                if inner.location() == location {
+                    return Some((index, inner));
+                }
+            }
+            FragmentItem::Text(_)
+            | FragmentItem::Shape { .. }
+            | FragmentItem::Object(_)
+            | FragmentItem::Image(_) => *next += 1,
+            _ => {}
         }
     }
     None
@@ -181,20 +203,46 @@ pub(crate) fn table(
                 None => vec![None; animated.draws().len()],
             })
             .collect();
-        // Sampled on the first step that shows it, in that step's styles.
-        let Some(first) = steps.iter().position(|s| s.iter().any(Option::is_some)) else {
+        // Sampled on the step that starts it, where that shows it, else on
+        // the first step that shows it, in that step's styles.
+        let shows = |step: u32| {
+            steps
+                .get(step.saturating_sub(1) as usize)
+                .is_some_and(|s| s.iter().any(Option::is_some))
+        };
+        let step = match animated.timeline.start {
+            Start::Step(n) if shows(n) => n,
+            _ => {
+                let Some(first) = (1..=laid.step_count()).find(|&s| shows(s)) else {
+                    continue;
+                };
+                first
+            }
+        };
+        let Some(page) = laid.at(step).pages.first() else {
             continue;
         };
-        let step = u32::try_from(first + 1).unwrap_or(u32::MAX);
-        let page = laid.at(step).pages.first()?;
         let timeline = &animated.timeline;
         let n = frame_count(timeline.duration);
         let times: Vec<Duration> = (0..=n)
             .map(|k| frame_time(timeline.from, timeline.to, k, n))
             .collect();
-        let samples = animations
-            .sample(world, page, step, animated.id, &times)
-            .ok()?;
+        // In chunks, so that the presentation stops without waiting for
+        // a long animation's every frame.
+        let mut samples = Vec::with_capacity(times.len());
+        for chunk in times.chunks(CHUNK) {
+            if halt.load(Ordering::Relaxed) {
+                return None;
+            }
+            match animations.sample(world, page, step, animated.id, chunk) {
+                Ok(drawn) => samples.extend(drawn),
+                Err(_) => break,
+            }
+        }
+        // An animation that could not be sampled shows its final state.
+        if samples.len() != times.len() {
+            continue;
+        }
         let index = u32::try_from(entries.len()).unwrap_or(u32::MAX);
         for (k, drawn) in samples.iter().enumerate() {
             for (d, fragment) in drawn.iter().enumerate() {
@@ -318,6 +366,11 @@ pub(crate) fn run_messages(
     page: Option<&Fragment>,
     now: SessionTime,
 ) -> Vec<RunMessage> {
+    // The page's display list, made once for all of them.
+    let list = match page {
+        Some(page) if !runs.is_empty() => Some((page, DisplayList::from_fragment(page))),
+        _ => None,
+    };
     runs.iter()
         .filter_map(|(id, run)| {
             let animated = animations.items().iter().find(|a| a.id == *id)?;
@@ -332,8 +385,8 @@ pub(crate) fn run_messages(
                 id: id.0.to_string(),
                 run: name,
                 elapsed: micros(elapsed),
-                places: match page {
-                    Some(page) => places(page, animated.draws()),
+                places: match &list {
+                    Some((page, list)) => places_in(page, list, animated.draws()),
                     None => vec![None; animated.draws().len()],
                 },
             })

@@ -281,6 +281,7 @@ function connect() {
     placeSeq = 0;
     pointerSeq = 0;
     if (typeof runtimeConnected === "function") runtimeConnected();
+    if (typeof animationConnected === "function") animationConnected();
     statusEl.textContent = "";
   };
   ws.onclose = () => {

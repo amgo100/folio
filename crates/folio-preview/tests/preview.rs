@@ -2827,6 +2827,8 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     // timeline stands only when that changes: the server sends no frames.
     let presenter = present_corpus("dynamic");
     let mut ws = present_socket(&presenter);
+    // A window that draws animations asks for their tables.
+    ws.send(Message::text(r#"{"type":"animations"}"#)).unwrap();
     // The table: 60 frames a second of its 4 s, the drawing's place in the
     // slide's one step, and a binary message per frame but the last, the
     // final state, which the layout draws.
@@ -2856,7 +2858,8 @@ fn a_presentation_sends_its_animation_once_and_then_events() {
     while frames.len() < 240 {
         match ws.read().unwrap() {
             Message::Binary(bytes) => {
-                let word = |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+                let word =
+                    |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
                 if word(1) != 0xFFFF_FFFE {
                     continue;
                 }
