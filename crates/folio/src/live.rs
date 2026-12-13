@@ -15,12 +15,16 @@
 //! The dynamic elements of the deck, placed where its slides are laid out,
 //! and the pages painted for their views are [`Dynamics`] (#1303). The
 //! presenter view shows each slide's speaker notes and the deck's
-//! sections from the deck's [`Outline`]. Effects come later (#1302); a
-//! [`LiveSlide`] carries its slide's [`Slide`] for them.
+//! sections from the deck's [`Outline`]. A [`LiveSlide`] carries its
+//! slide's [`Slide`], with its controls and transition, and says which
+//! controls hold what each item of its display lists draws
+//! ([`StepLayout::holders`]), so that a view can play the effects of each
+//! step change (SPEC §10.2, #1302).
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use folio_component::{Name, Target};
+use folio_component::{Fragment, FragmentItem, Location, Name, Target};
 use folio_render::DisplayList;
 
 use crate::{Failed, Page, Slide, Slides, World, stage};
@@ -37,6 +41,25 @@ pub struct StepLayout {
     pub lists: Vec<Arc<DisplayList>>,
     /// The pages, in the order of [`StepLayout::lists`].
     pub pages: Vec<Page>,
+    /// For each page, the controls that hold what each item of its display
+    /// list draws, item by item ([`Holders`]); empty where the slide has
+    /// no controls.
+    pub holders: Vec<Vec<Holders>>,
+}
+
+/// The step controls of a slide that hold what an item of a display list
+/// draws (SPEC §10.1): the element the item is drawn for and the elements
+/// around it that are controls, nearest first, as an index in
+/// [`LiveSlide::chains`]. A view plays the effect of the nearest control
+/// whose state a step changes.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum Holders {
+    /// One chain for the whole item.
+    Item(u32),
+    /// A chain for each glyph of a glyph run whose glyphs come from
+    /// elements that different controls hold, such as an inline
+    /// `#uncover` in a paragraph.
+    Glyphs(Vec<u32>),
 }
 
 /// A slide as the live target shows it: the layout of each of its steps.
@@ -53,6 +76,10 @@ pub struct LiveSlide {
     /// For each step, from the first, the index of its layout in
     /// [`LiveSlide::layouts`].
     pub steps: Vec<usize>,
+    /// The chains of controls that [`StepLayout::holders`] name: each
+    /// chain the indices in [`Slide::controls`] of the controls that hold
+    /// an element, nearest first. The first chain is empty.
+    pub chains: Vec<Vec<u32>>,
 }
 
 impl LiveSlide {
@@ -107,6 +134,7 @@ fn live_slide(
         .collect::<Option<_>>()?;
     let mut layouts: Vec<StepLayout> = Vec::new();
     let mut steps = Vec::new();
+    let mut holding = Holding::new(db, build, &slide);
     for mut pages in stepped.iter().cloned() {
         // A step that lays nothing out is a blank page of the slide's
         // master, as PDF's step page of it is.
@@ -128,28 +156,213 @@ fn live_slide(
                 })?;
             pages.push(blank(master));
         }
-        let layout = StepLayout {
-            lists: pages
-                .iter()
-                .map(|page| Arc::new(DisplayList::from_fragment(&page.fragment)))
-                .collect(),
-            pages,
-        };
-        let at = match layouts.iter().position(|seen| seen.lists == layout.lists) {
+        let lists: Vec<Arc<DisplayList>> = pages
+            .iter()
+            .map(|page| Arc::new(DisplayList::from_fragment(&page.fragment)))
+            .collect();
+        let at = match layouts.iter().position(|seen| seen.lists == lists) {
             Some(at) => at,
             None => {
-                layouts.push(layout);
+                let holders = pages
+                    .iter()
+                    .zip(&lists)
+                    .map(|(page, list)| holding.page(&page.fragment, list.items.len()))
+                    .collect();
+                layouts.push(StepLayout {
+                    lists,
+                    pages,
+                    holders,
+                });
                 layouts.len() - 1
             }
         };
         steps.push(at);
     }
+    let chains = holding.chains;
     Some(LiveSlide {
         index,
         slide,
         layouts,
         steps,
+        chains,
     })
+}
+
+/// Finds the controls that hold what the items of a slide's display lists
+/// draw ([`Holders`]).
+struct Holding<'a> {
+    /// The slide's controls.
+    controls: &'a [crate::StepControl],
+    /// The parent of each element in the slide, in the build's selected
+    /// tree, which the controls' locations are of; empty where the slide
+    /// has no controls.
+    parents: HashMap<Location, Location>,
+    /// The chains found, the first empty.
+    chains: Vec<Vec<u32>>,
+    /// The index in `chains` of each chain found, and of each location's.
+    known: HashMap<Vec<u32>, u32>,
+    of: HashMap<Location, u32>,
+}
+
+impl<'a> Holding<'a> {
+    fn new(
+        db: &dyn folio_core::db::Db,
+        build: folio_core::db::Build<'_>,
+        slide: &'a Slide,
+    ) -> Self {
+        let parents = if slide.controls.is_empty() {
+            HashMap::new()
+        } else {
+            // The controls stand in the slide, so the parents of the
+            // elements in it are all a chain needs.
+            folio_core::pipeline::selected_root(db, build)
+                .and_then(|root| {
+                    let wanted = std::collections::HashSet::from([slide.start]);
+                    folio_core::mapping::elements_at(root, &wanted)
+                        .first()
+                        .map(|element| folio_core::mapping::parents_of(element))
+                })
+                .unwrap_or_default()
+        };
+        Self {
+            controls: &slide.controls,
+            parents,
+            chains: vec![Vec::new()],
+            known: HashMap::from([(Vec::new(), 0)]),
+            of: HashMap::new(),
+        }
+    }
+
+    /// The holders of each item of a page's display list, in the order in
+    /// which [`DisplayList::from_fragment`] makes the items; none where the
+    /// slide has no controls, or where the walk does not make as many
+    /// items as the list has.
+    fn page(&mut self, fragment: &Fragment, items: usize) -> Vec<Holders> {
+        if self.controls.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(items);
+        let outer = self.chain(fragment.location());
+        self.walk(fragment, outer, &mut out);
+        if out.len() != items {
+            return Vec::new();
+        }
+        out
+    }
+
+    /// The holders of a fragment's items, as `from_fragment` walks them:
+    /// an item drawn for no element the controls know takes the chain of
+    /// the box around it (`outer`).
+    fn walk(&mut self, fragment: &Fragment, outer: u32, out: &mut Vec<Holders>) {
+        let own = |this: &mut Self, location: Location| match this.chain(location) {
+            0 => outer,
+            chain => chain,
+        };
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(inner) => {
+                    let chain = own(self, inner.location());
+                    out.push(Holders::Item(chain));
+                    self.walk(inner, chain, out);
+                }
+                FragmentItem::Text(run) => {
+                    let glyphs: Vec<u32> = (0..run.glyphs.len())
+                        .map(|i| match run.instance(i) {
+                            Location::DETACHED => outer,
+                            at => own(self, at),
+                        })
+                        .collect();
+                    out.push(match glyphs.first() {
+                        None => Holders::Item(outer),
+                        Some(&first) if glyphs.iter().all(|&g| g == first) => Holders::Item(first),
+                        Some(_) => Holders::Glyphs(glyphs),
+                    });
+                }
+                FragmentItem::Shape { source, .. } => {
+                    let chain = if source.is_detached() {
+                        outer
+                    } else {
+                        own(
+                            self,
+                            Location {
+                                source: *source,
+                                instance: fragment.instance,
+                            },
+                        )
+                    };
+                    out.push(Holders::Item(chain));
+                }
+                FragmentItem::Object(object) => {
+                    let chain = own(self, object.location);
+                    out.push(Holders::Item(chain));
+                }
+                FragmentItem::Image(image) => {
+                    let chain = own(self, image.location);
+                    out.push(Holders::Item(chain));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The index of the chain of controls that hold the element at
+    /// `location`, nearest first: those of the element and of its
+    /// ancestors, an element made of another (the paragraph of its text)
+    /// standing for it.
+    fn chain(&mut self, location: Location) -> u32 {
+        if let Some(&known) = self.of.get(&location) {
+            return known;
+        }
+        let mut chain = Vec::new();
+        let mut at = Some(location);
+        for _ in 0..=self.parents.len() {
+            let Some(here) = at else { break };
+            for (i, control) in self.controls.iter().enumerate() {
+                let i = u32::try_from(i).unwrap_or(u32::MAX);
+                if same_element(control.location, here) && !chain.contains(&i) {
+                    chain.push(i);
+                }
+            }
+            at = self
+                .parents
+                .get(&here)
+                .or_else(|| self.parents.get(&unmade(here)))
+                .copied();
+        }
+        let next = u32::try_from(self.chains.len()).unwrap_or(u32::MAX);
+        let index = *self.known.entry(chain.clone()).or_insert(next);
+        if index == next {
+            self.chains.push(chain);
+        }
+        self.of.insert(location, index);
+        index
+    }
+}
+
+/// What made an instance is in its location's top two bits
+/// (`folio_core::locate`): a paragraph of the document model made of an
+/// element's text has the element's location with the paragraph's bits,
+/// and stands for the element. A list or a section the model makes stands
+/// for no element: it takes the span of its first item or its heading,
+/// whose controls hold that item or heading, not what the list or section
+/// holds.
+const MADE: u64 = 0b11 << 62;
+const PARAGRAPH: u64 = 0b01 << 62;
+
+fn unmade(location: Location) -> Location {
+    if location.instance & MADE != PARAGRAPH {
+        return location;
+    }
+    Location {
+        source: location.source,
+        instance: location.instance & !MADE,
+    }
+}
+
+/// Whether a location is an element's, or that of the paragraph of its
+/// text.
+fn same_element(element: Location, at: Location) -> bool {
+    element == at || element == unmade(at)
 }
 
 /// Lays out every step of every slide of a live build, as the presenter
@@ -172,11 +385,8 @@ pub(crate) fn check(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_
 
 /// A blank page of a master: its body, empty.
 fn blank(master: folio_core::layout::PageMaster) -> Page {
-    let mut fragment = folio_component::Fragment::new(master.size);
-    fragment.push_fragment(
-        master.body.origin,
-        folio_component::Fragment::new(master.body.size),
-    );
+    let mut fragment = Fragment::new(master.size);
+    fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
     Page {
         fragment,
         lines: Default::default(),
