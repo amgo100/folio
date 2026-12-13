@@ -1,14 +1,11 @@
-// The handout: each slide once, as its last step shows it, with ruled
-// space in place of the answers, and no speaker notes.
+// The handout: a document of pages, each slide once, as its last step
+// shows it, at the top of a page with its handout notes after it, and
+// ruled space in place of the answers. The speaker notes stay out.
 doc {
-  animation: flatten;
+  presentation: handout;
 }
 
 figure.answer {
   display: answer-space;
   rule-lines: 2;
-}
-
-footnote {
-  display: none;
 }

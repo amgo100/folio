@@ -34,8 +34,15 @@
 //! has taken and a navigator of the slides by deck section, from the
 //! deck's [`Outline`], which the server reads when it starts.
 //!
+//! Both views play the effects of each step change and each slide's
+//! transition (SPEC §10.2, §11.4, #1302) from what the slide message says
+//! of them (`effects.js`): when a window moves forward one step, what
+//! comes into view plays its `entrance`, what leaves its `exit` and an
+//! `#alert` that starts its `emphasis-effect`; when it moves forward to
+//! the next slide, that slide's `transition` plays.
+//!
 //! The project is read once, when the presentation starts: edits made
-//! while it runs are not shown. Effects come later (#1302).
+//! while it runs are not shown.
 //!
 //! # Protocol
 //!
@@ -45,6 +52,7 @@
 //! | --- | --- |
 //! | `/` | The audience view, with `/render.js`, `/nav.js`, `/present.js`, `/runtime.js` and `/present.css` |
 //! | `/presenter` | The presenter view, with `/render.js`, `/nav.js`, `/presenter.js` and `/presenter.css` |
+//! | `/effects.js` | The effects both views play, loaded after the view's own script |
 //! | `/ws` | The websocket |
 //! | `/font/<n>`, `/glyphs/<n>?..`, `/figure/<hash>.svg` | As the preview serves them (see the crate's documentation), for the slides laid out |
 //!
@@ -54,9 +62,24 @@
 //!   "steps": [k, ..], "window": w}`: how many steps each slide has, in
 //!   order, and the window's own number;
 //! - for each slide laid out that the window does not have yet,
-//!   `{"type": "slide", "slide": s, "steps": [l, ..], "pages": [n, ..]}`:
-//!   the layout each of its steps shows, by index, and how many pages each
-//!   layout has; then one binary message per page of each layout, the
+//!   `{"type": "slide", "slide": s, "steps": [l, ..], "pages": [n, ..],
+//!   "effects": e}`: the layout each of its steps shows, by index, how
+//!   many pages each layout has, and its effects, `{"transition": f |
+//!   null, "controls": [{"kind": k, "steps": [[a, b | null], ..],
+//!   "entrance": f | null, "exit": f | null, "emphasis": f | null}, ..],
+//!   "chains": [[c, ..], ..], "holders": [[[h, ..], ..], ..]}`: the
+//!   slide's `transition`; its step controls in document order, each with
+//!   its kind (`pause`, `paused`, `only`, `uncover`, `steps`, `alert` or
+//!   `reveal`), its steps as ranges, a range open where its end is `null`,
+//!   and its element's `entrance`, `exit` and `emphasis-effect`, each
+//!   effect `f` as `{"name": n, "args": [a | null, ..], "ms": d | null}`
+//!   (keywords and strings as text, and its duration, or the element's
+//!   `duration`, in milliseconds); chains of controls, each the indices
+//!   of the controls that hold an element, nearest first, the first
+//!   empty; and for each layout, each page and each item of its display
+//!   list, the index of the chain that holds what it draws, or a list of
+//!   one for each glyph of a run whose glyphs are held differently (a
+//!   page's list is empty where the slide has no controls); then one binary message per page of each layout, the
 //!   slide, the layout and the page as four bytes each, little-endian,
 //!   followed by a whole display list in `folio-render`'s wire format
 //!   ([`folio_render::wire::encode`], every image's bytes in it);
@@ -148,6 +171,7 @@ use crate::engine::FontTable;
 use crate::http;
 use crate::server::{self, RENDER};
 
+mod effects;
 mod runtime;
 
 /// What the layout thread is sent to end.
@@ -170,6 +194,10 @@ const PRESENTER_STYLE: &str = include_str!("viewer/presenter.css");
 
 /// The moves through a deck that both views make.
 const NAV: &str = include_str!("viewer/nav.js");
+
+/// The effects of step changes and slide transitions, which both views
+/// play (#1302).
+const EFFECTS: &str = include_str!("viewer/effects.js");
 
 /// What to present, and how.
 #[derive(Debug, Clone)]
@@ -386,6 +414,8 @@ struct Encoded {
     slide: usize,
     /// The layout of each step, by index.
     steps: Vec<usize>,
+    /// The effects of its step changes and its transition (#1302).
+    effects: effects::SlideEffects,
     /// The display lists of each layout's pages.
     lists: Vec<Vec<Arc<DisplayList>>>,
     /// The binary message of each page of each layout, in order.
@@ -716,6 +746,7 @@ fn encode_laid(
                 Arc::new(Encoded {
                     slide: i,
                     steps: slide.steps.clone(),
+                    effects: effects::SlideEffects::of(slide),
                     lists,
                     messages,
                 }),
@@ -832,6 +863,7 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
         }
         "/presenter" => server::html(PRESENTER_PAGE, &shared.token),
         "/nav.js" => server::script(NAV),
+        "/effects.js" => server::script(EFFECTS),
         "/presenter.js" => server::script(PRESENTER_SCRIPT),
         "/presenter.css" => http::response(
             "200 OK",
@@ -977,6 +1009,7 @@ struct SlideMessage<'a> {
     slide: usize,
     steps: &'a [usize],
     pages: Vec<usize>,
+    effects: &'a effects::SlideEffects,
 }
 
 /// The slides' titles and speaker notes and the deck's sections, for a
@@ -1287,6 +1320,7 @@ async fn send_slide(
         slide: encoded.slide,
         steps: &encoded.steps,
         pages: encoded.lists.iter().map(Vec::len).collect(),
+        effects: &encoded.effects,
     };
     let text = serde_json::to_string(&message).unwrap_or_default();
     ws.send(Message::text(text)).await?;
