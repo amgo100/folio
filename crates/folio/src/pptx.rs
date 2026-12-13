@@ -2691,29 +2691,89 @@ impl<'a> Cx<'a> {
         for location in locations {
             if let Some(element) = elements.get(location).copied() {
                 let id = self.id(element.span, element.location);
-                let mut text = NoteText::default();
-                self.plain_text(element, font, &mut text);
-                let pieces = text.trimmed();
-                if !pieces.is_empty() {
-                    let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
-                    self.piece(element.span, element.location, &text);
-                    self.piece(Span::detached(), Location::DETACHED, "");
-                    let runs = pieces
-                        .into_iter()
-                        .map(|(text, raised)| DeckRun {
-                            text,
-                            style: TextStyle {
-                                baseline: raised.then_some(SUPERSCRIPT),
-                                ..TextStyle::default()
-                            },
-                            provenance: id,
-                        })
-                        .collect();
-                    notes.paragraphs.push(Paragraph::new(runs));
+                // A `#speaker`'s blocks are a paragraph each (D-1014-4);
+                // another note element is one.
+                let mut texts = Vec::new();
+                if folio_core::model::is_speaker(&element.name) {
+                    for (_, value) in element.fields.iter() {
+                        if let folio_core::eval::Value::Content(content) = value {
+                            self.note_blocks(content, font, &mut texts);
+                        }
+                    }
+                } else {
+                    let mut text = NoteText::default();
+                    self.plain_text(element, font, &mut text);
+                    texts.push(text);
+                }
+                for text in texts {
+                    let pieces = text.trimmed();
+                    if !pieces.is_empty() {
+                        let text: String = pieces.iter().map(|(t, _)| t.as_str()).collect();
+                        self.piece(element.span, element.location, &text);
+                        self.piece(Span::detached(), Location::DETACHED, "");
+                        let runs = pieces
+                            .into_iter()
+                            .map(|(text, raised)| DeckRun {
+                                text,
+                                style: TextStyle {
+                                    baseline: raised.then_some(SUPERSCRIPT),
+                                    ..TextStyle::default()
+                                },
+                                provenance: id,
+                            })
+                            .collect();
+                        notes.paragraphs.push(Paragraph::new(runs));
+                    }
                 }
             }
         }
         notes
+    }
+
+    /// The text of blocks of speaker notes, a [`NoteText`] for each block
+    /// that holds no blocks, such as a paragraph, a heading or a list's
+    /// item, and one for each run of inline content between blocks. A
+    /// block that holds blocks gives those of each of its content fields,
+    /// and one for each of its content fields that holds none, such as a
+    /// figure's caption or a term's name.
+    fn note_blocks(&self, content: &Content, font: Option<&str>, out: &mut Vec<NoteText>) {
+        let holds_blocks = |content: &Content| {
+            content
+                .nodes()
+                .iter()
+                .any(|n| matches!(n, Node::Element(e) if folio_core::model::is_block(e.kind)))
+        };
+        let mut inline = NoteText::default();
+        for node in content.nodes() {
+            match node {
+                Node::Element(element) if folio_core::model::is_block(element.kind) => {
+                    out.push(std::mem::take(&mut inline));
+                    let fields = || {
+                        element.fields.iter().filter_map(|(_, value)| match value {
+                            folio_core::eval::Value::Content(content) => Some(content),
+                            _ => None,
+                        })
+                    };
+                    if fields().any(holds_blocks) {
+                        for content in fields() {
+                            if holds_blocks(content) {
+                                self.note_blocks(content, font, out);
+                            } else {
+                                let mut text = NoteText::default();
+                                self.plain_content(content, font, &mut text);
+                                out.push(text);
+                            }
+                        }
+                    } else {
+                        let mut text = NoteText::default();
+                        self.plain_text(element, font, &mut text);
+                        out.push(text);
+                    }
+                }
+                _ => self.plain_node(node, font, &mut inline),
+            }
+        }
+        out.push(inline);
     }
 
     /// The text of an element's content fields, with spaces and line
@@ -2747,15 +2807,19 @@ impl<'a> Cx<'a> {
 
     fn plain_content(&self, content: &Content, font: Option<&str>, out: &mut NoteText) {
         for node in content.nodes() {
-            match node {
-                Node::Text { text, .. } => out.push(text, false),
-                Node::Space(_) => out.push(" ", false),
-                Node::Linebreak(_) | Node::Parbreak(_) => out.push("\n", false),
-                Node::Quote { double, .. } => out.push(if *double { "\"" } else { "'" }, false),
-                Node::Element(element) => self.plain_text(element, font, out),
-                Node::Slot(slot) => self.plain_content(&slot.body, font, out),
-                _ => {}
-            }
+            self.plain_node(node, font, out);
+        }
+    }
+
+    fn plain_node(&self, node: &Node, font: Option<&str>, out: &mut NoteText) {
+        match node {
+            Node::Text { text, .. } => out.push(text, false),
+            Node::Space(_) => out.push(" ", false),
+            Node::Linebreak(_) | Node::Parbreak(_) => out.push("\n", false),
+            Node::Quote { double, .. } => out.push(if *double { "\"" } else { "'" }, false),
+            Node::Element(element) => self.plain_text(element, font, out),
+            Node::Slot(slot) => self.plain_content(&slot.body, font, out),
+            _ => {}
         }
     }
 
