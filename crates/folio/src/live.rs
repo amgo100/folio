@@ -334,21 +334,29 @@ impl<'a> Holding<'a> {
 }
 
 /// What made an instance is in its location's top two bits
-/// (`folio_core::locate`): the location without them is that of the
-/// element it was made of.
+/// (`folio_core::locate`): a paragraph of the document model made of an
+/// element's text has the element's location with the paragraph's bits,
+/// and stands for the element. A list or a section the model makes stands
+/// for no element: it takes the span of its first item or its heading,
+/// whose controls hold that item or heading, not what the list or section
+/// holds.
 const MADE: u64 = 0b11 << 62;
+const PARAGRAPH: u64 = 0b01 << 62;
 
 fn unmade(location: Location) -> Location {
+    if location.instance & MADE != PARAGRAPH {
+        return location;
+    }
     Location {
         source: location.source,
         instance: location.instance & !MADE,
     }
 }
 
-/// Whether a location is an element's, or that of what was made of it,
-/// such as the paragraph of its text.
+/// Whether a location is an element's, or that of the paragraph of its
+/// text.
 fn same_element(element: Location, at: Location) -> bool {
-    unmade(element) == unmade(at)
+    element == at || element == unmade(at)
 }
 
 /// Lays out every step of every slide of a live build, as the presenter

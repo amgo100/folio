@@ -62,13 +62,13 @@ show = function showWithEffects() {
     fromPicture = transitionFrom(before, place);
   } catch (e) {
     // An effect never stops the view from moving.
-    effectFailed(e);
+    effectFailed(e, null);
   }
   plainShow();
   try {
     play(before, place, fromPicture);
   } catch (e) {
-    effectFailed(e);
+    effectFailed(e, fromPicture);
   }
 };
 
@@ -116,7 +116,11 @@ function play(before, place, fromPicture) {
 
 // An effect that failed: what played stops, and the view shows its place
 // as it draws it.
-function effectFailed(error) {
+function effectFailed(error, fromPicture) {
+  // The canvas a transition took from the view is the next to be swapped
+  // in.
+  if (playing && playing.kind === "transition" && playing.made) spareCanvas = playing.made.base;
+  else if (fromPicture && fromPicture !== shownPage.canvas) spareCanvas = fromPicture;
   playing = null;
   shownPage.shown = null;
   shownPage.drawn = 0;
@@ -128,9 +132,25 @@ function effectFailed(error) {
 
 // eslint-disable-next-line no-global-assign
 onPainted = function onPaintedWithEffects() {
-  // Glyphs or images arrived, and the view drew its place again: the
-  // pictures of the effects are drawn again with them.
-  if (playing) rebuild();
+  // Glyphs or images arrived, and the view may have drawn its place again
+  // over the effects' frame: the frame is drawn again at once, and the
+  // effects' pictures, with what arrived, once in the next frame however
+  // much arrives before it.
+  if (playing) {
+    try {
+      compose(Math.min(performance.now() - playing.start, playing.made.end));
+      if (!playing.rebuildWanted) {
+        const effect = playing;
+        effect.rebuildWanted = true;
+        requestAnimationFrame(() => {
+          effect.rebuildWanted = false;
+          if (playing === effect) rebuild();
+        });
+      }
+    } catch (e) {
+      effectFailed(e, null);
+    }
+  }
   plainPainted();
 };
 

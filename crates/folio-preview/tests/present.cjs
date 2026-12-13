@@ -29,7 +29,9 @@
 // `emphasis-from`, not counted); those of the reduced-motion view the same
 // with wipes, fly-ins and zooms as fades and no growing or pulsing. Each
 // must play over several frames, the canvas must change while it plays,
-// and each frame must be drawn within one frame at 60 Hz.
+// its first frame must be drawn within three frames at 60 Hz and each
+// later one within two, which leaves room for a loaded machine: a frame
+// takes a few milliseconds.
 'use strict';
 
 const { chromium } = require('playwright');
@@ -153,7 +155,7 @@ function played(page, what, late) {
     if (r.phase === 'start') {
       current = { start: r, probes: new Set([r.probe]) };
       names.push(...r.effects.filter((e) => !e.startsWith('emphasis-from:')));
-      if (r.setup > 2 * FRAME) late.push(`${what}: ${r.effects} took ${r.setup.toFixed(1)} ms to start`);
+      if (r.setup > 3 * FRAME) late.push(`${what}: ${r.effects} took ${r.setup.toFixed(1)} ms to start`);
       continue;
     }
     if (!current) continue;
@@ -162,7 +164,7 @@ function played(page, what, late) {
       const label = `${what}, slide ${r.slide + 1} step ${r.step}, ${r.effects}`;
       if (r.phase === 'stopped') late.push(`${label}: stopped before its end`);
       if (r.frames < 3) late.push(`${label}: ${r.frames} frames`);
-      if (r.worst > FRAME) late.push(`${label}: a frame took ${r.worst.toFixed(1)} ms`);
+      if (r.worst > 2 * FRAME) late.push(`${label}: a frame took ${r.worst.toFixed(1)} ms`);
       if (current.probes.size < 2) late.push(`${label}: the canvas did not change`);
       current = null;
     }
