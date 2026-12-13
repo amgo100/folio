@@ -134,7 +134,7 @@ async function settle(page) {
   const deadline = Date.now() + TIMEOUT;
   for (;;) {
     const last = page.played[page.played.length - 1];
-    if (!last || last.phase === 'end' || last.phase === 'stopped') return;
+    if (!last || ['end', 'stopped', 'error'].includes(last.phase)) return;
     if (Date.now() > deadline) throw new Error('timed out waiting for effects to end');
     await page.waitForTimeout(50);
   }
@@ -146,6 +146,10 @@ function played(page, what, late) {
   const names = [];
   let current = null;
   for (const r of page.played) {
+    if (r.phase === 'error') {
+      late.push(`${what}: an effect failed: ${r.error}`);
+      continue;
+    }
     if (r.phase === 'start') {
       current = { start: r, probes: new Set([r.probe]) };
       names.push(...r.effects.filter((e) => !e.startsWith('emphasis-from:')));

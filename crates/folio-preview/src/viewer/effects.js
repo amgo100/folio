@@ -57,13 +57,35 @@ const plainPainted = onPainted;
 show = function showWithEffects() {
   const before = lastShown;
   const place = { slide: at.slide, step: at.step };
-  const fromList = before ? listAt(before) : null;
-  const onward = !!before && !samePlace(before, place) && samePlace(forward(before), place);
-  // The picture the view shows now, for a transition to start from.
-  const fromPicture = onward && fromList && place.slide !== before.slide
-    ? snapshot(shownPage.canvas)
-    : null;
+  let fromPicture = null;
+  try {
+    fromPicture = transitionFrom(before, place);
+  } catch (e) {
+    // An effect never stops the view from moving.
+    effectFailed(e);
+  }
   plainShow();
+  try {
+    play(before, place, fromPicture);
+  } catch (e) {
+    effectFailed(e);
+  }
+};
+
+// The picture the view shows before it moves to `place`, where the move
+// enters a slide with a transition: the canvas itself, which a fresh one
+// replaces, so that no pixel is copied before the view draws the slide.
+function transitionFrom(before, place) {
+  if (!before || before.slide === place.slide) return null;
+  if (!samePlace(forward(before), place) || !listAt(before) || !listAt(place)) return null;
+  const effects = (slides.get(place.slide) || {}).effects;
+  return effects && effects.transition ? swapCanvas() : null;
+}
+
+// Plays the effects of the move from `before` to `place`, which the view
+// has just drawn.
+function play(before, place, fromPicture) {
+  const fromList = before ? listAt(before) : null;
   const toList = listAt(place);
   lastShown = toList ? place : null;
   if (before && samePlace(before, place)) {
@@ -74,7 +96,11 @@ show = function showWithEffects() {
   }
   // The view has drawn the new place: what played before stops.
   if (playing) end("stopped");
-  if (!onward || !fromList || !toList) return;
+  const onward = !!before && samePlace(forward(before), place);
+  if (!onward || !fromList || !toList) {
+    if (fromPicture) spareCanvas = fromPicture;
+    return;
+  }
   const effects = (slides.get(place.slide) || {}).effects;
   if (place.slide === before.slide) {
     if (!effects) return;
@@ -82,12 +108,23 @@ show = function showWithEffects() {
       kind: "step",
       build: () => stepChange(effects, before.step, place.step, fromList, toList),
     });
-  } else {
-    const transition = effects && effects.transition;
-    if (!transition || !fromPicture) return;
-    begin({ kind: "transition", build: () => slideTransition(transition, fromPicture) });
+  } else if (fromPicture) {
+    begin({ kind: "transition", build: () => slideTransition(effects.transition, fromPicture) });
+    if (!playing) spareCanvas = fromPicture;
   }
-};
+}
+
+// An effect that failed: what played stops, and the view shows its place
+// as it draws it.
+function effectFailed(error) {
+  playing = null;
+  shownPage.shown = null;
+  shownPage.drawn = 0;
+  if (shownPage.list) draw(shownPage);
+  if (typeof window.folioEffects === "function") {
+    window.folioEffects({ phase: "error", error: String(error && error.stack || error) });
+  }
+}
 
 // eslint-disable-next-line no-global-assign
 onPainted = function onPaintedWithEffects() {
@@ -109,6 +146,7 @@ function samePlace(a, b) {
 // frame.
 function begin(effect) {
   const t0 = performance.now();
+  pooledNext = 0;
   effect.made = effect.build();
   if (!effect.made || !effect.made.groups.length) return;
   playing = effect;
@@ -147,6 +185,8 @@ function tick(effect, now) {
 function end(phase) {
   const effect = playing;
   playing = null;
+  // The canvas a transition started from is the next to be swapped in.
+  if (effect.kind === "transition") spareCanvas = effect.made.base;
   if (phase === "end") {
     // The canvas holds the effects' last frame, not the view's: it is
     // drawn again, not kept.
@@ -172,6 +212,7 @@ function rebuild() {
     compose(Math.min(performance.now() - effect.start, effect.made.end));
     return;
   }
+  pooledNext = 0;
   const made = effect.build();
   if (!made || !made.groups.length) {
     end("end");
@@ -577,16 +618,49 @@ function slideTransition(transition, fromPicture) {
   };
 }
 
+// Puts a canvas in place of the view's, and returns the view's, with the
+// picture it shows.
+let spareCanvas = null;
+function swapCanvas() {
+  const old = shownPage.canvas;
+  const fresh = spareCanvas || document.createElement("canvas");
+  spareCanvas = null;
+  fresh.className = old.className;
+  fresh.setAttribute("aria-hidden", "true");
+  fresh.width = old.width;
+  fresh.height = old.height;
+  old.replaceWith(fresh);
+  shownPage.canvas = fresh;
+  shownPage.shown = null;
+  shownPage.drawn = 0;
+  return old;
+}
+
 function snapshot(canvas) {
-  const copy = document.createElement("canvas");
-  copy.width = Math.max(1, canvas.width);
-  copy.height = Math.max(1, canvas.height);
-  copy.getContext("2d").drawImage(canvas, 0, 0);
+  const copy = pooled(canvas.width, canvas.height);
+  const ctx = copy.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.clearRect(0, 0, copy.width, copy.height);
+  ctx.drawImage(canvas, 0, 0);
   return copy;
 }
 
 // ---------------------------------------------------------------------
 // Pictures.
+
+// The canvases the pictures of the effects are drawn on, reused from one
+// move to the next, so that a move allocates none: `pooled` hands out the
+// next, and each build starts handing them out again from the first.
+const pool = [];
+let pooledNext = 0;
+function pooled(width, height) {
+  if (pooledNext === pool.length) pool.push(document.createElement("canvas"));
+  const canvas = pool[pooledNext++];
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  return canvas;
+}
 
 // The scale at which `draw` draws a list now, in pixels per point.
 function scaleOf(list) {
@@ -627,10 +701,11 @@ function pictures(list, groups) {
 // Draws items as `draw` draws them, on a canvas filled with `background`,
 // or transparent without one.
 function layer(items, width, height, scale, background) {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  const canvas = pooled(width, height);
   const ctx = canvas.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.clearRect(0, 0, width, height);
   if (background) {
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, width, height);
