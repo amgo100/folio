@@ -81,11 +81,6 @@ pub struct Styled {
     /// §10.3) other than the final state, which the tree holds: what the
     /// text stage measures an animation's box from.
     pub frames: EcoVec<AnimationStates>,
-    /// How each instance a graphic generator drew was drawn (SPEC §3.2):
-    /// what the drawing was keyed on beside the instance, so that the live
-    /// renderer can draw it again where an animation's state changes it
-    /// (§10.3, §13.3).
-    pub generated: EcoVec<GeneratedDrawing>,
 }
 
 /// How a graphic generator drew an instance in the Style stage (SPEC
@@ -341,7 +336,21 @@ fn match_node<'db>(db: &'db dyn Db, key: MatchKey<'db>) -> EcoVec<u32> {
 pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
     style_pass(db, build)
         .as_ref()
-        .map(|(styled, _)| styled.clone())
+        .map(|(styled, _, _)| styled.clone())
+}
+
+/// How each instance a graphic generator drew in a build was drawn (SPEC
+/// §3.2): what the drawing was keyed on beside the instance, so that the
+/// live renderer can draw it again where an animation's state changes it
+/// (§10.3, §13.3). A query of its own, as [`font_declarations`] is, so that
+/// a change to what a generator was given that leaves its drawing as it
+/// was does not reach the stages that read styles.
+#[salsa::tracked(returns(ref))]
+pub fn generated_drawings(db: &dyn Db, build: Build<'_>) -> EcoVec<GeneratedDrawing> {
+    style_pass(db, build)
+        .as_ref()
+        .map(|(_, _, generated)| generated.clone())
+        .unwrap_or_default()
 }
 
 /// The styles of a build's document with the `font` declarations that set
@@ -350,7 +359,11 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
 /// change to the spans of declarations alone does not reach the stages
 /// that read styles.
 #[salsa::tracked(returns(ref))]
-fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location, Span)>)> {
+#[allow(clippy::type_complexity)]
+fn style_pass(
+    db: &dyn Db,
+    build: Build<'_>,
+) -> Option<(Styled, EcoVec<(Location, Span)>, EcoVec<GeneratedDrawing>)> {
     // A step of a deck is styled as the build is, then step by step.
     if build.step(db).is_some() {
         return style_pass(db, build.base(db)).clone();
@@ -361,11 +374,11 @@ fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location
         return style_pass(db, build.without_sample(db)).clone();
     }
     let pre = pre_pass(db, build).as_ref()?;
-    let (mut styled, fonts) = generate::apply(db, build, pre);
+    let (mut styled, fonts, generated) = generate::apply(db, build, pre);
     // The sampled states of animations with frames, beside the tree,
     // which keeps each one's final state (SPEC §10.3).
     styled.frames = frames::states(db, build, pre);
-    Some((styled, fonts))
+    Some((styled, fonts, generated))
 }
 
 /// The styles of a build's document without what graphic generators draw,
@@ -406,7 +419,7 @@ pub fn cell_columns(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, u32)> {
 pub fn font_declarations(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, Span)> {
     style_pass(db, build)
         .as_ref()
-        .map(|(_, fonts)| fonts.clone())
+        .map(|(_, fonts, _)| fonts.clone())
         .unwrap_or_default()
 }
 
@@ -662,7 +675,6 @@ fn style_walk(
         slides: cascade.slides.clone(),
         document: None,
         frames: EcoVec::new(),
-        generated: EcoVec::new(),
     };
     let columns = walker
         .columns_in_order
