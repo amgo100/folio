@@ -6,4 +6,5 @@
 mod controls;
 mod dependency_direction;
 mod golden;
+mod live;
 mod suite;

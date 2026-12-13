@@ -1219,8 +1219,14 @@ enum SlideRole {
     Notes,
 }
 
-/// The slide role of a node, if it has one.
+/// The slide role of a node, if it has one. A `#speaker` element's is
+/// always `notes`, whatever the stylesheets say (D-1014-4).
 fn role(styled: &Styled, node: &StyledNode) -> Option<SlideRole> {
+    if let NodeName::Element(name) = &node.name
+        && crate::model::is_speaker(name)
+    {
+        return Some(SlideRole::Notes);
+    }
     match styled.value(node, "slide-role")? {
         folio_component::Value::Keyword(k) => match k.as_str() {
             "title" => Some(SlideRole::Title),
