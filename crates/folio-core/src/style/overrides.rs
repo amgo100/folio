@@ -123,12 +123,13 @@ pub struct Override {
 pub fn local_overrides(db: &dyn Db, build: Build<'_>) -> EcoVec<Override> {
     let mut out = Collector::default();
     let cascade = cascade(db, build);
-    // The rules of the overrides sheet with a step, too: each selector of
-    // a rule is a rule of its own.
+    // The rules of the overrides sheet with a step or a state, too: each
+    // selector of a rule is a rule of its own.
     let rules = cascade
         .rules
         .iter()
-        .chain(cascade.step_rules.iter().map(|step| &step.rule));
+        .chain(cascade.step_rules.iter().map(|step| &step.rule))
+        .chain(cascade.state_rules.iter().map(|state| &state.rule));
     for rule in rules {
         if rule.priority.origin != Origin::Overrides {
             continue;
