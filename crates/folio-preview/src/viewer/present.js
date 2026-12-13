@@ -70,6 +70,7 @@ function show() {
       : `Laying out slide ${at.slide + 1}…`;
   }
   showPointer();
+  if (typeof runtimeShown === "function") runtimeShown();
 }
 
 // Tells a test that drives the view (`folioPresented`) what it shows:
@@ -143,6 +144,12 @@ let typed = "";
 
 window.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
+  // Keys for the dynamic elements (`runtime.js`).
+  if (typeof runtimeKey === "function" && runtimeKey(event)) {
+    hintEl.hidden = true;
+    event.preventDefault();
+    return;
+  }
   const key = event.key;
   // Typing a slide's number is not a move; Enter after it is.
   if (/^[0-9]$/.test(key)) {
@@ -177,6 +184,7 @@ window.addEventListener("keydown", (event) => {
 // A click on the slide moves on, unless the pointer is shown.
 stage.addEventListener("click", () => {
   if (pointing) return;
+  if (typeof runtimeTakesClick === "function" && runtimeTakesClick()) return;
   movedAt = performance.now();
   go(forward(at));
 });
@@ -251,6 +259,8 @@ function connect() {
         showPointer();
       }
       warm();
+    } else if (message.type === "views") {
+      if (typeof runtimeViews === "function") runtimeViews(message);
     }
   };
   ws.onopen = () => {
@@ -266,6 +276,14 @@ function connect() {
 // A page of a slide's layout (`receivePage`): the current slide is shown
 // once it is all here.
 function received(data) {
+  // A step's page painted for its dynamic elements (`runtime.js`).
+  if (data.byteLength >= 12 && new DataView(data).getUint32(4, true) === 0xffffffff) {
+    if (typeof runtimePage === "function") {
+      const view = new DataView(data);
+      runtimePage(view.getUint32(0, true), view.getUint32(8, true), data);
+    }
+    return;
+  }
   const s = receivePage(data);
   if (s < 0) return;
   if (s === at.slide) show();

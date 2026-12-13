@@ -309,23 +309,23 @@ where
     L: Eq + Clone,
     E: Eq + Clone,
 {
-    plan_with(objects, steps, supports, &|_, _, _| true)
+    plan_with(objects, steps, supports, &|_| true)
 }
 
-/// Whether the writer can write a change of an object's emphasis: the key,
-/// the emphasis it was in and how the click's step shows it. PowerPoint's
-/// emphasis effects are not all undone by another (nothing takes bolding
-/// away), so the writer may write some changes and not others.
-pub type Emphasises<'a, K, L, E> = &'a dyn Fn(&K, Option<&E>, &Seen<L, E>) -> bool;
+/// Whether the writer can write an action of a kind [`Supports`] says it
+/// writes. PowerPoint's emphasis effects are not all undone by another
+/// (nothing takes bolding away), and a placeholder has no copy to swap it
+/// for, so the writer may write some actions of a kind and not others.
+pub type Writes<'a, K, E> = &'a dyn Fn(&Action<K, E>) -> bool;
 
-/// [`plan`], where `emphasises` says which changes of emphasis the writer
-/// can write, where [`Supports::emphasis`] says it writes any: one it
-/// cannot splits ([`Reason::Unsupported`]).
+/// [`plan`], where `writes` says which actions the writer can write, of the
+/// kinds `supports` says it writes: one it cannot splits
+/// ([`Reason::Unsupported`]).
 pub fn plan_with<K, L, E>(
     objects: &[Object<K>],
     steps: &[Step<K, L, E>],
     supports: Supports,
-    emphasises: Emphasises<'_, K, L, E>,
+    writes: Writes<'_, K, E>,
 ) -> Plan<K, E>
 where
     K: Eq + Hash + Clone,
@@ -344,7 +344,7 @@ where
     let mut on = OnSlide::start(first, &kinds);
     for (index, pair) in steps.windows(2).enumerate() {
         let [before, now] = pair else { continue };
-        match click(objects, &kinds, &on, (before, now), supports, emphasises) {
+        match click(objects, &kinds, &on, (before, now), supports, writes) {
             Ok(actions) => {
                 advance(objects, &kinds, &mut on, now, &actions);
                 if let Some(slide) = slides.last_mut() {
@@ -389,7 +389,7 @@ fn click<K, L, E>(
     on: &OnSlide<K, L, E>,
     (before, now): (&Step<K, L, E>, &Step<K, L, E>),
     supports: Supports,
-    emphasises: Emphasises<'_, K, L, E>,
+    writes: Writes<'_, K, E>,
 ) -> Result<Vec<Action<K, E>>, Reason<K>>
 where
     K: Eq + Hash + Clone,
@@ -431,7 +431,9 @@ where
         let group = supports.groups || !in_group(object, kinds);
         let Some(seen) = is else {
             if visible {
-                actions.push((object, Action::Exit(key.clone()), supports.appear && group));
+                let action = Action::Exit(key.clone());
+                let writable = supports.appear && group && writes(&action);
+                actions.push((object, action, writable));
             }
             continue;
         };
@@ -440,13 +442,17 @@ where
         if missing || written.is_some_and(|(look, _)| *look != seen.look) {
             let shape = holder(object);
             if !swapped.contains(&shape) {
-                actions.push((object, Action::Swap(shape.clone()), supports.swaps && group));
+                let action = Action::Swap(shape.clone());
+                let writable = supports.swaps && group && writes(&action);
+                actions.push((object, action, writable));
                 swapped.push(shape);
             }
             continue;
         }
         if !visible {
-            actions.push((object, Action::Enter(key.clone()), supports.appear && group));
+            let action = Action::Enter(key.clone());
+            let writable = supports.appear && group && writes(&action);
+            actions.push((object, action, writable));
         }
         if let Some((_, emphasis)) = written
             && *emphasis != seen.emphasis
@@ -456,7 +462,7 @@ where
                 from: emphasis.clone(),
                 to: seen.emphasis.clone(),
             };
-            let writable = supports.emphasis && group && emphasises(key, emphasis.as_ref(), seen);
+            let writable = supports.emphasis && group && writes(&action);
             actions.push((object, action, writable));
         }
     }
@@ -825,8 +831,15 @@ mod tests {
             step(&[("box", seen(0, true, 0, Some("bold")))]),
             step(&[("box", seen(0, true, 0, None))]),
         ];
-        let writes = |_: &&str, from: Option<&&str>, to: &Seen<u8, &str>| {
-            from.is_none() && to.emphasis.is_some()
+        let writes = |action: &Act| {
+            matches!(
+                action,
+                Action::Emphasis {
+                    from: None,
+                    to: Some(_),
+                    ..
+                }
+            )
         };
         let planned = plan_with(&objects, &steps, Supports::ALL, &writes);
         assert_eq!(

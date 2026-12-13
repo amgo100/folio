@@ -523,6 +523,7 @@ dependencies = [
  "folio-ooxml",
  "folio-pdf",
  "folio-render",
+ "folio-runtime",
  "folio-syntax",
  "folio-text",
  "rayon",
@@ -696,6 +697,7 @@ dependencies = [
  "folio-component",
  "folio-fonts",
  "folio-render",
+ "folio-runtime",
  "folio-syntax",
  "futures-util",
  "getrandom",
@@ -722,6 +724,14 @@ dependencies = [
  "tiny-skia",
  "usvg",
  "zune-jpeg",
+]
+
+[[package]]
+name = "folio-runtime"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio-component",
 ]
 
 [[package]]

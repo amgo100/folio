@@ -2,7 +2,7 @@
 
 // The title slide.
 
-#slide[
+#slide(class: "title")[
   = Moments
 
   Forces and turning, lesson 4
@@ -13,7 +13,9 @@
 
   A door handle is far from the hinge. Why? #pause
 
-  Try opening the door by pushing near the hinge.#footnote[Let two students try it before the class answers.]
+  Try opening the door by pushing near the hinge.
+
+  #speaker[Let two students try it before the class answers.]
 ]
 
 #slide[
@@ -25,6 +27,8 @@
 ]
 
 = Turning forces
+
+A force can make an object turn about a pivot as well as move.
 
 #slide[
   == The moment of a force
@@ -56,6 +60,8 @@
 
   #speaker[Balance a metre rule on a pivot before showing the slide.]
 ]
+
+This is the principle of moments: for a balanced object, the clockwise moments about any point equal the anticlockwise moments.
 
 #slide[
   == Worked example

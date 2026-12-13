@@ -28,6 +28,7 @@ tokio-tungstenite.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+folio-runtime.workspace = true
 gungraun.workspace = true
 
 [[bench]]

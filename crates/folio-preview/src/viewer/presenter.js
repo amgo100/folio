@@ -294,6 +294,17 @@ blankButton.addEventListener("click", () => setBlank(!blank));
 // The runtime's start and pause keys (SPEC §10.5), shown once `folio
 // present` runs dynamic elements (#1303).
 q("start").addEventListener("click", () => send({ type: "start" }));
+
+// Shows the start and pause buttons while the slide shown has dynamic
+// elements: Start while some wait for the start key, Pause or Resume as
+// the presenter left the slide.
+function showRuntime(views) {
+  const elements = (views.elements || []).length > 0;
+  q("start").hidden = !elements;
+  q("pause").hidden = !elements;
+  q("start").disabled = !views.waiting;
+  q("pause").textContent = views.paused ? "Resume" : "Pause";
+}
 q("pause").addEventListener("click", () => send({ type: "pause" }));
 
 // A button clicked lets go of the focus, so that Space and Enter move the
@@ -391,6 +402,10 @@ function connect() {
       slides.set(message.slide, incoming);
       warmed.delete(message.slide);
       if (incoming.left === 0) incoming.complete = true;
+    } else if (message.type === "views") {
+      // The slide shown has dynamic elements: the start and pause keys
+      // reach them.
+      showRuntime(message);
     } else if (message.type === "state") {
       if (windowId && message.from === windowId && message.seq < seq) return;
       failure = message.error

@@ -187,7 +187,8 @@ The presenter view, with the notes, the next step and the time: http://127.0.0.1
 - It checks the build first and prints its diagnostics. With errors, or with no `#slide` in the document, it presents nothing.
 - Open the printed address, token included, in a browser; like the preview, it only answers on your own computer and only with the token. Every window opened on it shows the same place.
 - Keys: → ↓ Page Down Space Enter or a click for the next step, ← ↑ Page Up Backspace for the step before, Home and End for the first and last, a slide number then Enter to go to that slide, B or `.` to blank the screen, L for a pointer that follows the mouse, F for full screen.
-- The presenter view, at the second address, shows the current step, the next one, the slide's speaker notes (its `#speaker`, never its handout notes), the time since the first move, which you can start, pause and reset, and the slides by deck section, where a click goes to a slide. It moves the deck with the same keys, and its Blank button blanks the audience's screen. Open it on your own screen and the audience view on the projector.
+- Timers and controls run in the presentation: click or drag a control, or Tab to it and use the arrow keys, Home, End or Enter; Escape leaves it. S starts a timer that waits for its start, K pauses or resumes the timers. Screen readers read the controls and their values.
+- The presenter view, at the second address, shows the current step, the next one, the slide's speaker notes (its `#speaker`, never its handout notes), the time since the first move, which you can start, pause and reset, and the slides by deck section, where a click goes to a slide. It moves the deck with the same keys, its Blank button blanks the audience's screen, and its Start and Pause buttons work as S and K. Open it on your own screen and the audience view on the projector.
 - The project is read once, when it starts: restart it to show edits.
 - Ctrl-C stops it.
 
@@ -218,12 +219,12 @@ folio new slides lesson
 
 | Argument | Meaning |
 | --- | --- |
-| `<TEMPLATE>` | `exam` (a question paper and its mark scheme), `notes` or `slides` (a lesson's slides, as PDF and PowerPoint) |
+| `<TEMPLATE>` | `exam` (a question paper and its mark scheme), `notes` or `slides` (a lesson's slides, as PDF and PowerPoint, and its handout) |
 | `[DIR]` | The folder to create the project in [default: one named after the template, in the current folder] |
 
 - The project uses only bundled fonts and components that come with Folio, so it builds at once, without a network.
 - The folder may already hold other files, but `folio new` refuses, writing nothing, if it holds a `folio.toml` or a file it would write (exit code 1).
-- `slides` writes `out/main-slides.pdf` and `out/main-slides.pptx` (see [Slides](slides.md)). Any other template name is an error (exit code 2).
+- `slides` writes `out/main-slides.pdf` and `out/main-slides.pptx`, and the handout `out/main-handout.pdf` and `out/main-handout.docx` (see [Slides](slides.md)). Any other template name is an error (exit code 2).
 
 ## `folio query`
 
