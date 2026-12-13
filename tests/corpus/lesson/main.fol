@@ -33,6 +33,10 @@ These notes go with the slides of today's lesson. The worked answers are left as
   Year 12 physics: mechanics, lesson 7
 ]
 
+// Deck sections (SPEC §11.3): headings between the slides, on no slide,
+// which group the slides in PowerPoint's sections and the PDF's bookmarks.
+= Getting started
+
 #slide[
   == Starter
 
@@ -54,6 +58,8 @@ These notes go with the slides of today's lesson. The worked answers are left as
   - Find the time of flight, the range and the greatest height.
   - Explain why a launch at 45° gives the greatest range on level ground.
 ]
+
+= The theory
 
 #slide[
   == Two independent motions
@@ -180,6 +186,8 @@ The range is the same for two launch angles that add up to 90°, such as 30° an
   #only("3-")[Angles that add up to 90° give the same range.]
 ]
 
+= In the lab
+
 #slide[
   == Measuring the range
 
@@ -224,6 +232,8 @@ The range is the same for two launch angles that add up to 90°, such as 30° an
   // shrunk to fit, and the PDF continues it on a second page of the slide's
   // master, with a warning (§7.1).
 ]
+
+= Review
 
 #slide[
   == Common mistakes

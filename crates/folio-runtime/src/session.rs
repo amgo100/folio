@@ -12,6 +12,11 @@ use folio_component::{
 
 use crate::runtime::{Behaviour, ElementId, Runtime};
 
+mod triggers;
+
+use self::triggers::Triggers;
+pub use self::triggers::{Retrigger, Start, Timeline};
+
 /// The most events one report of the host (a move, pointer input, a key,
 /// the clock moving on, an element added) may deliver, those it sets off
 /// through bound values included: a value that an element publishes in
@@ -51,6 +56,11 @@ pub struct Placement {
     pub rect: Rect,
     /// The values it binds with `bind:`.
     pub bindings: EcoVec<Binding>,
+    /// Its start condition, which the session evaluates (SPEC §10.3);
+    /// `None` for an element that the core never triggers.
+    pub start: Option<Start>,
+    /// What a repeated trigger does.
+    pub retrigger: Retrigger,
 }
 
 impl Placement {
@@ -60,7 +70,21 @@ impl Placement {
             slide,
             rect,
             bindings: EcoVec::new(),
+            start: None,
+            retrigger: Retrigger::Restart,
         }
+    }
+
+    /// The same, started by a start condition.
+    pub fn start(mut self, start: Start) -> Self {
+        self.start = Some(start);
+        self
+    }
+
+    /// The same, with what a repeated trigger does.
+    pub fn retrigger(mut self, retrigger: Retrigger) -> Self {
+        self.retrigger = retrigger;
+        self
     }
 
     /// The same, binding a value.
@@ -119,7 +143,12 @@ pub struct Delivery {
 /// - A click focuses the element under the pointer, or no element where
 ///   there is none; Tab moves the focus through the current slide's
 ///   elements in the order they were added. Keys go only to the focused
-///   element.
+///   element. When the focus moves, the element that loses it gets
+///   `Focus(false)` and then the one that gains it `Focus(true)`, before
+///   the click; leaving a slide takes the focus away the same way, before
+///   `StepLeave`.
+/// - An element gets the size of its reserved box as `Resize` when it is
+///   added, before any other event.
 /// - The session clock moves only forward; each time it moves, every
 ///   element whose tick is due gets one `Tick` with the clock's time, and
 ///   its next tick is due a tick rate later. A rate that changes takes
@@ -128,6 +157,15 @@ pub struct Delivery {
 ///   it gets `Input`, after the events the host's report sent. An element
 ///   added binding a value that is not at its default gets it the same
 ///   way.
+/// - Start conditions (SPEC §10.3): entering step `n` moving forward
+///   triggers the elements and timelines of the slide that start
+///   `on-step(n)` and are not running or paused; a click triggers the
+///   element and the timeline under it that start `on-click`; a press
+///   count that goes up triggers those that start `on(<label>)` of its
+///   element; the start key triggers the current slide's waiting `manual`
+///   ones, or, with none waiting, acts as the pause key, which pauses or
+///   resumes the slide. `retrigger` decides whether a trigger reaches one
+///   that is running or paused.
 ///
 /// Every delivery is recorded in order ([`Session::deliveries`]) until the
 /// host takes the log ([`Session::take_deliveries`]), which a long
@@ -146,6 +184,7 @@ pub struct Session {
     published: BTreeMap<ElementId, EcoVec<(Name, Value)>>,
     deliveries: Vec<Delivery>,
     cut: u64,
+    triggers: Triggers,
     log: EventLog,
 }
 
@@ -169,6 +208,7 @@ impl Session {
             published: BTreeMap::new(),
             deliveries: Vec::new(),
             cut: 0,
+            triggers: Triggers::default(),
         }
     }
 
@@ -177,10 +217,12 @@ impl Session {
     /// order, which is the order of focus and of painting: a later element
     /// lies above an earlier one.
     ///
-    /// An element added on the current slide gets `StepEnter` for the step
-    /// shown; one that binds a value not at its default gets `Input` with
-    /// it; and the elements that bind a value the element publishes
-    /// differently from the one it replaced get `Input`.
+    /// An element gets `Resize` with its box's size first. One added on
+    /// the current slide gets `Focus(true)` if it replaces the focused
+    /// element, and `StepEnter` for the step shown; one that binds a value
+    /// not at its default gets `Input` with it; and the elements that bind
+    /// a value the element publishes differently from the one it replaced
+    /// get `Input`.
     pub fn add(
         &mut self,
         id: ElementId,
@@ -195,15 +237,21 @@ impl Session {
             placement: placement.clone(),
         });
         self.runtime.insert(id, behaviour, fields);
+        self.forget_triggers(id);
         let slide = placement.slide;
         if self.placements.insert(id, placement).is_none() {
             self.order.push(id);
         }
         self.ticks.remove(&id);
         self.schedule(id);
-        let mut events = Vec::new();
+        // The state is new, so the element learns its box first, and keeps
+        // the focus only where it stays on the current slide.
+        let mut events = vec![(id, Event::Resize(self.placements[&id].rect.size))];
         match self.current {
             Some((current, step)) if current == slide => {
+                if self.focus == Some(id) {
+                    events.push((id, Event::Focus(true)));
+                }
                 events.push((id, Event::StepEnter(step)));
             }
             _ => {
@@ -215,7 +263,208 @@ impl Session {
                 }
             }
         }
-        for binding in self.placements[&id].bindings.clone() {
+        events.extend(self.bound_inputs(id));
+        // Binders of a new element hold its defaults already.
+        let before = self
+            .published
+            .remove(&id)
+            .unwrap_or_else(|| self.defaults(id));
+        let mut queue = VecDeque::from(events);
+        self.publish(id, &before, &mut queue);
+        self.cascade(queue);
+    }
+
+    /// Takes in a recompiled presentation (SPEC §10.5, "Persistence"): its
+    /// slides, its dynamic elements in document order, numbered by node
+    /// identity so that an element the edit kept has the number it had,
+    /// and the new number of the slide shown, which the host follows by
+    /// the slide's identity (`None` for a slide the edit removed).
+    ///
+    /// An element kept with the behaviour of the same element of the same
+    /// component, at the same version, keeps its state, its ticks and its
+    /// focus, with its new fields and place: editing a slide during a
+    /// lesson does not reset a running timer. A new element, or one whose
+    /// behaviour changed, starts in its behaviour's initial state; an
+    /// element the edit removed is dropped. The presentation stays on its
+    /// slide, at its step or the last that still exists; where its slide
+    /// went, it stands at the first step of the slide now at its old
+    /// number, or the last slide. An element that comes onto the slide
+    /// shown gets `StepEnter`, one that leaves it `StepLeave` and
+    /// `SlideLeave`, and one that stays on it while the step changes
+    /// `StepLeave` and `StepEnter`; elements that bind a value that
+    /// changed, or that bind a value anew, get `Input`, as when elements
+    /// are added. Before those events, an element in its initial state, or
+    /// whose box changed size, gets `Resize`; the focused element gets
+    /// `Focus(false)` if it leaves the slide shown, and `Focus(true)` if it
+    /// stays there in its initial state.
+    pub fn recompile(
+        &mut self,
+        slides: impl IntoIterator<Item = Slide>,
+        elements: impl IntoIterator<Item = Entry>,
+        shown: Option<usize>,
+    ) {
+        let slides: Vec<Slide> = slides.into_iter().collect();
+        let elements: Vec<Entry> = elements.into_iter().collect();
+        self.log.inputs.push(HostInput::Recompile {
+            slides: slides.clone(),
+            elements: elements.clone(),
+            shown,
+        });
+        // The step each element was hearing, if it was on the slide shown.
+        let heard: BTreeMap<ElementId, u32> = match self.current {
+            Some((slide, step)) => self
+                .placements
+                .iter()
+                .filter(|(_, p)| p.slide == slide)
+                .map(|(&id, _)| (id, step))
+                .collect(),
+            None => BTreeMap::new(),
+        };
+        self.slides = slides;
+        let was_shown = self.current;
+        let starts = self.starts();
+        self.current = match self.current {
+            _ if self.slides.is_empty() => None,
+            None => None,
+            Some((old, step)) => Some(match shown.filter(|&s| s < self.slides.len()) {
+                Some(slide) => (slide, step.min(self.slides[slide].steps)),
+                None => (old.min(self.slides.len() - 1), 1),
+            }),
+        };
+
+        // Each number once, at its first entry.
+        let mut seen = BTreeMap::new();
+        let elements: Vec<Entry> = elements
+            .into_iter()
+            .filter(|e| seen.insert(e.id, ()).is_none())
+            .collect();
+        for id in self.order.clone() {
+            if !seen.contains_key(&id) {
+                self.runtime.remove(id);
+                self.placements.remove(&id);
+                self.ticks.remove(&id);
+                self.published.remove(&id);
+            }
+        }
+        self.order = elements.iter().map(|e| e.id).collect();
+
+        let mut fresh = Vec::new();
+        let mut resized = Vec::new();
+        let mut rebound = Vec::new();
+        for entry in elements {
+            let Entry {
+                id,
+                behaviour,
+                fields,
+                placement,
+            } = entry;
+            let same = self
+                .runtime
+                .behaviour(id)
+                .is_some_and(|b| b.same_as(&behaviour));
+            if same {
+                self.runtime.update(id, behaviour, fields);
+            } else {
+                self.runtime.insert(id, behaviour, fields);
+                self.ticks.remove(&id);
+                fresh.push(id);
+            }
+            let size_before = self.placements.get(&id).map(|p| p.rect.size);
+            if !same || size_before != Some(placement.rect.size) {
+                resized.push(id);
+            }
+            let bindings_before = self.placements.get(&id).map(|p| p.bindings.clone());
+            if !same || bindings_before.as_ref() != Some(&placement.bindings) {
+                rebound.push(id);
+            }
+            self.placements.insert(id, placement);
+            self.schedule(id);
+        }
+
+        let mut events = Vec::new();
+        for &id in &self.order {
+            let before = if fresh.contains(&id) {
+                None
+            } else {
+                heard.get(&id).copied()
+            };
+            let after = self
+                .current
+                .filter(|&(slide, _)| self.placements[&id].slide == slide)
+                .map(|(_, step)| step);
+            if resized.contains(&id) {
+                events.push((id, Event::Resize(self.placements[&id].rect.size)));
+            }
+            let focused = self.focus == Some(id);
+            if focused && after.is_none() && !fresh.contains(&id) {
+                events.push((id, Event::Focus(false)));
+            } else if focused && after.is_some() && fresh.contains(&id) {
+                events.push((id, Event::Focus(true)));
+            }
+            match (before, after) {
+                (Some(a), Some(b)) if a != b => {
+                    events.push((id, Event::StepLeave(a)));
+                    events.push((id, Event::StepEnter(b)));
+                }
+                (Some(a), None) => {
+                    events.push((id, Event::StepLeave(a)));
+                    events.push((id, Event::SlideLeave));
+                }
+                (None, Some(b)) => events.push((id, Event::StepEnter(b))),
+                _ => {}
+            }
+            if after.is_none() {
+                if self.focus == Some(id) {
+                    self.focus = None;
+                }
+                if self.capture == Some(id) {
+                    self.capture = None;
+                }
+            }
+        }
+        if self
+            .focus
+            .is_some_and(|id| !self.placements.contains_key(&id))
+        {
+            self.focus = None;
+        }
+        if self
+            .capture
+            .is_some_and(|id| !self.placements.contains_key(&id))
+        {
+            self.capture = None;
+        }
+        for &id in &rebound {
+            events.extend(self.bound_inputs(id));
+        }
+        self.recompile_triggers(was_shown, shown, &fresh, &starts);
+        let mut queue = VecDeque::from(events);
+        for id in self.order.clone() {
+            // A replaced element's binders hold what it published last; a
+            // new one's, its defaults.
+            let before = self
+                .published
+                .remove(&id)
+                .unwrap_or_else(|| self.defaults(id));
+            self.publish(id, &before, &mut queue);
+        }
+        self.cascade(queue);
+    }
+
+    /// The values an element publishes before anything happens, which the
+    /// elements that bind them hold when it is new.
+    fn defaults(&self, id: ElementId) -> EcoVec<(Name, Value)> {
+        self.runtime
+            .signature(id)
+            .map(|sig| View::defaults(&sig).values)
+            .unwrap_or_default()
+    }
+
+    /// `Input` for each value a new element binds that is not at its
+    /// default.
+    fn bound_inputs(&self, id: ElementId) -> Vec<(ElementId, Event)> {
+        let mut events = Vec::new();
+        for binding in self.placements[&id].bindings.iter() {
             let Some(view) = self.runtime.view(binding.source) else {
                 continue;
             };
@@ -236,16 +485,7 @@ impl Session {
                 ));
             }
         }
-        // Binders of a new element hold its defaults already.
-        let before = self.published.remove(&id).unwrap_or_else(|| {
-            self.runtime
-                .signature(id)
-                .map(|sig| View::defaults(&sig).values)
-                .unwrap_or_default()
-        });
-        let mut queue = VecDeque::from(events);
-        self.publish(id, &before, &mut queue);
-        self.cascade(queue);
+        events
     }
 
     /// The runtime, with the elements' states and the clock.
@@ -292,10 +532,12 @@ impl Session {
         &self.log
     }
 
-    /// The log so far, which the session then forgets, keeping only its
-    /// slides: a long session hands its log on in parts this way, as the
-    /// clock and the pointer add to it many times a second. The parts,
-    /// joined in order ([`EventLog::append`]), replay the whole session.
+    /// The log so far, which the session then forgets: a long session
+    /// hands its log on in parts this way, as the clock and the pointer add
+    /// to it many times a second. Every part carries the slides the session
+    /// started with, so only the parts joined in order from the first
+    /// ([`EventLog::append`]) replay the session; a later part alone does
+    /// not.
     pub fn take_log(&mut self) -> EventLog {
         EventLog {
             slides: self.log.slides.clone(),
@@ -329,15 +571,23 @@ impl Session {
         if step == 0 || step > steps || self.current == Some((slide, step)) {
             return false;
         }
+        // The steps entered moving forward, those a jump passes included.
+        let entered = match self.current {
+            Some((old, old_step)) if old == slide => (step > old_step).then_some(old_step + 1),
+            Some(old) => ((slide, step) > old).then_some(1),
+            None => Some(1),
+        };
         let mut events = VecDeque::new();
         if let Some((old, old_step)) = self.current {
             let leaving = old != slide;
+            if leaving {
+                self.move_focus(None, &mut events);
+                self.capture = None;
+            }
             let elements = self.on_slide(old);
             events.extend(elements.iter().map(|&id| (id, Event::StepLeave(old_step))));
             if leaving {
                 events.extend(elements.iter().map(|&id| (id, Event::SlideLeave)));
-                self.focus = None;
-                self.capture = None;
             }
         }
         self.current = Some((slide, step));
@@ -346,6 +596,9 @@ impl Session {
                 .into_iter()
                 .map(|id| (id, Event::StepEnter(step))),
         );
+        if let Some(first) = entered {
+            self.step_triggers(slide, first..=step, &mut events);
+        }
         self.cascade(events);
         true
     }
@@ -379,6 +632,7 @@ impl Session {
     pub fn pointer(&mut self, kind: PointerKind, pos: Point) {
         self.log.inputs.push(HostInput::Pointer { kind, pos });
         let hit = self.hit(pos);
+        let mut events = VecDeque::new();
         let target = match kind {
             PointerKind::Down => {
                 self.capture = hit;
@@ -387,16 +641,20 @@ impl Session {
             PointerKind::Move => self.capture.or(hit),
             PointerKind::Up => self.capture.take().or(hit),
             PointerKind::Click => {
-                self.focus = hit;
+                self.move_focus(hit, &mut events);
                 hit
             }
             _ => hit,
         };
         if let Some(id) = target {
             let origin = self.placements[&id].rect.origin;
-            let pos = Point::new(pos.x - origin.x, pos.y - origin.y);
-            self.cascade(VecDeque::from([(id, Event::Pointer { kind, pos })]));
+            let local = Point::new(pos.x - origin.x, pos.y - origin.y);
+            events.push_back((id, Event::Pointer { kind, pos: local }));
         }
+        if kind == PointerKind::Click {
+            self.click_triggers(hit, pos, &mut events);
+        }
+        self.cascade(events);
     }
 
     /// A key, delivered to the focused element if there is one.
@@ -428,7 +686,25 @@ impl Session {
             (Some(i), false) => (i + 1) % n,
             (Some(i), true) => (i + n - 1) % n,
         };
-        self.focus = Some(elements[next]);
+        let mut events = VecDeque::new();
+        self.move_focus(Some(elements[next]), &mut events);
+        self.cascade(events);
+    }
+
+    /// Moves the focus to an element, or to none, and queues `Focus(false)`
+    /// for the element that loses it and `Focus(true)` for the one that
+    /// gains it; nothing if it stays where it is.
+    fn move_focus(&mut self, to: Option<ElementId>, queue: &mut VecDeque<(ElementId, Event)>) {
+        if self.focus == to {
+            return;
+        }
+        if let Some(old) = self.focus {
+            queue.push_back((old, Event::Focus(false)));
+        }
+        if let Some(new) = to {
+            queue.push_back((new, Event::Focus(true)));
+        }
+        self.focus = to;
     }
 
     /// Moves the session clock to a time, unless it is earlier than the
@@ -466,12 +742,21 @@ impl Session {
 
     /// Delivers an event that the core works out to an element, such as
     /// `Triggered` when a start condition is met or `Control` from the
-    /// presenter (SPEC §10.5), with the `Input` it sets off.
+    /// presenter (SPEC §10.5), with the `Input` it sets off. `Focus` and
+    /// `Resize` are the session's own, which it sends as the focus moves
+    /// and boxes change, so it does not deliver them for the host. The
+    /// session works out start conditions and the presenter's keys itself
+    /// ([`Session::start_key`], [`Session::pause_key`]); a `Control` sent
+    /// here holds or releases the element but leaves its slide's paused
+    /// flag as it is.
     pub fn deliver(&mut self, id: ElementId, event: Event) {
         self.log.inputs.push(HostInput::Deliver {
             id,
             event: event.clone(),
         });
+        if matches!(event, Event::Focus(_) | Event::Resize(_)) {
+            return;
+        }
         if self.runtime.contains(id) {
             self.cascade(VecDeque::from([(id, event)]));
         }
@@ -553,6 +838,7 @@ impl Session {
                 }
             }
         }
+        self.press_triggers(id, before, &values, queue);
         self.published.insert(id, values);
     }
 
@@ -567,6 +853,11 @@ impl Session {
                 break;
             }
             sent += 1;
+            if self.note_delivery(id, &event) {
+                // A timeline, which the session runs itself.
+                self.deliveries.push(Delivery { element: id, event });
+                continue;
+            }
             let changed = self.runtime.deliver(id, &event);
             self.deliveries.push(Delivery { element: id, event });
             if changed != Some(true) {
@@ -575,6 +866,39 @@ impl Session {
             self.schedule(id);
             let before = self.published.get(&id).cloned().unwrap_or_default();
             self.publish(id, &before, &mut queue);
+        }
+    }
+}
+
+/// A dynamic element of a recompiled presentation ([`Session::recompile`]).
+///
+/// It is `#[non_exhaustive]`: build one with [`Entry::new`].
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Entry {
+    /// Its number, from its node identity.
+    pub id: ElementId,
+    /// Its behaviour.
+    pub behaviour: Behaviour,
+    /// Its fields.
+    pub fields: Instance,
+    /// Where it stands.
+    pub placement: Placement,
+}
+
+impl Entry {
+    /// An element of a recompiled presentation.
+    pub fn new(
+        id: ElementId,
+        behaviour: Behaviour,
+        fields: Instance,
+        placement: Placement,
+    ) -> Self {
+        Self {
+            id,
+            behaviour,
+            fields,
+            placement,
         }
     }
 }
@@ -594,6 +918,15 @@ pub enum HostInput {
         fields: Instance,
         /// Where it stands.
         placement: Placement,
+    },
+    /// [`Session::recompile`].
+    Recompile {
+        /// The recompiled slides.
+        slides: Vec<Slide>,
+        /// The recompiled elements.
+        elements: Vec<Entry>,
+        /// The new number of the slide shown.
+        shown: Option<usize>,
     },
     /// [`Session::start`].
     Start,
@@ -631,9 +964,16 @@ pub enum HostInput {
         /// The event.
         event: Event,
     },
+    /// [`Session::set_timelines`].
+    Timelines(Vec<(ElementId, Timeline)>),
+    /// [`Session::start_key`].
+    StartKey,
+    /// [`Session::pause_key`].
+    PauseKey,
 }
 
-/// The log of a session (SPEC §10.5, "Reproducible"): its slides and every
+/// The log of a session (SPEC §10.5, "Reproducible"): the slides it started
+/// with and every
 /// report of the host, in order: the elements added, moves, pointer input,
 /// keys, Tab, the clock moving on and the events the core delivered. Every
 /// event an element receives follows from these by the session's rules,
@@ -689,6 +1029,11 @@ impl Session {
                 fields,
                 placement,
             } => self.add(id, behaviour, fields, placement),
+            HostInput::Recompile {
+                slides,
+                elements,
+                shown,
+            } => self.recompile(slides, elements, shown),
             HostInput::Start => self.start(),
             HostInput::GoTo { slide, step } => {
                 self.go_to(slide, step);
@@ -704,6 +1049,9 @@ impl Session {
             HostInput::Tab { backwards } => self.tab(backwards),
             HostInput::AdvanceTo(time) => self.advance_to(time),
             HostInput::Deliver { id, event } => self.deliver(id, event),
+            HostInput::Timelines(timelines) => self.set_timelines(timelines),
+            HostInput::StartKey => self.start_key(),
+            HostInput::PauseKey => self.pause_key(),
         }
     }
 }

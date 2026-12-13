@@ -26,6 +26,8 @@ use crate::xml::XmlWriter;
 use crate::{Written, ns};
 use std::collections::BTreeMap;
 
+pub mod plan;
+
 pub use crate::pptx::Frame;
 
 /// A colour: one of the theme's slots, which a theme change in PowerPoint
@@ -582,6 +584,23 @@ pub struct Deck {
     /// The drawings written as pictures where shapes were asked for, for
     /// the export report.
     pub pictures: Vec<crate::shapes::Fallback>,
+    /// The sections of the slides, in order (SPEC §11.3): PowerPoint's
+    /// sections, which its slide sorter and outline show. Each holds the
+    /// slides from its first up to the next section's first. Slides before
+    /// the first section go in an unnamed section of their own. None
+    /// writes no section list.
+    pub sections: Vec<Section>,
+}
+
+/// A section of a deck's slides (PowerPoint's `p14:section`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Section {
+    /// Its name.
+    pub name: String,
+    /// The index in [`Deck::slides`] of its first slide: the section holds
+    /// the slides from there up to the next section's first. It holds
+    /// none where the next section starts at the same slide.
+    pub first: usize,
 }
 
 /// A piece of the master's footer.
@@ -623,6 +642,7 @@ impl Default for Deck {
             template: None,
             fonts: Vec::new(),
             pictures: Vec::new(),
+            sections: Vec::new(),
         }
     }
 }
@@ -836,6 +856,42 @@ enum FooterPlace {
 /// The id of the slide-number field: fixed, so that the file is the same
 /// on every run (SPEC §2.4).
 const SLIDE_NUMBER_FIELD: &str = "{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}";
+
+/// The URI of the presentation extension that holds its section list.
+const SECTION_LIST_EXT: &str = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
+
+/// The namespace of PowerPoint 2010's extensions, such as sections.
+const P14: &str = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+
+/// The id of section `index` of a deck, named `name` and starting at slide
+/// `first`: a GUID of a hash of the three, written as PowerPoint writes
+/// its own (`{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`), never random.
+fn section_id(index: usize, name: &str, first: usize) -> String {
+    // FNV-1a over the section's place and name, twice with different
+    // offsets for 128 bits.
+    let hash = |offset: u64| {
+        let mut h = offset;
+        let bytes = (index as u64)
+            .to_le_bytes()
+            .into_iter()
+            .chain((first as u64).to_le_bytes())
+            .chain(name.bytes());
+        for byte in bytes {
+            h ^= u64::from(byte);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h
+    };
+    let (a, b) = (hash(0xcbf2_9ce4_8422_2325), hash(0x6c62_272e_07bb_0142));
+    format!(
+        "{{{:08X}-{:04X}-{:04X}-{:04X}-{:012X}}}",
+        a >> 32,
+        (a >> 16) & 0xffff,
+        a & 0xffff,
+        b >> 48,
+        b & 0xffff_ffff_ffff
+    )
+}
 
 /// The notes page: 7.5 by 10 inches, as PowerPoint makes it.
 const NOTES_SIZE: (i64, i64) = (6_858_000, 9_144_000);
@@ -1694,8 +1750,52 @@ impl Deck {
             ],
         );
         crate::fonts::pptx_list(&mut w, &self.fonts, fonts);
+        self.write_sections(&mut w, slides.len());
         w.end("p:presentation");
         w.finish()
+    }
+
+    /// The section list (`p14:sectionLst`, in the presentation's
+    /// extensions) of a deck of `count` slides, each slide in the section
+    /// whose range holds it; none for a deck without sections. Each id is
+    /// a GUID made from the section's name and place, so the same deck is
+    /// written the same way (SPEC §2.4).
+    fn write_sections(&self, w: &mut XmlWriter, count: usize) {
+        if self.sections.is_empty() {
+            return;
+        }
+        // The sections as written: an unnamed one before the first where
+        // slides precede it, each first clamped to the slides there are.
+        let mut sections: Vec<(&str, usize)> = Vec::with_capacity(self.sections.len() + 1);
+        let opening = self.sections.first().map_or(0, |s| s.first.min(count));
+        if opening > 0 {
+            sections.push(("", 0));
+        }
+        let mut from = 0;
+        for section in &self.sections {
+            // A section before an earlier one's first starts there.
+            from = section.first.min(count).max(from);
+            sections.push((&section.name, from));
+        }
+        w.start("p:extLst", &[]);
+        w.start("p:ext", &[("uri", SECTION_LIST_EXT)]);
+        w.start("p14:sectionLst", &[("xmlns:p14", P14)]);
+        for (i, (name, first)) in sections.iter().enumerate() {
+            let end = sections.get(i + 1).map_or(count, |(_, next)| *next);
+            w.start(
+                "p14:section",
+                &[("name", name), ("id", &section_id(i, name, *first))],
+            );
+            w.start("p14:sldIdLst", &[]);
+            for slide in *first..end {
+                w.empty("p14:sldId", &[("id", &(256 + slide).to_string())]);
+            }
+            w.end("p14:sldIdLst");
+            w.end("p14:section");
+        }
+        w.end("p14:sectionLst");
+        w.end("p:ext");
+        w.end("p:extLst");
     }
 
     /// The background of the master, or of the notes master.
@@ -2694,8 +2794,8 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
 /// (SPEC §10.4): every box present in both, by its key, has the same
 /// position and size. Boxes present in one step only may appear or leave
 /// as native effects; a box that moves or is resized cannot, so the steps
-/// split into slides. Pure, so that the writer of native effects (M7)
-/// decides with it.
+/// split into slides. Pure: the step planner ([`plan::plan`]) decides
+/// with it.
 pub fn same_layout<K: Eq + std::hash::Hash>(
     a: &std::collections::HashMap<K, Frame>,
     b: &std::collections::HashMap<K, Frame>,

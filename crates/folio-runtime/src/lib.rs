@@ -31,13 +31,16 @@
 #![forbid(unsafe_code)]
 
 mod clock;
+mod frames;
 mod live;
 mod runtime;
 mod session;
 
 pub use self::clock::SessionClock;
+pub use self::frames::{FRAME, Frames, KEPT_MISSES, Missed};
 pub use self::live::{LiveRegions, RegionId};
 pub use self::runtime::{Behaviour, ElementId, Runtime};
 pub use self::session::{
-    Binding, Delivery, EventLog, HostInput, MAX_CASCADE, Placement, Session, Slide,
+    Binding, Delivery, Entry, EventLog, HostInput, MAX_CASCADE, Placement, Retrigger, Session,
+    Slide, Start, Timeline,
 };
