@@ -94,6 +94,7 @@ mod plot_legend;
 mod plot_points;
 mod plot_steps;
 mod pptx;
+mod pptx_flipbook;
 mod pptx_template;
 mod promote;
 mod quantities;
