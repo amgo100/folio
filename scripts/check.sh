@@ -113,10 +113,10 @@ fi
 step "rustdoc"
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
 
-# folio-render must stay free of threads, tokio and the file system, so
-# that it compiles to WebAssembly (SPEC §2.2, §16.1).
-step "wasm32 build of folio-render"
-cargo build -p folio-render --target wasm32-unknown-unknown --locked
+# folio-render and folio-runtime must stay free of threads, tokio and the
+# file system, so that they compile to WebAssembly (SPEC §2.2, §16.1).
+step "wasm32 build of folio-render and folio-runtime"
+cargo build -p folio-render -p folio-runtime --target wasm32-unknown-unknown --locked
 
 if $fast; then
     # Not "all checks passed": a push needs the gate without --fast.

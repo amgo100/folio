@@ -948,6 +948,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "folio-runtime"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio-component",
+ "semver",
+]
+
+[[package]]
 name = "folio-syntax"
 version = "0.0.0"
 dependencies = [
