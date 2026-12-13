@@ -8,10 +8,10 @@ page 1 595.28 × 841.89, 2 line(s)
       box (0.00, 49.88) 481.89 × 276.84 main.fol:15:2 baselines 274.64..274.64
         box (0.00, 3.58) 481.89 × 271.06 main.fol:15:2
           box (0.00, 0.00) 481.89 × 271.06 main.fol:15:2
-            box (24.09, 13.55) 433.70 × 243.96 main.fol:1:2 baselines 19.83..154.41
-              box (0.00, 9.28) 433.70 × 146.74 main.fol:1:2 baselines 10.55..145.13
-                box (0.00, 0.00) 433.70 × 146.74 main.fol:15:2 baselines 10.55..145.13
-                  box (0.00, 0.00) 433.70 × 146.74 main.fol:16:3 baselines 10.55..145.13
+            box (24.09, 13.55) 433.70 × 243.96 main.fol:1:2 baselines 19.83..168.58
+              box (0.00, 9.28) 433.70 × 160.91 main.fol:1:2 baselines 10.55..159.31
+                box (0.00, 0.00) 433.70 × 160.91 main.fol:15:2 baselines 10.55..159.31
+                  box (0.00, 0.00) 433.70 × 160.91 main.fol:16:3 baselines 10.55..159.31
                     box (0.00, 0.00) 433.70 × 14.63 main.fol:16:3 baselines 10.55..10.55 keep penalty 10000
                       text (0.00, 10.55) NewCM10-Bold 7.73 w 88.66 22 glyph(s) "The path is a parabola"
                     box (0.00, 18.49) 433.70 × 11.41 main.fol:18:3 baselines 8.02..8.02
@@ -26,26 +26,28 @@ page 1 595.28 × 841.89, 2 line(s)
                     box (0.00, 120.18) 433.70 × 11.41 main.fol:29:3 baselines 8.02..8.02
                       text (0.00, 8.02) NewCM10-Regular 5.52 w 51.56 21 glyph(s) "It lands 14.5 m away."
                     box (0.00, 134.36) 433.70 × 0.00 main.fol:31:4
-                    box (0.00, 137.12) 433.70 × 9.62 main.fol:33:3 baselines 8.02..8.02
+                    box (0.00, 137.12) 433.70 × 11.41 main.fol:33:3 baselines 8.02..8.02
                       text (0.00, 8.02) NewCM10-Regular 5.52 w 118.25 47 glyph(s) "The horizontal speed stays the same throughout."
+                    box (0.00, 151.29) 433.70 × 9.62 main.fol:35:4 baselines 8.02..8.02
+                      text (0.00, 8.02) NewCM10-Regular 5.52 w 139.40 57 glyph(s) "Sketch the path in your notes and mark its highest point."
             shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter
 page 2 595.28 × 841.89, 1 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 271.06..271.06
     box (0.00, 0.00) 481.89 × 273.26 main.fol:1:2 baselines 271.06..271.06
-      box (0.00, 0.00) 481.89 × 273.26 main.fol:39:2 baselines 271.06..271.06
-        box (0.00, 0.00) 481.89 × 271.06 main.fol:39:2
-          box (0.00, 0.00) 481.89 × 271.06 main.fol:39:2
+      box (0.00, 0.00) 481.89 × 273.26 main.fol:41:2 baselines 271.06..271.06
+        box (0.00, 0.00) 481.89 × 271.06 main.fol:41:2
+          box (0.00, 0.00) 481.89 × 271.06 main.fol:41:2
             box (24.09, 13.55) 433.70 × 243.96 main.fol:1:2 baselines 8.76..43.85
               box (0.00, 0.00) 433.70 × 45.46 main.fol:1:2 baselines 8.76..43.85
-                box (0.00, 0.00) 433.70 × 45.46 main.fol:39:2 baselines 8.76..43.85
-                  box (0.00, 0.00) 433.70 × 45.46 main.fol:40:3 baselines 8.76..43.85
-                    box (0.00, 0.00) 433.70 × 12.83 main.fol:40:3 baselines 8.76..8.76 keep penalty 10000
+                box (0.00, 0.00) 433.70 × 45.46 main.fol:41:2 baselines 8.76..43.85
+                  box (0.00, 0.00) 433.70 × 45.46 main.fol:42:3 baselines 8.76..43.85
+                    box (0.00, 0.00) 433.70 × 12.83 main.fol:42:3 baselines 8.76..8.76 keep penalty 10000
                       text (0.00, 8.76) NewCM10-Bold 7.73 w 43.38 12 glyph(s) "A ball rolls"
-                    box (0.00, 16.70) 433.70 × 16.38 main.fol:42:4 baselines 13.48..13.48
-                      box (0.00, 0.00) 433.70 × 16.38 main.fol:43:6 baselines 13.48..13.48
-                        box (0.00, 1.79) 11.68 × 11.68 main.fol:43:6
-                          shape (0.00, 11.68) M(11.53, -5.84) C(11.53, -2.70)(8.99, -0.15)(5.84, -0.15) C(2.70, -0.15)(0.15, -2.70)(0.15, -5.84) C(0.15, -8.99)(2.70, -11.53)(5.84, -11.53) C(8.99, -11.53)(11.53, -8.99)(11.53, -5.84) Z fill #1f4e79ff EvenOdd main.fol:44:8
-                          shape (0.00, 11.68) M(11.53, -5.84) C(11.53, -2.70)(8.99, -0.15)(5.84, -0.15) C(2.70, -0.15)(0.15, -2.70)(0.15, -5.84) C(0.15, -8.99)(2.70, -11.53)(5.84, -11.53) C(8.99, -11.53)(11.53, -8.99)(11.53, -5.84) Z stroke #000000ff 0.30 Butt Miter main.fol:44:8
-                    box (0.00, 35.84) 433.70 × 9.62 main.fol:48:3 baselines 8.02..8.02
+                    box (0.00, 16.70) 433.70 × 16.38 main.fol:44:4 baselines 13.48..13.48
+                      box (0.00, 0.00) 433.70 × 16.38 main.fol:45:6 baselines 13.48..13.48
+                        box (0.00, 1.79) 11.68 × 11.68 main.fol:45:6
+                          shape (0.00, 11.68) M(11.53, -5.84) C(11.53, -2.70)(8.99, -0.15)(5.84, -0.15) C(2.70, -0.15)(0.15, -2.70)(0.15, -5.84) C(0.15, -8.99)(2.70, -11.53)(5.84, -11.53) C(8.99, -11.53)(11.53, -8.99)(11.53, -5.84) Z fill #1f4e79ff EvenOdd main.fol:46:8
+                          shape (0.00, 11.68) M(11.53, -5.84) C(11.53, -2.70)(8.99, -0.15)(5.84, -0.15) C(2.70, -0.15)(0.15, -2.70)(0.15, -5.84) C(0.15, -8.99)(2.70, -11.53)(5.84, -11.53) C(8.99, -11.53)(11.53, -8.99)(11.53, -5.84) Z stroke #000000ff 0.30 Butt Miter main.fol:46:8
+                    box (0.00, 35.84) 433.70 × 9.62 main.fol:50:3 baselines 8.02..8.02
                       text (0.00, 8.02) NewCM10-Regular 5.52 w 43.78 20 glyph(s) "It rolls 6 m in 2 s."
             shape (0.25, 0.25) M(0.00, 0.00) L(481.39, 0.00) L(481.39, 270.56) L(0.00, 270.56) Z stroke #808080ff 0.50 Butt Miter

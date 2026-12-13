@@ -265,6 +265,22 @@ pub(crate) fn times(element: &Element) -> Option<(f64, f64)> {
     (to >= from).then_some((from, to))
 }
 
+/// The step an animation's `start` names, for `on-step(n)`; `None` for
+/// any other start (a click, a press of another element, the presenter's
+/// key), which a fixed page counts from the first step that shows it
+/// (SPEC §10.3).
+pub(crate) fn start_step(element: &Element) -> Option<u32> {
+    let Some(Value::Dict(start)) = element.field("start") else {
+        return None;
+    };
+    match (start.get(super::TRIGGER), start.get("step")) {
+        (Some(Value::Str(kind)), Some(Value::Int(n))) if kind.as_str() == "on-step" => {
+            u32::try_from(*n).ok()
+        }
+        _ => None,
+    }
+}
+
 /// Whether an element is an animation.
 pub(crate) fn is_animation(element: &Element) -> bool {
     is_animate(element)

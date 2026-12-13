@@ -72,6 +72,7 @@ use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
 use super::footnote::Carried;
 use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
+use super::math::LaidImage;
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
 use crate::component::ComponentHost;
@@ -1009,6 +1010,10 @@ pub struct SlideLabel {
     pub step: Option<u32>,
     /// For a sample page, the sample, counted from 1 (SPEC §10.6): `4-s1`.
     pub sample: Option<u32>,
+    /// For a frame page of a continuous animation, the frame, counted from
+    /// 1, after the page of [`Self::step`] (SPEC §10.3): `4b-f1`, or `4-f1`
+    /// on a slide of one step.
+    pub frame: Option<u32>,
 }
 
 /// The most steps a slide's pages are labelled with single letters
@@ -1260,6 +1265,14 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
     };
     let flat = slides.flattened(&sequenced.styled);
     report_animation(db, &sequenced.styled, &slides);
+    // The slides that show an animation with sampled frames, which PDF
+    // shows on frame pages (SPEC §10.3); a flattened slide shows its
+    // final state.
+    let animated: Vec<bool> = framed_slides(db, build, plain, &slides)
+        .into_iter()
+        .zip(&flat)
+        .map(|(animated, &flat)| animated && !flat)
+        .collect();
     // A slide of one step with no step controls and no `:step` rule on it
     // is its plain pages, flattened or not.
     let styles = crate::pipeline::step_styles(db, build).clone();
@@ -1270,6 +1283,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
         .map(|(s, slide)| {
             slide.steps == 1
                 && slide.controls.is_empty()
+                && !animated[s]
                 && styles.as_ref().is_none_or(|styles| {
                     styles
                         .slides
@@ -1285,6 +1299,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
         .map(|slide| crate::live::sample_pages(db, build, slide))
         .collect();
     if samples.iter().all(Vec::is_empty)
+        && !animated.contains(&true)
         && slides
             .slides
             .iter()
@@ -1329,16 +1344,25 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
         } else {
             (1..=slide.steps).map(|k| (k, k)).collect()
         };
-        let label = |at: u32| SlideLabel {
+        let label = |at: u32, frame: Option<u32>| SlideLabel {
             slide: u32::try_from(s + 1).unwrap_or(u32::MAX),
             step: (!flat[s] && slide.steps > 1).then_some(at),
             sample: None,
+            frame,
         };
         let slide_start = out.len();
-        let mut copies = Vec::new();
-        // The step of each of the slide's pages, from `slide_start`.
-        let mut steps_of: Vec<u32> = Vec::new();
+        // The pages that are not blank pages of a step that lays nothing
+        // out, which are marked as copies where they stand.
+        let mut shown_pages = Vec::new();
+        // Where each of the slide's pages stands among its steps and frame
+        // pages, from `slide_start`: the pages of a step, and those of each
+        // of its frames, share a place; later places count up.
+        let mut places: Vec<u32> = Vec::new();
+        let mut place: u32 = 0;
+        // The step each animation with frames starts on (SPEC §10.3).
+        let mut starts: HashMap<Location, u32> = HashMap::new();
         for (key, at) in states {
+            place += 1;
             if let std::collections::hash_map::Entry::Vacant(entry) = laid.entry(key) {
                 if key == 0 {
                     entry.insert((plain, slide_ranges(plain, &slides), &sequenced.styled));
@@ -1391,29 +1415,130 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                     master,
                     baselines: EcoVec::new(),
                 });
-                labels.push(label(at));
-                steps_of.push(at);
+                labels.push(label(at, None));
+                places.push(place);
                 continue;
             }
+            // The animations with frames that the step's build lays out.
+            let framed: HashMap<Location, &LaidImage> = if animated[s] {
+                let stepped = if key == 0 {
+                    build
+                } else {
+                    build.base(db).with_step(db, key)
+                };
+                lines(db, stepped)
+                    .as_ref()
+                    .map(|lines| lines.maths.frames().collect())
+                    .unwrap_or_default()
+            } else {
+                HashMap::new()
+            };
+            // The step's pages, as each shows the animations' final states,
+            // with the animations each shows.
+            let mut step_pages: Vec<(Page, HashSet<Location>)> = Vec::new();
             for i in ranges[s].clone() {
                 let mut page = pages.pages[i].clone();
                 if !hidden.is_empty() || !after_pause.is_empty() {
                     page.fragment = hide(&page.fragment, &hidden, &after_pause);
                 }
-                if copy {
-                    copies.push(out.len());
+                let mut shows = HashSet::new();
+                if !framed.is_empty() {
+                    groups_of(&page.fragment, &framed, &mut shows);
                 }
-                steps_of.push(at);
-                let hash = if hidden.is_empty() && after_pause.is_empty() && !copy {
-                    pages.hashes[i]
-                } else {
-                    page_hash(content_hash(&page.fragment), &page.master)
-                };
+                // An animation starts on the step its `start` names, or
+                // else on the first step that shows it.
+                for &location in &shows {
+                    let start = framed[&location]
+                        .frames
+                        .as_ref()
+                        .and_then(|frames| frames.start)
+                        .map_or(at, |n| n.clamp(1, slide.steps.max(1)));
+                    starts.entry(location).or_insert(start);
+                }
+                // Up to its start, the state at `from`.
+                let from: HashMap<Location, usize> = shows
+                    .iter()
+                    .filter(|location| at <= starts[*location])
+                    .map(|location| (*location, 0))
+                    .collect();
+                let mut shown = page.clone();
+                if !from.is_empty() {
+                    shown.fragment = with_states(&page.fragment, &framed, &from);
+                }
+                shown_pages.push(out.len());
+                places.push(place);
+                let hash =
+                    if hidden.is_empty() && after_pause.is_empty() && !copy && from.is_empty() {
+                        pages.hashes[i]
+                    } else {
+                        page_hash(content_hash(&shown.fragment), &shown.master)
+                    };
                 hashes.push(hash);
-                out.push(page);
-                labels.push(label(at));
+                out.push(shown);
+                labels.push(label(at, None));
+                step_pages.push((page, shows));
+            }
+            // The frame pages of the animations that start on this step,
+            // as many as the most frames among them: on page `k` of `m`, an
+            // animation of `n` frames shows frame ⌈k · n / m⌉, its last the
+            // final state; the others the state at `from` up to their start
+            // and their final state after it.
+            let runs = |location: &Location| starts.get(location) == Some(&at);
+            let frames_of = |location: &Location| {
+                framed[location].frames.as_ref().map_or(0, |frames| {
+                    u32::try_from(frames.states.len()).unwrap_or(u32::MAX)
+                })
+            };
+            let m = step_pages
+                .iter()
+                .flat_map(|(_, shows)| shows.iter().filter(|l| runs(l)))
+                .map(frames_of)
+                .max()
+                .unwrap_or(0);
+            for k in 1..=m {
+                place += 1;
+                for (page, shows) in &step_pages {
+                    if !shows.iter().any(runs) {
+                        continue;
+                    }
+                    let state: HashMap<Location, usize> = shows
+                        .iter()
+                        .filter_map(|location| {
+                            if runs(location) {
+                                let n = frames_of(location);
+                                // ⌈k · n / m⌉, from 1 to n.
+                                let frame = (u64::from(k) * u64::from(n)).div_ceil(u64::from(m));
+                                let frame = usize::try_from(frame).unwrap_or(usize::MAX);
+                                (frame < n as usize).then_some((*location, frame))
+                            } else {
+                                (at < starts[location]).then_some((*location, 0))
+                            }
+                        })
+                        .collect();
+                    let mut framed_page = page.clone();
+                    if !state.is_empty() {
+                        framed_page.fragment = with_states(&page.fragment, &framed, &state);
+                    }
+                    shown_pages.push(out.len());
+                    places.push(place);
+                    hashes.push(page_hash(
+                        content_hash(&framed_page.fragment),
+                        &framed_page.master,
+                    ));
+                    out.push(framed_page);
+                    labels.push(label(at, Some(k)));
+                }
             }
         }
+        // Every page before the slide's last place is a copy: a step page
+        // before its last step, or a frame page before the last frame of
+        // a run that follows the last step.
+        let last = places.last().copied().unwrap_or(0);
+        let copies: Vec<usize> = shown_pages
+            .iter()
+            .copied()
+            .filter(|&i| !flat[s] && places[i - slide_start] < last)
+            .collect();
         // A copy's content is an artifact where a later step page of the
         // slide shows it again; what it shows for the last time, such as
         // `#only` content of the earlier steps, stays tagged there, so the
@@ -1427,21 +1552,21 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                     found
                 })
                 .collect();
-            // What the pages of each step's later steps show, gathered from
-            // the last step back.
+            // What the pages of each place's later places show, gathered
+            // from the last back.
             let mut later: HashMap<u32, HashSet<Location>> = HashMap::new();
             let mut seen: HashSet<Location> = HashSet::new();
-            let mut steps: Vec<u32> = steps_of.clone();
-            steps.dedup();
-            for &step in steps.iter().rev() {
-                later.insert(step, seen.clone());
-                for (j, _) in steps_of.iter().enumerate().filter(|(_, s)| **s == step) {
+            let mut order: Vec<u32> = places.clone();
+            order.dedup();
+            for &at in order.iter().rev() {
+                later.insert(at, seen.clone());
+                for (j, _) in places.iter().enumerate().filter(|(_, p)| **p == at) {
                     seen.extend(shown[j].iter().copied());
                 }
             }
             for &i in &copies {
                 let j = i - slide_start;
-                let after = &later[&steps_of[j]];
+                let after = &later[&places[j]];
                 let keep: HashSet<Location> = shown[j]
                     .iter()
                     .filter(|location| !after.contains(location))
@@ -1481,6 +1606,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                     slide: u32::try_from(s + 1).unwrap_or(u32::MAX),
                     step: None,
                     sample: Some(sample.sample),
+                    frame: None,
                 });
             }
         }
@@ -1497,6 +1623,89 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
         transitions,
         ..plain.clone()
     }))
+}
+
+/// Whether each slide of a deck shows an animation with sampled frames
+/// (SPEC §10.3) on its plain pages, `plain`: only on the step pages of PDF.
+fn framed_slides(db: &dyn Db, build: Build<'_>, plain: &Pages, slides: &Slides) -> Vec<bool> {
+    let none = vec![false; slides.slides.len()];
+    if build.target(db) != folio_component::Target::Pdf {
+        return none;
+    }
+    let Some(lines) = lines(db, build).as_ref() else {
+        return none;
+    };
+    let framed: HashMap<Location, &LaidImage> = lines.maths.frames().collect();
+    if framed.is_empty() {
+        return none;
+    }
+    slide_ranges(plain, slides)
+        .into_iter()
+        .map(|range| {
+            plain.pages[range].iter().any(|page| {
+                let mut found = HashSet::new();
+                groups_of(&page.fragment, &framed, &mut found);
+                !found.is_empty()
+            })
+        })
+        .collect()
+}
+
+/// The animations of `framed` whose drawings `fragment` shows: the boxes of
+/// those drawings it holds, by their locations.
+fn groups_of(
+    fragment: &Fragment,
+    framed: &HashMap<Location, &LaidImage>,
+    out: &mut HashSet<Location>,
+) {
+    for (_, item) in &fragment.items {
+        if let FragmentItem::Group(group) = item {
+            if framed.contains_key(&group.location()) {
+                out.insert(group.location());
+            } else {
+                groups_of(group, framed, out);
+            }
+        }
+    }
+}
+
+/// `fragment` with the drawing of each animation in `states` showing the
+/// sampled state given, by its index among [`LaidFrames::states`]
+/// (SPEC §10.3): the drawing's box drawing that state, in the same place,
+/// as an artifact, since the structure holds the drawing once, where it
+/// shows its final state.
+fn with_states(
+    fragment: &Fragment,
+    framed: &HashMap<Location, &LaidImage>,
+    states: &HashMap<Location, usize>,
+) -> Fragment {
+    let mut out = fragment.clone();
+    for (_, item) in out.items.make_mut() {
+        let FragmentItem::Group(group) = item else {
+            continue;
+        };
+        let location = group.location();
+        let state = states.get(&location).and_then(|&index| {
+            let laid = framed.get(&location)?;
+            Some((
+                laid.metrics.ascent,
+                laid.frames.as_ref()?.states.get(index)?,
+            ))
+        });
+        match state {
+            Some((ascent, items)) => {
+                let mut shown = Fragment::new(group.size).with_location(location);
+                shown.artifact = true;
+                shown.items = items
+                    .iter()
+                    .map(|(pos, item)| (Point::new(pos.x, ascent + pos.y), item.clone()))
+                    .collect();
+                *group = shown;
+            }
+            None => *group = with_states(group, framed, states),
+        }
+    }
+    out
 }
 
 /// `pages`, the plain pages of a deck, with the transition of each slide

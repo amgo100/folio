@@ -121,18 +121,42 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     let doc = document(db, project, variant.clone(), build.version(db).clone()).as_ref()?;
     // The document with what generators draw, where they draw (SPEC §3.2).
     let root = styled.document.as_deref().unwrap_or(&doc.root);
-    let selection = crate::variants::select::select(
-        db,
-        project.manifest(db),
-        variant.as_ref(),
-        &styled.properties,
-        root,
-        &styled.root,
-        build.sample(db).unwrap_or(0),
-    );
+    let select = |root: &Element, node: &crate::style::StyledNode| {
+        crate::variants::select::select(
+            db,
+            project.manifest(db),
+            variant.as_ref(),
+            &styled.properties,
+            root,
+            node,
+            build.sample(db).unwrap_or(0),
+        )
+    };
+    let selection = select(root, &styled.root);
+    // The sampled states of animations (SPEC §10.3), each selected as the
+    // final state is, so that a frame shows what the variant shows.
+    let frames = styled
+        .frames
+        .iter()
+        .map(|animation| crate::style::AnimationStates {
+            states: animation
+                .states
+                .iter()
+                .map(|(state, node)| {
+                    let selected = select(state, node);
+                    (
+                        selected.root.unwrap_or_else(|| state.clone()),
+                        selected.styled,
+                    )
+                })
+                .collect(),
+            ..animation.clone()
+        })
+        .collect();
     Some(Selected {
         styled: Styled {
             root: selection.styled,
+            frames,
             ..styled.clone()
         },
         root: selection

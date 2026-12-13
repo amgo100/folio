@@ -752,7 +752,7 @@ struct Collector<'a> {
     /// The other states of the animation being collected, as drawings,
     /// which the drawing of its shown state, at the location given, shares
     /// its box with (SPEC §10.3).
-    states: Option<(Location, EcoVec<Arc<TextDrawing>>)>,
+    states: Option<draw::ShownStates>,
     /// The build, for the text a link shows ([`crate::model::link_text`]).
     build: Build<'a>,
     /// The elements whose `width` the style stage warned of

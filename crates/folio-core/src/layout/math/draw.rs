@@ -25,7 +25,7 @@ use self::resolved::{
 
 use std::sync::Arc;
 
-use super::{Images, LaidImage, LaidMath, Maths};
+use super::{Images, LaidFrames, LaidImage, LaidMath, Maths};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::fonts;
@@ -353,6 +353,7 @@ pub fn resolve_backdrop(
         decorative: true,
         native: false,
         states: EcoVec::new(),
+        start: None,
     };
     let (resolved, _) = resolve(&drawing, &mut |_| None);
     // The drawing's `(0, 0)` at the box's foot, on its left edge.
@@ -663,10 +664,14 @@ fn lay_out(
         union = None;
     }
     let mut problems = Vec::new();
+    // The box each state is laid out in for a frame page: the union, or
+    // the shown state's own box where that holds every state.
+    let mut shared = union.or(own);
     // States that reach so far apart that one box of them all would be
-    // too large to draw keep boxes of their own.
+    // too large to draw keep boxes of their own, and have no frames.
     if union.is_some_and(|u| u.width() > MAX_SIDE || u.height() > MAX_SIDE) {
         union = None;
+        shared = None;
         let span = drawing
             .items
             .first()
@@ -682,7 +687,20 @@ fn lay_out(
     }
     let (resolved, mut own) = resolve_in(&states[0], label, union);
     problems.append(&mut own);
-    (lower_drawing(resolved), problems)
+    let mut laid = lower_drawing(resolved);
+    // Each other state drawn in the same box, for the frame pages of PDF
+    // (SPEC §10.3), in the order sampled.
+    if let Some(shared) = shared {
+        let frames: EcoVec<EcoVec<(Point, FragmentItem)>> = states[1..]
+            .iter()
+            .map(|state| lower_drawing(resolve_in(state, label, Some(shared)).0).items)
+            .collect();
+        laid.frames = Some(Arc::new(LaidFrames {
+            states: frames,
+            start: drawing.start,
+        }));
+    }
+    (laid, problems)
 }
 
 /// The shown state of an animation, `drawing`, then its other states,
@@ -693,6 +711,7 @@ fn lay_out(
 fn on_shared_units(drawing: &TextDrawing) -> Vec<TextDrawing> {
     let bare = |d: &TextDrawing| TextDrawing {
         states: EcoVec::new(),
+        start: None,
         ..d.clone()
     };
     let mut states: Vec<TextDrawing> = std::iter::once(bare(drawing))
@@ -764,6 +783,7 @@ fn lower_drawing(resolved: ResolvedDrawing) -> LaidImage {
         metrics,
         items,
         drawing: Some(Arc::new(resolved)),
+        frames: None,
     }
 }
 
@@ -2317,6 +2337,7 @@ mod tests {
             decorative: false,
             native: false,
             states: EcoVec::new(),
+            start: None,
         };
         let (resolved, problems) = resolve(&drawing, &mut |_| None);
         assert!(problems.is_empty());
@@ -2383,6 +2404,7 @@ mod tests {
             decorative: false,
             native: false,
             states: EcoVec::new(),
+            start: None,
         };
         let (resolved, _) = resolve(&drawing, &mut |_| None);
         assert!(resolved.items[1].hidden);
@@ -2420,6 +2442,7 @@ mod tests {
             decorative: false,
             native: false,
             states: EcoVec::new(),
+            start: None,
         };
         let (laid, problems) = lay_out(&drawing, &mut |_| None);
         assert!(problems.is_empty());
@@ -2454,6 +2477,7 @@ mod tests {
             decorative: false,
             native: false,
             states: EcoVec::new(),
+            start: None,
         };
         // 4 units across, 25pt each; the circle reaches 25pt above and
         // below its centre, so the path's 2 units take the other 75pt.
@@ -2485,6 +2509,7 @@ mod tests {
             decorative: false,
             native: false,
             states: EcoVec::new(),
+            start: None,
         };
         let frame = frame(&drawing);
         assert!((frame.unit_x - 25.0).abs() < 1e-9);

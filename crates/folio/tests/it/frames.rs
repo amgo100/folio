@@ -268,3 +268,305 @@ fn the_lesson_samples_six_frames_of_its_animation() {
     // One animation, its final state shown with six others beside it.
     assert_eq!(states, [6]);
 }
+
+/// A world of the project in `tests/corpus/<name>`, read as the loader
+/// reads it, with `extra` appended to the stylesheet `sheet`.
+fn corpus(name: &str, sheet: &str, extra: &str) -> World {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus")
+        .join(name);
+    let mut loader = folio::loader::Loader::new(&dir).unwrap();
+    let mut w = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut w, &mut warnings).unwrap();
+    if !extra.is_empty() {
+        let text = std::fs::read_to_string(dir.join(sheet)).unwrap();
+        w.set_source(sheet, &format!("{text}\n{extra}\n")).unwrap();
+    }
+    w
+}
+
+fn variant(name: &str) -> Option<folio::Name> {
+    Some(folio::Name::new(name).unwrap())
+}
+
+fn deck(world: &World, name: &str) -> folio::Pages {
+    folio::deck_pages(world, Target::Pdf, variant(name).as_ref())
+        .unwrap()
+        .unwrap()
+}
+
+/// A step as its label writes it: a, b … z, aa, ab.
+fn letters(mut n: u32) -> String {
+    let mut out = Vec::new();
+    while n > 0 {
+        n -= 1;
+        out.push(char::from(b'a' + (n % 26) as u8));
+        n /= 26;
+    }
+    out.iter().rev().collect()
+}
+
+/// Each page's label, as the PDF writes it.
+fn labels(pages: &folio::Pages) -> Vec<String> {
+    pages
+        .labels
+        .iter()
+        .map(|label| {
+            let mut out = label.slide.to_string();
+            if let Some(step) = label.step {
+                out.push_str(&letters(step));
+            }
+            if let Some(sample) = label.sample {
+                out.push_str(&format!("-s{sample}"));
+            }
+            if let Some(frame) = label.frame {
+                out.push_str(&format!("-f{frame}"));
+            }
+            out
+        })
+        .collect()
+}
+
+/// Where each run of text of a page stands, by its text, and the boxes of
+/// drawings it holds, by their location, with whether each is an artifact
+/// and what it draws.
+#[derive(Default)]
+struct Seen {
+    text: Vec<(String, f64, f64)>,
+    boxes: Vec<(folio_component::Location, bool, String)>,
+}
+
+fn seen(fragment: &folio::Fragment) -> Seen {
+    fn walk(fragment: &folio::Fragment, x: f64, y: f64, artifact: bool, out: &mut Seen) {
+        for (at, item) in &fragment.items {
+            let (x, y) = (x + at.x.to_pt(), y + at.y.to_pt());
+            match item {
+                folio::FragmentItem::Group(group) => {
+                    let artifact = artifact || group.artifact;
+                    if group.location() != folio_component::Location::DETACHED
+                        && group
+                            .items
+                            .iter()
+                            .any(|(_, i)| matches!(i, folio::FragmentItem::Shape { .. }))
+                    {
+                        out.boxes
+                            .push((group.location(), artifact, format!("{:?}", group.items)));
+                    }
+                    walk(group, x, y, artifact, out);
+                }
+                folio::FragmentItem::Text(run) => {
+                    let text: String = run
+                        .glyphs
+                        .iter()
+                        .map(|g| &run.text[g.range.start as usize..g.range.end as usize])
+                        .collect();
+                    out.text.push((text, x, y));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Seen::default();
+    walk(fragment, 0.0, 0.0, false, &mut out);
+    out
+}
+
+/// Where the run of text that starts with `start` stands on a page.
+fn place_of(seen: &Seen, start: &str) -> (f64, f64) {
+    seen.text
+        .iter()
+        .find(|(text, _, _)| text.starts_with(start))
+        .map(|(_, x, y)| (*x, *y))
+        .unwrap_or_else(|| panic!("no {start:?} in {:?}", seen.text))
+}
+
+fn frames_labels(n: u32, prefix: &str) -> Vec<String> {
+    (1..=n).map(|k| format!("{prefix}-f{k}")).collect()
+}
+
+/// The corpus project `frames` (SPEC §10.3): the first slide's animation
+/// starts on its second step, after which come its six frame pages; the
+/// second's starts on a click, so on its one step, the first that shows it.
+#[test]
+fn frame_pages_follow_the_start_step_s_page() {
+    let w = corpus("frames", "", "");
+    let pages = deck(&w, "slides");
+    let mut expected = vec!["1a".to_string(), "1b".into()];
+    expected.extend(frames_labels(6, "1b"));
+    expected.push("1c".into());
+    expected.push("2".into());
+    expected.extend(frames_labels(6, "2"));
+    assert_eq!(labels(&pages), expected);
+    // Frames are not steps: the written PDF labels them so.
+    let compiled = folio::compile(&w, Target::Pdf, variant("slides").as_ref()).unwrap();
+    let pdf = compiled.output.expect("a PDF");
+    let count = pdf.windows(11).filter(|w| w == b"/Type/Page/").count();
+    assert_eq!(count, expected.len());
+    assert!(pdf.windows(4).any(|w| w == b"1b-f"));
+}
+
+/// Each page of the run shows its own state in the same box, so the text
+/// under the drawing stays where it is; the drawing is tagged once, on
+/// the last page that shows its final state, and is an artifact
+/// everywhere else.
+#[test]
+fn frames_keep_the_slide_s_layout_and_tag_the_drawing_once() {
+    let w = corpus("frames", "", "");
+    let pages = deck(&w, "slides");
+    let labels = labels(&pages);
+    let at = |label: &str| labels.iter().position(|l| l == label).unwrap();
+    let seen: Vec<Seen> = pages.pages.iter().map(|p| seen(&p.fragment)).collect();
+    // The sentence under the drawing, from the start step's page to the
+    // next step's.
+    let under = place_of(&seen[at("1b")], "It lands");
+    for page in at("1b")..=at("1c") {
+        assert_eq!(place_of(&seen[page], "It lands"), under, "{}", labels[page]);
+    }
+    // Each page of the run draws something else, the last the final state
+    // as the next step does.
+    let drawn = |page: usize| {
+        let boxes = &seen[page].boxes;
+        assert_eq!(boxes.len(), 1, "{}: {boxes:?}", labels[page]);
+        boxes[0].clone()
+    };
+    let states: Vec<String> = (at("1b")..=at("1c")).map(|p| drawn(p).2).collect();
+    for pair in states[..7].windows(2) {
+        assert_ne!(pair[0], pair[1]);
+    }
+    assert_eq!(states[6], states[7], "the last frame is the final state");
+    // Tagged on 1c alone.
+    let tagged: Vec<&str> = (0..pages.pages.len())
+        .filter(|&p| seen[p].boxes.iter().any(|(_, artifact, _)| !artifact))
+        .filter(|&p| pages.labels[p].slide == 1)
+        .map(|p| labels[p].as_str())
+        .collect();
+    assert_eq!(tagged, ["1c"]);
+    // On the second slide, after its frames, the last frame page.
+    let tagged: Vec<&str> = (0..pages.pages.len())
+        .filter(|&p| seen[p].boxes.iter().any(|(_, artifact, _)| !artifact))
+        .filter(|&p| pages.labels[p].slide == 2)
+        .map(|p| labels[p].as_str())
+        .collect();
+    assert_eq!(tagged, ["2-f6"]);
+}
+
+/// Handouts, flattened slides and decks off the PDF show the final state
+/// alone, on no frame page.
+#[test]
+fn handouts_and_flattened_slides_have_no_frame_pages() {
+    let w = corpus("frames", "", "");
+    let handout = deck(&w, "handout");
+    assert!(handout.labels.iter().all(|l| l.frame.is_none()));
+    let w = corpus(
+        "frames",
+        "styles/frames.fsty",
+        "doc { animation: flatten; }",
+    );
+    let pages = deck(&w, "slides");
+    assert_eq!(labels(&pages), ["1", "2"]);
+}
+
+/// Animations that start on the same step share one run of frame pages,
+/// as many as the most frames among them; one of fewer frames shows frame
+/// ⌈k · n / m⌉ on page k of m.
+#[test]
+fn animations_on_one_step_share_a_run() {
+    let ball = |class: &str| {
+        format!(
+            "#animate(class: \"{class}\", to: 2s, start: on-step(1), t => [\n  \
+             #draw(alt: \"A ball.\")[#shape(circle((t / 1s * 3, 0), 0.5))]\n])\n\n"
+        )
+    };
+    let w = world(
+        "animate { animation-frames: 4; }\nanimate.two { animation-frames: 2; }\n",
+        &format!("#slide[\n{}{}]\n", ball("two"), ball("four")),
+    );
+    let pages = folio::deck_pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(labels(&pages), ["1", "1-f1", "1-f2", "1-f3", "1-f4"]);
+    let seen: Vec<Seen> = pages.pages.iter().map(|p| seen(&p.fragment)).collect();
+    // The first animation, of two frames, shows frame 1 on pages 1 and 2
+    // of the run and frame 2, its final state, on 3 and 4.
+    let first = |page: usize| seen[page].boxes[0].2.clone();
+    assert_eq!(first(1), first(2));
+    assert_eq!(first(3), first(4));
+    assert_ne!(first(2), first(3));
+    // The second, of four, a new frame on each.
+    let second = |page: usize| seen[page].boxes[1].2.clone();
+    for pair in (1..=4).collect::<Vec<_>>().windows(2) {
+        assert_ne!(second(pair[0]), second(pair[1]));
+    }
+}
+
+/// The acceptance lesson (SPEC §15) with `animate { animation-frames: 6; }`
+/// (#1323): six frame pages after its animation's step page, with the
+/// sentence under the drawing in the same place on each.
+#[test]
+fn the_lesson_has_six_frame_pages_after_its_animation_s_step() {
+    let w = corpus(
+        "lesson",
+        "styles/deck.fsty",
+        "animate { animation-frames: 6; }",
+    );
+    let pages = deck(&w, "slides");
+    let labels = labels(&pages);
+    let frames: Vec<usize> = (0..labels.len())
+        .filter(|&p| pages.labels[p].frame.is_some())
+        .collect();
+    assert_eq!(frames.len(), 6, "{labels:?}");
+    let step = frames[0] - 1;
+    let prefix = labels[step].clone();
+    assert_eq!(
+        frames
+            .iter()
+            .map(|&p| labels[p].clone())
+            .collect::<Vec<_>>(),
+        frames_labels(6, &prefix)
+    );
+    // The text after the drawing stands where it does on the step's page.
+    let seen: Vec<Seen> = pages.pages[step..=frames[5]]
+        .iter()
+        .map(|p| seen(&p.fragment))
+        .collect();
+    let last = seen[0]
+        .text
+        .last()
+        .expect("text on the step's page")
+        .clone();
+    for page in &seen {
+        assert_eq!(place_of(page, &last.0), (last.1, last.2));
+    }
+}
+
+/// A sampled state is selected as the final state is: what the variant
+/// does not show stays off its frame pages, which the leak check checks.
+#[test]
+fn frames_show_only_what_the_variant_shows() {
+    let mut w = corpus("frames", "", "");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/frames");
+    let text = std::fs::read_to_string(dir.join("main.fol")).unwrap();
+    let ball = "class: \"ball\")\n";
+    assert!(text.contains(ball));
+    let text = text.replacen(
+        ball,
+        &format!(
+            "{ball}      #label((0, 0), [Start #in-variant(\"handout\")[secretword alpha beta \
+             gamma delta epsilon zeta]])\n"
+        ),
+        1,
+    );
+    w.set_source("main.fol", &text).unwrap();
+    let compiled = folio::compile(&w, Target::Pdf, variant("slides").as_ref()).unwrap();
+    let errors: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let pages = deck(&w, "slides");
+    assert!(pages.labels.iter().any(|l| l.frame.is_some()));
+    for page in &pages.pages {
+        let seen = seen(&page.fragment);
+        assert!(seen.text.iter().all(|(t, _, _)| !t.contains("secretword")));
+    }
+}

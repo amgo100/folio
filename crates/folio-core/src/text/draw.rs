@@ -113,6 +113,12 @@ fn is_own(owner: &Element, child: &Element) -> bool {
     child.name.namespace.is_some() && child.name.namespace == owner.name.namespace
 }
 
+/// The states of an animation with sampled frames, as the text stage hands
+/// them to the drawing that shows its final state (SPEC §10.3): that
+/// drawing's location, the other states as drawings in the order sampled
+/// (`None` for one that draws nothing), and the step its `start` names.
+pub(super) type ShownStates = (Location, EcoVec<Option<Arc<TextDrawing>>>, Option<u32>);
+
 /// A drawing, as layout reads it (SPEC §9.1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct TextDrawing {
@@ -145,6 +151,11 @@ pub struct TextDrawing {
     /// theirs and its own, so that a slide keeps one layout whichever
     /// state it shows. Empty for a drawing that is no such state.
     pub states: EcoVec<Arc<TextDrawing>>,
+    /// For an animation's shown state with [`Self::states`], the step its
+    /// `start` names (`on-step(n)`); `None` for any other start, which the
+    /// step pages of PDF count from the first step that shows it (SPEC
+    /// §10.3).
+    pub start: Option<u32>,
 }
 
 /// A drawing's `width` as a part of its line's width (D-1141-1), which
@@ -413,11 +424,11 @@ impl Collector<'_> {
     /// object is the drawing.
     pub(super) fn drawing(&mut self, element: &Element, node: &StyledNode) {
         // The other states of an animation it is the shown state of.
-        let states = match self.states.take() {
-            Some((location, states)) if location == element.location => states,
+        let (states, start) = match self.states.take() {
+            Some((location, states, start)) if location == element.location => (states, start),
             other => {
                 self.states = other;
-                EcoVec::new()
+                (EcoVec::new(), None)
             }
         };
         // A drawing that `hidden` or `answer-space` leaves out draws
@@ -428,7 +439,19 @@ impl Collector<'_> {
             return;
         }
         let mut drawing = self.drawing_of(element, node);
-        drawing.states = states;
+        // A state that draws nothing keeps its place among the states, as
+        // a drawing of no primitives, so that each frame shows the state
+        // sampled for it.
+        let nothing = Arc::new(TextDrawing {
+            items: EcoVec::new(),
+            alt: None,
+            ..drawing.clone()
+        });
+        drawing.states = states
+            .into_iter()
+            .map(|state| state.unwrap_or_else(|| nothing.clone()))
+            .collect();
+        drawing.start = start;
         let style = &node.style;
         let mut builder = self.builder();
         builder.object_with(style, element, node.location, None, None);
@@ -439,7 +462,9 @@ impl Collector<'_> {
     }
 
     /// The location of the drawing that the animation `element`, whose
-    /// node is `node`, shows, with its other states as drawings, where its
+    /// node is `node`, shows, with its other states as drawings, in the
+    /// order they were sampled (`None` for one that draws nothing), and the
+    /// step its `start` names, where its
     /// stylesheets ask for frames (SPEC §10.3). `None` where it has none,
     /// or where the build leaves its drawing out, or where a state is not
     /// one drawing alone, which is warned of, as its states then keep
@@ -448,7 +473,7 @@ impl Collector<'_> {
         &mut self,
         element: &Element,
         node: &StyledNode,
-    ) -> Option<(Location, EcoVec<Arc<TextDrawing>>)> {
+    ) -> Option<ShownStates> {
         let aside = self
             .animations
             .iter()
@@ -465,8 +490,10 @@ impl Collector<'_> {
         if alone {
             for (state, state_node) in &aside.states {
                 match self.state_drawing(state, state_node) {
-                    State::Drawing(drawing, drawing_node) => drawings.push((drawing, drawing_node)),
-                    State::Absent => {}
+                    State::Drawing(drawing, drawing_node) => {
+                        drawings.push(Some((drawing, drawing_node)));
+                    }
+                    State::Absent => drawings.push(None),
                     State::Other => {
                         alone = false;
                         break;
@@ -493,9 +520,12 @@ impl Collector<'_> {
         }
         let drawings = drawings
             .into_iter()
-            .map(|(drawing, drawing_node)| Arc::new(self.drawing_of(drawing, drawing_node)))
+            .map(|state| {
+                state
+                    .map(|(drawing, drawing_node)| Arc::new(self.drawing_of(drawing, drawing_node)))
+            })
             .collect();
-        Some((shown?, drawings))
+        Some((shown?, drawings, eval::start_step(element)))
     }
 
     /// The drawing that a state of an animation, the animation `state`
@@ -514,8 +544,9 @@ impl Collector<'_> {
                 _ => return State::Other,
             }
         }
+        // Nothing, as where Select left the drawing out of a sampled state.
         let Some(drawing) = found else {
-            return State::Other;
+            return State::Absent;
         };
         // What a generator draws in a sampled state is not drawn, so only
         // a `#draw` shares its box.
@@ -651,6 +682,7 @@ impl Collector<'_> {
             decorative: false,
             native: self.native(style),
             states: EcoVec::new(),
+            start: None,
         }
     }
 
@@ -738,6 +770,7 @@ impl Collector<'_> {
             decorative: true,
             native: drawing.native,
             states: EcoVec::new(),
+            start: None,
         };
         // Layout keys drawings by location: each of an element's drawings
         // takes one of its own, made from its first primitive's span.

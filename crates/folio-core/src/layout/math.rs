@@ -89,6 +89,22 @@ pub(super) struct LaidImage {
     /// For a drawing, the drawing resolved, which `items` lower (SPEC
     /// §9.4); `None` for an image.
     pub drawing: Option<Arc<resolved::ResolvedDrawing>>,
+    /// For the shown state of an animation with sampled frames, its other
+    /// states drawn in its box (SPEC §10.3).
+    pub frames: Option<Arc<LaidFrames>>,
+}
+
+/// The sampled states of an animation, other than the final one it shows,
+/// each drawn in the box of the drawing that shows it (SPEC §10.3).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct LaidFrames {
+    /// What each state draws, as [`LaidImage::items`] does, in the order
+    /// sampled: the state at `from` first, then the frames before the last,
+    /// which is the final state.
+    pub states: EcoVec<EcoVec<(Point, FragmentItem)>>,
+    /// The step the animation's `start` names, `on-step(n)`; `None` for
+    /// any other start.
+    pub start: Option<u32>,
 }
 
 /// A formula laid out.
@@ -200,6 +216,16 @@ impl Maths {
     /// its fragments lower, which the DrawingML writer reads.
     pub fn drawing(&self, location: Location) -> Option<&Arc<resolved::ResolvedDrawing>> {
         self.drawings.0.get(&location)?.drawing.as_ref()
+    }
+
+    /// The animations among the drawings with sampled frames (SPEC
+    /// §10.3), by the location of the drawing that shows each.
+    pub(super) fn frames(&self) -> impl Iterator<Item = (Location, &LaidImage)> {
+        self.drawings
+            .0
+            .iter()
+            .filter(|(_, laid)| laid.frames.is_some())
+            .map(|(location, laid)| (*location, laid))
     }
 
     /// The display at an index.
@@ -424,6 +450,7 @@ pub(super) fn laid_image(
         metrics,
         items,
         drawing: None,
+        frames: None,
     }
 }
 
@@ -498,6 +525,7 @@ pub(super) fn laid_slide(
         metrics,
         items,
         drawing: None,
+        frames: None,
     }
 }
 

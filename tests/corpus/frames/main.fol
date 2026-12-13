@@ -31,6 +31,8 @@
   #pause
 
   The horizontal speed stays the same throughout.
+
+  #in-variant("handout")[Sketch the path in your notes and mark its highest point.]
 ]
 
 // A state's box is the ball's alone, so the box the states share is the
