@@ -2931,3 +2931,127 @@ fn a_float_in_a_containers_column_is_read_where_it_is_drawn() {
     );
     assert_eq!(text.matches("Caption of the figure").count(), 1);
 }
+
+/// The outline of a PDF as an indented list of its bookmarks' titles, two
+/// spaces a level, in order.
+fn outline_tree(pdf: &[u8]) -> String {
+    let text = String::from_utf8_lossy(pdf);
+    let mut objects: HashMap<u32, &str> = HashMap::new();
+    let mut rest: &str = &text;
+    while let Some(at) = rest.find(" 0 obj") {
+        let number = rest[..at]
+            .rsplit(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|n| n.parse().ok());
+        let body = &rest[at + 6..];
+        let end = body.find("endobj").unwrap_or(body.len());
+        if let Some(number) = number {
+            objects.insert(number, &body[..end]);
+        }
+        rest = &body[end..];
+    }
+    // The object a key of a dictionary refers to.
+    let reference = |dict: &str, key: &str| -> Option<u32> {
+        let at = dict.find(key)? + key.len();
+        dict[at..].trim_start().split(' ').next()?.parse().ok()
+    };
+    let title = |dict: &str| -> String {
+        let at = dict.find("/Title(").expect("a title") + 7;
+        let mut out = String::new();
+        let mut chars = dict[at..].chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => out.extend(chars.next()),
+                ')' => break,
+                c => out.push(c),
+            }
+        }
+        out
+    };
+    fn walk(
+        first: Option<u32>,
+        depth: usize,
+        objects: &HashMap<u32, &str>,
+        reference: &dyn Fn(&str, &str) -> Option<u32>,
+        title: &dyn Fn(&str) -> String,
+        out: &mut String,
+    ) {
+        let mut next = first;
+        while let Some(number) = next {
+            let dict = objects[&number];
+            out.push_str(&"  ".repeat(depth));
+            out.push_str(&title(dict));
+            out.push('\n');
+            walk(
+                reference(dict, "/First"),
+                depth + 1,
+                objects,
+                reference,
+                title,
+                out,
+            );
+            next = reference(dict, "/Next");
+        }
+    }
+    let root = objects
+        .values()
+        .find(|dict| dict.contains("/Type/Outlines"))
+        .expect("an outline");
+    let mut out = String::new();
+    walk(
+        reference(root, "/First"),
+        0,
+        &objects,
+        &reference,
+        &title,
+        &mut out,
+    );
+    out
+}
+
+/// A deck's bookmarks are grouped by its deck sections (SPEC §11.1,
+/// §11.3, #1016): a section whose heading is on no slide is a bookmark of
+/// its own, holding its slides' bookmarks, and its slides' headings are
+/// still `H1`, as no heading of the section is on the pages, so the PDF
+/// keeps its PDF/UA-1 claim; a section-header slide's heading is its
+/// section's bookmark, with its slides' below it.
+#[test]
+fn deck_sections_group_the_bookmarks() {
+    let world = project(&corpus().join("lesson"));
+    let (pdf, _) = build_variant(&world, Some(&Name::new("slides").unwrap()));
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let outline = outline_tree(&pdf);
+    assert!(
+        outline.starts_with(
+            "Projectile motion\nGetting started\n  Starter\n  Learning objectives\n\
+             The theory\n  Two independent motions\n"
+        ),
+        "{outline}"
+    );
+    assert!(outline.contains("Review\n  Common mistakes\n"), "{outline}");
+    let tree = structure_tree(&pdf);
+    assert!(!tree.contains("H2"), "{tree}");
+
+    let world = project(&corpus().join("slides"));
+    let (pdf, _) = build_variant(&world, Some(&Name::new("slides").unwrap()));
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    assert_eq!(
+        outline_tree(&pdf),
+        "Kinematics\n  Velocity\n  Acceleration\n  Summary\n"
+    );
+
+    // A section's title reads as its heading does: its formula by its
+    // reading and its image by its `alt` text, without its notes.
+    let world = world_with_wave(
+        "#doc(title: [Deck])\n\n#slide[= Opening]\n\n\
+         = Energy $E = m c^2$#footnote[See chapter 3.]\n\n#slide[== Work]\n\n\
+         == Power\n\n#slide[=== Rate]\n\n\
+         = #image(\"wave.svg\", alt: \"A wave\")\n\n== Sound\n\n#slide[=== Pitch]\n",
+    );
+    let (pdf, _) = build(&world);
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    assert_eq!(
+        outline_tree(&pdf),
+        "Opening\nEnergy E = m c^2\n  Work\n  Power\n    Rate\nA wave\n  Sound\n    Pitch\n"
+    );
+}
