@@ -243,11 +243,17 @@ struct Encoded {
 /// A change every window hears of.
 #[derive(Debug, Clone, Copy)]
 enum Note {
-    /// The place shown, the blank screen or the pointer.
-    State,
+    /// The place shown, the blank screen or the pointer, as the window
+    /// with this number changed it, which already shows it.
+    State(u64),
     /// A slide was laid out.
     Laid(usize),
+    /// Around this slide, a slide could not be laid out.
+    Failed(usize),
 }
+
+/// The number of the next window.
+static WINDOWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Presenter {
     /// Loads the project, checks the presented build, lays out its first
@@ -370,6 +376,12 @@ impl Presenter {
             stop,
         });
         let slides = shared.steps.len();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()
+            .map_err(|e| StartError::message(format!("cannot start the server: {e}")))?;
+        // The layout thread ends at `STOP`, which `shut_down` sends.
         let layout = {
             let shared = shared.clone();
             thread::Builder::new()
@@ -377,17 +389,15 @@ impl Presenter {
                 .spawn(move || lay_out(world, presentation, prepare_rx, &shared))
                 .map_err(|e| StartError::message(format!("cannot start the layout: {e}")))?
         };
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_io()
-            .enable_time()
-            .build()
-            .map_err(|e| StartError::message(format!("cannot start the server: {e}")))?;
         let server = {
             let shared = shared.clone();
             thread::Builder::new()
                 .name("folio-present-server".into())
                 .spawn(move || runtime.block_on(serve(listener, shared)))
-                .map_err(|e| StartError::message(format!("cannot start the server: {e}")))?
+                .map_err(|e| {
+                    let _ = prepare_tx.send(STOP);
+                    StartError::message(format!("cannot start the server: {e}"))
+                })?
         };
         Ok(Self {
             addr,
@@ -560,13 +570,10 @@ fn lay_out(
         if slide == STOP {
             return;
         }
-        // The slide before, so that moving back is at once too, then the
-        // slide and the next.
-        let done = presentation
-            .prepare(&world, slide.saturating_sub(1))
-            .and_then(|()| presentation.prepare(&world, slide));
-        if done.is_err() {
-            continue;
+        // A slide that fails is asked for again with the next move to it;
+        // the windows hear of it meanwhile.
+        if presentation.prepare(&world, slide).is_err() {
+            let _ = shared.notes.send(Note::Failed(slide));
         }
         let new: Vec<usize> = {
             let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -720,6 +727,7 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
     let mut notes = shared.notes.subscribe();
     let mut stop = shared.stop.clone();
     let mut sent: HashSet<usize> = HashSet::new();
+    let me = WINDOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let deck = DeckMessage {
         r#type: "deck",
         protocol: PRESENT_PROTOCOL,
@@ -751,7 +759,12 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
         tokio::select! {
             note = notes.recv() => {
                 let result = match note {
-                    Ok(Note::State) => send_state(&mut ws, &shared).await,
+                    Ok(Note::State(from)) if from != me => send_state(&mut ws, &shared).await,
+                    Ok(Note::State(_)) => Ok(()),
+                    Ok(Note::Failed(slide)) => {
+                        let text = serde_json::json!({"type": "error", "slide": slide}).to_string();
+                        ws.send(Message::text(text)).await
+                    }
                     Ok(Note::Laid(i)) if !sent.contains(&i) => {
                         let encoded = {
                             let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -802,7 +815,7 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
                 if let Message::Text(text) = message
                     && let Ok(message) = serde_json::from_str::<FromWindow>(&text)
                 {
-                    received(&shared, message);
+                    received(&shared, me, message);
                 }
             }
             _ = stop.changed() => {
@@ -815,7 +828,7 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
 
 /// Takes a window's message: moves the deck, blanks it or moves the
 /// pointer, and tells every window.
-fn received(shared: &Shared, message: FromWindow) {
+fn received(shared: &Shared, from: u64, message: FromWindow) {
     let moved_to = {
         let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
         match message {
@@ -850,7 +863,7 @@ fn received(shared: &Shared, message: FromWindow) {
             FromWindow::Other => return,
         }
     };
-    let _ = shared.notes.send(Note::State);
+    let _ = shared.notes.send(Note::State(from));
     if let Some(slide) = moved_to {
         let _ = shared
             .prepare

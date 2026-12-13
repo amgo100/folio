@@ -87,7 +87,7 @@ fn a_presentation_prepares_the_current_and_next_slide() {
     let count = presentation.slides().slides.len();
     assert!(count > 3);
     presentation.prepare(&world, 1).unwrap();
-    assert!(presentation.slide(0).is_none());
+    assert!(presentation.slide(0).is_some());
     assert!(presentation.slide(1).is_some());
     assert!(presentation.slide(2).is_some());
     assert!(presentation.slide(3).is_none());

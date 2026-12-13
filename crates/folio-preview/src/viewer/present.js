@@ -178,10 +178,14 @@ let typed = "";
 window.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   const key = event.key;
-  movedAt = event.timeStamp || performance.now();
+  // Typing a slide's number is not a move; Enter after it is.
   if (/^[0-9]$/.test(key)) {
     typed += key;
-  } else if (key === "Enter" && typed) {
+    event.preventDefault();
+    return;
+  }
+  movedAt = event.timeStamp || performance.now();
+  if (key === "Enter" && typed) {
     go({ slide: Number(typed) - 1, step: 1 });
     typed = "";
   } else if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n", "N"].includes(key)) {
@@ -205,7 +209,7 @@ window.addEventListener("keydown", (event) => {
     movedAt = 0;
     return;
   }
-  if (!/^[0-9]$/.test(key)) typed = "";
+  typed = "";
   hintEl.hidden = true;
   event.preventDefault();
 });
@@ -266,6 +270,8 @@ function connect() {
       slides.set(message.slide, incoming);
       warmed.delete(message.slide);
       if (incoming.left === 0) incoming.complete = true;
+    } else if (message.type === "error") {
+      statusEl.textContent = `Cannot lay out slide ${message.slide + 1}: see the terminal. Moving again retries.`;
     } else if (message.type === "state") {
       const moved = message.slide !== at.slide || message.step !== at.step;
       at = { slide: message.slide, step: message.step };

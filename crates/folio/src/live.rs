@@ -327,21 +327,22 @@ impl Presentation {
         self.variant.as_ref()
     }
 
-    /// Lays out every step of slide `slide` and of the slide after it, where
-    /// they are not laid out yet, so that the presenter can move to any
-    /// step of either at once, and lets go of the layouts of the other
-    /// slides but the one before, which moving back reaches. A slide that
-    /// cannot be laid out stays without its layouts. Fails as [`slide`]
-    /// does.
+    /// Lays out every step of slide `slide`, then of the slide after it and
+    /// the slide before, where they are not laid out yet, so that the
+    /// presenter can move to any step of them at once, and lets go of the
+    /// layouts of the other slides. A slide that cannot be laid out stays
+    /// without its layouts. Fails as [`slide`] does.
     pub fn prepare(&mut self, world: &World, slide: usize) -> Result<(), Failed> {
-        for i in [slide, slide + 1] {
-            self.lay_out(world, i)?;
-        }
         let keep = slide.saturating_sub(1)..=slide + 1;
         for (i, laid) in self.laid.iter_mut().enumerate() {
             if !keep.contains(&i) {
                 *laid = None;
             }
+        }
+        self.lay_out(world, slide)?;
+        self.lay_out(world, slide + 1)?;
+        if slide > 0 {
+            self.lay_out(world, slide - 1)?;
         }
         Ok(())
     }
