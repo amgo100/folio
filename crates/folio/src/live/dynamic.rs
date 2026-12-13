@@ -57,6 +57,19 @@ impl Dynamic {
         &self.site.fields
     }
 
+    /// Its label, by which `bind:` and `on(<label>)` name it.
+    pub fn label(&self) -> Option<&EcoString> {
+        self.site.element.label.as_ref()
+    }
+
+    /// The value of an input that a live region's parameter naming it
+    /// reads (SPEC §10.6): its `value`, or a button's press count.
+    pub(crate) fn read_value(&self) -> Option<Name> {
+        let signature = self.behaviour.get().signature(&self.site.fields);
+        let published = signature.get("value").or_else(|| signature.presses())?;
+        Some(published.name.clone())
+    }
+
     /// The element as the runtime's `Session::recompile` takes it.
     pub fn entry(&self) -> Entry {
         Entry::new(

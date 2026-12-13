@@ -665,6 +665,8 @@ fn collector<'a>(
         measuring: None,
         measured: Vec::new(),
         drawn_from: draw::DrawnFrom::default(),
+        animations: &styled.frames,
+        states: None,
     }
 }
 
@@ -744,6 +746,13 @@ struct Settings {
 
 struct Collector<'a> {
     db: &'a dyn Db,
+    /// The sampled states of animations that the tree does not hold
+    /// ([`crate::style::Styled::frames`], SPEC §10.3).
+    animations: &'a EcoVec<crate::style::AnimationStates>,
+    /// The other states of the animation being collected, as drawings,
+    /// which the drawing of its shown state, at the location given, shares
+    /// its box with (SPEC §10.3).
+    states: Option<(Location, EcoVec<Arc<TextDrawing>>)>,
     /// The build, for the text a link shows ([`crate::model::link_text`]).
     build: Build<'a>,
     /// The elements whose `width` the style stage warned of
@@ -1594,6 +1603,11 @@ impl Collector<'_> {
             self.handout_slide(element, node);
             return;
         }
+        // An animation with frames shares one box among its states (SPEC
+        // §10.3).
+        if is_builtin(&element.name, "animate") {
+            self.states = self.animation_states(element, node);
+        }
         // A drawing is one object, in a paragraph of its own (SPEC §9);
         // its primitives are drawn by it alone.
         if is_builtin(&element.name, "draw") || self.is_generated(&element.name) {
@@ -2123,6 +2137,11 @@ impl Collector<'_> {
             node.location
         };
         let outer = std::mem::replace(&mut out.within, within);
+        // An inline animation holds no drawing, so its states cannot share
+        // a drawing's box, which is warned of (SPEC §10.3).
+        if is_builtin(&element.name, "animate") {
+            self.animation_states(element, node);
+        }
         let reserved = self.check_reserve(element, node);
         // A quotation mark waiting before the element is written by its
         // first text, at its start, but is not what it shows.

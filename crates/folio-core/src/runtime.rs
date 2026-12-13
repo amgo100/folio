@@ -311,7 +311,7 @@ impl Cx<'_> {
 }
 
 /// The component of an element that is an input scope.
-fn is_scope<'h>(host: &'h ComponentHost, element: &Element) -> Option<&'h Registered> {
+pub(crate) fn is_scope<'h>(host: &'h ComponentHost, element: &Element) -> Option<&'h Registered> {
     let namespace = element.name.namespace.as_ref()?;
     host.components()
         .find(|c| &c.manifest.namespace() == namespace)

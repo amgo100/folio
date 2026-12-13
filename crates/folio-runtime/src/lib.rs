@@ -18,7 +18,9 @@
 //! own, so that it compiles to WebAssembly (SPEC §2.2, §16.1). What it needs
 //! of the compiler, the live-region sub-pipeline that evaluates and lays out
 //! a `#live` region at given values (§10.6), the `folio` library injects as
-//! a callback ([`LiveRegions`]), so the runtime depends on no core crate.
+//! a callback ([`LiveRegions`]), so the runtime depends on no core crate;
+//! [`LiveRegionSet`] reads each region's values from a session and keeps
+//! its renderings in a bounded cache.
 //!
 //! [`RuntimeBehaviour`]: folio_component::RuntimeBehaviour
 //! [`RuntimeBehaviour::init`]: folio_component::RuntimeBehaviour::init
@@ -38,7 +40,7 @@ mod session;
 
 pub use self::clock::SessionClock;
 pub use self::frames::{FRAME, Frames, KEPT_MISSES, Missed};
-pub use self::live::{LiveRegions, RegionId};
+pub use self::live::{LiveRegionSet, LiveRegions, RENDER_CACHE, Region, RegionId, RenderKey};
 pub use self::runtime::{Behaviour, ElementId, Runtime};
 pub use self::session::{
     Binding, Delivery, Entry, EventLog, HostInput, MAX_CASCADE, MirrorItem, PAUSED, Placement,

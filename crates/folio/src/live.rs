@@ -13,7 +13,9 @@
 //! ([`Presentation::prepare`]), so that the next step is on screen within
 //! one frame (SPEC §14.1): moving to it draws display lists that exist.
 //! The dynamic elements of the deck, placed where its slides are laid out,
-//! and the pages painted for their views are [`Dynamics`] (#1303). The
+//! and the pages painted for their views are [`Dynamics`] (#1303); its
+//! live regions, rendered again as what they read changes, with only
+//! their boxes repainted, are [`Regions`] (#136). The
 //! presenter view shows each slide's speaker notes and the deck's
 //! sections from the deck's [`Outline`]. A [`LiveSlide`] carries its
 //! slide's [`Slide`], with its controls and transition, and says which
@@ -31,9 +33,11 @@ use crate::{Failed, Page, Slide, Slides, World, stage};
 
 mod animate;
 mod dynamic;
+mod region;
 
 pub use self::animate::{Animated, Animations};
 pub use self::dynamic::{Dynamic, Dynamics};
+pub use self::region::{LiveRegion, RegionRenderer, Regions, Rendering, compose};
 
 /// One distinct layout of a slide: the pages it takes at a step, usually
 /// one, since a slide taller than its body overflows its page.

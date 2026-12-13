@@ -135,7 +135,15 @@ pub(super) fn drawings(
         // Its labels set, whose lines come from the line-break cache; the
         // drawing is laid out again only where they or it changed (SPEC
         // §9.4).
+        // An animation's state sets the labels of its other states too,
+        // which its box holds (SPEC §10.3).
         let labels: Vec<(usize, Option<Alone>)> = drawing_labels(drawing)
+            .chain(
+                drawing
+                    .states
+                    .iter()
+                    .flat_map(|state| drawing_labels(state)),
+            )
             .map(|index| {
                 let paragraph: Option<&TextParagraph> = text.paragraphs.get(index);
                 let alone = paragraph.and_then(|p| {
@@ -344,6 +352,7 @@ pub fn resolve_backdrop(
         alt: None,
         decorative: true,
         native: false,
+        states: EcoVec::new(),
     };
     let (resolved, _) = resolve(&drawing, &mut |_| None);
     // The drawing's `(0, 0)` at the box's foot, on its left edge.
@@ -562,6 +571,7 @@ pub(in crate::layout) fn label_paragraphs(text: &Text) -> HashSet<usize> {
     text.paragraphs
         .iter()
         .flat_map(|p| p.objects.iter().filter_map(|o| o.drawing.as_deref()))
+        .flat_map(|d| std::iter::once(d).chain(d.states.iter().map(|s| &**s)))
         .flat_map(drawing_labels)
         .collect()
 }
@@ -612,7 +622,66 @@ fn lay_out(
     drawing: &TextDrawing,
     label: &mut dyn FnMut(usize) -> Option<Alone>,
 ) -> (LaidImage, Vec<Diagnostic>) {
-    let (resolved, problems) = resolve(drawing, label);
+    if drawing.states.is_empty() {
+        let (resolved, problems) = resolve(drawing, label);
+        return (lower_drawing(resolved), problems);
+    }
+    // The state of an animation (SPEC §10.3): in the box of the union of
+    // its states' boxes, each laid out on the same units, so that a slide
+    // keeps one layout whichever state it shows.
+    let states = on_shared_units(drawing);
+    // A state's box, on the page in the drawing's geometry; `None` for
+    // one that draws nothing.
+    let rect = |resolved: &ResolvedDrawing| {
+        if resolved.size == folio_component::Size::zero() && resolved.items.is_empty() {
+            return None;
+        }
+        let x0 = -resolved.offset.x.to_pt();
+        let y1 = -resolved.offset.y.to_pt();
+        Some(folio_draw::Rect::new(
+            x0,
+            y1 - resolved.size.height.to_pt(),
+            x0 + resolved.size.width.to_pt(),
+            y1,
+        ))
+    };
+    let mut union: Option<folio_draw::Rect> = None;
+    let mut own = None;
+    for (i, state) in states.iter().enumerate() {
+        let (resolved, _) = resolve(state, label);
+        let Some(r) = rect(&resolved) else {
+            continue;
+        };
+        union = Some(union.map_or(r, |u| u.union(r)));
+        if i == 0 {
+            own = union;
+        }
+    }
+    // The shown state's own box is in the union, which it is laid out in
+    // again; where the union is its box, as it is.
+    if union == own {
+        union = None;
+    }
+    let mut problems = Vec::new();
+    // States that reach so far apart that one box of them all would be
+    // too large to draw keep boxes of their own.
+    if union.is_some_and(|u| u.width() > MAX_SIDE || u.height() > MAX_SIDE) {
+        union = None;
+        let span = drawing
+            .items
+            .first()
+            .map_or(folio_syntax::Span::detached(), |i| i.span);
+        problems.push(Diagnostic::warning(
+            span,
+            eco_format!(
+                "the states of this animation together would be more than {}pt across, so \
+                 each keeps a box of its own",
+                MAX_SIDE
+            ),
+        ));
+    }
+    let (resolved, mut own) = resolve_in(&states[0], label, union);
+    problems.append(&mut own);
     (lower_drawing(resolved), problems)
 }
 
@@ -629,7 +698,10 @@ pub(crate) fn redraw(
     kind: &mut dyn FnMut(&DrawItem) -> Option<DrawKind>,
 ) -> EcoVec<(Point, FragmentItem)> {
     let (ux, uy) = (resolved.unit[0].get(), resolved.unit[1].get());
-    let mut frame = drawing.clone();
+    let mut frame = TextDrawing {
+        states: EcoVec::new(),
+        ..drawing.clone()
+    };
     if ux > 0.0 && uy > 0.0 {
         frame.unit = Abs::pt(ux);
         frame.aspect = folio_component::Scalar::new(uy / ux);
@@ -665,6 +737,43 @@ pub(crate) fn redraw(
         .into_iter()
         .map(|(at, item)| (at + shift, item))
         .collect()
+}
+
+/// The shown state of an animation, `drawing`, then its other states,
+/// each without states of its own and on the same units: where `width` or
+/// `height` scales a drawing, the units that scale the union of the
+/// states' geometry so, as one drawing of them all would be, so that each
+/// state is drawn at the same scale.
+fn on_shared_units(drawing: &TextDrawing) -> Vec<TextDrawing> {
+    let bare = |d: &TextDrawing| TextDrawing {
+        states: EcoVec::new(),
+        ..d.clone()
+    };
+    let mut states: Vec<TextDrawing> = std::iter::once(bare(drawing))
+        .chain(drawing.states.iter().map(|d| bare(d)))
+        .collect();
+    if drawing.width.is_none() && drawing.height.is_none() {
+        return states;
+    }
+    let all = TextDrawing {
+        items: states
+            .iter()
+            .flat_map(|d| d.items.iter().cloned())
+            .collect(),
+        ..bare(drawing)
+    };
+    let shared = frame(&all);
+    for state in &mut states {
+        state.unit = Abs::pt(shared.unit_x);
+        state.aspect = folio_component::Scalar::new(if shared.unit_x > 0.0 {
+            shared.unit_y / shared.unit_x
+        } else {
+            1.0
+        });
+        state.width = None;
+        state.height = None;
+    }
+    states
 }
 
 /// What a resolved drawing draws, from the top-left corner of its box: its
@@ -762,6 +871,17 @@ enum PageGeometry {
 pub(super) fn resolve(
     drawing: &TextDrawing,
     label: &mut dyn FnMut(usize) -> Option<Alone>,
+) -> (ResolvedDrawing, Vec<Diagnostic>) {
+    resolve_in(drawing, label, None)
+}
+
+/// [`resolve`], with the drawing's box grown to hold `within` too, a
+/// rectangle on the page in the drawing's geometry (SPEC §10.3: the box
+/// of the union of an animation's states).
+fn resolve_in(
+    drawing: &TextDrawing,
+    label: &mut dyn FnMut(usize) -> Option<Alone>,
+    within: Option<folio_draw::Rect>,
 ) -> (ResolvedDrawing, Vec<Diagnostic>) {
     let frame = frame(drawing);
     let mut worked: Vec<Option<Worked>> = Vec::with_capacity(drawing.items.len());
@@ -881,6 +1001,9 @@ pub(super) fn resolve(
                 .with_hint("move it with `label-side` or `label-position`, or make room for it"),
             );
         }
+    }
+    if let Some(within) = within {
+        grow(within);
     }
     let bounds = bounds.unwrap_or(folio_draw::Rect::ZERO);
     let finite = [bounds.x0, bounds.y0, bounds.x1, bounds.y1]
@@ -2247,6 +2370,7 @@ mod tests {
             alt: Some("a force".into()),
             decorative: false,
             native: false,
+            states: EcoVec::new(),
         };
         let (resolved, problems) = resolve(&drawing, &mut |_| None);
         assert!(problems.is_empty());
@@ -2312,6 +2436,7 @@ mod tests {
             alt: None,
             decorative: false,
             native: false,
+            states: EcoVec::new(),
         };
         let (resolved, _) = resolve(&drawing, &mut |_| None);
         assert!(resolved.items[1].hidden);
@@ -2348,6 +2473,7 @@ mod tests {
             alt: None,
             decorative: false,
             native: false,
+            states: EcoVec::new(),
         };
         let (laid, problems) = lay_out(&drawing, &mut |_| None);
         assert!(problems.is_empty());
@@ -2381,6 +2507,7 @@ mod tests {
             alt: None,
             decorative: false,
             native: false,
+            states: EcoVec::new(),
         };
         // 4 units across, 25pt each; the circle reaches 25pt above and
         // below its centre, so the path's 2 units take the other 75pt.
@@ -2411,6 +2538,7 @@ mod tests {
             alt: None,
             decorative: false,
             native: false,
+            states: EcoVec::new(),
         };
         let frame = frame(&drawing);
         assert!((frame.unit_x - 25.0).abs() < 1e-9);

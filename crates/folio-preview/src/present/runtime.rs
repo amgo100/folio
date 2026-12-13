@@ -13,6 +13,12 @@
 //! which lays nothing out, and tells the windows: a `views` message with
 //! where each element stands and the accessible mirror, and, where the
 //! page differs from its layout, the page's display list.
+//!
+//! The live regions of the slide shown (SPEC §10.6) are rendered again
+//! whenever what they read changes, through their sub-pipeline in a world
+//! of the thread's own ([`Regions::renderer`]), each region's renderings
+//! cached; the page is painted with each region's box replaced
+//! ([`live::compose`]).
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -20,11 +26,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use folio::live::{self, Animations, Dynamics, LiveSlide, Position};
+use folio::live::{self, Animations, Dynamics, LiveSlide, Position, RegionRenderer, Regions};
 use folio::{Name, World};
 use folio_component::{Abs, Key, Point, PointerKind, SessionTime, Value, View};
 use folio_render::DisplayList;
-use folio_runtime::{ElementId, MirrorItem, Session};
+use folio_runtime::{ElementId, LiveRegionSet, MirrorItem, RegionId, RenderKey, Session};
 use serde::Serialize;
 use tokio::sync::broadcast;
 
@@ -90,6 +96,17 @@ impl Runtime {
         if dynamics.elements().is_empty() && animations.is_empty() {
             return None;
         }
+        // The live regions, which read the dynamic elements: a deck
+        // without any has no region that changes.
+        let regions = Regions::new(&world, variant, &dynamics, |i| {
+            Ok(live::slide(&world, variant, i)?.map(Arc::new))
+        })
+        .ok()
+        .filter(|regions| !regions.regions().is_empty())
+        .map(|regions| {
+            let set = regions.set(&world);
+            (regions, set)
+        });
         let (tx, rx) = mpsc::channel();
         let shown = Arc::new(Mutex::new(None));
         let thread = {
@@ -106,6 +123,7 @@ impl Runtime {
                         session,
                         dynamics,
                         animations,
+                        regions,
                         started: Instant::now(),
                         slides: BTreeMap::new(),
                         last: None,
@@ -161,6 +179,8 @@ struct Runner {
     variant: Option<Name>,
     dynamics: Dynamics,
     animations: Animations,
+    /// The live regions, with their renderings.
+    regions: Option<(Regions, LiveRegionSet<RegionRenderer>)>,
     session: Session,
     started: Instant,
     /// The slides laid out for painting, by index.
@@ -177,6 +197,8 @@ struct Seen {
     views: Vec<(ElementId, View)>,
     /// The times the slide's animations are drawn at.
     times: Vec<(ElementId, Duration)>,
+    /// What each live region shown was rendered at.
+    regions: Vec<(RegionId, RenderKey)>,
     focus: Option<ElementId>,
     mirror: Vec<MirrorItem>,
     /// How many elements wait for the start key, and whether the slide
@@ -195,6 +217,10 @@ impl Runner {
     ) {
         self.session.start();
         self.publish(shown, notes);
+        // The regions' world laid out once, before the first input.
+        if let Some((_, set)) = &mut self.regions {
+            set.pipeline_mut().warm();
+        }
         // When the next frame is due: frames keep their pace however long
         // drawing the last one took, and one that falls behind is skipped.
         let mut due = Instant::now();
@@ -278,6 +304,15 @@ impl Runner {
             .filter_map(|d| Some((d.id, runtime.view(d.id)?)))
             .collect();
         let times = animate::times(&self.session, &self.animations, slide);
+        // The live regions shown, rendered at what they read now.
+        let rendered = match &mut self.regions {
+            Some((_, set)) => set.shown(&self.session),
+            None => Vec::new(),
+        };
+        let regions: Vec<(RegionId, RenderKey)> = rendered
+            .iter()
+            .map(|(id, key, _)| (*id, key.clone()))
+            .collect();
         let focus = self.session.focus();
         let mirror = self.session.mirror();
         let waiting = self.session.waiting().len();
@@ -286,6 +321,7 @@ impl Runner {
             && last.place == (slide, step)
             && last.views == views
             && last.times == times
+            && last.regions == regions
             && last.focus == focus
             && last.mirror == mirror
             && last.waiting == waiting
@@ -293,19 +329,29 @@ impl Runner {
         {
             return;
         }
-        // The page is painted anew only where a view or an animation's time
-        // changed.
+        // The page is painted anew only where a view, a region or an
+        // animation's time changed.
         let page = match &self.last {
             Some(last)
-                if last.place == (slide, step) && last.views == views && last.times == times =>
+                if last.place == (slide, step)
+                    && last.views == views
+                    && last.regions == regions
+                    && last.times == times =>
             {
                 last.page.clone()
             }
-            _ => self.paint(slide, step, &views, &times),
+            _ => {
+                let renderings: Vec<_> = rendered
+                    .into_iter()
+                    .filter_map(|(id, _, rendering)| Some((id, rendering?)))
+                    .collect();
+                self.paint(slide, step, &views, &renderings, &times)
+            }
         };
         self.seq += 1;
         let json = views_message(
             &self.dynamics,
+            self.regions.as_ref().map(|(regions, _)| regions),
             &self.session,
             slide,
             step,
@@ -321,6 +367,7 @@ impl Runner {
             place: (slide, step),
             views,
             times,
+            regions,
             focus,
             mirror,
             waiting,
@@ -329,13 +376,16 @@ impl Runner {
         });
     }
 
-    /// The binary message of a step's page painted for views and drawn with
-    /// its animations at `times`, or `None` where they change nothing on it.
+    /// The binary message of a step's page painted for views, with the
+    /// boxes of its live regions replaced by their renderings and its
+    /// animations drawn at `times`, or `None` where none of them changes
+    /// anything on it.
     fn paint(
         &mut self,
         slide: usize,
         step: u32,
         views: &[(ElementId, View)],
+        renderings: &[(RegionId, Arc<live::Rendering>)],
         times: &[(ElementId, Duration)],
     ) -> Option<Arc<[u8]>> {
         let laid = match self.slides.get(&slide) {
@@ -359,11 +409,19 @@ impl Runner {
             })
             .ok()
             .flatten();
-        let base = viewed.as_ref().unwrap_or(page);
+        let composed = self.regions.as_ref().and_then(|(regions, _)| {
+            let placed: Vec<_> = renderings
+                .iter()
+                .filter_map(|(id, rendering)| Some((regions.get(*id)?, &**rendering)))
+                .collect();
+            live::compose(viewed.as_ref().unwrap_or(page), &placed)
+        });
+        let composed = composed.or(viewed);
+        let base = composed.as_ref().unwrap_or(page);
         let painted = match animate::paint(&self.world, &self.animations, base, slide, step, times)
         {
             Some(drawn) => drawn,
-            None => viewed?,
+            None => composed?,
         };
         let list = DisplayList::from_fragment(&painted.fragment);
         let mut message = Vec::new();
@@ -389,6 +447,15 @@ struct ElementMessage {
     focused: bool,
     /// The states it is in.
     states: Vec<String>,
+}
+
+/// A live region of the slide shown, as the `views` message gives it.
+#[derive(Serialize)]
+struct RegionMessage {
+    /// Its number, as a string.
+    id: String,
+    /// Its box on the slide, in points: x, y, width, height.
+    rect: [f64; 4],
 }
 
 /// An item of the accessible mirror.
@@ -420,6 +487,9 @@ struct ViewsMessage {
     /// Whether a painted page follows, as a binary message.
     page: bool,
     elements: Vec<ElementMessage>,
+    /// The live regions the step shows, which the runtime repaints as
+    /// what they read changes.
+    regions: Vec<RegionMessage>,
     mirror: Vec<MirrorMessage>,
     waiting: usize,
     paused: bool,
@@ -427,6 +497,7 @@ struct ViewsMessage {
 
 fn views_message(
     dynamics: &Dynamics,
+    regions: Option<&Regions>,
     session: &Session,
     slide: usize,
     step: u32,
@@ -453,6 +524,20 @@ fn views_message(
                     .map(|v| v.states.iter().map(|s| s.to_string()).collect())
                     .unwrap_or_default(),
             }
+        })
+        .collect();
+    let regions = regions
+        .into_iter()
+        .flat_map(|regions| regions.on_slide(slide))
+        .filter_map(|r| Some((r, r.rect_on(step)?)))
+        .map(|(r, rect)| RegionMessage {
+            id: r.id().0.to_string(),
+            rect: [
+                rect.origin.x.to_pt(),
+                rect.origin.y.to_pt(),
+                rect.size.width.to_pt(),
+                rect.size.height.to_pt(),
+            ],
         })
         .collect();
     let mirror = session
@@ -505,6 +590,7 @@ fn views_message(
         seq,
         page,
         elements,
+        regions,
         mirror,
         waiting: session.waiting().len(),
         paused: session.is_held(slide),

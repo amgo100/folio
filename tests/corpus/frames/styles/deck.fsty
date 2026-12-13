@@ -1,0 +1,8 @@
+shape.ball {
+  fill: #1f4e79;
+}
+
+path.trajectory {
+  stroke-color: #c55a11;
+  stroke-width: 1.5pt;
+}

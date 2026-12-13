@@ -508,7 +508,10 @@ Images, drawings and plots work on slides as on a page (see
 SVG with a PNG fallback, with its `alt` text as its description. A
 drawing's parts can change on a step through `:step` rules, as the beam
 drawing's forces do above. `#animate` draws a scene over time; a PDF and
-a PowerPoint deck show its last frame.
+a PowerPoint deck show its last frame. `animate { animation-frames: 6; }`
+samples its motion in six frames as well, which share one box, the union
+of theirs, so that the text around the drawing stays where it is. The
+full rules are in [SPEC §10.3](../SPEC.md#103-continuous-animation).
 
 ## Presenting live
 

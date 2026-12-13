@@ -990,6 +990,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     owners,
                     placed,
                     alerted: source.state(step).alerted,
+                    step,
                 })
                 .collect();
             let controls = native::Controls {

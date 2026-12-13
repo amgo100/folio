@@ -12,7 +12,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use folio_component::{Location, Value as Style};
+use ecow::{EcoString, EcoVec};
+use folio_component::{Location, Value as Style, Value as PlainValue};
+use folio_syntax::Span;
 
 use crate::db::{Build, Db};
 use crate::eval::{Element, Node, Value};
@@ -439,4 +441,335 @@ fn checks_in<'e>(element: &'e Element, out: &mut Vec<(Location, &'e crate::eval:
 fn centimetres(length: folio_component::Abs) -> String {
     let tenths = libm::round(length.to_pt() / 72.0 * 2.54 * 10.0) / 10.0;
     format!("{tenths}cm")
+}
+
+/// The values the live runtime renders live regions at, in its own world
+/// ([`crate::db::Project::live`]; SPEC §10.6, "Update path"): for each
+/// region, by the span of its `#live` call, the values of the parameters
+/// it does not read at their defaults. A region that a loop or a function
+/// makes more than once renders each at the same values; the runtime
+/// renders one region at a time and reads only that one's box.
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub struct RuntimeValues {
+    regions: Vec<(Span, EcoVec<(EcoString, PlainValue)>)>,
+}
+
+impl RuntimeValues {
+    /// No region at other values than its defaults.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the values a region renders at, by parameter, in place of
+    /// those set before; a parameter left out takes its default.
+    pub fn set(&mut self, region: Span, values: impl IntoIterator<Item = (EcoString, PlainValue)>) {
+        let values: EcoVec<_> = values.into_iter().collect();
+        match self.regions.iter_mut().find(|(span, _)| *span == region) {
+            Some((_, old)) => *old = values,
+            None => self.regions.push((region, values)),
+        }
+    }
+
+    /// The values a region renders at, by parameter.
+    pub fn values(&self, region: Span) -> &[(EcoString, PlainValue)] {
+        self.regions
+            .iter()
+            .find(|(span, _)| *span == region)
+            .map_or(&[], |(_, values)| values.as_slice())
+    }
+}
+
+/// Where a parameter of a live region reads its value at runtime.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum ParamSource {
+    /// The input of that name in the innermost scope around the region
+    /// that has one: the input element's instance.
+    Input(Location),
+    /// A value of another dynamic element that `bind:` names: the
+    /// element's label and the value's name.
+    Bound {
+        /// The label of the element that publishes it.
+        label: EcoString,
+        /// Its name among that element's published values.
+        value: EcoString,
+    },
+}
+
+/// A parameter of a live region's function.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct RegionParam {
+    /// Its name.
+    pub name: EcoString,
+    /// Where it reads its value; `None` for a name that is neither, which
+    /// evaluation reports.
+    pub source: Option<ParamSource>,
+}
+
+/// A live region that a build's variant shows on one of its slides, as
+/// the live runtime renders it again when what it reads changes (SPEC
+/// §10.6).
+///
+/// It is `#[non_exhaustive]`: [`runtime_regions`] makes it.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct RegionSite {
+    /// The slide it stands on, counted from 0.
+    pub slide: usize,
+    /// Where its `#live` call is, by which [`RuntimeValues`] names it.
+    pub span: Span,
+    /// Which instance of the document tree it is.
+    pub location: Location,
+    /// Its label, from which its seed derives where it sets none.
+    pub label: Option<EcoString>,
+    /// Its `seed:`, an integer or a string.
+    pub seed: Option<PlainValue>,
+    /// The parameters of its function, in order.
+    pub params: Vec<RegionParam>,
+    /// The height `reserve` gives it, where it gives one.
+    pub reserved: Option<folio_component::Abs>,
+    /// Whether its `overflow` accepts a rendering taller than its box:
+    /// `clip` or `shrink`.
+    pub accepts_overflow: bool,
+    /// Whether its `live-static` is `grid`: it shows its small multiples,
+    /// which read no input, in its place.
+    pub multiples: bool,
+}
+
+/// The live regions that a build's variant shows on its slides, in
+/// document order, each with where its parameters read their values: the
+/// input of that name in the innermost scope around it that has one (its
+/// `#inputs`, then its `#slide`), else its `bind:` entry of that name, as
+/// evaluation resolves them (SPEC §10.6). Empty for a build without
+/// slides or live regions.
+pub fn runtime_regions(db: &dyn Db, build: Build<'_>) -> Vec<RegionSite> {
+    let project = build.project(db);
+    if let Some(uses) = crate::model::uses(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    ) && !uses.builtin("live")
+    {
+        return Vec::new();
+    }
+    let Some(host) = crate::db::component_host(db, project).as_ref() else {
+        return Vec::new();
+    };
+    let Some(slides) = crate::pipeline::sequence(db, build)
+        .as_ref()
+        .and_then(|s| s.slides.clone())
+    else {
+        return Vec::new();
+    };
+    let Some(doc) = document(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    )
+    .as_ref() else {
+        return Vec::new();
+    };
+    let Some(selected) = crate::pipeline::selected_root(db, build) else {
+        return Vec::new();
+    };
+    let starts: HashMap<Location, usize> = slides
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(i, slide)| (slide.start, i))
+        .collect();
+    let mut walk = RegionWalk {
+        host,
+        starts: &starts,
+        scopes: Vec::new(),
+        out: Vec::new(),
+    };
+    walk.element(&doc.root, None);
+    if walk.out.is_empty() {
+        return Vec::new();
+    }
+    // What the variant shows, styled.
+    let mut shown = HashSet::new();
+    shown_locations(selected, &mut shown);
+    let styled = crate::style::styles(db, build.base(db)).as_ref();
+    let wanted: HashSet<Location> = walk.out.iter().map(|r| r.location).collect();
+    let mut nodes = HashMap::new();
+    if let Some(styled) = styled {
+        styled_at(&styled.root, &wanted, &mut nodes);
+    }
+    let mut out = walk.out;
+    out.retain(|r| shown.contains(&r.location));
+    if let Some(styled) = styled {
+        let props = &styled.properties;
+        for region in &mut out {
+            let Some(node) = nodes.get(&region.location) else {
+                continue;
+            };
+            if let Some(Style::Array(sizes)) = node
+                .style
+                .value(props, crate::style::builtin(props, "reserve"))
+                && let [_, Style::Length(height)] = sizes.as_slice()
+            {
+                region.reserved = Some(*height);
+            }
+            region.accepts_overflow = matches!(
+                node.style.value(props, crate::style::builtin(props, "overflow")),
+                Some(Style::Keyword(k)) if matches!(k.as_str(), "clip" | "shrink")
+            );
+            region.multiples = matches!(
+                node.style.value(props, crate::style::builtin(props, "live-static")),
+                Some(Style::Keyword(k)) if k.as_str() == "grid"
+            );
+        }
+    }
+    out
+}
+
+/// The locations of the elements in a tree.
+fn shown_locations(element: &Element, out: &mut HashSet<Location>) {
+    out.insert(element.location);
+    for (_, value) in element.fields.iter() {
+        for content in contents(value) {
+            for node in content.nodes() {
+                if let Node::Element(child) = node {
+                    shown_locations(child, out);
+                }
+            }
+        }
+    }
+}
+
+/// A walk of the document tree for the live regions on its slides, with
+/// the input scopes around each.
+struct RegionWalk<'a> {
+    host: &'a crate::component::ComponentHost,
+    starts: &'a HashMap<Location, usize>,
+    /// The scopes around the element walked, the innermost last: each
+    /// one's inputs by name.
+    scopes: Vec<Vec<(EcoString, Location)>>,
+    out: Vec<RegionSite>,
+}
+
+impl RegionWalk<'_> {
+    fn element(&mut self, element: &Element, slide: Option<usize>) {
+        let own = self.starts.get(&element.location).copied();
+        let slide = own.or(slide);
+        let opens = own.is_some()
+            || (slide.is_some() && crate::runtime::is_scope(self.host, element).is_some());
+        if opens {
+            let mut inputs = Vec::new();
+            self.inputs(element, &mut inputs, true);
+            self.scopes.push(inputs);
+        }
+        if let (Some(slide), Some(params)) = (slide, crate::eval::region_params(element)) {
+            self.region(element, slide, params);
+        } else {
+            for (_, value) in element.fields.iter() {
+                for content in contents(value) {
+                    for node in content.nodes() {
+                        if let Node::Element(child) = node {
+                            self.element(child, slide);
+                        }
+                    }
+                }
+            }
+        }
+        if opens {
+            self.scopes.pop();
+        }
+    }
+
+    /// The inputs in an element, but in the scopes inside it.
+    fn inputs(&self, element: &Element, out: &mut Vec<(EcoString, Location)>, top: bool) {
+        if !top {
+            if let Some(name) = self.input_name(element) {
+                out.push((name, element.location));
+                return;
+            }
+            if crate::runtime::is_scope(self.host, element).is_some() {
+                return;
+            }
+        }
+        for (_, value) in element.fields.iter() {
+            for content in contents(value) {
+                for node in content.nodes() {
+                    if let Node::Element(child) = node {
+                        self.inputs(child, out, false);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The name of an input of a component; `None` for another element.
+    fn input_name(&self, element: &Element) -> Option<EcoString> {
+        let namespace = element.name.namespace.as_ref()?;
+        let decl = self
+            .host
+            .components()
+            .find(|c| &c.manifest.namespace() == namespace)?
+            .runtime_decl(element.name.name.as_str())?;
+        if !decl.input {
+            return None;
+        }
+        match element.field("name") {
+            Some(Value::Str(name)) => Some(name.clone()),
+            _ => None,
+        }
+    }
+
+    fn region(&mut self, element: &Element, slide: usize, params: Vec<EcoString>) {
+        let bind = match element.field("bind") {
+            Some(Value::Dict(dict)) => Some(dict),
+            _ => None,
+        };
+        let params = params
+            .into_iter()
+            .map(|name| {
+                let input = self.scopes.iter().rev().find_map(|scope| {
+                    scope
+                        .iter()
+                        .find(|(n, _)| *n == name)
+                        .map(|(_, location)| ParamSource::Input(*location))
+                });
+                let bound = || match bind?.get(&name)? {
+                    Value::Dict(reference) => match (
+                        reference.get(crate::eval::PUBLISHED),
+                        reference.get("value"),
+                    ) {
+                        (Some(Value::Label(label)), Some(Value::Str(value))) => {
+                            Some(ParamSource::Bound {
+                                label: label.clone(),
+                                value: value.clone(),
+                            })
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                RegionParam {
+                    source: input.or_else(bound),
+                    name,
+                }
+            })
+            .collect();
+        let seed = match element.field("seed") {
+            Some(Value::Int(n)) => Some(PlainValue::Int(*n)),
+            Some(Value::Str(s)) => Some(PlainValue::Str(s.clone())),
+            _ => None,
+        };
+        self.out.push(RegionSite {
+            slide,
+            span: element.span,
+            location: element.location,
+            label: element.label.clone(),
+            seed,
+            params,
+            reserved: None,
+            accepts_overflow: false,
+            multiples: false,
+        });
+    }
 }
