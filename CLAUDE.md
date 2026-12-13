@@ -56,7 +56,7 @@ Every pull request is reviewed with the `/code-review` skill (which may spread t
 ## Issues
 
 - Every issue gets a GitHub issue type: `Bug` for behaviour that is wrong or contradicts the spec (test and benchmark tooling that gives wrong results included), `Feature` for functionality a user can use (a teacher, an agent, or a developer of the library), `Task` for everything else (groundwork, refactors, performance work, tests, docs, spec decisions). Add the matching `bug` or `enhancement` label and an `area: <name>` label as well.
-- Milestones are `M<n> — <name>` (SPEC §15); a milestone's follow-up work is collected under an issue labelled `epic`, with the work as its sub-issues.
+- Milestones are `M<n> — <name>`, with the embedding milestone `E1 — Embedding` and the editor milestones `S1` and `S2` between M7 and M8 (SPEC §15); a milestone's follow-up work is collected under an issue labelled `epic`, with the work as its sub-issues.
 - Multi-issue runs with the project-manager skill read `.claude/pm-profile.md` (gate, hot spots, what goes to the user as a decision).
 
 ## Working on the specification
