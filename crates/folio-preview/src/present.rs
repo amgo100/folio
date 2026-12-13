@@ -1,0 +1,1028 @@
+//! `folio present` (SPEC §10.5, §11.4, §12.1): the live presentation of a
+//! deck in browser windows.
+//!
+//! [`Presenter::start`] loads a project with the library's loader
+//! ([`folio::loader`]) into a long-lived [`World`] in watch mode, checks
+//! the presented variant (its live build, or else its PDF build or the
+//! first it declares), and serves the audience view on `127.0.0.1`, with
+//! the same security as the preview: the session token, the `Host` check
+//! and the `Origin` check (see "Security" in the crate's documentation).
+//! Every window shows the same place in the deck: a window that moves
+//! tells the server, which tells the others.
+//!
+//! The deck is the variant's live build (`folio::live`). A thread of its
+//! own keeps the slides around the one shown laid out
+//! ([`folio::live::Presentation::prepare`]): the slide, the next and the
+//! one before, each with every step's display lists, which it sends to
+//! the windows before they are needed. A window moves at once, from lists
+//! it has, and draws them with glyphs it fetched in advance, so that the
+//! next step is on screen within one frame (SPEC §14.1). The windows draw
+//! with the preview viewer's Canvas 2D renderer (`render.js`), from
+//! glyphs the server rasterises (`/glyphs/`) and figures it converts
+//! (`/figure/`), as the preview's viewer does.
+//!
+//! The project is read once, when the presentation starts: edits made
+//! while it runs are not shown. Speaker notes, the presenter view, effects
+//! and dynamic elements come later (#1301, #1302, #1303).
+//!
+//! # Protocol
+//!
+//! Version [`PRESENT_PROTOCOL`]. Every path takes `?token=<token>`.
+//!
+//! | Path | What it serves |
+//! | --- | --- |
+//! | `/` | The audience view, with `/render.js`, `/present.js` and `/present.css` |
+//! | `/ws` | The websocket |
+//! | `/font/<n>`, `/glyphs/<n>?..`, `/figure/<hash>.svg` | As the preview serves them (see the crate's documentation), for the slides laid out |
+//!
+//! On the websocket, the server sends:
+//!
+//! - first, `{"type": "deck", "protocol": 1, "variant": v | null,
+//!   "steps": [k, ..], "window": w}`: how many steps each slide has, in
+//!   order, and the window's own number;
+//! - for each slide laid out that the window does not have yet,
+//!   `{"type": "slide", "slide": s, "steps": [l, ..], "pages": [n, ..]}`:
+//!   the layout each of its steps shows, by index, and how many pages each
+//!   layout has; then one binary message per page of each layout, the
+//!   slide, the layout and the page as four bytes each, little-endian,
+//!   followed by a whole display list in `folio-render`'s wire format
+//!   ([`folio_render::wire::encode`], every image's bytes in it);
+//! - `{"type": "state", "slide": s, "step": k, "blank": b, "pointer":
+//!   [x, y] | null, "from": w, "seq": n, "error": e | null}` whenever the
+//!   place shown changes, and once after the first slides: the slide (from
+//!   0), the step (from 1), whether the screen is blanked, where the
+//!   pointer is on the slide, in points from its top-left corner, the
+//!   window whose message made the change (0 for none) and the number it
+//!   gave that message, and why the slide shown could not be laid out, if
+//!   it could not.
+//!
+//! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
+//! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
+//! it again, and `{"type": "pointer", "at": [x, y] | null, "seq": n}` to
+//! show the pointer, move it or hide it, numbering its messages upwards.
+//! Every window hears of every change, its own too, so a window ignores a
+//! state that it made itself with a number below its last: its later
+//! message has overtaken it. A window and the server ignore messages and
+//! fields they do not know.
+
+use std::collections::{HashMap, HashSet};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener as StdListener};
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+use folio::diag::{Files, TextFiles};
+use folio::live::{Position, Presentation};
+use folio::loader::{LoadError, Loader};
+use folio::{BuildMode, Date, Diagnostic, FontCache, Name, Target, World};
+use folio_render::DisplayList;
+use folio_syntax::DiagSpan;
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use tokio::io::AsyncWriteExt;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{broadcast, watch};
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::Error;
+use crate::engine::FontTable;
+use crate::http;
+use crate::server::{self, RENDER};
+
+/// What the layout thread is sent to end.
+const STOP: usize = usize::MAX;
+
+/// The version of the presentation's protocol.
+pub const PRESENT_PROTOCOL: u32 = 1;
+
+/// The audience view, its script and its stylesheet.
+const PAGE: &str = include_str!("viewer/present.html");
+const SCRIPT: &str = include_str!("viewer/present.js");
+const STYLE: &str = include_str!("viewer/present.css");
+
+/// What to present, and how.
+#[derive(Debug, Clone)]
+pub struct PresentOptions {
+    root: PathBuf,
+    variant: Option<String>,
+    port: u16,
+    system_fonts: bool,
+    today: Option<Date>,
+}
+
+impl PresentOptions {
+    /// Presents the project in `root`, the directory that holds
+    /// `folio.toml`, on any free port, with the fonts installed on the
+    /// system.
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            variant: None,
+            port: 0,
+            system_fonts: true,
+            today: None,
+        }
+    }
+
+    /// The variant to present; by default the first the manifest builds
+    /// for the live target, else the first it builds for PDF, else the
+    /// first it declares.
+    pub fn variant(mut self, variant: impl Into<String>) -> Self {
+        self.variant = Some(variant.into());
+        self
+    }
+
+    /// The port on `127.0.0.1`; 0, the default, for any free one.
+    pub fn port(mut self, port: u16) -> Self {
+        self.port = port;
+        self
+    }
+
+    /// Whether to read the fonts installed on the system (by default, yes).
+    pub fn system_fonts(mut self, read: bool) -> Self {
+        self.system_fonts = read;
+        self
+    }
+
+    /// The date that scripts see as `today`, in place of the manifest's.
+    pub fn today(mut self, today: Option<Date>) -> Self {
+        self.today = today;
+        self
+    }
+}
+
+/// Why a presentation did not start: the problems found, with the files
+/// they point into.
+pub struct StartError {
+    /// The files the diagnostics point into.
+    pub files: Arc<dyn Files + Send + Sync>,
+    /// The problems: errors, and the warnings found with them.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+impl std::fmt::Debug for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StartError")
+            .field("diagnostics", &self.diagnostics)
+            .finish_non_exhaustive()
+    }
+}
+
+impl StartError {
+    /// A problem that points at no file.
+    fn message(message: impl Into<String>) -> Self {
+        Self {
+            files: Arc::new(TextFiles::new()),
+            diagnostics: vec![Diagnostic::error(DiagSpan::detached(), message.into())],
+        }
+    }
+}
+
+impl From<Error> for StartError {
+    fn from(error: Error) -> Self {
+        Self::message(error.0)
+    }
+}
+
+/// A running presentation: the server and the thread that lays slides out.
+pub struct Presenter {
+    addr: SocketAddr,
+    token: Arc<str>,
+    variant: Option<Name>,
+    slides: usize,
+    diagnostics: Vec<Diagnostic>,
+    files: Arc<dyn Files + Send + Sync>,
+    stop: Option<watch::Sender<bool>>,
+    /// Slides to lay out, which [`STOP`] ends.
+    prepare: mpsc::Sender<usize>,
+    server: Option<JoinHandle<()>>,
+    layout: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for Presenter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Presenter")
+            .field("addr", &self.addr)
+            .field("variant", &self.variant)
+            .field("slides", &self.slides)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the server shares with every connection and the layout thread.
+struct Shared {
+    token: Arc<str>,
+    port: u16,
+    /// How many steps each slide has.
+    steps: Vec<u32>,
+    variant: Option<Name>,
+    fonts: Arc<FontTable>,
+    state: Mutex<State>,
+    /// What changed, for every window.
+    notes: broadcast::Sender<Note>,
+    /// Slides to lay out, for the layout thread.
+    prepare: Mutex<mpsc::Sender<usize>>,
+    stop: watch::Receiver<bool>,
+}
+
+/// What every window shows, and the slides laid out.
+struct State {
+    at: Position,
+    blank: bool,
+    pointer: Option<[f32; 2]>,
+    /// The window that made the last change, and the number it gave it.
+    from: u64,
+    seq: u64,
+    /// The slides laid out, encoded, by index.
+    laid: HashMap<usize, Arc<Encoded>>,
+    /// Why each slide that could not be laid out the last time it was
+    /// asked for could not be.
+    failed: HashMap<usize, String>,
+}
+
+/// A slide's step layouts, ready to send.
+struct Encoded {
+    slide: usize,
+    /// The layout of each step, by index.
+    steps: Vec<usize>,
+    /// The display lists of each layout's pages.
+    lists: Vec<Vec<Arc<DisplayList>>>,
+    /// The binary message of each page of each layout, in order.
+    messages: Vec<Arc<[u8]>>,
+}
+
+/// A change every window hears of.
+#[derive(Debug, Clone, Copy)]
+enum Note {
+    /// The place shown, the blank screen, the pointer or a slide that
+    /// could not be laid out.
+    State,
+    /// A slide was laid out.
+    Laid(usize),
+}
+
+/// The number of the next window.
+static WINDOWS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+impl Presenter {
+    /// Loads the project, checks the presented build, lays out its first
+    /// slides and starts the server. Fails with the problems found when the
+    /// project cannot be read, the variant is not declared, the build has
+    /// errors, or it has no slides.
+    pub fn start(options: PresentOptions) -> Result<Self, StartError> {
+        let builder = World::builder().long_lived(true).mode(BuildMode::Watch);
+        let mut loader =
+            Loader::new(&options.root).map_err(|e| StartError::message(e.to_string()))?;
+        let mut world = match loader.world(builder) {
+            Ok(world) => world,
+            Err(LoadError::Project(errors)) => {
+                return Err(StartError {
+                    files: Arc::new(errors.files),
+                    diagnostics: errors.diagnostics,
+                });
+            }
+            Err(e) => return Err(StartError::message(e.to_string())),
+        };
+        let mut warnings = Vec::new();
+        if let Err(e) = loader.load(&mut world, &mut warnings) {
+            return Err(StartError::message(e.to_string()));
+        }
+        let cache = FontCache::default_dir().map(FontCache::new);
+        if let Err(e) = world.load_fonts(&options.root, cache.as_ref()) {
+            return Err(StartError::message(format!(
+                "cannot read the project's fonts: {e}"
+            )));
+        }
+        if options.system_fonts {
+            world.set_system_fonts(folio::system_fonts());
+        }
+        world.set_today(options.today);
+        let variant = presented(&world, options.variant.as_deref())?;
+
+        let files: Arc<dyn Files + Send + Sync> = Arc::new(world.snapshot());
+        let failed = |diagnostics: Vec<Diagnostic>| StartError {
+            files: files.clone(),
+            diagnostics,
+        };
+        // The live build where the variant is built for the live target;
+        // else the build of the first target it is built for, whose
+        // diagnostics are those of the same document.
+        let declared: Vec<Target> = world
+            .builds()
+            .into_iter()
+            .filter(|(v, _)| *v == variant)
+            .map(|(_, target)| target)
+            .collect();
+        let target = [Target::Live, Target::Pdf]
+            .into_iter()
+            .find(|t| declared.contains(t))
+            .or_else(|| declared.first().copied())
+            .unwrap_or(Target::Live);
+        let checked = folio::check(&world, target, variant.as_ref())
+            .map_err(|_| StartError::message("the check was cancelled"))?;
+        let mut diagnostics = warnings;
+        diagnostics.extend(checked.diagnostics.iter().cloned());
+        if diagnostics.iter().any(Diagnostic::is_error) {
+            return Err(failed(diagnostics));
+        }
+        let fail = |e: folio::Failed| {
+            failed(vec![match e {
+                folio::Failed::Internal(diagnostic) => diagnostic,
+                folio::Failed::Cancelled => {
+                    Diagnostic::error(DiagSpan::detached(), "the layout was cancelled")
+                }
+            }])
+        };
+        let Some(mut presentation) = Presentation::new(&world, variant.as_ref()).map_err(fail)?
+        else {
+            let mut diagnostics = diagnostics;
+            diagnostics.push(Diagnostic::error(
+                DiagSpan::detached(),
+                "there is nothing to present: no `#slide` stands in the document",
+            ));
+            return Err(failed(diagnostics));
+        };
+        let steps: Vec<u32> = presentation
+            .slides()
+            .slides
+            .iter()
+            .map(|slide| slide.steps.max(1))
+            .collect();
+        // Only the first slide must be laid out to start; the second is
+        // tried again as any slide is.
+        presentation.prepare_one(&world, 0).map_err(fail)?;
+        let mut failed = HashMap::new();
+        if let Err(failures) = presentation.prepare(&world, 0) {
+            failed.extend(failures.iter().map(|(i, e)| (*i, reason(e))));
+        }
+        let fonts = Arc::new(FontTable::new(
+            &folio::fonts(&world).map_err(fail)?,
+            folio::svg_fonts(&world, Target::Live, variant.as_ref()).map_err(fail)?,
+        ));
+        let laid = encode_laid(&presentation, &HashMap::new());
+
+        let listener = StdListener::bind((Ipv4Addr::LOCALHOST, options.port)).map_err(|e| {
+            StartError::message(format!("cannot listen on 127.0.0.1:{}: {e}", options.port))
+        })?;
+        let addr = listener
+            .local_addr()
+            .and_then(|addr| listener.set_nonblocking(true).map(|()| addr))
+            .map_err(|e| StartError::message(format!("cannot listen: {e}")))?;
+        let token: Arc<str> = http::token()
+            .map_err(|e| StartError::message(format!("cannot draw a session token: {e}")))?
+            .into();
+        let (stop_tx, stop) = watch::channel(false);
+        let (notes, _) = broadcast::channel(64);
+        let (prepare_tx, prepare_rx) = mpsc::channel();
+        let shared = Arc::new(Shared {
+            token: token.clone(),
+            port: addr.port(),
+            steps,
+            variant: variant.clone(),
+            fonts,
+            state: Mutex::new(State {
+                at: Position::START,
+                blank: false,
+                pointer: None,
+                from: 0,
+                seq: 0,
+                laid,
+                failed,
+            }),
+            notes,
+            prepare: Mutex::new(prepare_tx.clone()),
+            stop,
+        });
+        let slides = shared.steps.len();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()
+            .map_err(|e| StartError::message(format!("cannot start the server: {e}")))?;
+        // The layout thread ends at `STOP`, which `shut_down` sends.
+        let layout = {
+            let shared = shared.clone();
+            thread::Builder::new()
+                .name("folio-present-layout".into())
+                .spawn(move || lay_out(world, presentation, prepare_rx, &shared))
+                .map_err(|e| StartError::message(format!("cannot start the layout: {e}")))?
+        };
+        let server = {
+            let shared = shared.clone();
+            thread::Builder::new()
+                .name("folio-present-server".into())
+                .spawn(move || runtime.block_on(serve(listener, shared)))
+                .map_err(|e| {
+                    let _ = prepare_tx.send(STOP);
+                    StartError::message(format!("cannot start the server: {e}"))
+                })?
+        };
+        Ok(Self {
+            addr,
+            token,
+            variant,
+            slides,
+            diagnostics,
+            files,
+            stop: Some(stop_tx),
+            prepare: prepare_tx,
+            server: Some(server),
+            layout: Some(layout),
+        })
+    }
+
+    /// The address the server listens on.
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// The session token.
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+
+    /// The audience view's address, with the token.
+    pub fn url(&self) -> String {
+        format!("http://{}/?token={}", self.addr, self.token)
+    }
+
+    /// The variant presented, or `None` for a project without variants.
+    pub fn variant(&self) -> Option<&Name> {
+        self.variant.as_ref()
+    }
+
+    /// How many slides the deck has.
+    pub fn slides(&self) -> usize {
+        self.slides
+    }
+
+    /// The warnings the check of the presented build found.
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+
+    /// The files the diagnostics point into.
+    pub fn files(&self) -> &Arc<dyn Files + Send + Sync> {
+        &self.files
+    }
+
+    /// Serves until the server stops, which it does only when stopped.
+    pub fn wait(mut self) -> Result<(), Error> {
+        if let Some(server) = self.server.take() {
+            server
+                .join()
+                .map_err(|_| Error("the presentation server failed".into()))?;
+        }
+        Ok(())
+    }
+
+    /// Stops the server and the layout thread.
+    pub fn stop(mut self) {
+        self.shut_down();
+    }
+
+    fn shut_down(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(true);
+        }
+        if let Some(server) = self.server.take() {
+            let _ = server.join();
+        }
+        // The layout thread ends once it has laid out what it was asked.
+        if let Some(layout) = self.layout.take() {
+            let _ = self.prepare.send(STOP);
+            let _ = layout.join();
+        }
+    }
+}
+
+impl Drop for Presenter {
+    fn drop(&mut self) {
+        self.shut_down();
+    }
+}
+
+/// The variant to present: the one asked for, which the manifest must
+/// declare; else the first the manifest builds for the live target, else
+/// the first it builds for PDF, else the first it declares.
+fn presented(world: &World, asked: Option<&str>) -> Result<Option<Name>, StartError> {
+    let builds = world.builds();
+    if let Some(asked) = asked {
+        let Some((variant, _)) = builds
+            .iter()
+            .find(|(variant, _)| variant.as_ref().is_some_and(|v| v.as_str() == asked))
+        else {
+            return Err(StartError::message(format!(
+                "the manifest declares no variant `{asked}`"
+            )));
+        };
+        return Ok(variant.clone());
+    }
+    let first = |target: Target| {
+        builds
+            .iter()
+            .find(|(_, t)| *t == target)
+            .map(|(variant, _)| variant.clone())
+    };
+    Ok(first(Target::Live)
+        .or_else(|| first(Target::Pdf))
+        .or_else(|| builds.first().map(|(variant, _)| variant.clone()))
+        .flatten())
+}
+
+/// The slides a presentation has laid out, encoded, reusing those of
+/// `before`.
+fn encode_laid(
+    presentation: &Presentation,
+    before: &HashMap<usize, Arc<Encoded>>,
+) -> HashMap<usize, Arc<Encoded>> {
+    (0..presentation.slides().slides.len())
+        .filter_map(|i| {
+            if let Some(kept) = before.get(&i) {
+                return presentation.slide(i).map(|_| (i, kept.clone()));
+            }
+            let slide = presentation.slide(i)?;
+            let mut messages = Vec::new();
+            let mut lists = Vec::new();
+            for (l, layout) in slide.layouts.iter().enumerate() {
+                for (p, list) in layout.lists.iter().enumerate() {
+                    let mut message = Vec::new();
+                    for n in [i, l, p] {
+                        message
+                            .extend_from_slice(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes());
+                    }
+                    message.extend_from_slice(&folio_render::wire::encode(list));
+                    messages.push(Arc::from(message));
+                }
+                lists.push(layout.lists.clone());
+            }
+            Some((
+                i,
+                Arc::new(Encoded {
+                    slide: i,
+                    steps: slide.steps.clone(),
+                    lists,
+                    messages,
+                }),
+            ))
+        })
+        .collect()
+}
+
+/// The layout thread: lays out the slides around each slide asked for,
+/// and tells the windows of those it laid out, until the server goes.
+fn lay_out(
+    world: World,
+    mut presentation: Presentation,
+    asked: mpsc::Receiver<usize>,
+    shared: &Shared,
+) {
+    while let Ok(mut slide) = asked.recv() {
+        // Only the last of the slides asked for meanwhile matters.
+        while let Ok(later) = asked.try_recv() {
+            slide = later;
+            if slide == STOP {
+                break;
+            }
+        }
+        if slide == STOP {
+            return;
+        }
+        // A slide that fails is tried again with the next move to it, and
+        // the windows show why while it is shown.
+        let result = presentation.prepare(&world, slide);
+        let new: Vec<usize> = {
+            let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+            let before = state.failed.len();
+            for i in [Some(slide), slide.checked_sub(1), Some(slide + 1)]
+                .into_iter()
+                .flatten()
+            {
+                if presentation.slide(i).is_some() {
+                    state.failed.remove(&i);
+                }
+            }
+            if let Err(failures) = &result {
+                state
+                    .failed
+                    .extend(failures.iter().map(|(i, e)| (*i, reason(e))));
+            }
+            if result.is_err() || state.failed.len() != before {
+                let _ = shared.notes.send(Note::State);
+            }
+            let laid = encode_laid(&presentation, &state.laid);
+            let new = laid
+                .keys()
+                .filter(|i| !state.laid.contains_key(i))
+                .copied()
+                .collect();
+            state.laid = laid;
+            new
+        };
+        for i in new {
+            let _ = shared.notes.send(Note::Laid(i));
+        }
+    }
+}
+
+/// Why a slide could not be laid out, for the windows to show.
+fn reason(failed: &folio::Failed) -> String {
+    match failed {
+        folio::Failed::Internal(diagnostic) => diagnostic.message.to_string(),
+        folio::Failed::Cancelled => "the layout was cancelled".to_owned(),
+    }
+}
+
+/// Accepts connections until the server stops.
+async fn serve(listener: StdListener, shared: Arc<Shared>) {
+    let Ok(listener) = TcpListener::from_std(listener) else {
+        return;
+    };
+    let mut stop = shared.stop.clone();
+    let mut tasks = tokio::task::JoinSet::new();
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => {
+                if let Ok((stream, _)) = accepted {
+                    let _ = stream.set_nodelay(true);
+                    tasks.spawn(connection(stream, shared.clone()));
+                }
+            }
+            _ = stop.changed() => break,
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+        }
+    }
+    tasks.abort_all();
+    while tasks.join_next().await.is_some() {}
+}
+
+/// Serves one connection: one request, or a websocket.
+async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
+    let Some(request) = server::request(&mut stream, shared.port, &shared.token).await else {
+        return;
+    };
+    let response = match request.path.as_str() {
+        "/ws" => {
+            if let Some(ws) = server::upgrade(stream, &request, shared.port).await {
+                window(ws, shared).await;
+            }
+            return;
+        }
+        "/" => server::html(PAGE, &shared.token),
+        "/render.js" => server::script(RENDER),
+        "/present.js" => server::script(SCRIPT),
+        "/present.css" => {
+            http::response("200 OK", "text/css; charset=utf-8", &[], STYLE.as_bytes())
+        }
+        path => {
+            if let Some(n) = path.strip_prefix("/font/") {
+                server::font(&shared.fonts, n)
+            } else if let Some(n) = path.strip_prefix("/glyphs/") {
+                server::glyphs(shared.fonts.clone(), n, &request).await
+            } else if let Some(hash) = path
+                .strip_prefix("/figure/")
+                .and_then(|rest| rest.strip_suffix(".svg"))
+            {
+                figure(&shared, hash).await
+            } else {
+                http::error("404 Not Found")
+            }
+        }
+    };
+    let _ = stream.write_all(&response).await;
+    let _ = stream.shutdown().await;
+}
+
+/// A figure of the slides laid out, as SVG.
+async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
+    let Some(hash) = server::figure_hash(hash) else {
+        return http::error("404 Not Found");
+    };
+    let found = {
+        let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        server::find_figure(
+            state
+                .laid
+                .values()
+                .flat_map(|encoded| encoded.lists.iter().flatten().map(|list| &**list)),
+            hash,
+        )
+    };
+    let Some(image) = found else {
+        return http::error("404 Not Found");
+    };
+    match server::convert_figure(image, shared.fonts.clone()).await {
+        Some(svg) => server::figure_response(&svg),
+        None => http::error("500 Internal Server Error"),
+    }
+}
+
+/// A message a window sends.
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum FromWindow {
+    Go {
+        slide: usize,
+        step: u32,
+        #[serde(default)]
+        seq: u64,
+    },
+    Blank {
+        on: bool,
+        #[serde(default)]
+        seq: u64,
+    },
+    Pointer {
+        at: Option<[f32; 2]>,
+        #[serde(default)]
+        seq: u64,
+    },
+    #[serde(other)]
+    Other,
+}
+
+/// The first message to a window.
+#[derive(Serialize)]
+struct DeckMessage<'a> {
+    r#type: &'static str,
+    protocol: u32,
+    variant: Option<&'a str>,
+    steps: &'a [u32],
+    window: u64,
+}
+
+/// The message before a slide's display lists.
+#[derive(Serialize)]
+struct SlideMessage<'a> {
+    r#type: &'static str,
+    slide: usize,
+    steps: &'a [usize],
+    pages: Vec<usize>,
+}
+
+/// The place shown.
+#[derive(Serialize)]
+struct StateMessage {
+    r#type: &'static str,
+    slide: usize,
+    step: u32,
+    blank: bool,
+    pointer: Option<[f32; 2]>,
+    from: u64,
+    seq: u64,
+    error: Option<String>,
+}
+
+/// Serves a window until it goes or the server stops.
+async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
+    let mut notes = shared.notes.subscribe();
+    let mut stop = shared.stop.clone();
+    let mut sent: HashSet<usize> = HashSet::new();
+    // The windows count from 1, so that 0 is none.
+    let me = WINDOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let deck = DeckMessage {
+        r#type: "deck",
+        protocol: PRESENT_PROTOCOL,
+        variant: shared.variant.as_ref().map(Name::as_str),
+        steps: &shared.steps,
+        window: me,
+    };
+    let Ok(text) = serde_json::to_string(&deck) else {
+        return;
+    };
+    if ws.send(Message::text(text)).await.is_err() {
+        return;
+    }
+    // The slides laid out, the one shown first.
+    let (at, mut laid): (usize, Vec<Arc<Encoded>>) = {
+        let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        (state.at.slide, state.laid.values().cloned().collect())
+    };
+    laid.sort_by_key(|encoded| (encoded.slide != at, encoded.slide));
+    for encoded in laid {
+        if send_slide(&mut ws, &encoded).await.is_err() {
+            return;
+        }
+        sent.insert(encoded.slide);
+    }
+    if send_state(&mut ws, &shared).await.is_err() {
+        return;
+    }
+    loop {
+        tokio::select! {
+            note = notes.recv() => {
+                let result = match note {
+                    Ok(Note::State) => send_state(&mut ws, &shared).await,
+                    Ok(Note::Laid(i)) if !sent.contains(&i) => {
+                        let encoded = {
+                            let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+                            state.laid.get(&i).cloned()
+                        };
+                        match encoded {
+                            Some(encoded) => {
+                                sent.insert(i);
+                                send_slide(&mut ws, &encoded).await
+                            }
+                            None => Ok(()),
+                        }
+                    }
+                    Ok(Note::Laid(_)) => Ok(()),
+                    // A window that fell behind is sent what it lacks and
+                    // where the deck is.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        let missing: Vec<Arc<Encoded>> = {
+                            let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+                            state
+                                .laid
+                                .values()
+                                .filter(|encoded| !sent.contains(&encoded.slide))
+                                .cloned()
+                                .collect()
+                        };
+                        let mut result = Ok(());
+                        for encoded in missing {
+                            sent.insert(encoded.slide);
+                            result = send_slide(&mut ws, &encoded).await;
+                            if result.is_err() {
+                                break;
+                            }
+                        }
+                        match result {
+                            Ok(()) => send_state(&mut ws, &shared).await,
+                            Err(e) => Err(e),
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return,
+                };
+                if result.is_err() {
+                    return;
+                }
+            }
+            message = ws.next() => {
+                let Some(Ok(message)) = message else { return };
+                if let Message::Text(text) = message
+                    && let Ok(message) = serde_json::from_str::<FromWindow>(&text)
+                {
+                    received(&shared, me, message);
+                }
+            }
+            _ = stop.changed() => {
+                let _ = ws.close(None).await;
+                return;
+            }
+        }
+    }
+}
+
+/// Takes a window's message: moves the deck, blanks it or moves the
+/// pointer, and tells every window.
+fn received(shared: &Shared, from: u64, message: FromWindow) {
+    let moved_to = {
+        let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        // The window's number for its message is kept even when the message
+        // changes nothing, so that the window takes the next state sent.
+        let seq = match message {
+            FromWindow::Go { seq, .. }
+            | FromWindow::Blank { seq, .. }
+            | FromWindow::Pointer { seq, .. } => seq,
+            FromWindow::Other => return,
+        };
+        state.from = from;
+        state.seq = seq;
+        match message {
+            FromWindow::Go { slide, step, .. } => {
+                let at = clamp(&shared.steps, Position { slide, step });
+                if at == state.at {
+                    return;
+                }
+                let moved = at.slide != state.at.slide;
+                state.at = at;
+                // The pointer stays where it is on the same slide only.
+                if moved {
+                    state.pointer = None;
+                }
+                // A slide not laid out, as one that failed, is asked for
+                // again, and shows no reason until it fails again.
+                let ask = moved || !state.laid.contains_key(&at.slide);
+                if ask {
+                    state.failed.remove(&at.slide);
+                }
+                ask.then_some(at.slide)
+            }
+            FromWindow::Blank { on, .. } => {
+                if state.blank == on {
+                    return;
+                }
+                state.blank = on;
+                None
+            }
+            FromWindow::Pointer { at, .. } => {
+                let at = at.filter(|[x, y]| x.is_finite() && y.is_finite());
+                if state.pointer == at {
+                    return;
+                }
+                state.pointer = at;
+                None
+            }
+            FromWindow::Other => return,
+        }
+    };
+    // Every window hears of it, the one that made it too: a window drops a
+    // state its own later change has overtaken by its number.
+    let _ = shared.notes.send(Note::State);
+    if let Some(slide) = moved_to {
+        let _ = shared
+            .prepare
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(slide);
+    }
+}
+
+/// A position within a deck of slides with these numbers of steps.
+fn clamp(steps: &[u32], at: Position) -> Position {
+    let slide = at.slide.min(steps.len().saturating_sub(1));
+    let count = steps.get(slide).copied().unwrap_or(1).max(1);
+    Position {
+        slide,
+        step: at.step.clamp(1, count),
+    }
+}
+
+/// Sends a slide's step layouts.
+async fn send_slide(
+    ws: &mut WebSocketStream<TcpStream>,
+    encoded: &Encoded,
+) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+    let message = SlideMessage {
+        r#type: "slide",
+        slide: encoded.slide,
+        steps: &encoded.steps,
+        pages: encoded.lists.iter().map(Vec::len).collect(),
+    };
+    let text = serde_json::to_string(&message).unwrap_or_default();
+    ws.send(Message::text(text)).await?;
+    for bytes in &encoded.messages {
+        ws.send(Message::binary(bytes.to_vec())).await?;
+    }
+    Ok(())
+}
+
+/// Sends where the deck is.
+async fn send_state(
+    ws: &mut WebSocketStream<TcpStream>,
+    shared: &Shared,
+) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+    let message = {
+        let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        StateMessage {
+            r#type: "state",
+            slide: state.at.slide,
+            step: state.at.step,
+            blank: state.blank,
+            pointer: state.pointer,
+            from: state.from,
+            seq: state.seq,
+            error: state.failed.get(&state.at.slide).cloned(),
+        }
+    };
+    let text = serde_json::to_string(&message).unwrap_or_default();
+    ws.send(Message::text(text)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn positions_are_clamped_to_the_deck() {
+        let steps = [1, 3, 2];
+        let at = |slide, step| Position { slide, step };
+        assert_eq!(clamp(&steps, at(1, 2)), at(1, 2));
+        assert_eq!(clamp(&steps, at(1, 9)), at(1, 3));
+        assert_eq!(clamp(&steps, at(0, 0)), at(0, 1));
+        assert_eq!(clamp(&steps, at(7, 5)), at(2, 2));
+    }
+
+    #[test]
+    fn window_messages_parse() {
+        let go: FromWindow = serde_json::from_str(r#"{"type":"go","slide":2,"step":1}"#).unwrap();
+        assert!(matches!(
+            go,
+            FromWindow::Go {
+                slide: 2,
+                step: 1,
+                ..
+            }
+        ));
+        let pointer: FromWindow =
+            serde_json::from_str(r#"{"type":"pointer","at":[1.5,2]}"#).unwrap();
+        assert!(matches!(pointer, FromWindow::Pointer { at: Some(_), .. }));
+        let hidden: FromWindow = serde_json::from_str(r#"{"type":"pointer","at":null}"#).unwrap();
+        assert!(matches!(hidden, FromWindow::Pointer { at: None, .. }));
+        let other: FromWindow = serde_json::from_str(r#"{"type":"later","x":1}"#).unwrap();
+        assert!(matches!(other, FromWindow::Other));
+    }
+}

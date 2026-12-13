@@ -304,7 +304,7 @@ pub(crate) struct FontTable {
 impl FontTable {
     /// The table of a build's fonts, with the fonts of text in its SVG
     /// images.
-    fn new(fonts: &folio::Fonts, svg: folio::SvgFonts) -> Self {
+    pub(crate) fn new(fonts: &folio::Fonts, svg: folio::SvgFonts) -> Self {
         Self {
             faces: fonts
                 .faces()

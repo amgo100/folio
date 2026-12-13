@@ -129,9 +129,10 @@ fn checks_report_the_pdf_writers_warnings() {
     assert!(!pdf.contains("pdfuaid"));
 }
 
-/// Targets without a writer report so when checked, as when built.
+/// A live build writes no file, which `folio present` shows: checked, as
+/// when built, it reports nothing for a plain document.
 #[test]
-fn checks_report_targets_without_a_writer() {
+fn live_builds_check_without_a_writer() {
     let manifest = format!("{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\", \"live\"]\n");
     let mut world = World::new(&manifest).unwrap();
     world.set_source("main.fol", "A ball falls.\n").unwrap();
@@ -140,13 +141,11 @@ fn checks_report_targets_without_a_writer() {
     assert_eq!(outputs.len(), 2);
     let live = outputs[1].result.as_ref().unwrap();
     assert_eq!(outputs[1].target, Target::Live);
-    assert_eq!(
-        live.diagnostics[0].message,
-        "the live target is not implemented yet: this build lays the document out but \
-         presents nothing"
-    );
+    assert!(live.diagnostics.is_empty(), "{:?}", live.diagnostics);
+    assert!(!live.writes);
     let compiled = folio::compile(&world, Target::Live, Some(&exam)).unwrap();
     assert_eq!(live.diagnostics, compiled.diagnostics);
+    assert!(compiled.output.is_none());
 }
 
 /// A document of many pages: a short first paragraph, then paragraphs
