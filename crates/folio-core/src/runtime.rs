@@ -396,13 +396,13 @@ fn contents<'v>(value: &'v Value, seen: &mut Seen) -> Vec<&'v Content> {
 
 /// Calls `f` on every element of a tree with its scope of inputs (SPEC
 /// §10.6): the innermost input scope or `#slide` around it, by a
-/// number of its own and its span; `None` outside every slide.
+/// number of its own and the element; `None` outside every slide.
 fn scope_walk<'e>(
     element: &'e Element,
-    scope: Option<(usize, Span)>,
+    scope: Option<(usize, &'e Element)>,
     next: &mut usize,
     opens_scope: &impl Fn(&Element) -> bool,
-    f: &mut impl FnMut(&'e Element, Option<(usize, Span)>),
+    f: &mut impl FnMut(&'e Element, Option<(usize, &'e Element)>),
 ) {
     f(element, scope);
     let is_slide = element.name.namespace.is_none() && element.name.name.as_str() == "slide";
@@ -411,7 +411,7 @@ fn scope_walk<'e>(
     let opens = is_slide || (scope.is_some() && opens_scope(element));
     let inner = if opens {
         *next += 1;
-        Some((*next, element.span))
+        Some((*next, element))
     } else {
         scope
     };
@@ -425,6 +425,120 @@ fn scope_walk<'e>(
             }
         }
     }
+}
+
+/// An input of a build (SPEC §10.6): where it stands, its name and the
+/// scope that its name is unique in, by which a live presentation keeps
+/// its value across recompiles ("Values persist across recompiles, keyed
+/// by scope and name").
+///
+/// It is `#[non_exhaustive]`: [`inputs`] makes it.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct InputSite {
+    /// The input's element, such as `inputs.slider`.
+    pub element: folio_component::QualifiedName,
+    /// Its name, unique in its scope.
+    pub name: EcoString,
+    /// Where it was made.
+    pub span: Span,
+    /// Which instance of the document tree it is.
+    pub location: folio_component::Location,
+    /// Where its scope was made: the innermost input scope or `#slide`
+    /// around it, whose node identity a host takes for the scope's.
+    pub scope: Span,
+    /// Which instance of its scope's node the scope is, counted from 0 in
+    /// the order of the document before Select, telling apart the slides
+    /// that one loop makes: an edit inside the loop's body, or Select
+    /// leaving out an earlier slide, keeps it, while an iteration or call
+    /// added before it, or a script condition on `variant` that drops one,
+    /// renumbers it. A scope the count did not reach has its location's
+    /// instance with the top bit set, which no count reaches.
+    pub scope_instance: u64,
+}
+
+/// The inputs that a build's variant shows, in document order, each with
+/// its scope (SPEC §10.6); an input outside every slide, which the build
+/// reports, or without a name, is left out, and so is an input whose
+/// name its scope has given an earlier input, which the build reports
+/// too. Empty where the document could not be styled.
+pub fn inputs(db: &dyn Db, build: Build<'_>) -> Vec<InputSite> {
+    let project = build.project(db);
+    let Some(host) = component_host(db, project).as_ref() else {
+        return Vec::new();
+    };
+    let Some(root) = crate::pipeline::selected_root(db, build) else {
+        return Vec::new();
+    };
+    let is_input = |element: &Element| {
+        let Some(namespace) = element.name.namespace.as_ref() else {
+            return false;
+        };
+        host.components()
+            .find(|c| &c.manifest.namespace() == namespace)
+            .and_then(|c| c.runtime_decl(element.name.name.as_str()))
+            .is_some_and(|d| d.input)
+    };
+    let opens_scope = |element: &Element| is_scope(host, element).is_some();
+    let mut seen: HashSet<(usize, EcoString)> = HashSet::new();
+    // Each scope's instance: how many slides or input scopes its node made
+    // before it in the document before Select, so that every variant
+    // counts alike. A location's own instance mixes in the spans of the
+    // loops and calls that made it, which an edit inside them renumbers.
+    let mut made: HashMap<Span, u64> = HashMap::new();
+    let mut instances: HashMap<folio_component::Location, u64> = HashMap::new();
+    let full = document(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    );
+    if let Some(doc) = full {
+        // The scopes that `scope_walk` opens: slides, and input scopes
+        // inside them.
+        scope_walk(
+            &doc.root,
+            None,
+            &mut 0,
+            &opens_scope,
+            &mut |element, scope| {
+                let is_slide =
+                    element.name.namespace.is_none() && element.name.name.as_str() == "slide";
+                if is_slide || (scope.is_some() && opens_scope(element)) {
+                    let count = made.entry(element.span).or_default();
+                    instances.insert(element.location, *count);
+                    *count += 1;
+                }
+            },
+        );
+    }
+    let mut out = Vec::new();
+    scope_walk(root, None, &mut 0, &opens_scope, &mut |element, scope| {
+        let Some((id, scope)) = scope else {
+            return;
+        };
+        if !is_input(element) {
+            return;
+        }
+        let Some(Value::Str(name)) = element.field("name") else {
+            return;
+        };
+        if !seen.insert((id, name.clone())) {
+            return;
+        }
+        out.push(InputSite {
+            element: element.name.clone(),
+            name: name.clone(),
+            span: element.span,
+            location: element.location,
+            scope: scope.span,
+            scope_instance: instances
+                .get(&scope.location)
+                .copied()
+                .unwrap_or(scope.location.instance | 1 << 63),
+        });
+    });
+    out
 }
 
 /// A noun phrase for an element's name: "a `heading`", "an `inputs.slider`".

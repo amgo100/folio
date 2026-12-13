@@ -118,7 +118,7 @@ pub use self::names::{ComponentName, Name, QualifiedName, Target, is_ident};
 pub use self::property::{Effect, PropertyDecl};
 pub use self::registry::{Registered, Registry, RegistryError};
 pub use self::runtime::{
-    Control, Event, FallbackPiece, FallbackWord, Key, PointerKind, PublishedValue,
+    Control, Event, FallbackPiece, FallbackWord, Key, PointerKind, PublishedValue, Role,
     RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StaticFallback,
     Trigger, ValueKind, View, published_value,
 };

@@ -25,7 +25,7 @@ wrote out/main-answers.pdf
 | [`folio toolchain install`](#folio-toolchain-install) | Installs another compiler version |
 | [`folio lsp`](#folio-lsp) | Runs the language server for an editor |
 
-`folio --help` lists the commands, `folio <command> --help` the options of one, and `folio --version` prints the version. `folio present` is listed too, but at present it answers "not yet supported".
+`folio --help` lists the commands, `folio <command> --help` the options of one, and `folio --version` prints the version.
 
 ## Exit codes
 
@@ -90,7 +90,7 @@ Builds the outputs and writes them where `[output] path` says (by default `out/`
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
 - It never writes outside the project folder, and never over the manifest, the lockfile, a content file, a stylesheet, a hidden file or a font in `fonts/`.
-- At present PDF, Word and PowerPoint files are written. A `live` target lays the document out and warns that it presents nothing.
+- At present PDF, Word and PowerPoint files are written. A `live` target writes no file: [`folio present`](#folio-present) shows it.
 
 ## `folio check`
 
@@ -162,6 +162,31 @@ wrote out/main-answers.pdf
 - After a second without changes, it writes the outputs of every build without errors, as `folio build` does. For a build it does not write, it first prints the errors the preview did not show, such as another variant's or, where the leak check runs without `--leaks` ([`folio check`](#folio-check)), the leak check's, and counts them in a new summary line; the preview lists them too.
 - A file it cannot write, on a full disk or while another program holds it open, is reported once and tried again while the project stays quiet, after a second and then less often (up to every 32 seconds), until it is written or you change the project.
 - A variant or version the manifest does not declare is an error, as for `folio build`: nothing is previewed or written.
+- Ctrl-C stops it.
+
+## `folio present`
+
+Presents a deck live in the browser, step by step:
+
+```
+$ folio present
+Presenting slides: 20 slides at http://127.0.0.1:41877/?token=5c1f…
+Open it in a browser and press F for full screen. Press Ctrl-C to stop.
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--variant <VARIANT>` | The variant to present [default: the first the manifest builds for the live target, else the first it builds for PDF] |
+| `--root <DIR>` | The project folder |
+| `--port <PORT>` | The port to serve the presentation on, on 127.0.0.1 [default: any free one] |
+| `--today <DATE>` | The date that scripts see as `today` |
+| `--compiler <VERSION>` | `current` runs the running `folio` instead of the pinned version |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+
+- It checks the build first and prints its diagnostics. With errors, or with no `#slide` in the document, it presents nothing.
+- Open the printed address, token included, in a browser; like the preview, it only answers on your own computer and only with the token. Every window opened on it shows the same place.
+- Keys: → ↓ Page Down Space Enter or a click for the next step, ← ↑ Page Up Backspace for the step before, Home and End for the first and last, a slide number then Enter to go to that slide, B or `.` to blank the screen, L for a pointer that follows the mouse, F for full screen.
+- The project is read once, when it starts: restart it to show edits.
 - Ctrl-C stops it.
 
 ## `folio fmt`
