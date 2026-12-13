@@ -381,7 +381,7 @@ fn a_hidden_slider_shows_its_default_to_binders_and_keeps_its_value() {
 fn the_mirror_exposes_every_control_with_its_role_and_value() {
     let text = |t: &str| Value::Str(t.into());
     type Expected<'a> = (&'a str, Vec<(&'a str, Value)>, Role, Value);
-    let controls: [Expected; 5] = [
+    let controls: [Expected<'_>; 5] = [
         ("slider", angle(), Role::Slider, num(45.)),
         (
             "stepper",

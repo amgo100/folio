@@ -364,3 +364,35 @@ fn the_mirror_shows_each_shown_element_with_its_role_and_value() {
     assert_eq!(session.mirror()[0].role, Role::SpinButton);
     assert_eq!(session.mirror()[0].role.aria(), "spinbutton");
 }
+
+#[test]
+fn any_move_to_another_step_releases_the_pointer() {
+    // Nothing hides the knob: a step move still ends its capture, and the
+    // next move goes to what is under the pointer.
+    let mut session = knob_and_gauge(&[]);
+    session.start();
+    session.pointer(PointerKind::Down, pt(30., 10.));
+    assert_eq!(session.capture(), Some(ElementId(1)));
+    session.forward();
+    assert_eq!(session.capture(), None);
+    log_all(&mut session);
+    session.pointer(PointerKind::Move, pt(120., 10.));
+    assert_eq!(
+        log_all(&mut session),
+        [(
+            2,
+            Event::Pointer {
+                kind: PointerKind::Move,
+                pos: pt(20., 10.),
+            }
+        )]
+    );
+
+    // A recompile that clamps the step releases it too.
+    session.pointer(PointerKind::Down, pt(30., 10.));
+    assert_eq!(session.capture(), Some(ElementId(1)));
+    let knob = entry("knob", Placement::new(0, rect(0., 0., 50., 20.)));
+    session.recompile([Slide::new(1), Slide::new(1)], [knob], Some(0));
+    assert_eq!(session.current(), Some((0, 1)));
+    assert_eq!(session.capture(), None);
+}
