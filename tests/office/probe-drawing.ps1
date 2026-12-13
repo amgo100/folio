@@ -132,7 +132,8 @@ $wordJob = {
     # put back by the probe at the end.
     # The user's interval as read before the run, not this Word's: a Word
     # killed earlier may have left it at 0.
-    $info.save_interval_before = if ($null -ne $userInterval) { $userInterval } else { $word.Options.SaveInterval }
+    $info.save_interval_found = $word.Options.SaveInterval
+    $info.save_interval_before = if ($null -ne $userInterval) { $userInterval } else { $info.save_interval_found }
     $word.Options.SaveInterval = 0
     $info.method = $method; $info.read_write = [bool]$readWrite
     if ($key -like "selftest*") {
@@ -239,6 +240,8 @@ $wordJob = {
 
 # The deck: export a PDF and PNGs, read every shape, save a copy and read it.
 $pptJob = {
+  # The same arguments as a Word job's, as Invoke-File passes one list;
+  # PowerPoint uses neither $method, $readWrite, $blankText nor $userInterval.
   param($common, $path, $dest, $key, $edit, $progress, $method, $readWrite, $blankText, $userInterval)
   $ErrorActionPreference = "Stop"
   . ([scriptblock]::Create($common))
@@ -371,7 +374,6 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
     Stop-Office
     Stop-Job $job
     $entry = [ordered]@{ timeout = $limit; step = $step; method = $method; read_write = $readWrite; windows = $windows }
-    if ($block -eq $wordJob) { $script:wordKilled = $true }
     Write-Host "  timeout after $limit s, at: $step"
   } elseif (Test-Path $json) {
     $entry = Get-Content $json -Raw | ConvertFrom-Json
@@ -386,6 +388,11 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   # starting) or outlived Quit. None ran when the probe started, so every
   # one is the probe's.
   Start-Sleep -Seconds 2
+  # A Word that did not finish its job with its results, or outlived Quit,
+  # is ended before its job put the AutoRecover interval back.
+  if ($block -eq $wordJob -and (-not (Test-Path $json) -or @(Get-Process WINWORD -ErrorAction SilentlyContinue).Count -gt 0)) {
+    $script:wordKilled = $true
+  }
   Stop-Office
   # A PDF that a killed or failed export may have left half written.
   $xps = Join-Path $Out "$key.xps"
@@ -543,9 +550,10 @@ function Restore-WordOptionsIfChanged {
 # a Word ended at a timeout, before its job could put them back; and the
 # registry and lists again, for anything the Words that check the options
 # changed (one ended while loading an add-in can list it as disabled).
-function Restore-AfterJob($method) {
+function Restore-AfterJob($method, [switch]$Defer) {
   Restore-Settings
-  if ($method -eq "export-quiet" -or $script:wordKilled) {
+  # -Defer leaves a killed Word's options to one check after a batch of jobs.
+  if ($method -eq "export-quiet" -or ($script:wordKilled -and -not $Defer)) {
     $script:wordKilled = $false
     Restore-WordOptionsIfChanged
     Restore-Settings
@@ -713,9 +721,12 @@ $ways = [ordered]@{}
 $wayList = @("export-visible", "export-full", "export", "saveas", "export-quiet", "export-nopdfmaker", "xps")
 foreach ($way in $wayList) {
   $e = Invoke-File "selftest-blank-$way" $wordJob "" -method $way -blankText $true -limit $SelfTestTimeout
-  Restore-AfterJob $way
+  Restore-AfterJob $way -Defer
   $ways[$way] = [bool]($e.wrote_file -and -not ($e.timeout -or $e.error))
 }
+# Once for the batch: Word's options, should a Word ended above have left
+# them changed.
+Restore-AfterJob ""
 [void](Invoke-File "selftest-pptx" $pptJob (Join-Path $selftestDir "selftest.pptx") -limit $SelfTestTimeout)
 
 $chosen = $null
