@@ -26,6 +26,8 @@ use crate::xml::XmlWriter;
 use crate::{Written, ns};
 use std::collections::BTreeMap;
 
+pub mod plan;
+
 pub use crate::pptx::Frame;
 
 /// A colour: one of the theme's slots, which a theme change in PowerPoint
@@ -2707,8 +2709,8 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
 /// (SPEC §10.4): every box present in both, by its key, has the same
 /// position and size. Boxes present in one step only may appear or leave
 /// as native effects; a box that moves or is resized cannot, so the steps
-/// split into slides. Pure, so that the writer of native effects (M7)
-/// decides with it.
+/// split into slides. Pure: the step planner ([`plan::plan`]) decides
+/// with it.
 pub fn same_layout<K: Eq + std::hash::Hash>(
     a: &std::collections::HashMap<K, Frame>,
     b: &std::collections::HashMap<K, Frame>,
