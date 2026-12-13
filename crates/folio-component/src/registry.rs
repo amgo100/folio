@@ -130,6 +130,7 @@ impl Registry {
         check_mappings(&mut cx, decls);
         check_runtime(&mut cx, decls);
         check_importers(&mut cx, decls);
+        check_states(&mut cx, decls);
         cx.errors
     }
 }
@@ -229,6 +230,16 @@ impl Registered {
             .runtime
             .iter()
             .find(|r| r.element.as_str() == element)
+    }
+
+    /// The named states of one of the component's elements (SPEC §3.2),
+    /// none when it declares none.
+    pub fn states(&self, element: &str) -> &[Name] {
+        self.declarations
+            .states
+            .iter()
+            .find(|s| s.element.as_str() == element)
+            .map_or(&[], |s| s.states.as_slice())
     }
 
     /// Whether one of the component's elements is a scope of inputs
@@ -555,6 +566,37 @@ fn check_runtime(cx: &mut Checker, decls: &Declarations) {
                 "`{scope}` is declared an input scope and a dynamic element; a scope holds \
                  inputs and is none itself"
             ));
+        }
+    }
+}
+
+/// Checks the states: each element's declared once, an element of the
+/// component, with each state named once and none with the name of a
+/// pseudo-class of the stylesheet language.
+fn check_states(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.states.iter().map(|s| &s.element).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the states of `{name}` are declared twice")
+    });
+    for decl in &decls.states {
+        if !decls.elements.iter().any(|e| e.name == decl.element) {
+            cx.error(eco_format!(
+                "states are declared for `{}`, which is not an element of this component",
+                decl.element
+            ));
+        }
+        let states: Vec<&Name> = decl.states.iter().collect();
+        check_unique(cx, &states, |state| {
+            eco_format!("`{}` declares the state `{state}` twice", decl.element)
+        });
+        for state in &decl.states {
+            if crate::state::RESERVED_STATES.contains(&state.as_str()) {
+                cx.error(eco_format!(
+                    "`{}` declares the state `{state}`, which is the name of a pseudo-class of \
+                     the stylesheet language",
+                    decl.element
+                ));
+            }
         }
     }
 }

@@ -796,6 +796,26 @@ pub fn steps(
     })
 }
 
+/// What the rules on component states (SPEC §3.2, §3.5) make of a variant
+/// of the world's document for a target: the style of each element they
+/// match in each set of states its rules name, and of what it holds; or
+/// `None` when the document could not be styled. Static outputs show no
+/// element in a state; the live renderer repaints with these styles.
+///
+/// Fails when an edit to the world cancels it, or a query panics in a
+/// long-lived world ([`Failed`]).
+pub fn states(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+) -> Result<Option<std::sync::Arc<style::StateStyles>>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        style::state_styles(db, build).clone()
+    })
+}
+
 /// The value of a component's aggregate (SPEC §3.2) in a variant of the
 /// world's document for a target, named qualified (`exam.total-marks`):
 /// computed over the numbering group's common tree when the variant is in
