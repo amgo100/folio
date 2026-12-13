@@ -27,6 +27,7 @@ use crate::{Written, ns};
 use std::collections::BTreeMap;
 
 pub mod effects;
+pub mod motion;
 pub mod plan;
 pub mod transition;
 
@@ -543,6 +544,9 @@ pub struct DeckSlide {
     /// What PowerPoint plays as it moves onto the slide (SPEC §10.2,
     /// §11.3): `None` for no transition.
     pub transition: Option<transition::Transition>,
+    /// The motion paths of its continuous animations (SPEC §10.3), which
+    /// play in its build sequence beside its clicks' effects.
+    pub motions: Vec<motion::Motion>,
 }
 
 impl DeckSlide {
@@ -561,6 +565,7 @@ impl DeckSlide {
             background: None,
             master: 0,
             transition: None,
+            motions: Vec::new(),
         }
     }
 
@@ -2358,7 +2363,7 @@ impl Deck {
         if let Some(transition) = &slide.transition {
             transition::write(&mut w, transition);
         }
-        effects::write_timing(&mut w, &slide.animation, &|target| {
+        effects::write_timing(&mut w, &slide.animation, &slide.motions, &|target| {
             animated
                 .iter()
                 .find(|(t, ..)| *t == target)
