@@ -242,3 +242,25 @@ fn content_shared_by_two_places_is_checked_in_each() {
         "{found:?}"
     );
 }
+
+#[test]
+fn stylesheets_address_the_controls_states() {
+    let style = "slider:dragging { color: #c00000; }\n\
+                 stepper:focused:dragging { color: #c00000; }\n\
+                 button:disabled { color: #808080; }\n";
+    let w = world(style, CONTROLS);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    // A toggle is never dragged: the state is not one of its own.
+    let w = world("toggle:dragging { color: #c00000; }\n", CONTROLS);
+    let found = diagnostics(&w);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].severity, Severity::Warning);
+    assert!(
+        found[0].message.contains("no state `dragging`"),
+        "{found:?}"
+    );
+    assert!(found[0].hints[0].contains("`:focused`"), "{found:?}");
+    // State rules repaint only.
+    let w = world("slider:focused { font-size: 20pt; }\n", CONTROLS);
+    assert_eq!(errors(&w).len(), 1, "{:?}", diagnostics(&w));
+}
