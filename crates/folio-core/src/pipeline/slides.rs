@@ -8,7 +8,7 @@
 //! instance of an element that a component declares a slide
 //! ([`folio_component::SlideDecl`]), such as the exam's `question`, is a
 //! slide too, with what it holds. Which builds those are the `doc`
-//! element's `presentation` says ([`declared_slides`]): `deck` every
+//! element's `presentation` says ([`Presentation`]): `deck` every
 //! build, and `auto`, its initial value, a build of a document with a
 //! `#slide` and a PowerPoint or live build, so that a paper's PDF is the
 //! paper and its PowerPoint file a deck of its questions. A slide inside
@@ -409,7 +409,8 @@ fn background_name(base: &str, index: usize) -> EcoString {
 /// Splits the selected tree of a build into slides (SPEC §2.1, §11.3): the
 /// styled tree with every block of each slide on the slide's page master,
 /// and speaker notes and what stands outside the slides left out, and the
-/// slides; or `None` when no `#slide` stands in it, so the build is a
+/// slides; or `None` when no slide stands in it, a `#slide` or in a deck
+/// an element a component declares a slide (D-1314-1), so the build is a
 /// document of pages. A build whose `presentation` is `handout`, other
 /// than the deck of the handout ([`Build::deck`]), is a document of pages
 /// too, and has no slides: its tree with the page breaks of its slides
@@ -426,38 +427,45 @@ pub(crate) fn split(
     // slides (#967). Select keeps the names of the elements it changes,
     // and the only element it adds, `script-number`, is inline.
     let project = build.project(db);
-    let uses = crate::model::uses(
-        db,
-        project,
-        build.variant(db).clone(),
-        build.version(db).clone(),
-    );
-    let explicit = uses.as_ref().is_none_or(|uses| {
-        uses.names.iter().any(|name| {
-            crate::model::schema(db, project, name).map(|schema| schema.kind)
-                == Some(ElementKind::Slide)
-        })
-    });
-    let declared = declared_slides(db, build, styled, explicit)
-        && uses.as_ref().is_none_or(|uses| {
-            uses.names
-                .iter()
-                .any(|name| starts_slide(db, project, name))
-        });
+    let (explicit, declarable) = slide_uses(db, build);
+    let presentation = presentation(styled);
+    // Whether the elements components declare slides may start slides: in
+    // a deck, which an `auto` build is only where a `#slide` survives
+    // Select, unless its target makes decks (D-1314-1).
+    let declared = declarable
+        && match presentation {
+            Presentation::Deck => true,
+            Presentation::Auto => explicit || deck_target(db, build),
+            Presentation::Handout => false,
+        };
     if !explicit && !declared {
         return None;
     }
-    let mut find = Find {
-        db,
-        project,
-        declared,
-        starts: HashSet::new(),
-        components: HashSet::new(),
-        holds: HashSet::new(),
-        floats: HashSet::new(),
+    let find = |declared: bool| {
+        let mut find = Find {
+            db,
+            project,
+            declared,
+            starts: HashSet::new(),
+            components: HashSet::new(),
+            holds: HashSet::new(),
+            floats: HashSet::new(),
+        };
+        let siblings = [Child::Element(root)];
+        find.visit(&siblings, 0, &mut Vec::new(), false);
+        find
     };
-    let siblings = [Child::Element(root)];
-    find.visit(&siblings, 0, &mut Vec::new(), false);
+    // An `auto` build whose target makes no deck is one where a `#slide`
+    // stands in the selected tree: one the variant hides does not count.
+    let find = if declared && presentation == Presentation::Auto && !deck_target(db, build) {
+        let only = find(false);
+        if only.starts.is_empty() {
+            return None;
+        }
+        find(true)
+    } else {
+        find(declared)
+    };
     if find.starts.is_empty() {
         return None;
     }
@@ -780,7 +788,11 @@ fn restyle_breaks(
 }
 
 /// What a build makes of a document with slides (SPEC §11.3, D-1014-6,
-/// D-1314-1): the computed `presentation` of its `doc` element.
+/// D-1314-1): the computed `presentation` of its `doc` element. The
+/// elements components declare slides start slides only in a deck: in
+/// every build under `deck`, and under `auto` in a PowerPoint or live
+/// build and in a build where a `#slide` survives Select. A handout and
+/// its deck show `#slide`s alone, so a paper's handout is the paper.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 enum Presentation {
     /// `auto`: a deck where the document has a `#slide`, and otherwise, in
@@ -804,24 +816,51 @@ fn presentation(styled: &Styled) -> Presentation {
     }
 }
 
-/// Whether the elements components declare slides start slides in a build
-/// (SPEC §11.3, D-1314-1): in every build whose `presentation` is `deck`,
-/// and where it is `auto`, in a build of a document that has a `#slide`
-/// (`explicit`) and in a PowerPoint or live build, which make decks. A
-/// handout and its deck show `#slide`s alone, so a paper's handout is the
-/// paper.
-fn declared_slides(db: &dyn Db, build: Build<'_>, styled: &Styled, explicit: bool) -> bool {
-    match presentation(styled) {
-        Presentation::Deck => true,
-        Presentation::Auto => {
-            explicit
-                || matches!(
-                    build.target(db),
-                    folio_component::Target::Pptx | folio_component::Target::Live
-                )
-        }
-        Presentation::Handout => false,
-    }
+/// Whether a build's target makes a deck of a document whatever it holds
+/// (SPEC §11.3, D-1314-1): PowerPoint and live do; PDF and DOCX make a
+/// document of pages of a document without `#slide` under `auto`.
+fn deck_target(db: &dyn Db, build: Build<'_>) -> bool {
+    matches!(
+        build.target(db),
+        folio_component::Target::Pptx | folio_component::Target::Live
+    )
+}
+
+/// What a build's document holds of slides, before Select: whether it
+/// holds an element of the kind `slide`, and whether it holds an element
+/// a component declares a slide (D-1314-1). Both are `true` where the
+/// document could not be built.
+fn slide_uses(db: &dyn Db, build: Build<'_>) -> (bool, bool) {
+    let project = build.project(db);
+    let Some(uses) = crate::model::uses(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    ) else {
+        return (true, true);
+    };
+    let explicit = uses.names.iter().any(|name| {
+        crate::model::schema(db, project, name).map(|schema| schema.kind)
+            == Some(ElementKind::Slide)
+    });
+    let declarable = uses
+        .names
+        .iter()
+        .any(|name| starts_slide(db, project, name));
+    (explicit, declarable)
+}
+
+/// Whether a build whose `doc` element's `presentation` is `auto` may be
+/// a deck (SPEC §11.3, D-1314-1), for the style stage, which styles a
+/// deck's text by its slide master's placeholders before Sequence finds
+/// its slides: where its document holds a `#slide`, or its target makes
+/// decks and its document holds an element a component declares a slide.
+/// A `#slide` the variant hides counts, as Select comes after Style.
+#[salsa::tracked]
+pub(crate) fn auto_deck<'db>(db: &'db dyn Db, build: Build<'db>) -> bool {
+    let (explicit, declarable) = slide_uses(db, build);
+    explicit || (declarable && deck_target(db, build))
 }
 
 /// Whether a component declares the element of a name a slide (SPEC §3.2,
@@ -1184,7 +1223,7 @@ struct Find<'a> {
     db: &'a dyn Db,
     project: Project,
     /// Whether the elements components declare slides start slides
-    /// ([`declared_slides`]).
+    /// ([`Presentation`]).
     declared: bool,
     /// The slides: the elements of the kind `slide` inside no other, and
     /// where [`Find::declared`], the elements components declare slides

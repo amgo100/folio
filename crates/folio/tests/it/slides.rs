@@ -551,6 +551,27 @@ fn a_document_with_slides_makes_its_questions_slides_too() {
 }
 
 #[test]
+fn a_hidden_slide_makes_no_deck_of_a_paper() {
+    // A `#slide` the variant leaves out does not make the paper's PDF a
+    // deck of its questions.
+    let base = "@variant notes { slide { display: none; } }\n";
+    let world = world_with(base, "", &format!("#slide[Title slide.]\n\n{PAPER}"));
+    assert!(slides(&world, "notes").is_none());
+    assert_eq!(texts(&pages(&world, "notes")).len(), 1);
+    assert_eq!(slides(&world, "slides").unwrap().slides.len(), 3);
+}
+
+#[test]
+fn a_slide_master_does_not_style_a_paper() {
+    // The master's placeholders style a deck's text, not a paper that only
+    // its PowerPoint build makes a deck of.
+    let base = "slide-master \"M\" { body { font-size: 24pt; } }\n";
+    let world = world_with(base, "doc { presentation: deck; }\n", PAPER);
+    assert_eq!(size_of(&pages(&world, "notes"), "First"), Abs::pt(11.0));
+    assert_eq!(size_of(&pages(&world, "slides"), "First"), Abs::pt(24.0));
+}
+
+#[test]
 fn a_project_element_declared_a_slide_is_one_in_a_deck() {
     let decl = "#element task() {\n  kind: block\n  body: blocks\n  slide: true\n}\n\n";
     let text = format!("{decl}Intro.\n\n#task[One.]\n\n#task[Two.]\n");
