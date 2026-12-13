@@ -101,11 +101,14 @@
 //!   view changes it: the time the presentation has taken, in
 //!   milliseconds, when the message was sent, and whether the clock runs.
 //! - for a deck with dynamic elements, `{"type": "views", "slide": s,
-//!   "step": k, "seq": n, "page": p, "elements": [..], "mirror": [..],
-//!   "waiting": w, "paused": b}` whenever they change on the place shown,
-//!   and once after the first state: each element of the slide as `{"id":
-//!   i, "rect": [x, y, w, h], "hidden": b, "focused": b, "states": [..]}`,
-//!   its number as a string and its reserved box in points; the accessible
+//!   "step": k, "seq": n, "page": p, "elements": [..], "regions": [..],
+//!   "mirror": [..], "waiting": w, "paused": b}` whenever they change on
+//!   the place shown, and once after the first state: each element of the
+//!   slide as `{"id": i, "rect": [x, y, w, h], "hidden": b, "focused": b,
+//!   "states": [..]}`, its number as a string and its reserved box in
+//!   points; each live region the step shows as `{"id": i, "rect": [x, y,
+//!   w, h]}`, whose box the painted page renders again whenever what the
+//!   region reads changes (SPEC §10.6); the accessible
 //!   mirror of the elements the step shows (SPEC §10.6), each `{"id": i,
 //!   "role": r, "label": l | null, "text": t | null, "now": v | null,
 //!   "min": a | null, "max": b | null, "checked": c | null, "options":
@@ -114,8 +117,9 @@
 //!   slide. Where `page` is true, a binary message follows, to every
 //!   window but a presenter view, as a slide's
 //!   page is sent but with `0xFFFFFFFF` for the layout and the step for the
-//!   page: the step's page painted for the elements' views, which the
-//!   window shows in place of the step's layout until the next `views`.
+//!   page: the step's page painted for the elements' views, with each
+//!   live region's box rendered at what it reads, which the window shows
+//!   in place of the step's layout until the next `views`.
 //!
 //! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
 //! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show

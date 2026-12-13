@@ -142,6 +142,15 @@ pub struct Project {
     pub today: Option<Date>,
     /// The limits of evaluation. [`Durability::HIGH`].
     pub limits: Limits,
+    /// In the world of a live presentation's runtime, the values it
+    /// renders live regions at (SPEC §10.6): each region renders at those
+    /// values alone, without samples or an overflow check, so that an
+    /// input event evaluates, styles and lays out only what the region
+    /// changes. `None`, the default, in every other world.
+    /// [`Durability::LOW`].
+    #[default]
+    #[returns(ref)]
+    pub live: Option<crate::live::RuntimeValues>,
 }
 
 /// A content (`.fol`) or stylesheet (`.fsty`) file.
