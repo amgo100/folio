@@ -213,7 +213,11 @@ fn the_outline_has_the_deck_sections() {
             "Most will say the speed is constant."
         ]
     );
-    let noted = outline.slides.iter().filter(|s| !s.notes.is_empty()).count();
+    let noted = outline
+        .slides
+        .iter()
+        .filter(|s| !s.notes.is_empty())
+        .count();
     assert_eq!(noted, 4);
     assert!(outline.slides.iter().any(|slide| slide.title.is_some()));
 }
