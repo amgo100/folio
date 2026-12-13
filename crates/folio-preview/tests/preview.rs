@@ -2227,7 +2227,21 @@ fn a_presentation_needs_its_token() {
     let page = get(&format!("/?token={}", presenter.token()));
     assert!(page.starts_with("HTTP/1.1 200"));
     assert!(page.contains("/render.js?token=") && page.contains("/present.js?token="));
-    for script in ["/render.js", "/present.js", "/present.css"] {
+    let presenter_page = get(&format!("/presenter?token={}", presenter.token()));
+    assert!(presenter_page.starts_with("HTTP/1.1 200"));
+    assert!(
+        presenter_page.contains("/nav.js?token=")
+            && presenter_page.contains("/presenter.js?token=")
+    );
+    assert!(get("/presenter").starts_with("HTTP/1.1 403"));
+    for script in [
+        "/render.js",
+        "/nav.js",
+        "/present.js",
+        "/present.css",
+        "/presenter.js",
+        "/presenter.css",
+    ] {
         let answer = get(&format!("{script}?token={}", presenter.token()));
         assert!(answer.starts_with("HTTP/1.1 200"), "{script}");
     }
@@ -2245,5 +2259,142 @@ fn a_presentation_steps_within_a_frame() {
     }
     let presenter = present_lesson();
     node("present.cjs", &[&presenter.url(), "12"]);
+    presenter.stop();
+}
+
+/// Presents a corpus project's `slides` variant, without the system's
+/// fonts.
+fn present_corpus(name: &str) -> folio_preview::present::Presenter {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus")
+        .join(name);
+    let options = folio_preview::present::PresentOptions::new(root)
+        .variant("slides")
+        .system_fonts(false);
+    folio_preview::present::Presenter::start(options).unwrap()
+}
+
+#[test]
+fn a_presenter_view_is_sent_the_notes_and_the_clock() {
+    // `tests/corpus/speaker`: a `#speaker` on each slide (D-1014-4).
+    let presenter = present_corpus("speaker");
+    assert!(presenter.presenter_url().contains("/presenter?token="));
+    let mut ws = present_socket(&presenter);
+    let (mut slides, mut lists) = (Vec::new(), 0);
+    present_message(&mut ws, "state", &mut slides, &mut lists);
+    ws.send(Message::text(r#"{"type":"presenter"}"#)).unwrap();
+    let notes = present_message(&mut ws, "notes", &mut slides, &mut lists);
+    let each = notes["slides"].as_array().unwrap();
+    assert_eq!(each.len(), 3);
+    assert_eq!(each[0]["title"], "Moving in a circle");
+    let first: Vec<&str> = each[0]["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_str().unwrap())
+        .collect();
+    assert_eq!(first.len(), 2);
+    assert!(first[0].starts_with("Swing the bung"));
+    assert_eq!(
+        each[1]["notes"][0],
+        "Remind them that centripetal force is not a new kind of force."
+    );
+    assert_eq!(notes["sections"].as_array().unwrap().len(), 0);
+    // The clock starts with the first move; a presenter view pauses it,
+    // every presenter view hears so, and a reset sets it to zero.
+    let clock = present_message(&mut ws, "clock", &mut slides, &mut lists);
+    assert_eq!(
+        (clock["running"].as_bool(), clock["elapsed"].as_u64()),
+        (Some(false), Some(0))
+    );
+    let mut other = present_socket(&presenter);
+    present_message(&mut other, "state", &mut slides, &mut lists);
+    other
+        .send(Message::text(r#"{"type":"presenter"}"#))
+        .unwrap();
+    present_message(&mut other, "clock", &mut slides, &mut lists);
+    // The start button changes no place.
+    ws.send(Message::text(r#"{"type":"start","seq":1}"#))
+        .unwrap();
+    ws.send(Message::text(r#"{"type":"go","slide":1,"step":1,"seq":2}"#))
+        .unwrap();
+    let started = present_message(&mut other, "clock", &mut slides, &mut lists);
+    assert_eq!(started["running"], true);
+    let moved = present_message(&mut other, "state", &mut slides, &mut lists);
+    assert_eq!(
+        (moved["slide"].as_u64(), moved["seq"].as_u64()),
+        (Some(1), Some(2))
+    );
+    ws.send(Message::text(
+        r#"{"type":"clock","action":"pause","seq":3}"#,
+    ))
+    .unwrap();
+    let paused = present_message(&mut other, "clock", &mut slides, &mut lists);
+    assert_eq!(paused["running"], false);
+    ws.send(Message::text(
+        r#"{"type":"clock","action":"reset","seq":4}"#,
+    ))
+    .unwrap();
+    let reset = present_message(&mut other, "clock", &mut slides, &mut lists);
+    assert_eq!(
+        (reset["running"].as_bool(), reset["elapsed"].as_u64()),
+        (Some(false), Some(0))
+    );
+    // A later move leaves a paused clock paused.
+    ws.send(Message::text(r#"{"type":"go","slide":2,"step":1,"seq":5}"#))
+        .unwrap();
+    present_message(&mut other, "state", &mut slides, &mut lists);
+    ws.send(Message::text(
+        r#"{"type":"clock","action":"resume","seq":6}"#,
+    ))
+    .unwrap();
+    let resumed = present_message(&mut other, "clock", &mut slides, &mut lists);
+    assert_eq!(resumed["running"], true);
+    presenter.stop();
+}
+
+#[test]
+fn a_presenter_view_is_sent_the_deck_sections() {
+    let presenter = present_lesson();
+    let mut ws = present_socket(&presenter);
+    let (mut slides, mut lists) = (Vec::new(), 0);
+    present_message(&mut ws, "state", &mut slides, &mut lists);
+    ws.send(Message::text(r#"{"type":"presenter"}"#)).unwrap();
+    let notes = present_message(&mut ws, "notes", &mut slides, &mut lists);
+    assert_eq!(notes["slides"].as_array().unwrap().len(), 20);
+    let sections: Vec<&str> = notes["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        sections,
+        ["Getting started", "The theory", "In the lab", "Review"]
+    );
+    presenter.stop();
+}
+
+#[test]
+fn a_presenter_view_shows_the_next_step_and_leads() {
+    // The presenter view and the audience view in Chromium
+    // (`tests/present.cjs presenter`): the presenter view shows the current
+    // step and the next, its notes, and moves the audience view by key and
+    // from its navigator. Needs Node.js with Playwright and its Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let presenter = present_corpus("speaker");
+    node(
+        "present.cjs",
+        &["presenter", &presenter.url(), &presenter.presenter_url()],
+    );
+    let lesson = present_lesson();
+    node(
+        "present.cjs",
+        &["presenter", &lesson.url(), &lesson.presenter_url()],
+    );
+    lesson.stop();
     presenter.stop();
 }

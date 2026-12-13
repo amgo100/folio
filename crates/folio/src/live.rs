@@ -12,8 +12,9 @@
 //! The presenter keeps the current and the next slide laid out
 //! ([`Presentation::prepare`]), so that the next step is on screen within
 //! one frame (SPEC §14.1): moving to it draws display lists that exist.
-//! Speaker notes, the presenter view, effects and dynamic elements come
-//! later (#1287, #1301, #1302, #1303); a [`LiveSlide`] carries its slide's
+//! The presenter view shows each slide's speaker notes and the deck's
+//! sections from the deck's [`Outline`]. Effects and dynamic elements
+//! come later (#1302, #1303); a [`LiveSlide`] carries its slide's
 //! [`Slide`] for them.
 
 use std::sync::Arc;
@@ -389,4 +390,221 @@ impl Presentation {
     pub fn layout(&self, at: Position) -> Option<&StepLayout> {
         Some(self.slide(at.slide)?.at(at.step))
     }
+
+    /// The titles and speaker notes of the deck's slides and its deck
+    /// sections, for the presenter view ([`outline`]): an empty outline
+    /// for each slide where the document cannot be styled. Fails as
+    /// [`slide`] does.
+    pub fn outline(&self, world: &World) -> Result<Outline, Failed> {
+        let outline = outline(world, self.variant.as_ref())?;
+        Ok(outline.unwrap_or_else(|| Outline {
+            slides: vec![OutlineSlide::default(); self.slides.slides.len()],
+            sections: Vec::new(),
+        }))
+    }
+}
+
+/// What the presenter view shows of a deck besides its slides (SPEC
+/// §11.4): each slide's title and speaker notes, and the deck's sections,
+/// as plain text.
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+pub struct Outline {
+    /// Each slide's title and notes, in the order of [`Slides::slides`].
+    pub slides: Vec<OutlineSlide>,
+    /// The deck sections (D-1014-3), in document order.
+    pub sections: Vec<OutlineSection>,
+}
+
+/// A slide's title and speaker notes, as plain text.
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+pub struct OutlineSlide {
+    /// The text of its title (its element whose `slide-role` is `title`),
+    /// or `None` for a slide without one.
+    pub title: Option<String>,
+    /// Its speaker notes (D-1014-4), a paragraph each: each block of a
+    /// `#speaker` and each other element whose `slide-role` is `notes`.
+    /// Never its handout notes.
+    pub notes: Vec<String>,
+}
+
+/// A deck section: its heading's text, its level and its slides.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct OutlineSection {
+    /// The text of its heading.
+    pub title: String,
+    /// The heading's level.
+    pub level: i64,
+    /// The index of its first slide ([`folio_core::pipeline::slides::DeckSection::first`]).
+    pub first: usize,
+}
+
+/// The outline of a variant of the world's document for the live target:
+/// the titles and speaker notes of its slides and its deck sections; or
+/// `None` when nothing in it starts a slide, or the document could not be
+/// styled. Fails as [`slide`] does.
+pub fn outline(world: &World, variant: Option<&Name>) -> Result<Option<Outline>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), Target::Live, variant.cloned());
+        live_outline(db, build)
+    })
+}
+
+/// [`outline`] on the database.
+fn live_outline(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) -> Option<Outline> {
+    use std::collections::{HashMap, HashSet};
+
+    use folio_component::Location;
+    use folio_core::eval::Element;
+
+    let sequenced = folio_core::pipeline::sequence(db, build).as_ref()?;
+    let slides = sequenced.slides.as_ref()?;
+    let root = folio_core::pipeline::selected_root(db, build)?;
+    let wanted: HashSet<Location> = slides
+        .slides
+        .iter()
+        .flat_map(|slide| slide.title.iter().chain(&slide.notes).copied())
+        .chain(slides.sections.iter().map(|section| section.heading))
+        .collect();
+    let elements: HashMap<Location, &Element> = folio_core::mapping::elements_at(root, &wanted)
+        .into_iter()
+        .map(|element| (element.location, element))
+        .collect();
+    let text = |location: &Location| {
+        elements
+            .get(location)
+            .map(|element| element_text(db, build, element))
+    };
+    let outline_slides = slides
+        .slides
+        .iter()
+        .map(|slide| {
+            let mut notes = Vec::new();
+            for location in &slide.notes {
+                let Some(element) = elements.get(location) else {
+                    continue;
+                };
+                // A `#speaker`'s blocks are a paragraph each (D-1014-4);
+                // another note element is one.
+                if folio_core::model::is_speaker(&element.name) {
+                    for (_, value) in element.fields.iter() {
+                        if let folio_core::eval::Value::Content(content) = value {
+                            note_blocks(db, build, content, &mut notes);
+                        }
+                    }
+                } else {
+                    notes.push(element_text(db, build, element));
+                }
+            }
+            notes.retain(|note| !note.is_empty());
+            OutlineSlide {
+                title: slide
+                    .title
+                    .as_ref()
+                    .and_then(text)
+                    .filter(|t| !t.is_empty()),
+                notes,
+            }
+        })
+        .collect();
+    let sections = slides
+        .sections
+        .iter()
+        .map(|section| OutlineSection {
+            title: text(&section.heading).unwrap_or_default(),
+            level: section.level,
+            first: section.first,
+        })
+        .collect();
+    Some(Outline {
+        slides: outline_slides,
+        sections,
+    })
+}
+
+/// The text of an element's content fields as each reads
+/// ([`folio_core::model::reading`]), white space collapsed.
+fn element_text(
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+    element: &folio_core::eval::Element,
+) -> String {
+    let texts: Vec<String> = element
+        .fields
+        .iter()
+        .filter_map(|(_, value)| match value {
+            folio_core::eval::Value::Content(content) => Some(read(db, build, content)),
+            _ => None,
+        })
+        .collect();
+    collapse(&texts.join(" "))
+}
+
+/// Content as it reads ([`folio_core::model::reading`]), white space
+/// collapsed and without the object characters that stand for a note's
+/// anchor, a formula or an image without `alt` text.
+fn read(
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+    content: &folio_core::eval::Content,
+) -> String {
+    collapse(&folio_core::model::reading(db, build, content).replace("\u{FFFC}", ""))
+}
+
+/// The paragraphs of blocks of speaker notes: one for each block that
+/// holds no blocks, such as a paragraph, a heading or a list's item, and
+/// one for each paragraph of inline content between blocks. A block that
+/// holds blocks gives those of each of its content fields.
+fn note_blocks(
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+    content: &folio_core::eval::Content,
+    out: &mut Vec<String>,
+) {
+    use folio_core::eval::{Content, Node, Value};
+
+    let is_block =
+        |node: &Node| matches!(node, Node::Element(e) if folio_core::model::is_block(e.kind));
+    let holds_blocks = |content: &Content| content.nodes().iter().any(is_block);
+    let mut inline: Vec<Node> = Vec::new();
+    let flush = |inline: &mut Vec<Node>, out: &mut Vec<String>| {
+        if !inline.is_empty() {
+            let content: Content = inline.drain(..).collect();
+            out.push(read(db, build, &content));
+        }
+    };
+    for node in content.nodes() {
+        match node {
+            Node::Element(element) if folio_core::model::is_block(element.kind) => {
+                flush(&mut inline, out);
+                let fields: Vec<&Content> = element
+                    .fields
+                    .iter()
+                    .filter_map(|(_, value)| match value {
+                        Value::Content(content) => Some(content),
+                        _ => None,
+                    })
+                    .collect();
+                if fields.iter().any(|content| holds_blocks(content)) {
+                    for content in fields {
+                        if holds_blocks(content) {
+                            note_blocks(db, build, content, out);
+                        } else {
+                            out.push(read(db, build, content));
+                        }
+                    }
+                } else {
+                    out.push(element_text(db, build, element));
+                }
+            }
+            Node::Parbreak(_) => flush(&mut inline, out),
+            _ => inline.push(node.clone()),
+        }
+    }
+    flush(&mut inline, out);
+}
+
+/// Text with each run of white space one space, and none at its ends.
+fn collapse(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

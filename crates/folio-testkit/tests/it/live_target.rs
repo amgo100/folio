@@ -153,3 +153,56 @@ fn positions_move_through_steps_and_slides() {
         Position::START.last(&outline)
     );
 }
+
+/// A corpus project's world.
+fn project(name: &str) -> folio::World {
+    corpus::projects()
+        .into_iter()
+        .find(|project| project.name == name)
+        .unwrap_or_else(|| panic!("the corpus project `{name}`"))
+        .world(BuildMode::Ci)
+}
+
+#[test]
+fn the_outline_has_each_slides_speaker_notes() {
+    // `tests/corpus/speaker`: a `#speaker` on each slide, its blocks a
+    // paragraph each (D-1014-4).
+    let world = project("speaker");
+    let slides = Name::new("slides").unwrap();
+    let outline = live::outline(&world, Some(&slides))
+        .unwrap()
+        .expect("the deck has slides");
+    assert_eq!(outline.slides.len(), 3);
+    let first = &outline.slides[0];
+    assert_eq!(first.title.as_deref(), Some("Moving in a circle"));
+    assert_eq!(first.notes.len(), 2, "{:?}", first.notes);
+    assert!(first.notes[0].starts_with("Swing the bung on its string first"));
+    assert!(first.notes[1].starts_with("Expect some to say outwards"));
+    assert_eq!(
+        outline.slides[1].notes,
+        ["Remind them that centripetal force is not a new kind of force."]
+    );
+    assert!(outline.slides[2].notes[0].starts_with("Answers: 4.5 metres"));
+    assert!(outline.sections.is_empty());
+    // A presentation gives the same outline.
+    let presentation = Presentation::new(&world, Some(&slides)).unwrap().unwrap();
+    assert_eq!(presentation.outline(&world).unwrap(), outline);
+}
+
+#[test]
+fn the_outline_has_the_deck_sections() {
+    // The lesson's headings outside its slides are its deck sections
+    // (D-1014-3); it has no speaker notes.
+    let (world, slides) = lesson();
+    let outline = live::outline(&world, Some(&slides)).unwrap().unwrap();
+    assert_eq!(outline.slides.len(), 20);
+    let titles: Vec<&str> = outline.sections.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        ["Getting started", "The theory", "In the lab", "Review"]
+    );
+    let firsts: Vec<usize> = outline.sections.iter().map(|s| s.first).collect();
+    assert!(firsts.windows(2).all(|w| w[0] < w[1]), "{firsts:?}");
+    assert!(outline.slides.iter().all(|slide| slide.notes.is_empty()));
+    assert!(outline.slides.iter().any(|slide| slide.title.is_some()));
+}

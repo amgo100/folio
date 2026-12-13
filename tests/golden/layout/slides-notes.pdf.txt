@@ -37,7 +37,7 @@ page 1 419.53 × 595.28, 4 line(s)
                               text (0.00, 5.22) SourceSerif4-Regular 3.83 w 2.06 2 glyph(s) "•\u{a0}"
                               text (2.06, 5.22) SourceSerif4-Regular 3.83 w 54.14 33 glyph(s) "Its unit is the metre per second."
                 shape (0.00, 163.54) M(0.00, 0.00) L(100.35, 0.00) stroke #000000ff 0.17 Butt Miter
-              shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 188.15) L(0.00, 188.15) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
 page 2 419.53 × 595.28, 1 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 188.15..188.15
     box (0.00, 0.00) 334.49 × 190.35 main.fol:1:2 baselines 188.15..188.15
@@ -64,7 +64,7 @@ page 2 419.53 × 595.28, 1 line(s)
                             text (2.80, 4.75) NewCMMath-Regular 2.68 w 0.97 1 glyph(s) "𝑡"
                             shape (0.38, 2.40) M(0.00, 0.00) L(3.57, 0.00) L(3.57, 0.15) L(0.00, 0.15) Z fill #000000ff NonZero main.fol:21:56
                           text (88.47, 5.22) SourceSerif4-Regular 3.83 w 1.15 1 glyph(s) "."
-              shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 188.15) L(0.00, 188.15) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
 page 3 419.53 × 595.28, 2 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 188.15..214.40
     box (0.00, 0.00) 334.49 × 218.08 main.fol:1:2 baselines 188.15..214.40
@@ -81,6 +81,6 @@ page 3 419.53 × 595.28, 2 line(s)
                           text (0.00, 4.76) SourceSerif4-Bold 4.60 w 20.66 7 glyph(s) "Summary"
                         box (0.00, 9.64) 301.04 × 6.50 main.fol:27:3 baselines 5.22..5.22
                           text (0.00, 5.22) SourceSerif4-Regular 3.83 w 72.28 43 glyph(s) "Velocity and acceleration are both vectors."
-              shape (0.00, 0.00) M(0.00, 0.00) L(334.49, 0.00) L(334.49, 188.15) L(0.00, 188.15) Z stroke #808080ff 0.50 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
         box (0.00, 199.42) 334.49 × 18.66 main.fol:30:1 baselines 14.97..14.97
           text (0.00, 14.97) SourceSerif4-Regular 11.00 w 53.37 10 glyph(s) "Questions?"

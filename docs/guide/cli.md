@@ -172,6 +172,7 @@ Presents a deck live in the browser, step by step:
 $ folio present
 Presenting slides: 20 slides at http://127.0.0.1:41877/?token=5c1f…
 Open it in a browser and press F for full screen. Press Ctrl-C to stop.
+The presenter view, with the notes, the next step and the time: http://127.0.0.1:41877/presenter?token=5c1f…
 ```
 
 | Option | Meaning |
@@ -186,6 +187,7 @@ Open it in a browser and press F for full screen. Press Ctrl-C to stop.
 - It checks the build first and prints its diagnostics. With errors, or with no `#slide` in the document, it presents nothing.
 - Open the printed address, token included, in a browser; like the preview, it only answers on your own computer and only with the token. Every window opened on it shows the same place.
 - Keys: → ↓ Page Down Space Enter or a click for the next step, ← ↑ Page Up Backspace for the step before, Home and End for the first and last, a slide number then Enter to go to that slide, B or `.` to blank the screen, L for a pointer that follows the mouse, F for full screen.
+- The presenter view, at the second address, shows the current step, the next one, the slide's speaker notes (its `#speaker`, never its handout notes), the time since the first move, which you can start, pause and reset, and the slides by deck section, where a click goes to a slide. It moves the deck with the same keys, and its Blank button blanks the audience's screen. Open it on your own screen and the audience view on the projector.
 - The project is read once, when it starts: restart it to show edits.
 - Ctrl-C stops it.
 
