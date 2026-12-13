@@ -53,6 +53,10 @@ function keyMove(key, place) {
 
 // The list a place shows: the first page of its step's layout.
 function listAt(place) {
+  // A step whose dynamic elements' views change it (`runtime.js`, which
+  // only the audience view loads).
+  const painted = typeof runtimeListAt === "function" ? runtimeListAt(place) : null;
+  if (painted) return painted;
   const slide = slides.get(place.slide);
   if (!slide) return null;
   const layout = slide.steps[Math.min(place.step, slide.steps.length) - 1];

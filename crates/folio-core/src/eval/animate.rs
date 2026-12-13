@@ -156,11 +156,35 @@ impl Vm<'_> {
             return Ok(element);
         };
         let param = time_param(&func, span)?;
-        // The final state, at `t = to`.
-        let (content, block) = self.state_at(&func, &param, to, span)?;
-        if block {
+        // The final state, at `t = to`; a function without a parameter is
+        // called with none.
+        let time = Arg {
+            span,
+            name: None,
+            scope: None,
+            value: Value::Duration(Duration(to.into())),
+            spelling: None,
+        };
+        let args = Args::new(
+            span,
+            match param {
+                Param::None => EcoVec::new(),
+                Param::Unnamed | Param::Named(_) => EcoVec::from([time]),
+            },
+        );
+        let value = self.call(func.clone(), args, span)?;
+        let content = match value {
+            Value::Content(content) => content,
+            other => self.display(other, span)?,
+        };
+        // A block where its content holds blocks, as `#only`'s is; an
+        // inline one drops the breaks its body starts and ends with.
+        let content = if super::element::body_holds_blocks(&content) {
             element.kind = ElementKind::Block;
-        }
+            content
+        } else {
+            super::element::trim_breaks(&content)
+        };
         element.fields.insert(BODY.into(), Value::Content(content));
         let analysed = match &param {
             Param::Named(name) => Some(independent(&func, name)),
@@ -182,17 +206,24 @@ impl Vm<'_> {
 }
 
 impl Vm<'_> {
-    /// What an animation's function makes of the time `seconds`, with
-    /// whether it holds blocks: a block where its content holds blocks, as
-    /// `#only`'s is, and else inline content without the breaks it starts
-    /// and ends with. A function without a parameter is called with none.
-    fn state_at(
+    /// The state of the animation `element` at `seconds`: what its function
+    /// returns for that time, as content, unlocated (SPEC §10.3). Static
+    /// targets show the state at `to`, which evaluation made the body; the
+    /// motion paths of PPTX and sampled frames read the others. `None` for
+    /// an instance without a function. A closure is called without its memo,
+    /// as a plot samples its functions (#901): its times are many, and each
+    /// call would add an entry that a long-lived world keeps; the caller
+    /// forgets them once it has sampled ([`Vm::forget_made`]).
+    pub(crate) fn animation_state(
         &mut self,
-        func: &Func,
-        param: &Param,
+        element: &Element,
         seconds: f64,
-        span: Span,
-    ) -> EvalResult<(Content, bool)> {
+    ) -> EvalResult<Option<Content>> {
+        let Some(Value::Func(func)) = element.field("func").cloned() else {
+            return Ok(None);
+        };
+        let span = element.span;
+        let param = time_param(&func, span)?;
         let time = Arg {
             span,
             name: None,
@@ -207,17 +238,36 @@ impl Vm<'_> {
                 Param::Unnamed | Param::Named(_) => EcoVec::from([time]),
             },
         );
-        let value = self.call(func.clone(), args, span)?;
-        let content = match value {
+        let mut inner = &func;
+        while let Func::With(applied) = inner {
+            inner = applied.func();
+        }
+        let direct = matches!(inner, Func::Closure(_));
+        let unmemoised = std::mem::replace(&mut self.unmemoised, direct);
+        let called = self.call(func.clone(), args, span);
+        self.unmemoised = unmemoised;
+        Ok(Some(match called? {
             Value::Content(content) => content,
             other => self.display(other, span)?,
-        };
-        Ok(if super::element::body_holds_blocks(&content) {
-            (content, true)
-        } else {
-            (super::element::trim_breaks(&content), false)
-        })
+        }))
     }
+}
+
+/// The times of an animation, in seconds: `from` and `to`, where `to` is
+/// given and not before `from`.
+pub(crate) fn times(element: &Element) -> Option<(f64, f64)> {
+    let seconds = |name: &str| match element.field(name) {
+        Some(Value::Duration(d)) => Some(d.seconds()),
+        _ => None,
+    };
+    let from = seconds("from").unwrap_or(0.0);
+    let to = seconds("to")?;
+    (to >= from).then_some((from, to))
+}
+
+/// Whether an element is an animation.
+pub(crate) fn is_animation(element: &Element) -> bool {
+    is_animate(element)
 }
 
 /// An animation's time parameter.
@@ -384,7 +434,7 @@ pub(crate) struct FrameKey<'db> {
 
 /// A state of an animation at a sampled time (SPEC §10.3).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
-pub(crate) enum Sampled {
+pub(crate) enum SampledState {
     /// What its function makes of the time, its elements located from the
     /// instance's location.
     State(Content),
@@ -401,16 +451,12 @@ pub(crate) enum Sampled {
 /// instance's location by the key's salt, so that no two states share a
 /// location.
 #[salsa::tracked(returns(ref))]
-pub(crate) fn sampled<'db>(db: &'db dyn Db, key: FrameKey<'db>) -> Sampled {
+pub(crate) fn sampled<'db>(db: &'db dyn Db, key: FrameKey<'db>) -> SampledState {
     let element = key.instance(db);
-    let Some(Value::Func(func)) = element.field("func") else {
-        return Sampled::Failed;
-    };
     let mode = match key.mode(db) {
         Some((variant, version)) => Mode::Variant(variant.clone(), version.clone()),
         None => Mode::Shared,
     };
-    let span = element.span;
     let mut vm = Vm::new(
         db,
         key.project(db),
@@ -419,24 +465,34 @@ pub(crate) fn sampled<'db>(db: &'db dyn Db, key: FrameKey<'db>) -> Sampled {
         0,
         Scope::default(),
     );
-    let outcome = time_param(func, span)
-        .and_then(|param| vm.state_at(func, &param, key.time(db).seconds(), span));
+    let outcome = vm.animation_state(element, key.time(db).seconds());
+    vm.forget_made();
     for error in std::mem::take(&mut vm.recovered) {
         diag::report(db, error.into());
     }
     match outcome {
-        Ok((content, _)) => Sampled::State(locate(
-            content,
-            element.location,
-            element.origin,
-            key.salt(db),
-        )),
-        Err(Stop::NeedsVariant) => Sampled::NeedsVariant,
+        // As evaluation makes the final state: a block's content as it is,
+        // and inline content without the breaks it starts and ends with.
+        Ok(Some(content)) => {
+            let content = if super::element::body_holds_blocks(&content) {
+                content
+            } else {
+                super::element::trim_breaks(&content)
+            };
+            SampledState::State(locate(
+                content,
+                element.location,
+                element.origin,
+                key.salt(db),
+            ))
+        }
+        Ok(None) => SampledState::Failed,
+        Err(Stop::NeedsVariant) => SampledState::NeedsVariant,
         Err(Stop::Error(error)) => {
             diag::report(db, (*error).into());
-            Sampled::Failed
+            SampledState::Failed
         }
-        Err(Stop::Reported) => Sampled::Failed,
+        Err(Stop::Reported) => SampledState::Failed,
     }
 }
 

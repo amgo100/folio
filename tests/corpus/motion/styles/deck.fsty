@@ -1,0 +1,3 @@
+// The ball and the trajectory stand out from each other.
+shape.ball { fill: rgb("c0392b"); }
+path.trajectory { stroke-color: rgb("1f5fa8"); }

@@ -24,10 +24,6 @@ heading {
   slide-role: title;
 }
 
-footnote {
-  slide-role: notes;
-}
-
 // On paper, the starter's countdown reads as words.
 countdown.starter {
   fallback: text("3 minutes");

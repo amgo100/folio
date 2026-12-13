@@ -102,7 +102,7 @@
 //! the thread that compiles.
 
 mod animate;
-pub(crate) use self::animate::{FrameKey, Sampled, sampled};
+pub(crate) use self::animate::{FrameKey, SampledState, is_animation, sampled, times};
 mod captures;
 mod content;
 mod decl;
@@ -118,6 +118,9 @@ mod grid;
 mod library;
 mod live;
 mod math;
+mod motion;
+pub use self::motion::INTERVALS;
+pub(crate) use self::motion::{MotionKey, Sampled, drawings, sampled_motion};
 pub(crate) mod ops;
 mod runtime;
 

@@ -1,0 +1,11 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/deck.fsty"]
+
+# SPEC §10.3: continuous animation whose shapes translate moves them along
+# motion paths in PowerPoint, and shows its final state in PDF.
+[variants.slides]
+targets = ["pdf", "pptx"]

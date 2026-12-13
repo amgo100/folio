@@ -43,10 +43,6 @@ slide {
   transition: fade 300ms;
 }
 
-footnote {
-  slide-role: notes;
-}
-
 // Steps: list items fade in, answers appear one after another, and alerts
 // turn warm.
 list-item {

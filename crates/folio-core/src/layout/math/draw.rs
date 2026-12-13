@@ -971,6 +971,10 @@ fn resolve_in(
         let empty = ResolvedDrawing {
             size: folio_component::Size::zero(),
             offset: Point::zero(),
+            unit: [
+                folio_component::Scalar::new(frame.unit_x),
+                folio_component::Scalar::new(frame.unit_y),
+            ],
             items: EcoVec::new(),
             labels: EcoVec::new(),
             alt: drawing.alt.clone(),
@@ -1127,6 +1131,10 @@ fn resolve_in(
     let resolved = ResolvedDrawing {
         size: folio_component::Size::new(Abs::pt(bounds.width()), Abs::pt(bounds.height())),
         offset: Point::new(Abs::pt(dx), Abs::pt(dy)),
+        unit: [
+            folio_component::Scalar::new(frame.unit_x),
+            folio_component::Scalar::new(frame.unit_y),
+        ],
         items: items.into_iter().collect(),
         labels: resolved_labels,
         alt: drawing.alt.clone(),

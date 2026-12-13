@@ -14,7 +14,7 @@
 //! ask for no frames samples nothing.
 
 use super::*;
-use crate::eval::{Duration, FrameKey, Sampled, sampled};
+use crate::eval::{Duration, FrameKey, SampledState, sampled};
 use crate::style::PropId;
 
 /// What the locations of the elements of a sampled state are derived
@@ -23,7 +23,7 @@ const STATE_SALT: u64 = 0x7374_6174_6500_0000;
 
 /// Whether an element is an animation, `#animate`.
 fn is_animate(element: &Element) -> bool {
-    is_builtin(element, "animate")
+    crate::eval::is_animation(element)
 }
 
 /// An animation that samples frames, as [`find`] finds it.
@@ -271,12 +271,7 @@ fn find<'a>(
 /// 1 … `n` − 1, in order. `None` where it has no times, or a state fails,
 /// which is reported: it then shows its final state alone.
 fn sample(db: &dyn Db, build: Build<'_>, element: &Element, n: u32) -> Option<Vec<Content>> {
-    let seconds = |name: &str| match element.field(name) {
-        Some(Value::Duration(d)) => Some(d.seconds()),
-        _ => None,
-    };
-    let from = seconds("from").unwrap_or(0.0);
-    let to = seconds("to")?;
+    let (from, to) = crate::eval::times(element)?;
     let project = build.project(db);
     let file = generate::file_of(db, build, element.span);
     let mut out = Vec::new();
@@ -295,14 +290,14 @@ fn sample(db: &dyn Db, build: Build<'_>, element: &Element, n: u32) -> Option<Ve
             )
         };
         let state = match sampled(db, key(None)) {
-            Sampled::State(state) => state.clone(),
-            Sampled::Failed => return None,
+            SampledState::State(state) => state.clone(),
+            SampledState::Failed => return None,
             // The function reads the variant: called for the build's
             // variant and version alone.
-            Sampled::NeedsVariant => {
+            SampledState::NeedsVariant => {
                 let mode = Some((build.variant(db).clone(), build.version(db).clone()));
                 match sampled(db, key(mode)) {
-                    Sampled::State(state) => state.clone(),
+                    SampledState::State(state) => state.clone(),
                     _ => return None,
                 }
             }

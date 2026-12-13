@@ -9,3 +9,15 @@ styles = ["styles/deck.fsty"]
 # text restyles from its slide master.
 [variants.slides]
 targets = ["pdf", "pptx"]
+
+# The students' handout: each slide once, as its last step shows it, at
+# the top of a page with its handout notes after it, in a PDF and a Word
+# document. The speaker notes stay out of it.
+[variants.handout]
+targets = ["pdf", "docx"]
+styles = ["styles/handout.fsty"]
+
+# The slides and the handout number their figures alike.
+[numbering-groups.lesson]
+variants = ["slides", "handout"]
+shared-counters = ["figure"]

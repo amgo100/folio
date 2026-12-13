@@ -2398,3 +2398,294 @@ fn a_presenter_view_shows_the_next_step_and_leads() {
     lesson.stop();
     presenter.stop();
 }
+
+// ---------------------------------------------------------------------
+// Dynamic elements in `folio present` (#1303, #135, #1304, #134).
+
+/// A deck of every control and two countdowns: one that a button starts,
+/// on the first slide, and one that its slide's first step starts.
+fn controls_project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("folio.toml"),
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("main.fol"),
+        r#"#doc(title: [Controls])
+
+#slide[
+  = Controls
+
+  #slider("angle", label: [Launch angle], min: 10, max: 80, step: 1, value: 45, unit: "deg")
+
+  #stepper("count", label: [Balls], min: 1, max: 5, step: 1, value: 2)
+
+  #toggle("air", label: [Air resistance])
+
+  #choice("planet", label: [Planet], options: ("Earth", "Mars", "Moon"))
+
+  #button("again", label: [New sample]) <again>
+
+  #countdown(90s, start: on(<again>))
+]
+
+#slide[
+  = Starter
+
+  #countdown(2min, start: on-step(1), warn-at: 1min)
+]
+"#,
+    )
+    .unwrap();
+    dir
+}
+
+fn present_controls(dir: &Path) -> folio_preview::present::Presenter {
+    let options = folio_preview::present::PresentOptions::new(dir)
+        .variant("slides")
+        .system_fonts(false);
+    folio_preview::present::Presenter::start(options).unwrap()
+}
+
+/// Reads a presentation's messages until a `views` message that `accept`
+/// takes, with the painted page that follows it, if any.
+fn views_until(
+    ws: &mut WebSocket<TcpStream>,
+    accept: impl Fn(&Value) -> bool,
+) -> (Value, Option<Vec<u8>>) {
+    let mut found: Option<Value> = None;
+    loop {
+        match ws.read().unwrap() {
+            Message::Text(text) => {
+                let message: Value = serde_json::from_str(&text).unwrap();
+                if let Some(views) = found.take() {
+                    // A views message without a page, or one overtaken.
+                    if views["page"] == false {
+                        return (views, None);
+                    }
+                }
+                if message["type"] == "views" && accept(&message) {
+                    if message["page"] == false {
+                        return (message, None);
+                    }
+                    found = Some(message);
+                }
+            }
+            Message::Binary(bytes) => {
+                let layout = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+                if layout == u32::MAX
+                    && let Some(views) = found.take()
+                {
+                    assert!(matches!(
+                        wire::decode(&bytes[12..]).expect("a valid wire message"),
+                        wire::Message::List(_)
+                    ));
+                    return (views, Some(bytes.to_vec()));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The mirror item of the element whose role is `role`, the `n`th of them.
+fn mirror_item<'v>(views: &'v Value, role: &str, n: usize) -> &'v Value {
+    views["mirror"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["role"] == role)
+        .nth(n)
+        .unwrap_or_else(|| panic!("no {role} {n} in {views}"))
+}
+
+#[test]
+fn a_presentation_runs_its_controls_by_mouse_and_keyboard() {
+    let dir = controls_project();
+    let presenter = present_controls(dir.path());
+    let mut ws = present_socket(&presenter);
+    let send = |ws: &mut WebSocket<TcpStream>, text: &str| ws.send(Message::text(text)).unwrap();
+    // Every control of the first slide is placed, and named in the mirror.
+    let (first, page) = views_until(&mut ws, |v| v["slide"] == 0);
+    assert!(page.is_none(), "the controls start at their defaults");
+    let elements = first["elements"].as_array().unwrap();
+    assert_eq!(elements.len(), 6);
+    let roles: Vec<&str> = first["mirror"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["role"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            "slider",
+            "spinbutton",
+            "switch",
+            "radiogroup",
+            "button",
+            "timer"
+        ]
+    );
+    assert_eq!(mirror_item(&first, "slider", 0)["label"], "Launch angle");
+    assert_eq!(mirror_item(&first, "slider", 0)["now"], 45.0);
+
+    // The slider, dragged by the mouse to the end of its box.
+    let rect: Vec<f64> = elements[0]["rect"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let (x, y) = (rect[0] + 1.0, rect[1] + rect[3] / 2.0);
+    send(
+        &mut ws,
+        &format!(r#"{{"type":"input","pointer":"down","at":[{x},{y}]}}"#),
+    );
+    let end = rect[0] + rect[2] + 20.0;
+    send(
+        &mut ws,
+        &format!(r#"{{"type":"input","pointer":"move","at":[{end},{y}]}}"#),
+    );
+    send(
+        &mut ws,
+        &format!(r#"{{"type":"input","pointer":"up","at":[{end},{y}]}}"#),
+    );
+    let (dragged, page) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == 80.0);
+    assert!(page.is_some(), "the slider's new value is painted");
+    assert_eq!(mirror_item(&dragged, "slider", 0)["text"], "80 deg");
+
+    // The keyboard: Tab to the slider, the left arrow; Tab to the stepper,
+    // the up arrow; Tab to the toggle, Space; Tab to the choice, the right
+    // arrow; Tab to the button, Enter, which starts the countdown.
+    send(&mut ws, r#"{"type":"tab","back":false}"#);
+    send(&mut ws, r#"{"type":"key","key":"ArrowLeft"}"#);
+    let (v, _) = views_until(&mut ws, |v| mirror_item(v, "slider", 0)["now"] == 79.0);
+    assert_eq!(mirror_item(&v, "slider", 0)["focused"], true);
+    send(&mut ws, r#"{"type":"tab","back":false}"#);
+    send(&mut ws, r#"{"type":"key","key":"ArrowUp"}"#);
+    views_until(&mut ws, |v| mirror_item(v, "spinbutton", 0)["now"] == 3.0);
+    send(&mut ws, r#"{"type":"tab","back":false}"#);
+    send(&mut ws, r#"{"type":"key","key":" "}"#);
+    views_until(&mut ws, |v| mirror_item(v, "switch", 0)["checked"] == true);
+    send(&mut ws, r#"{"type":"tab","back":false}"#);
+    send(&mut ws, r#"{"type":"key","key":"ArrowRight"}"#);
+    views_until(&mut ws, |v| {
+        mirror_item(v, "radiogroup", 0)["text"] == "Mars"
+    });
+    send(&mut ws, r#"{"type":"tab","back":false}"#);
+    send(&mut ws, r#"{"type":"key","key":"Enter"}"#);
+    let (pressed, _) = views_until(&mut ws, |v| mirror_item(v, "button", 0)["now"] == 1.0);
+    let timer = &pressed["elements"][5];
+    assert!(
+        timer["states"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s == "running"),
+        "{pressed}"
+    );
+    // The countdown counts down, and its page is painted.
+    let (counting, page) = views_until(&mut ws, |v| {
+        mirror_item(v, "timer", 0)["now"]
+            .as_f64()
+            .is_some_and(|left| left < 89.0)
+    });
+    assert!(page.is_some());
+    assert_eq!(counting["slide"], 0);
+    // Escape takes the focus away.
+    send(&mut ws, r#"{"type":"blur"}"#);
+    views_until(&mut ws, |v| {
+        v["mirror"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["focused"] == false)
+    });
+
+    // The mouse on the toggle, the choice and the button.
+    let click = |ws: &mut WebSocket<TcpStream>, element: &Value| {
+        let r: Vec<f64> = element["rect"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        for kind in ["down", "up", "click"] {
+            ws.send(Message::text(format!(
+                r#"{{"type":"input","pointer":"{kind}","at":[{x},{y}]}}"#
+            )))
+            .unwrap();
+        }
+    };
+    click(&mut ws, &elements[2]);
+    views_until(&mut ws, |v| mirror_item(v, "switch", 0)["checked"] == false);
+    click(&mut ws, &elements[3]);
+    views_until(&mut ws, |v| {
+        mirror_item(v, "radiogroup", 0)["text"] == "Moon"
+    });
+    click(&mut ws, &elements[4]);
+    views_until(&mut ws, |v| mirror_item(v, "button", 0)["now"] == 2.0);
+    // The stepper's right half steps it up.
+    let r: Vec<f64> = elements[1]["rect"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    let (x, y) = (r[0] + r[2] * 0.9, r[1] + r[3] / 2.0);
+    for kind in ["down", "up", "click"] {
+        send(
+            &mut ws,
+            &format!(r#"{{"type":"input","pointer":"{kind}","at":[{x},{y}]}}"#),
+        );
+    }
+    views_until(&mut ws, |v| mirror_item(v, "spinbutton", 0)["now"] == 4.0);
+
+    // The next slide's countdown starts with its first step, and the
+    // pause key holds it.
+    send(&mut ws, r#"{"type":"go","slide":1,"step":1}"#);
+    let (starter, _) = views_until(&mut ws, |v| {
+        v["slide"] == 1
+            && v["elements"][0]["states"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == "running")
+    });
+    assert_eq!(starter["elements"].as_array().unwrap().len(), 1);
+    send(&mut ws, r#"{"type":"pause"}"#);
+    let (paused, _) = views_until(&mut ws, |v| v["slide"] == 1 && v["paused"] == true);
+    assert!(
+        paused["elements"][0]["states"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s == "paused"),
+        "{paused}"
+    );
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_draws_its_controls_in_chromium() {
+    // The audience view in Chromium (`tests/present-controls.cjs`): each
+    // control worked by the mouse and the keyboard, and the countdown
+    // counting down on the canvas. Needs Node.js with Playwright and its
+    // Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let dir = controls_project();
+    let presenter = present_controls(dir.path());
+    node(
+        "present-controls.cjs",
+        &[&presenter.url(), &presenter.presenter_url()],
+    );
+    presenter.stop();
+}
