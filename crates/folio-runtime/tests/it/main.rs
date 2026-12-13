@@ -3,3 +3,4 @@
 mod recompile;
 mod runtime;
 mod session;
+mod triggers;
