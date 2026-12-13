@@ -39,6 +39,12 @@
 // the slider in the first (#137): while the mouse is held, each value the
 // first window shows must reach the second, and when it is let go both
 // must show the same value and the same canvas.
+//
+//     node present.cjs animation <the audience view's URL> <slide> <steps>
+//
+// runs the animations of a slide in the audience view and checks that they
+// play at 60 fps from the table the server sent once (#1306); see
+// `animation()` below.
 'use strict';
 
 const { chromium } = require('playwright');
@@ -283,7 +289,85 @@ async function sync() {
   }
 }
 
+// Runs an animation in the audience view (#1306): waits until the view
+// has the table of slide <slide>'s animations, every frame of it, goes
+// there by typing its number and Enter, and steps forward <steps> times,
+// which starts the animation; then records each frame `animate.js` draws
+// until the animation ends. It must play at 60 fps: on average no more
+// than a frame at 60 Hz apart, and never slower than 30 fps, the hard
+// limit (SPEC §14.1), a frame drawn within a few milliseconds, every
+// frame of the table drawn but a few, and the server must send no page
+// while it plays. It prints `animation <frames> <average ms> <worst ms>
+// <worst draw ms>`.
+async function animation() {
+  const [, url, slideArg, stepsArg] = process.argv.slice(2);
+  const slide = Number(slideArg);
+  const steps = Number(stepsArg || 0);
+  const browser = await chromium.launch();
+  const problems = [];
+  try {
+    const a = await open(browser, url, problems);
+    const drawn = [];
+    await a.exposeFunction('folioAnimated', (r) => drawn.push(r));
+    await a.until((r) => r.slide === 0 && r.step === 1 && !r.holes, 'the first step without holes');
+    await a.waitForFunction((s) => {
+      const table = animationTables.get(s);
+      return !!table && table.animations.every((x) => x.lists.every((l) => l.slice(0, -1).every(Boolean)));
+    }, slide, { timeout: TIMEOUT });
+    const table = await a.evaluate((s) => animationTables.get(s).animations.map((x) => ({
+      frames: x.frames, duration: x.duration,
+    })), slide);
+    // Painted pages that reach the view while it plays.
+    await a.evaluate(() => {
+      window.paintedWhilePlaying = 0;
+      const plain = runtimePage;
+      runtimePage = (...args) => { window.paintedWhilePlaying++; return plain(...args); };
+    });
+    for (const key of String(slide + 1)) await a.keyboard.press(key);
+    await a.keyboard.press('Enter');
+    await a.until((r) => r.slide === slide && r.step === 1, `slide ${slide + 1}`);
+    for (let i = 0; i < steps; i++) {
+      await a.keyboard.press('ArrowRight');
+      await a.until((r) => r.slide === slide && r.step === i + 2, `step ${i + 2}`);
+    }
+    drawn.length = 0;
+    const longest = Math.max(...table.map((x) => x.duration));
+    // Until the last frame of the table is drawn, or past the duration.
+    const deadline = Date.now() + longest + 5000;
+    for (;;) {
+      const last = drawn[drawn.length - 1];
+      if (last && last.frames.every((k, i) => k >= table[i].frames)) break;
+      if (Date.now() > deadline) throw new Error(`the animation did not end: ${drawn.length} frames drawn`);
+      await a.waitForTimeout(100);
+    }
+    // The frames while it moved: from the first that moved on from frame
+    // 0 to the first at the end.
+    const playing = drawn.filter((r) => r.slide === slide);
+    const gaps = [];
+    for (let i = 1; i < playing.length; i++) gaps.push(playing[i].at - playing[i - 1].at);
+    const span = playing[playing.length - 1].at - playing[0].at;
+    const average = span / Math.max(1, gaps.length);
+    const worst = Math.max(0, ...gaps);
+    const worstDraw = Math.max(0, ...playing.map((r) => r.ms));
+    const distinct = new Set(playing.map((r) => r.frames.join(','))).size;
+    const wanted = table.reduce((n, x) => n + x.frames, 0);
+    console.log(`animation ${playing.length} ${average.toFixed(2)} ${worst.toFixed(2)} ${worstDraw.toFixed(2)}`);
+    const late = [];
+    if (average > FRAME * 1.1) late.push(`${average.toFixed(1)} ms a frame on average`);
+    if (worst > 2 * FRAME + 1) late.push(`a frame ${worst.toFixed(1)} ms after the one before`);
+    if (worstDraw > FRAME / 2) late.push(`a frame took ${worstDraw.toFixed(1)} ms to draw`);
+    if (distinct < wanted * 0.9) late.push(`${distinct} of ${wanted} frames drawn`);
+    const painted = await a.evaluate(() => window.paintedWhilePlaying);
+    if (painted) late.push(`${painted} pages painted by the server while it played`);
+    if (late.length) throw new Error(`the animation did not play at 60 fps: ${late.join('; ')}`);
+    if (problems.length) throw new Error(problems.join('\n'));
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
+  if (process.argv[2] === 'animation') return animation();
   if (process.argv[2] === 'presenter') return presenterView();
   if (process.argv[2] === 'sync') return sync();
   if (process.argv[2] === 'effects') return effects();

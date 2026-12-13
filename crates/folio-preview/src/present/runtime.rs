@@ -21,6 +21,11 @@
 //! painted once, so the views of a step a later command superseded, such
 //! as each move of a drag, are never painted or sent.
 //!
+//! The animations of the slide shown are drawn by the windows themselves,
+//! from tables a thread of their own samples once (`animate` module,
+//! #1306): the `views` message says where each timeline stands only when
+//! that changes, and the session's clock does not move for them.
+//!
 //! The live regions of the slide shown (SPEC §10.6) are rendered again
 //! whenever what they read changes, through their sub-pipeline in a world
 //! of the thread's own ([`Regions::renderer`]), each region's renderings
@@ -28,6 +33,7 @@
 //! ([`live::compose`]).
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -35,14 +41,16 @@ use std::time::{Duration, Instant};
 
 use folio::live::{self, Animations, Dynamics, LiveSlide, Position, RegionRenderer, Regions};
 use folio::{Name, World};
-use folio_component::{Abs, Key, Point, PointerKind, SessionTime, Value, View};
+use folio_component::{Abs, Fragment, Key, Point, PointerKind, SessionTime, Value, View};
 use folio_render::DisplayList;
-use folio_runtime::{ElementId, LiveRegionSet, MirrorItem, RegionId, RenderKey, Session};
+use folio_runtime::{
+    ElementId, LiveRegionSet, MirrorItem, RegionId, RenderKey, Session, TimelineRun,
+};
 use serde::Serialize;
 use tokio::sync::broadcast;
 
 use super::Note;
-use super::animate;
+use super::animate::{self, Table, Tables};
 
 /// How often the session clock moves on while an element wants ticks: a
 /// frame at 60 Hz.
@@ -86,6 +94,9 @@ pub(crate) struct Shown {
     /// The painted page's binary message, where the page differs from its
     /// layout.
     pub(crate) page: Option<Arc<[u8]>>,
+    /// When the session started, by which the message's `now` is the
+    /// session's time when it is sent.
+    started: Instant,
 }
 
 impl Shown {
@@ -93,9 +104,12 @@ impl Shown {
     /// the window's last message the session had taken.
     pub(crate) fn json(&self, window: u64) -> String {
         let ack = self.acks.get(&window).copied().unwrap_or(0);
+        // The session's time as it is sent, which a window runs its
+        // animations' clocks from (#1306).
+        let now = u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX);
         // The message is a JSON object: the `ack` goes before its brace.
         match self.json.strip_suffix('}') {
-            Some(open) => format!("{open},\"ack\":{ack}}}"),
+            Some(open) => format!("{open},\"ack\":{ack},\"now\":{now}}}"),
             None => self.json.clone(),
         }
     }
@@ -110,6 +124,11 @@ pub(crate) struct Runtime {
     commands: Mutex<mpsc::Sender<Option<Sent>>>,
     shown: Arc<Mutex<Option<Arc<Shown>>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    /// The tables of the slides' animations, as they are sampled.
+    tables: Tables,
+    /// The thread that samples them, and what tells it to stop.
+    sampler: Mutex<Option<JoinHandle<()>>>,
+    halt: Arc<AtomicBool>,
 }
 
 impl Runtime {
@@ -141,6 +160,33 @@ impl Runtime {
         });
         let (tx, rx) = mpsc::channel();
         let shown = Arc::new(Mutex::new(None));
+        // The animations sampled once, on a thread of their own, for the
+        // windows to draw (#1306).
+        let tables: Tables = Arc::default();
+        let halt = Arc::new(AtomicBool::new(false));
+        let sampler = if animations.items().iter().any(|a| !a.is_still()) {
+            let world = world.clone();
+            let variant = variant.cloned();
+            let animations = animations.clone();
+            let tables = tables.clone();
+            let notes = notes.clone();
+            let halt = halt.clone();
+            thread::Builder::new()
+                .name("folio-present-animate".into())
+                .spawn(move || {
+                    animate::sample(
+                        &world,
+                        variant.as_ref(),
+                        &animations,
+                        &tables,
+                        &notes,
+                        &halt,
+                    );
+                })
+                .ok()
+        } else {
+            None
+        };
         let thread = {
             let shown = shown.clone();
             let variant = variant.cloned();
@@ -171,6 +217,9 @@ impl Runtime {
             commands: Mutex::new(tx),
             shown,
             thread: Mutex::new(Some(thread)),
+            tables,
+            sampler: Mutex::new(sampler),
+            halt,
         })
     }
 
@@ -189,8 +238,22 @@ impl Runtime {
         self.shown.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Ends the runtime's thread.
+    /// The tables of the animations sampled so far, by slide.
+    pub(crate) fn tables(&self) -> Vec<(usize, Arc<Table>)> {
+        self.tables
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .map(|(slide, table)| (*slide, table.clone()))
+            .collect()
+    }
+
+    /// Ends the runtime's thread and the sampling thread.
     pub(crate) fn stop(&self) {
+        self.halt.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.sampler.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = thread.join();
+        }
         let _ = self
             .commands
             .lock()
@@ -234,8 +297,8 @@ struct Runner {
 struct Seen {
     place: (usize, u32),
     views: Vec<(ElementId, View)>,
-    /// The times the slide's animations are drawn at.
-    times: Vec<(ElementId, Duration)>,
+    /// Where the timelines of the slide's animations stand.
+    runs: Vec<(ElementId, TimelineRun)>,
     /// What each live region shown was rendered at.
     regions: Vec<(RegionId, RenderKey)>,
     focus: Option<ElementId>,
@@ -245,6 +308,9 @@ struct Seen {
     waiting: usize,
     paused: bool,
     page: Option<Arc<[u8]>>,
+    /// The page the step shows, painted or laid out, where the windows
+    /// find the animations' drawings.
+    shown: Option<Fragment>,
     /// The numbers of the windows' messages taken, so that a message that
     /// changes nothing is still acknowledged.
     acks: BTreeMap<u64, u64>,
@@ -302,12 +368,11 @@ impl Runner {
         }
     }
 
-    /// Whether an element wants ticks, or an animation of the slide shown
-    /// runs.
+    /// Whether an element wants ticks. The animations do not: the
+    /// windows run their clocks (#1306).
     fn ticking(&self) -> bool {
         let runtime = self.session.runtime();
         runtime.ids().any(|id| runtime.tick_rate(id).is_some())
-            || animate::running(&self.session, &self.animations)
     }
 
     /// Moves the session clock to the time the presentation has run.
@@ -352,7 +417,7 @@ impl Runner {
             .on_slide(slide)
             .filter_map(|d| Some((d.id, runtime.view(d.id)?)))
             .collect();
-        let times = animate::times(&self.session, &self.animations, slide);
+        let runs = animate::runs(&self.session, &self.animations, slide);
         // The live regions shown, rendered at what they read now.
         let rendered = match &mut self.regions {
             Some((_, set)) => set.shown(&self.session),
@@ -369,7 +434,7 @@ impl Runner {
         if let Some(last) = &mut self.last
             && last.place == (slide, step)
             && last.views == views
-            && last.times == times
+            && last.runs == runs
             && last.regions == regions
             && last.focus == focus
             && last.mirror == mirror
@@ -394,6 +459,7 @@ impl Runner {
                     json: was.json.clone(),
                     acks: self.acks.clone(),
                     page: was.page.clone(),
+                    started: self.started,
                 }));
                 for window in moved {
                     let _ = notes.send(Note::ViewsFor(window));
@@ -401,29 +467,30 @@ impl Runner {
             }
             return;
         }
-        // The page is painted anew only where a view, a region or an
-        // animation's time changed.
-        let page = match &self.last {
+        // The page is painted anew only where a view or a region changed.
+        let (page, fragment) = match &self.last {
             Some(last)
                 if last.place == (slide, step)
                     && last.views == views
-                    && last.regions == regions
-                    && last.times == times =>
+                    && last.regions == regions =>
             {
-                last.page.clone()
+                (last.page.clone(), last.shown.clone())
             }
             _ => {
                 let renderings: Vec<_> = rendered
                     .into_iter()
                     .filter_map(|(id, _, rendering)| Some((id, rendering?)))
                     .collect();
-                let page = self.paint(slide, step, &views, &renderings, &times);
+                let (page, fragment) = match self.paint(slide, step, &views, &renderings) {
+                    Some((page, fragment)) => (page, Some(fragment)),
+                    None => (None, None),
+                };
                 self.painted += u64::from(page.is_some());
-                page
+                (page, fragment)
             }
         };
         self.seq += 1;
-        let message = views_message(
+        let mut message = views_message(
             &self.dynamics,
             self.regions.as_ref().map(|(regions, _)| regions),
             &self.session,
@@ -432,38 +499,43 @@ impl Runner {
             self.seq,
             page.is_some().then_some(self.painted),
         );
+        let now = self.session.runtime().now();
+        message.clock = now.as_micros();
+        message.animations =
+            animate::run_messages(&self.animations, &runs, fragment.as_ref(), now);
         *shown.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shown {
             json: serde_json::to_string(&message).unwrap_or_default(),
             acks: self.acks.clone(),
             page: page.clone(),
+            started: self.started,
         }));
         let _ = notes.send(Note::Views);
         self.last = Some(Seen {
             place: (slide, step),
             views,
-            times,
+            runs,
             regions,
             focus,
             mirror,
             waiting,
             paused,
             page,
+            shown: fragment,
             acks: self.acks.clone(),
         });
     }
 
     /// The binary message of a step's page painted for views, with the
-    /// boxes of its live regions replaced by their renderings and its
-    /// animations drawn at `times`, or `None` where none of them changes
-    /// anything on it.
+    /// boxes of its live regions replaced by their renderings, where they
+    /// change anything on it, and the page the step shows, painted or as
+    /// laid out; `None` where the step has no page.
     fn paint(
         &mut self,
         slide: usize,
         step: u32,
         views: &[(ElementId, View)],
         renderings: &[(RegionId, Arc<live::Rendering>)],
-        times: &[(ElementId, Duration)],
-    ) -> Option<Arc<[u8]>> {
+    ) -> Option<(Option<Arc<[u8]>>, Fragment)> {
         let laid = match self.slides.get(&slide) {
             Some(laid) => laid.clone(),
             None => {
@@ -492,12 +564,8 @@ impl Runner {
                 .collect();
             live::compose(viewed.as_ref().unwrap_or(page), &placed)
         });
-        let composed = composed.or(viewed);
-        let base = composed.as_ref().unwrap_or(page);
-        let painted = match animate::paint(&self.world, &self.animations, base, slide, step, times)
-        {
-            Some(drawn) => drawn,
-            None => composed?,
+        let Some(painted) = composed.or(viewed) else {
+            return Some((None, page.fragment.clone()));
         };
         let list = DisplayList::from_fragment(&painted.fragment);
         let mut message = Vec::new();
@@ -505,7 +573,7 @@ impl Runner {
             message.extend_from_slice(&n.to_le_bytes());
         }
         message.extend_from_slice(&folio_render::wire::encode(&list));
-        Some(Arc::from(message))
+        Some((Some(Arc::from(message)), painted.fragment))
     }
 }
 
@@ -572,6 +640,12 @@ struct ViewsMessage {
     mirror: Vec<MirrorMessage>,
     waiting: usize,
     paused: bool,
+    /// The session's time when the message was made, in microseconds,
+    /// from which `elapsed` counts.
+    clock: u64,
+    /// Where the timelines of the slide's animations that move stand
+    /// (#1306).
+    animations: Vec<animate::RunMessage>,
 }
 
 fn views_message(
@@ -674,6 +748,8 @@ fn views_message(
         mirror,
         waiting: session.waiting().len(),
         paused: session.is_held(slide),
+        clock: 0,
+        animations: Vec::new(),
     }
 }
 

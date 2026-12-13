@@ -44,5 +44,5 @@ pub use self::live::{LiveRegionSet, LiveRegions, RENDER_CACHE, Region, RegionId,
 pub use self::runtime::{Behaviour, ElementId, Runtime};
 pub use self::session::{
     Binding, Delivery, Entry, EventLog, HostInput, MAX_CASCADE, MirrorItem, PAUSED, Placement,
-    Retrigger, Session, Slide, Start, Timeline,
+    Retrigger, Session, Slide, Start, Timeline, TimelineRun,
 };

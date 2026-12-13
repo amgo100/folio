@@ -17,7 +17,7 @@ mod triggers;
 
 pub use self::mirror::MirrorItem;
 use self::triggers::Triggers;
-pub use self::triggers::{PAUSED, Retrigger, Start, Timeline};
+pub use self::triggers::{PAUSED, Retrigger, Start, Timeline, TimelineRun};
 
 /// The most events one report of the host (a move, pointer input, a key,
 /// the clock moving on, an element added) may deliver, those it sets off

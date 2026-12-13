@@ -50,7 +50,7 @@
 //!
 //! | Path | What it serves |
 //! | --- | --- |
-//! | `/` | The audience view, with `/render.js`, `/nav.js`, `/present.js`, `/runtime.js` and `/present.css` |
+//! | `/` | The audience view, with `/render.js`, `/nav.js`, `/present.js`, `/runtime.js`, `/animate.js` and `/present.css` |
 //! | `/presenter` | The presenter view, with `/render.js`, `/nav.js`, `/presenter.js` and `/presenter.css` |
 //! | `/effects.js` | The effects both views play, loaded after the view's own script |
 //! | `/ws` | The websocket |
@@ -122,13 +122,43 @@
 //!   session had taken when it made the views. Where `page` is true, the
 //!   window shows, in place of the step's layout until the next `views`,
 //!   the step's page painted for the elements' views, numbered `d`, with
-//!   each live region's box rendered at what it reads and its animations
-//!   drawn at the times their timelines have reached. A binary message brings it, to
-//!   every window but a presenter view and unless the window was sent that
-//!   page last, as a slide's page is sent but with `0xFFFFFFFF` for the
-//!   layout and the step for the page. While an animation of the slide
-//!   shown runs, a `views` message and its page follow every frame (SPEC
-//!   §10.3).
+//!   each live region's box rendered at what it reads. A binary message
+//!   brings it, to every window but a presenter view and unless the window
+//!   was sent that page last, as a slide's page is sent but with
+//!   `0xFFFFFFFF` for the layout and the step for the page. The message
+//!   also has `"clock": c, "animations": [{"id": i, "run": r, "elapsed":
+//!   e, "places": [p | null, ..]}, ..], "now": n`: the session's time
+//!   when the message was made, in microseconds; for each animation of
+//!   the slide that moves (#1306), whether its timeline is `waiting`,
+//!   `running` or `held` by the presenter's pause, how long it had run
+//!   then, in microseconds, and where each of its drawings stands in the
+//!   list the step shows (the painted page, or else the step's layout), as
+//!   in the `animation` message; and the session's time when the message
+//!   was sent, so that a running timeline has run `e + n − c` when it
+//!   arrives. Timelines change only on events, so the message is not sent
+//!   as they run: the window runs their clocks;
+//! - for each slide with animations that move, once, as soon as they are
+//!   sampled (#1306; not to a presenter view, which draws none),
+//!   `{"type": "animation", "slide": s, "animations": [{"id": i, "from":
+//!   a, "to": b, "duration": d, "start": n | null, "frames": f, "steps":
+//!   [[p | null, ..], ..]}, ..]}`: each animation's number, its times in
+//!   microseconds, the step whose entry moving forward starts it, for
+//!   `on-step(n)`, how many frames after the first its table holds (60 a
+//!   second of `duration`, 1,800 at most), and, for each step of the slide,
+//!   where each of its drawings stands in the step's layout: `[k, c, x,
+//!   y]`, the index of its box (a `Box` item) in the first page's list,
+//!   how many items after it draw it, and the box's top-left corner in
+//!   points, or `null` where the step does not show it; then one binary
+//!   message per frame of each drawing that differs from its final state,
+//!   the slide, `0xFFFFFFFE`, the animation's index in the message, the
+//!   drawing's and the frame's, four bytes each, little-endian, followed
+//!   by the drawing's display list in its own box. Frame `k` of `f` is the
+//!   drawing at time `a + (b − a) · k / f`, drawn as layout drew the
+//!   final state, in the styles of the first step that shows it; a window
+//!   shows, in the place of the `c` items after the box, the items of the
+//!   frame nearest the time the timeline has reached, moved by the box's
+//!   corner, and the items themselves where that frame is the final
+//!   state or has not arrived (SPEC §10.3).
 //!
 //! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
 //! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
@@ -183,9 +213,10 @@
 //! same wire format as the preview's, so windows on the same presentation
 //! show the same slide, step and controls, whichever window a presenter
 //! uses. The messages that carry the deck's content are `slide` and the
-//! binary pages after it, `notes`, and `views` (the mirror's labels and
-//! values) with its painted page; `deck`, `state` and `clock` carry
-//! places, numbers and times alone.
+//! binary pages after it, `notes`, `views` (the mirror's labels and
+//! values) with its painted page, and `animation` with its frames' binary
+//! messages (the animations' drawings at each sampled time); `deck`,
+//! `state` and `clock` carry places, numbers and times alone.
 
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener as StdListener};
@@ -223,7 +254,7 @@ mod runtime;
 const STOP: usize = usize::MAX;
 
 /// The version of the presentation's protocol.
-pub const PRESENT_PROTOCOL: u32 = 2;
+pub const PRESENT_PROTOCOL: u32 = 3;
 
 /// The audience view, its script and its stylesheet.
 const PAGE: &str = include_str!("viewer/present.html");
@@ -243,6 +274,9 @@ const NAV: &str = include_str!("viewer/nav.js");
 /// The effects of step changes and slide transitions, which both views
 /// play (#1302).
 const EFFECTS: &str = include_str!("viewer/effects.js");
+
+/// The animations the audience view draws itself (#1306).
+const ANIMATE: &str = include_str!("viewer/animate.js");
 
 /// What to present, and how.
 #[derive(Debug, Clone)]
@@ -485,6 +519,8 @@ enum Note {
     /// A window's message for the dynamic elements changed nothing: that
     /// window alone is sent the views, which acknowledge it.
     ViewsFor(u64),
+    /// The animations of another slide were sampled (#1306).
+    Animation,
 }
 
 /// The number of the next window.
@@ -914,6 +950,7 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
         "/presenter" => server::html(PRESENTER_PAGE, &shared.token),
         "/nav.js" => server::script(NAV),
         "/effects.js" => server::script(EFFECTS),
+        "/animate.js" => server::script(ANIMATE),
         "/presenter.js" => server::script(PRESENTER_SCRIPT),
         "/presenter.css" => http::response(
             "200 OK",
@@ -1148,6 +1185,8 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
     let mut notes = shared.notes.subscribe();
     let mut stop = shared.stop.clone();
     let mut sent: HashSet<usize> = HashSet::new();
+    // The slides whose animations' tables the window has (#1306).
+    let mut tables: HashSet<usize> = HashSet::new();
     // Whether the window is a presenter view, which hears of the clock.
     let mut presenter = false;
     // The last `state` and `views` messages sent: a change heard of again,
@@ -1178,6 +1217,9 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
             return;
         }
         sent.insert(encoded.slide);
+    }
+    if send_tables(&mut ws, &shared, &mut tables).await.is_err() {
+        return;
     }
     if send_state(&mut ws, &shared, me, &mut said).await.is_err() {
         return;
@@ -1218,6 +1260,9 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
                         send_views(&mut ws, &shared, presenter, me, &mut said).await
                     }
                     Ok(Note::ViewsFor(_)) => Ok(()),
+                    // A presenter view draws no animation.
+                    Ok(Note::Animation) if presenter => Ok(()),
+                    Ok(Note::Animation) => send_tables(&mut ws, &shared, &mut tables).await,
                     // A window that fell behind is sent what it lacks and
                     // where the deck is.
                     Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -1237,6 +1282,9 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
                             if result.is_err() {
                                 break;
                             }
+                        }
+                        if result.is_ok() && !presenter {
+                            result = send_tables(&mut ws, &shared, &mut tables).await;
                         }
                         match result {
                             Ok(()) => match send_state(&mut ws, &shared, me, &mut said).await {
@@ -1456,6 +1504,28 @@ async fn send_slide(
     ws.send(Message::text(text)).await?;
     for bytes in &encoded.messages {
         ws.send(Message::binary(bytes.to_vec())).await?;
+    }
+    Ok(())
+}
+
+/// Sends the tables of the slides' animations sampled since the window was
+/// last sent them (#1306), each once.
+async fn send_tables(
+    ws: &mut WebSocketStream<TcpStream>,
+    shared: &Shared,
+    sent: &mut HashSet<usize>,
+) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+    let Some(runtime) = &shared.runtime else {
+        return Ok(());
+    };
+    for (slide, table) in runtime.tables() {
+        if !sent.insert(slide) {
+            continue;
+        }
+        ws.send(Message::text(table.json.clone())).await?;
+        for bytes in &table.frames {
+            ws.send(Message::binary(bytes.to_vec())).await?;
+        }
     }
     Ok(())
 }

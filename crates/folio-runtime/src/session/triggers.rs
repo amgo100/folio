@@ -131,6 +131,30 @@ enum Run {
     Held { elapsed: Duration },
 }
 
+/// Where a timeline stands, as a client that draws it itself reads it
+/// (SPEC §10.3, #1306): it changes only on events (a trigger, the pause
+/// key), not as the clock moves, so that a host tells its clients of it
+/// once and they run the clock themselves.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum TimelineRun {
+    /// Not started yet: it shows its `from`.
+    Waiting,
+    /// Running since a time of the session clock, having run for a time
+    /// before that; once it has run its duration it shows its `to`.
+    Running {
+        /// The time of the session clock it has run since.
+        since: SessionTime,
+        /// How long it ran before that, before the presenter paused it.
+        before: Duration,
+    },
+    /// Held by the presenter's pause after running for a time.
+    Held {
+        /// How long it had run.
+        elapsed: Duration,
+    },
+}
+
 /// The state in which a dynamic element reports that it is paused, which
 /// the pause key reads (SPEC §10.5, #1363).
 pub const PAUSED: &str = "paused";
@@ -394,6 +418,18 @@ impl Session {
                 timeline.at(before.saturating_add(self.runtime.now().since(since)))
             }
             Run::Held { elapsed } => timeline.at(elapsed),
+        })
+    }
+
+    /// Where a timeline stands, which changes only on events; `None` for
+    /// no timeline. [`Session::timeline_time`] is its time parameter at
+    /// the session clock's time.
+    pub fn timeline_run(&self, id: ElementId) -> Option<TimelineRun> {
+        let (_, run) = self.triggers.timelines.get(&id)?;
+        Some(match *run {
+            Run::Waiting => TimelineRun::Waiting,
+            Run::Running { since, before } => TimelineRun::Running { since, before },
+            Run::Held { elapsed } => TimelineRun::Held { elapsed },
         })
     }
 

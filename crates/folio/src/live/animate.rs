@@ -12,13 +12,15 @@
 //! called at that time, and its drawings' primitives moved to where the
 //! call puts them, in the box and the style of the final state that layout
 //! set, without laying anything else out
-//! ([`folio_core::runtime::paint_frames`]).
+//! ([`folio_core::runtime::paint_frames`]). [`Animations::sample`] draws
+//! an animation's drawings at many times at once, for a client that
+//! draws its frames itself from a table of them, sent once (#1306).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use folio_component::{Name, Target};
+use folio_component::{Fragment, FragmentItem, Location, Name, Target};
 use folio_runtime::{ElementId, Retrigger, Start, Timeline};
 
 use super::{Dynamics, LiveSlide};
@@ -42,6 +44,12 @@ impl Animated {
     /// is its final state, which needs no drawing.
     pub fn is_still(&self) -> bool {
         self.animation.still
+    }
+
+    /// The `draw` elements of its final state, in document order: what a
+    /// frame draws anew, each in the box of its instance on the page.
+    pub fn draws(&self) -> &[Location] {
+        &self.animation.draws
     }
 }
 
@@ -213,4 +221,79 @@ impl Animations {
             )
         })
     }
+}
+
+impl Animations {
+    /// An animation's drawings at each of `times`, on the page of a step
+    /// of its slide (SPEC §10.3, #1306): for each time, each of its
+    /// drawings ([`Animated::draws`]) as the innermost box of its instance
+    /// on the page, drawing where the time puts its primitives, as
+    /// [`Animations::paint`] draws it. A drawing is `None` at a time where
+    /// it draws its final state there (the time is `to`, or the state
+    /// differs from the final state in more than where primitives stand)
+    /// or the page does not show it; every one is `None` for an animation
+    /// not of this deck. Fails when an edit to the world cancels it, or a
+    /// query panics in a long-lived world ([`Failed`]).
+    pub fn sample(
+        &self,
+        world: &World,
+        page: &Page,
+        step: u32,
+        id: ElementId,
+        times: &[Duration],
+    ) -> Result<Vec<Vec<Option<Fragment>>>, Failed> {
+        let Some(animated) = self.items.iter().find(|a| a.id == id) else {
+            return Ok(times.iter().map(|_| Vec::new()).collect());
+        };
+        let draws = &animated.animation.draws;
+        stage(world, || {
+            let db = world.db();
+            let build =
+                folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
+            let stepped = build.base(db).with_step(db, step.max(1));
+            times
+                .iter()
+                .map(|&t| {
+                    let none = || draws.iter().map(|_| None).collect();
+                    if animated.animation.still || t == animated.animation.to {
+                        return none();
+                    }
+                    let Some(frame) =
+                        folio_core::runtime::frame(db, build, &animated.animation, t)
+                    else {
+                        return none();
+                    };
+                    let Some(painted) = folio_core::runtime::paint_frames(
+                        db,
+                        stepped,
+                        &page.fragment,
+                        &[(&animated.animation, &frame)],
+                    ) else {
+                        return none();
+                    };
+                    draws
+                        .iter()
+                        .map(|&draw| innermost(&painted, draw).cloned())
+                        .collect()
+                })
+                .collect()
+        })
+    }
+}
+
+/// The innermost box of an instance in a fragment, the first in painting
+/// order: where a drawing's object is drawn.
+pub(crate) fn innermost(fragment: &Fragment, location: Location) -> Option<&Fragment> {
+    for (_, item) in fragment.items.iter() {
+        let FragmentItem::Group(inner) = item else {
+            continue;
+        };
+        if let Some(found) = innermost(inner, location) {
+            return Some(found);
+        }
+        if inner.location() == location {
+            return Some(inner);
+        }
+    }
+    None
 }

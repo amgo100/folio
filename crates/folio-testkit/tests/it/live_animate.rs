@@ -125,6 +125,49 @@ fn a_frame_moves_the_ball_and_shortens_its_path() {
     assert_eq!(again.fragment, half.fragment);
 }
 
+#[test]
+fn samples_are_the_drawing_as_frames_draw_it() {
+    // A table for a client that draws the frames itself (#1306): each
+    // sample is the drawing's box as `paint` draws it at that time.
+    let (world, variant) = deck();
+    let (_, animations) = animations(&world, &variant);
+    let animated = &animations.items()[0];
+    let slide = animated.timeline.slide;
+    let laid = live::slide(&world, Some(&variant), slide).unwrap().unwrap();
+    let page = &laid.at(1).pages[0];
+    let [draw] = animated.draws() else {
+        panic!("one drawing: {:?}", animated.draws());
+    };
+    let times = [
+        Duration::ZERO,
+        Duration::from_millis(1200),
+        Duration::from_millis(2400),
+    ];
+    let samples = animations
+        .sample(&world, page, 1, animated.id, &times)
+        .unwrap();
+    assert_eq!(samples.len(), 3);
+    assert!(samples.iter().all(|s| s.len() == 1));
+    // At `to`, the final state, which layout draws.
+    assert!(samples[2][0].is_none());
+    let half = samples[1][0].as_ref().expect("half way, the drawing moves");
+    assert_eq!(half.location(), *draw);
+    let painted = animations
+        .paint(&world, page, slide, 1, |_| {
+            Some(Duration::from_millis(1200))
+        })
+        .unwrap()
+        .unwrap();
+    assert_eq!(shapes(half).len(), 2);
+    assert!(
+        shapes(&painted.fragment)
+            .iter()
+            .any(|s| s.ends_with(&shapes(half)[1].split_once(' ').unwrap().1)),
+        "the sampled ball is the painted one"
+    );
+    assert_ne!(samples[0][0], samples[1][0]);
+}
+
 /// The frame budget of SPEC §14.1 in process: a frame of the projectile
 /// drawn within a sixtieth of a second, 30 frames a second at the least.
 /// Debug builds are slower than the release builds that `folio present`
