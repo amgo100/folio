@@ -26,6 +26,7 @@ use crate::xml::XmlWriter;
 use crate::{Written, ns};
 use std::collections::BTreeMap;
 
+pub mod effects;
 pub mod plan;
 
 pub use crate::pptx::Frame;

@@ -1,0 +1,795 @@
+//! Entrance and exit effects as PowerPoint's click build sequence (SPEC
+//! §10.2, §10.4, #1291).
+//!
+//! A slide's [`Animation`] is a list of clicks, each a list of effects on
+//! whole shapes or whole paragraphs: the entrances and exits of the step
+//! planner's clicks ([`super::plan`]). They are written as the slide's
+//! `p:timing`: a main sequence whose clicks each start their effects
+//! together, every effect the nearest PowerPoint preset to Folio's
+//! (`appear`, `fade`, `wipe`, `fly-in` and `zoom`) with its duration and
+//! direction, and a build list. The XML follows the effects that the Office
+//! fixtures verified in PowerPoint (`tests/office/generate.py`, SPEC
+//! §16.2): every effect on a whole shape has a build group of its own,
+//! since PowerPoint keeps only the first effect of a shared one, and the
+//! effects on a shape's paragraphs share one for entrances and one for
+//! exits, built by paragraph.
+
+use crate::xml::XmlWriter;
+
+/// A side of the slide a `wipe` or `fly-in` comes from or goes to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Side {
+    /// `from-left`, the side an effect takes where it names none, as PDF's
+    /// transitions do (SPEC §11.1).
+    #[default]
+    Left,
+    /// `from-right`.
+    Right,
+    /// `from-top`.
+    Top,
+    /// `from-bottom`.
+    Bottom,
+}
+
+impl Side {
+    /// The side an effect's argument names: `from-left`, `from-right`,
+    /// `from-top` or `from-bottom`.
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "from-left" => Self::Left,
+            "from-right" => Self::Right,
+            "from-top" => Self::Top,
+            "from-bottom" => Self::Bottom,
+            _ => return None,
+        })
+    }
+
+    /// PowerPoint's `presetSubtype` for an effect from this side.
+    fn subtype(self) -> &'static str {
+        match self {
+            Self::Top => "1",
+            Self::Right => "2",
+            Self::Bottom => "4",
+            Self::Left => "8",
+        }
+    }
+
+    /// The filter of a wipe from this side, which PowerPoint names by
+    /// the side, as the verified fixture writes Wipe From Left.
+    fn wipe(self) -> &'static str {
+        match self {
+            Self::Left => "wipe(left)",
+            Self::Right => "wipe(right)",
+            Self::Top => "wipe(up)",
+            Self::Bottom => "wipe(down)",
+        }
+    }
+
+    /// Where a shape stands off the slide on this side, as PowerPoint's
+    /// `ppt_x` and `ppt_y` formulas.
+    fn off(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Left => ("0-#ppt_w/2", "#ppt_y"),
+            Self::Right => ("1+#ppt_w/2", "#ppt_y"),
+            Self::Top => ("#ppt_x", "0-#ppt_h/2"),
+            Self::Bottom => ("#ppt_x", "1+#ppt_h/2"),
+        }
+    }
+}
+
+/// One of the effects `entrance` and `exit` name (SPEC §10.2), as a
+/// PowerPoint preset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Preset {
+    /// `appear`: Appear, or Disappear on exit.
+    Appear,
+    /// `fade`: Fade.
+    Fade,
+    /// `wipe(side)`: Wipe.
+    Wipe(Side),
+    /// `fly-in(side)`: Fly In, or Fly Out on exit.
+    FlyIn(Side),
+    /// `zoom`: Zoom, from or to the shape's centre, fading in or out.
+    Zoom,
+}
+
+impl Preset {
+    /// The preset an effect's name and arguments give, or `None` for one
+    /// that is no entrance or exit effect, or whose arguments it does not
+    /// take: `wipe` and `fly-in` take a side, the others nothing.
+    pub fn named(name: &str, args: &[&str]) -> Option<Self> {
+        let side = || match args {
+            [] => Some(Side::default()),
+            [side] => Side::named(side),
+            _ => None,
+        };
+        Some(match (name, args) {
+            ("appear", []) => Self::Appear,
+            ("fade", []) => Self::Fade,
+            ("wipe", _) => Self::Wipe(side()?),
+            ("fly-in", _) => Self::FlyIn(side()?),
+            ("zoom", []) => Self::Zoom,
+            _ => return None,
+        })
+    }
+
+    /// PowerPoint's `presetID` and `presetSubtype`.
+    fn preset(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Appear => ("1", "0"),
+            Self::Fade => ("10", "0"),
+            Self::Wipe(side) => ("22", side.subtype()),
+            Self::FlyIn(side) => ("2", side.subtype()),
+            Self::Zoom => ("53", "16"),
+        }
+    }
+}
+
+/// Whether an effect brings its target into view or takes it out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Class {
+    /// `entrance`.
+    Entrance,
+    /// `exit`.
+    Exit,
+}
+
+/// An effect, with how long it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Effect {
+    /// Entrance or exit.
+    pub class: Class,
+    /// Which effect.
+    pub preset: Preset,
+    /// How long it takes, in milliseconds, at least 1. `appear` takes no
+    /// time, whatever this says.
+    pub duration: u32,
+}
+
+impl Effect {
+    /// How long an effect takes where neither it nor its element names a
+    /// duration: PowerPoint's own default.
+    pub const DURATION: u32 = 500;
+}
+
+/// What on a slide an effect plays on, by where the slide holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Target {
+    /// The title placeholder, or the text box in its place.
+    Title,
+    /// The body placeholder, or the text box in its place.
+    Body,
+    /// The picture of this index in [`super::DeckSlide::pictures`].
+    Picture(usize),
+    /// The shape of this index in [`super::DeckSlide::shapes`].
+    Shape(usize),
+}
+
+/// An effect on a whole shape, or on one of its paragraphs.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Animated {
+    /// The shape.
+    pub target: Target,
+    /// The paragraph, by its index in the shape's text, or `None` for the
+    /// whole shape. A shape that is not text plays it on the whole shape.
+    pub paragraph: Option<u32>,
+    /// The effect.
+    pub effect: Effect,
+}
+
+/// A slide's click build sequence: each click plays its effects together.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Animation {
+    /// The clicks, in order.
+    pub clicks: Vec<Vec<Animated>>,
+}
+
+impl Animation {
+    /// Whether it plays nothing.
+    pub fn is_empty(&self) -> bool {
+        self.clicks.iter().all(Vec::is_empty)
+    }
+}
+
+/// What kind of shape a target is written as, which decides whether its
+/// paragraphs can play effects and its entry in the build list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the slide writer names them once a slide carries its animation (#1291, after #1015)"
+    )
+)]
+pub(crate) enum Built {
+    /// A `p:sp` with text: a placeholder or a text box.
+    Text,
+    /// A `p:pic`.
+    Picture,
+    /// A `p:graphicFrame`, such as a table: built as one object.
+    Graphic,
+}
+
+/// Writes a slide's `p:timing`, where `resolve` gives each target's shape
+/// id and kind on the slide. An effect on a target the slide does not hold
+/// is left out, and so is a click left with none.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the slide writer calls it once a slide carries its animation (#1291, after #1015)"
+    )
+)]
+pub(crate) fn write_timing(
+    w: &mut XmlWriter,
+    animation: &Animation,
+    resolve: &dyn Fn(Target) -> Option<(u32, Built)>,
+) {
+    let clicks: Vec<Vec<(&Animated, u32, Built)>> = animation
+        .clicks
+        .iter()
+        .map(|click| {
+            click
+                .iter()
+                .filter_map(|a| resolve(a.target).map(|(id, built)| (a, id, built)))
+                .collect::<Vec<_>>()
+        })
+        .filter(|click| !click.is_empty())
+        .collect();
+    if clicks.is_empty() {
+        return;
+    }
+    // Build groups, numbered per shape in the order they first play: one
+    // per effect on a whole shape, and one per class for the effects on a
+    // shape's paragraphs.
+    let mut groups: Vec<Group> = Vec::new();
+    let mut ids = Ids(0);
+    w.start("p:timing", &[]);
+    w.start("p:tnLst", &[]);
+    w.start("p:par", &[]);
+    let root = ids.next();
+    w.start(
+        "p:cTn",
+        &[
+            ("id", &root),
+            ("dur", "indefinite"),
+            ("restart", "never"),
+            ("nodeType", "tmRoot"),
+        ],
+    );
+    w.start("p:childTnLst", &[]);
+    w.start("p:seq", &[("concurrent", "1"), ("nextAc", "seek")]);
+    let main = ids.next();
+    w.start(
+        "p:cTn",
+        &[
+            ("id", &main),
+            ("dur", "indefinite"),
+            ("nodeType", "mainSeq"),
+        ],
+    );
+    w.start("p:childTnLst", &[]);
+    for click in &clicks {
+        w.start("p:par", &[]);
+        let id = ids.next();
+        w.start("p:cTn", &[("id", &id), ("fill", "hold")]);
+        start_at(w, "indefinite");
+        w.start("p:childTnLst", &[]);
+        w.start("p:par", &[]);
+        let id = ids.next();
+        w.start("p:cTn", &[("id", &id), ("fill", "hold")]);
+        start_at(w, "0");
+        w.start("p:childTnLst", &[]);
+        for (n, &(animated, shape, built)) in click.iter().enumerate() {
+            let effect = animated.effect;
+            let paragraph = animated.paragraph.filter(|_| built == Built::Text);
+            let by_paragraph = paragraph.map(|_| effect.class);
+            let at = groups.iter().position(|g| {
+                by_paragraph.is_some() && g.shape == shape && g.by_paragraph == by_paragraph
+            });
+            let at = at.unwrap_or_else(|| {
+                groups.push(Group {
+                    shape,
+                    by_paragraph,
+                    built,
+                });
+                groups.len() - 1
+            });
+            let grp = groups[..at].iter().filter(|g| g.shape == shape).count();
+            let target = Element { shape, paragraph };
+            write_effect(w, &mut ids, effect, target, grp, n == 0);
+        }
+        w.end("p:childTnLst");
+        w.end("p:cTn");
+        w.end("p:par");
+        w.end("p:childTnLst");
+        w.end("p:cTn");
+        w.end("p:par");
+    }
+    w.end("p:childTnLst");
+    w.end("p:cTn");
+    for (list, event) in [("p:prevCondLst", "onPrev"), ("p:nextCondLst", "onNext")] {
+        w.start(list, &[]);
+        w.start("p:cond", &[("evt", event), ("delay", "0")]);
+        w.start("p:tgtEl", &[]);
+        w.empty("p:sldTgt", &[]);
+        w.end("p:tgtEl");
+        w.end("p:cond");
+        w.end(list);
+    }
+    w.end("p:seq");
+    w.end("p:childTnLst");
+    w.end("p:cTn");
+    w.end("p:par");
+    w.end("p:tnLst");
+    w.start("p:bldLst", &[]);
+    for (n, g) in groups.iter().enumerate() {
+        let grp = groups[..n].iter().filter(|o| o.shape == g.shape).count();
+        let (id, grp) = (g.shape.to_string(), grp.to_string());
+        match (g.built, g.by_paragraph) {
+            (Built::Graphic, _) => {
+                w.start("p:bldGraphic", &[("spid", &id), ("grpId", &grp)]);
+                w.empty("p:bldAsOne", &[]);
+                w.end("p:bldGraphic");
+            }
+            (_, Some(_)) => w.empty("p:bldP", &[("spid", &id), ("grpId", &grp), ("build", "p")]),
+            (_, None) => w.empty("p:bldP", &[("spid", &id), ("grpId", &grp), ("animBg", "1")]),
+        }
+    }
+    w.end("p:bldLst");
+    w.end("p:timing");
+}
+
+/// A build group of a shape: of one effect on the whole shape, or of the
+/// effects of one class on its paragraphs.
+struct Group {
+    shape: u32,
+    by_paragraph: Option<Class>,
+    built: Built,
+}
+
+/// The ids of a slide's time nodes, from 1.
+struct Ids(u32);
+
+impl Ids {
+    fn next(&mut self) -> String {
+        self.0 += 1;
+        self.0.to_string()
+    }
+}
+
+/// What a behaviour plays on: a shape, or one of its paragraphs.
+#[derive(Clone, Copy)]
+struct Element {
+    shape: u32,
+    paragraph: Option<u32>,
+}
+
+impl Element {
+    fn write(self, w: &mut XmlWriter) {
+        w.start("p:tgtEl", &[]);
+        let spid = self.shape.to_string();
+        match self.paragraph {
+            Some(p) => {
+                let p = p.to_string();
+                w.start("p:spTgt", &[("spid", &spid)]);
+                w.start("p:txEl", &[]);
+                w.empty("p:pRg", &[("st", &p), ("end", &p)]);
+                w.end("p:txEl");
+                w.end("p:spTgt");
+            }
+            None => w.empty("p:spTgt", &[("spid", &spid)]),
+        }
+        w.end("p:tgtEl");
+    }
+}
+
+/// A time node's start condition: a delay in milliseconds, or
+/// `indefinite`, which waits for a click.
+fn start_at(w: &mut XmlWriter, delay: &str) {
+    w.start("p:stCondLst", &[]);
+    w.empty("p:cond", &[("delay", delay)]);
+    w.end("p:stCondLst");
+}
+
+/// One effect: its preset's time node and the behaviours that play it.
+fn write_effect(
+    w: &mut XmlWriter,
+    ids: &mut Ids,
+    effect: Effect,
+    target: Element,
+    group: usize,
+    first: bool,
+) {
+    let (preset, subtype) = effect.preset.preset();
+    let class = match effect.class {
+        Class::Entrance => "entr",
+        Class::Exit => "exit",
+    };
+    let grp = group.to_string();
+    let id = ids.next();
+    w.start("p:par", &[]);
+    w.start(
+        "p:cTn",
+        &[
+            ("id", &id),
+            ("presetID", preset),
+            ("presetClass", class),
+            ("presetSubtype", subtype),
+            ("fill", "hold"),
+            ("grpId", &grp),
+            ("nodeType", if first { "clickEffect" } else { "withEffect" }),
+        ],
+    );
+    start_at(w, "0");
+    w.start("p:childTnLst", &[]);
+    let duration = effect.duration.max(1);
+    let entrance = effect.class == Class::Entrance;
+    if entrance {
+        write_visibility(w, ids, target, "visible", 0);
+    }
+    match effect.preset {
+        Preset::Appear => {}
+        Preset::Fade => write_filter(w, ids, target, entrance, "fade", duration),
+        Preset::Wipe(side) => write_filter(w, ids, target, entrance, side.wipe(), duration),
+        Preset::FlyIn(side) => {
+            let (x, y) = side.off();
+            let pairs = [("ppt_x", x, "#ppt_x"), ("ppt_y", y, "#ppt_y")];
+            for (attr, off, at) in pairs {
+                let (from, to) = if entrance { (off, at) } else { (at, off) };
+                write_anim(w, ids, target, attr, (from, to), duration, true);
+            }
+        }
+        Preset::Zoom => {
+            for (attr, full) in [("ppt_w", "#ppt_w"), ("ppt_h", "#ppt_h")] {
+                let (from, to) = if entrance { ("0", full) } else { (full, "0") };
+                write_anim(w, ids, target, attr, (from, to), duration, false);
+            }
+            write_filter(w, ids, target, entrance, "fade", duration);
+        }
+    }
+    if !entrance {
+        // Hidden once the effect has played, or at once on Disappear.
+        let at = match effect.preset {
+            Preset::Appear => 0,
+            _ => duration - 1,
+        };
+        write_visibility(w, ids, target, "hidden", at);
+    }
+    w.end("p:childTnLst");
+    w.end("p:cTn");
+    w.end("p:par");
+}
+
+/// Sets the target's visibility at a time in the effect.
+fn write_visibility(w: &mut XmlWriter, ids: &mut Ids, target: Element, to: &str, at: u32) {
+    w.start("p:set", &[]);
+    w.start("p:cBhvr", &[]);
+    let id = ids.next();
+    w.start("p:cTn", &[("id", &id), ("dur", "1"), ("fill", "hold")]);
+    start_at(w, &at.to_string());
+    w.end("p:cTn");
+    target.write(w);
+    w.start("p:attrNameLst", &[]);
+    w.text_element("p:attrName", &[], "style.visibility");
+    w.end("p:attrNameLst");
+    w.end("p:cBhvr");
+    w.start("p:to", &[]);
+    w.empty("p:strVal", &[("val", to)]);
+    w.end("p:to");
+    w.end("p:set");
+}
+
+/// A transition filter that brings the target in or takes it out.
+fn write_filter(
+    w: &mut XmlWriter,
+    ids: &mut Ids,
+    target: Element,
+    entrance: bool,
+    filter: &str,
+    duration: u32,
+) {
+    let transition = if entrance { "in" } else { "out" };
+    w.start(
+        "p:animEffect",
+        &[("transition", transition), ("filter", filter)],
+    );
+    w.start("p:cBhvr", &[]);
+    let id = ids.next();
+    w.empty("p:cTn", &[("id", &id), ("dur", &duration.to_string())]);
+    target.write(w);
+    w.end("p:cBhvr");
+    w.end("p:animEffect");
+}
+
+/// Animates one of the target's position or size attributes from one
+/// value to another: a number, or one of PowerPoint's formulas. A move is
+/// additive on the shape's place, as Fly In is.
+fn write_anim(
+    w: &mut XmlWriter,
+    ids: &mut Ids,
+    target: Element,
+    attr: &str,
+    (from, to): (&str, &str),
+    duration: u32,
+    additive: bool,
+) {
+    w.start("p:anim", &[("calcmode", "lin"), ("valueType", "num")]);
+    let additive: &[(&str, &str)] = if additive {
+        &[("additive", "base")]
+    } else {
+        &[]
+    };
+    w.start("p:cBhvr", additive);
+    let id = ids.next();
+    w.empty(
+        "p:cTn",
+        &[
+            ("id", &id),
+            ("dur", &duration.to_string()),
+            ("fill", "hold"),
+        ],
+    );
+    target.write(w);
+    w.start("p:attrNameLst", &[]);
+    w.text_element("p:attrName", &[], attr);
+    w.end("p:attrNameLst");
+    w.end("p:cBhvr");
+    w.start("p:tavLst", &[]);
+    for (tm, val) in [("0", from), ("100000", to)] {
+        w.start("p:tav", &[("tm", tm)]);
+        w.start("p:val", &[]);
+        let kind = if val.parse::<f64>().is_ok() {
+            "p:fltVal"
+        } else {
+            "p:strVal"
+        };
+        w.empty(kind, &[("val", val)]);
+        w.end("p:val");
+        w.end("p:tav");
+    }
+    w.end("p:tavLst");
+    w.end("p:anim");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn timing(animation: &Animation) -> String {
+        let mut w = XmlWriter::new();
+        let resolve = |target: Target| match target {
+            Target::Title => Some((2, Built::Text)),
+            Target::Body => Some((3, Built::Text)),
+            Target::Picture(0) => Some((4, Built::Picture)),
+            Target::Shape(0) => Some((5, Built::Graphic)),
+            _ => None,
+        };
+        write_timing(&mut w, animation, &resolve);
+        let bytes = w.finish();
+        let text = String::from_utf8(bytes).unwrap_or_default();
+        text.split_once('\n')
+            .map(|(_, rest)| rest.to_string())
+            .unwrap_or_default()
+    }
+
+    fn effect(class: Class, preset: Preset) -> Effect {
+        Effect {
+            class,
+            preset,
+            duration: 400,
+        }
+    }
+
+    fn on(target: Target, paragraph: Option<u32>, effect: Effect) -> Animated {
+        Animated {
+            target,
+            paragraph,
+            effect,
+        }
+    }
+
+    #[test]
+    fn names() {
+        assert_eq!(Preset::named("fade", &[]), Some(Preset::Fade));
+        assert_eq!(Preset::named("wipe", &[]), Some(Preset::Wipe(Side::Left)));
+        assert_eq!(
+            Preset::named("fly-in", &["from-bottom"]),
+            Some(Preset::FlyIn(Side::Bottom))
+        );
+        assert_eq!(Preset::named("wipe", &["diagonal"]), None);
+        assert_eq!(Preset::named("pulse", &[]), None);
+        assert_eq!(Preset::named("zoom", &["from-top", "from-left"]), None);
+        assert_eq!(Preset::named("wipe", &["from-top", "from-left"]), None);
+        assert_eq!(Preset::named("fade", &["from-left"]), None);
+    }
+
+    #[test]
+    fn nothing_to_play_writes_nothing() {
+        assert_eq!(timing(&Animation::default()), "");
+        // A target the slide does not hold.
+        let animation = Animation {
+            clicks: vec![vec![on(
+                Target::Shape(9),
+                None,
+                effect(Class::Entrance, Preset::Fade),
+            )]],
+        };
+        assert!(animation.clicks.len() == 1 && !animation.is_empty());
+        assert_eq!(timing(&animation), "");
+    }
+
+    #[test]
+    fn paragraphs_revealed_one_per_click() {
+        let fade = effect(Class::Entrance, Preset::Fade);
+        let animation = Animation {
+            clicks: vec![
+                vec![on(Target::Body, Some(1), fade)],
+                vec![on(Target::Body, Some(2), fade)],
+            ],
+        };
+        let xml = timing(&animation);
+        assert_eq!(xml.matches("<p:cond delay=\"indefinite\"/>").count(), 2);
+        assert_eq!(xml.matches("nodeType=\"clickEffect\"").count(), 2);
+        assert!(xml.contains("<p:pRg st=\"1\" end=\"1\"/>"));
+        assert!(xml.contains("<p:pRg st=\"2\" end=\"2\"/>"));
+        assert!(xml.contains("<p:animEffect transition=\"in\" filter=\"fade\">"));
+        assert!(xml.contains("<p:cTn id=\"7\" dur=\"400\"/>"));
+        // One build group for the paragraphs of the body.
+        assert!(xml.ends_with(
+            "<p:bldLst><p:bldP spid=\"3\" grpId=\"0\" build=\"p\"/></p:bldLst></p:timing>"
+        ));
+        // Time node ids are unique, from 1.
+        let ids: Vec<&str> = xml
+            .split("<p:cTn id=\"")
+            .skip(1)
+            .filter_map(|s| s.split('"').next())
+            .collect();
+        let expected: Vec<String> = (1..=ids.len()).map(|n| n.to_string()).collect();
+        assert_eq!(ids, expected);
+    }
+
+    #[test]
+    fn effects_of_one_click_play_together() {
+        let animation = Animation {
+            clicks: vec![vec![
+                on(
+                    Target::Picture(0),
+                    None,
+                    effect(Class::Entrance, Preset::Zoom),
+                ),
+                on(Target::Title, None, effect(Class::Exit, Preset::Fade)),
+            ]],
+        };
+        let xml = timing(&animation);
+        assert_eq!(xml.matches("nodeType=\"clickEffect\"").count(), 1);
+        assert_eq!(xml.matches("nodeType=\"withEffect\"").count(), 1);
+        assert!(xml.contains("presetID=\"53\" presetClass=\"entr\" presetSubtype=\"16\""));
+        assert!(xml.contains("presetID=\"10\" presetClass=\"exit\" presetSubtype=\"0\""));
+        assert!(xml.contains("<p:attrName>ppt_w</p:attrName>"));
+        // Zoom scales from nothing, a number, and fades in, not additive.
+        assert!(xml.contains("<p:tav tm=\"0\"><p:val><p:fltVal val=\"0\"/>"));
+        assert!(xml.contains("<p:animEffect transition=\"in\" filter=\"fade\">"));
+        assert!(!xml.contains("additive"));
+        // The exit hides its target once it has played.
+        assert!(xml.contains(
+            "<p:cond delay=\"399\"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid=\"2\"/></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val=\"hidden\"/>"
+        ));
+        // Each shape built whole has its build group.
+        assert!(xml.ends_with(
+            "<p:bldLst><p:bldP spid=\"4\" grpId=\"0\" animBg=\"1\"/><p:bldP spid=\"2\" grpId=\"0\" animBg=\"1\"/></p:bldLst></p:timing>"
+        ));
+    }
+
+    #[test]
+    fn entrance_and_exit_of_one_shape_are_two_groups() {
+        let animation = Animation {
+            clicks: vec![
+                vec![on(
+                    Target::Shape(0),
+                    None,
+                    effect(Class::Entrance, Preset::Appear),
+                )],
+                vec![on(
+                    Target::Shape(0),
+                    None,
+                    effect(Class::Exit, Preset::Appear),
+                )],
+            ],
+        };
+        let xml = timing(&animation);
+        assert!(xml.contains("presetID=\"1\" presetClass=\"entr\""));
+        assert!(xml.contains("presetID=\"1\" presetClass=\"exit\""));
+        assert!(xml.contains("grpId=\"1\" nodeType=\"clickEffect\""));
+        assert!(xml.ends_with(
+            "<p:bldLst><p:bldGraphic spid=\"5\" grpId=\"0\"><p:bldAsOne/></p:bldGraphic><p:bldGraphic spid=\"5\" grpId=\"1\"><p:bldAsOne/></p:bldGraphic></p:bldLst></p:timing>"
+        ));
+        // Disappear hides at once, and Appear writes no filter.
+        assert!(!xml.contains("p:animEffect"));
+    }
+
+    #[test]
+    fn sides() {
+        let animation = Animation {
+            clicks: vec![vec![
+                on(
+                    Target::Picture(0),
+                    None,
+                    effect(Class::Entrance, Preset::FlyIn(Side::Bottom)),
+                ),
+                on(
+                    Target::Title,
+                    None,
+                    effect(Class::Entrance, Preset::Wipe(Side::Left)),
+                ),
+                on(
+                    Target::Body,
+                    None,
+                    effect(Class::Exit, Preset::FlyIn(Side::Right)),
+                ),
+            ]],
+        };
+        let xml = timing(&animation);
+        assert!(xml.contains("presetID=\"2\" presetClass=\"entr\" presetSubtype=\"4\""));
+        assert!(xml.contains("<p:strVal val=\"1+#ppt_h/2\"/></p:val></p:tav><p:tav tm=\"100000\"><p:val><p:strVal val=\"#ppt_y\"/>"));
+        assert!(xml.contains("presetID=\"22\" presetClass=\"entr\" presetSubtype=\"8\""));
+        assert!(xml.contains("filter=\"wipe(left)\""));
+        assert!(xml.contains("<p:cBhvr additive=\"base\">"));
+        // Flying out to the right ends off the slide's right edge.
+        assert!(xml.contains("presetID=\"2\" presetClass=\"exit\" presetSubtype=\"2\""));
+        assert!(xml.contains("<p:strVal val=\"#ppt_x\"/></p:val></p:tav><p:tav tm=\"100000\"><p:val><p:strVal val=\"1+#ppt_w/2\"/>"));
+    }
+
+    #[test]
+    fn every_effect_on_a_whole_shape_has_its_own_group() {
+        // In, out and in again: PowerPoint would drop all but the first
+        // effect of a shared group.
+        let fade_in = effect(Class::Entrance, Preset::Fade);
+        let fade_out = effect(Class::Exit, Preset::Fade);
+        let animation = Animation {
+            clicks: vec![
+                vec![on(Target::Picture(0), None, fade_in)],
+                vec![on(Target::Picture(0), None, fade_out)],
+                vec![on(Target::Picture(0), None, fade_in)],
+            ],
+        };
+        let xml = timing(&animation);
+        for grp in 0..3 {
+            assert!(xml.contains(&format!(
+                "<p:bldP spid=\"4\" grpId=\"{grp}\" animBg=\"1\"/>"
+            )));
+        }
+    }
+
+    #[test]
+    fn paragraphs_share_a_group_per_class() {
+        let fade_in = effect(Class::Entrance, Preset::Fade);
+        let fade_out = effect(Class::Exit, Preset::Fade);
+        let animation = Animation {
+            clicks: vec![
+                vec![on(Target::Body, Some(0), fade_in)],
+                vec![on(Target::Body, Some(1), fade_in)],
+                vec![on(Target::Body, Some(0), fade_out)],
+                vec![on(Target::Body, None, fade_out)],
+            ],
+        };
+        let xml = timing(&animation);
+        assert!(xml.ends_with(
+            "<p:bldLst><p:bldP spid=\"3\" grpId=\"0\" build=\"p\"/><p:bldP spid=\"3\" grpId=\"1\" build=\"p\"/><p:bldP spid=\"3\" grpId=\"2\" animBg=\"1\"/></p:bldLst></p:timing>"
+        ));
+    }
+
+    #[test]
+    fn a_paragraph_of_a_shape_that_is_not_text_is_the_shape() {
+        let animation = Animation {
+            clicks: vec![vec![on(
+                Target::Picture(0),
+                Some(2),
+                effect(Class::Entrance, Preset::Appear),
+            )]],
+        };
+        let xml = timing(&animation);
+        assert!(!xml.contains("p:txEl"));
+        assert!(xml.contains("animBg=\"1\""));
+    }
+}
