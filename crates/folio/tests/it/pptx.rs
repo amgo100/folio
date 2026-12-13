@@ -2444,6 +2444,136 @@ fn deck_sections_are_powerpoints_sections() {
     assert_eq!(section("Energy"), [261, 262]);
 }
 
+/// The click sequence of a slide's part.
+fn timing_of(slide: &str) -> &str {
+    &slide[slide.find("<p:timing>").expect("a click sequence")..]
+}
+
+/// #1292: an alert that colours a whole paragraph is a colour change on it,
+/// and its end a colour change back to the text's own colour, on one slide
+/// (SPEC §10.4).
+#[test]
+fn an_alert_on_a_paragraph_is_a_colour_change() {
+    let world = world(
+        "alert { emphasis-effect: color(#c0392b) 2s; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  #alert(\"2\")[Warm.]\n\n  \
+         #uncover(\"3\")[More.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let timing = timing_of(slide);
+    assert_eq!(timing.matches(r#"nodeType="clickEffect""#).count(), 2);
+    assert_eq!(
+        timing
+            .matches(r#"presetID="3" presetClass="emph" presetSubtype="2""#)
+            .count(),
+        2,
+        "{timing}"
+    );
+    // Into the alert's colour, then back, by paragraph.
+    let warm = timing.find(r#"<a:srgbClr val="C0392B"/>"#).expect("warm");
+    assert!(
+        timing[warm..].contains(r#"<p:to><a:srgbClr val="000000"/></p:to>"#),
+        "{timing}"
+    );
+    assert_eq!(timing.matches(r#"<p:pRg st="2" end="2"/>"#).count(), 2);
+    assert!(timing.contains(r#"dur="2000""#), "{timing}");
+    assert!(timing.contains(r#"presetClass="entr""#), "{timing}");
+    // The paragraph is written in its own colour, before the alert.
+    let text = &slide[..slide.find("<p:timing>").unwrap()];
+    assert!(!text.contains("C0392B"), "{text}");
+}
+
+/// #1292: nothing takes bolding away, so the step that ends a bold alert
+/// starts a slide of its own; the step that starts it is a click.
+#[test]
+fn a_bold_alert_that_ends_splits() {
+    let world = world(
+        "alert { emphasis-effect: bold; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  #alert(\"2\")[Strong.]\n\n  \
+         #uncover(\"3\")[More.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    let timing = timing_of(first);
+    assert!(
+        timing.contains(r#"presetID="15" presetClass="emph""#),
+        "{timing}"
+    );
+    assert!(timing.contains("<p:attrName>style.fontWeight</p:attrName>"));
+    assert!(!part(&parts, "ppt/slides/slide2.xml").contains("<p:timing>"));
+}
+
+/// #1292: a pulse plays on the step its alert starts, and its end changes
+/// nothing; growing plays on a whole shape too.
+#[test]
+fn pulses_and_growing_are_emphasis_effects() {
+    let world = world(
+        "alert { emphasis-effect: pulse; }\nalert.big { emphasis-effect: grow 1s; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  #alert(\"2\")[Pulsing.]\n\n  \
+         #uncover(\"3\")[More.]\n\n  #alert(\"3\", class: \"big\")[Growing.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let timing = timing_of(slide);
+    assert_eq!(timing.matches(r#"nodeType="clickEffect""#).count(), 2);
+    assert_eq!(
+        timing
+            .matches(r#"presetID="26" presetClass="emph""#)
+            .count(),
+        1
+    );
+    assert_eq!(
+        timing.matches(r#"presetID="6" presetClass="emph""#).count(),
+        1
+    );
+    assert!(
+        timing.contains(r#"<p:by x="150000" y="150000"/>"#),
+        "{timing}"
+    );
+    assert!(timing.contains(r#"autoRev="1""#), "{timing}");
+}
+
+/// #1292: a colour change would make a paragraph's text one colour, so an
+/// alert on a paragraph in several colours starts slides of their own.
+#[test]
+fn a_colour_alert_on_text_in_several_colours_splits() {
+    let world = world(
+        "alert { emphasis-effect: color(#c0392b); }\nemph { color: #1f77b4; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  #alert(\"2\")[Some _blue_ words.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    assert!(!part(&parts, "ppt/slides/slide1.xml").contains("<p:timing>"));
+}
+
+/// #1292: what comes back into view in a growing alert grows once.
+#[test]
+fn growing_back_into_view_grows_once() {
+    let world = world(
+        "alert { emphasis-effect: grow; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  \
+         #alert(\"3\")[#uncover(\"1,3\")[Back.]]\n\n  #uncover(\"2-\")[More.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let timing = timing_of(slide);
+    assert_eq!(
+        timing.matches(r#"presetID="6" presetClass="emph""#).count(),
+        1,
+        "{timing}"
+    );
+}
+
 #[test]
 fn transitions_are_powerpoints_on_each_slides_first_slide() {
     // SPEC §10.2, §11.3 (#1294): each slide's `transition` as the nearest
