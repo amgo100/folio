@@ -21,7 +21,9 @@
 #let trajectory(u: 1, angle: 45, until: 0s) = range(0, 25).map(k => position(u: u, angle: angle, at: until * k / 24))
 
 // The deck's introduction and the slides' handout notes stand outside the
-// slides: only the handout shows them (D-1014-5).
+// slides: only the handout shows them (D-1014-5). Speaker notes are
+// `#speaker` elements inside the slides: PowerPoint's notes pages and the
+// presenter view show them, and the handout leaves them out (D-1014-4).
 
 These notes go with the slides of today's lesson. The worked answers are left as space for you to write in.
 
@@ -35,6 +37,8 @@ These notes go with the slides of today's lesson. The worked answers are left as
 
 // Deck sections (SPEC §11.3): headings between the slides, on no slide,
 // which group the slides in PowerPoint's sections and the PDF's bookmarks.
+// The text between a section's heading and its first slide is the
+// section's handout notes.
 = Getting started
 
 #slide[
@@ -44,7 +48,13 @@ These notes go with the slides of today's lesson. The worked answers are left as
 
   Which of these stays the same all through the flight: its speed, its velocity, or its horizontal velocity?
 
-  #countdown(3min, start: on-step(1), warn-at: 30s)#footnote[Take answers from three pairs before you reveal the question. Most will say the speed is constant.]
+  #countdown(3min, start: on-step(1), warn-at: 30s)
+
+  #speaker[
+    Take answers from three pairs before you reveal the question.
+
+    Most will say the speed is constant.
+  ]
 ]
 
 #slide[
@@ -188,6 +198,8 @@ The range is the same for two launch angles that add up to 90°, such as 30° an
 
 = In the lab
 
+The model leaves out the air. These slides test it against a class's measurements.
+
 #slide[
   == Measuring the range
 
@@ -214,7 +226,9 @@ The range is the same for two launch angles that add up to 90°, such as 30° an
     ]
 
     Range: $R = qty(#calc.round(range-of(speed, angle), digits: 1), "m")$
-  ])#footnote[Ask them to predict the angle of the greatest range before they move the slider.]
+  ])
+
+  #speaker[Ask them to predict the angle of the greatest range before they move the slider.]
 ]
 
 #slide[
@@ -256,7 +270,9 @@ The range is the same for two launch angles that add up to 90°, such as 30° an
   + How far from the foot of the cliff does it land?
   + At what speed does it hit the water?
 
-  #countdown(5min, start: on-step(2), warn-at: 1min, class: "practice")#footnote[Students work in pairs. Stop them after five minutes and take the first answer from a pair that has not answered yet.]
+  #countdown(5min, start: on-step(2), warn-at: 1min, class: "practice")
+
+  #speaker[Students work in pairs. Stop them after five minutes and take the first answer from a pair that has not answered yet.]
 ]
 
 #slide[
@@ -287,5 +303,7 @@ The range is the same for two launch angles that add up to 90°, such as 30° an
 
   #button("done", label: [I have answered]) <done>
 
-  #countdown(1min, start: on(<done>), pausable: false)#footnote[Collect the answers on the way out and start the next lesson with the most common mistake.]
+  #countdown(1min, start: on(<done>), pausable: false)
+
+  #speaker[Collect the answers on the way out and start the next lesson with the most common mistake.]
 ]

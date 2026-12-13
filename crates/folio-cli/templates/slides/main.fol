@@ -1,20 +1,38 @@
 #doc(title: [Newton's laws], subject: "Year 11 physics")
 
-// The title slide.
+// The title slide: a `#slide` like any other, on the "Title Slide"
+// layout (see `styles/deck.fsty`).
 
-#slide[
+#slide(class: "title")[
   = Newton's laws
 
   Forces and motion, lesson 3
 ]
+
+// Text outside the slides is on no slide: these are handout notes, which
+// only the handout shows, after the slide they follow.
+
+These notes go with the slides of today's lesson.
 
 #slide[
   == Starter
 
   A book rests on a table. Which forces act on it? #pause
 
-  Do they cancel?#footnote[Take answers from two pairs before revealing the question.]
+  Do they cancel?
+
+  // Speaker notes: on PowerPoint's notes page and in the presenter view,
+  // never on the slide or in the handout.
+  #speaker[Take answers from two pairs before revealing the question.]
 ]
+
+// A heading between slides starts a deck section: a section of the
+// PowerPoint deck and a bookmark of the PDF, and here a slide of its own
+// on the "Section Header" layout.
+
+= The three laws
+
+Isaac Newton published the three laws in 1687.
 
 #slide[
   == The first law
@@ -36,10 +54,14 @@
   #uncover("3-")[A larger mass gives a smaller one.]
 ]
 
+The force is in newtons, the mass in kilograms and the acceleration in metres per second squared.
+
 #slide[
   == The third law
 
-  When one object pushes on another, the second pushes back on the first, equally hard and in the opposite direction.#footnote[Push against the wall, then ask what pushes back.]
+  When one object pushes on another, the second pushes back on the first, equally hard and in the opposite direction.
 
   #alert("2")[The two forces act on different objects.]
+
+  #speaker[Push against the wall, then ask what pushes back.]
 ]

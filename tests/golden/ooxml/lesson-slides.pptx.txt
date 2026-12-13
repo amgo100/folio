@@ -1485,7 +1485,17 @@
             </a:pPr>
             <a:r>
               <a:rPr lang="en-GB"/>
-              <a:t>Take answers from three pairs before you reveal the question. Most will say the speed is constant.</a:t>
+              <a:t>Take answers from three pairs before you reveal the question.</a:t>
+            </a:r>
+            <a:endParaRPr lang="en-GB"/>
+          </a:p>
+          <a:p>
+            <a:pPr indent="0" marL="0">
+              <a:buNone/>
+            </a:pPr>
+            <a:r>
+              <a:rPr lang="en-GB"/>
+              <a:t>Most will say the speed is constant.</a:t>
             </a:r>
             <a:endParaRPr lang="en-GB"/>
           </a:p>

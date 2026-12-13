@@ -1,4 +1,4 @@
-// The slide master and its layouts, and how the document becomes slides.
+// The slide master and its layouts, and how the slides look.
 $accent: #1f5fa8;
 $warm: #c0392b;
 
@@ -18,6 +18,15 @@ slide-master "Lesson" {
 slide-layout "Title and Content" {
   title: area(5%, 5%, 90%, 15%);
   body: area(5%, 22%, 90%, 70%);
+}
+
+slide-layout "Title Slide" {
+  title: area(10%, 25%, 80%, 25%);
+  body: area(10%, 55%, 80%, 20%);
+}
+
+slide-layout "Section Header" {
+  title: area(10%, 30%, 80%, 40%);
 }
 
 slide-layout "Picture with Caption" {
@@ -45,12 +54,20 @@ heading {
   slide-role: title;
 }
 
-slide {
-  transition: fade 300ms;
+// The title slide takes a layout of its own. The `#slide` asks for its
+// layout before what it holds, so its heading does not make it a section
+// header.
+slide.title {
+  slide-layout: "Title Slide";
 }
 
-footnote {
-  slide-role: notes;
+// A deck section's heading, between the slides, is a slide of its own.
+heading[level=1] {
+  slide-layout: "Section Header";
+}
+
+slide {
+  transition: fade 300ms;
 }
 
 figure.picture {
