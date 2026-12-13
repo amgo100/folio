@@ -41,6 +41,7 @@ mod overrides;
 mod props;
 mod rules;
 mod selector;
+mod state;
 mod template;
 mod tree;
 mod value;
@@ -56,13 +57,14 @@ pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, loca
 pub(crate) use self::overrides::{is_style_field, is_styled};
 pub use self::props::{GroupId, PropId, Properties, Property};
 pub use self::rules::{
-    BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules, StepRule,
-    Steps, base_from_source, cascade, component_sheets_from_source,
+    BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules,
+    StateRule, StepRule, Steps, base_from_source, cascade, component_sheets_from_source,
 };
 pub use self::selector::{
     Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName, NodeView,
     Position, Pseudo, Role, Selector, Specificity, Subject,
 };
+pub use self::state::{ElementStates, StateStyle, StateStyles, state_styles};
 pub use self::template::{
     Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,
     BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,
