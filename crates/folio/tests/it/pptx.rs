@@ -17,10 +17,38 @@ slide-master "Lesson" {
 }
 slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
 slide-layout "Title Only" { title: area(5%, 5%, 90%, 15%); }
-doc              { slide-break: heading[level=2], slide; }
 heading[level=2] { slide-role: title; }
 sidenote         { slide-role: notes; }
 "#;
+
+/// `text` with each run of blocks that starts at a level-2 heading at the
+/// start of a line, up to the next such heading, a level-1 heading or a
+/// `#slide`, written as a `#slide` (D-1014-1): the tests write most slides
+/// as level-2 sections.
+fn explicit(text: &str) -> String {
+    let mut out = String::new();
+    let mut open = false;
+    for line in text.split_inclusive('\n') {
+        let starts = line.starts_with("== ");
+        let ends = starts || line.starts_with("= ") || line.starts_with("#slide");
+        if open && ends {
+            out.push_str("]\n\n");
+            open = false;
+        }
+        if starts {
+            out.push_str("#slide[\n");
+            open = true;
+        }
+        out.push_str(line);
+    }
+    if open {
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str("]\n");
+    }
+    out
+}
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -33,7 +61,7 @@ fn world(styles: &str, text: &str) -> World {
             &format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}"),
         )
         .unwrap();
-    world.set_source("main.fol", text).unwrap();
+    world.set_source("main.fol", &explicit(text)).unwrap();
     world
 }
 
@@ -231,7 +259,8 @@ fn layouts_by_name() {
     let styles = format!("{MASTER}\nheading[level=2].only {{ slide-layout: \"Title Only\"; }}\n");
     let world = world(
         &styles,
-        "== First\n\nIn the body.\n\n#heading(level: 2, class: \"only\")[Second]\n\nBeside the title.\n",
+        "== First\n\nIn the body.\n\n\
+         #slide[#heading(level: 2, class: \"only\")[Second]\n\nBeside the title.]\n",
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
@@ -253,7 +282,7 @@ fn a_document_without_slides_is_one_slide() {
     assert!(
         messages
             .iter()
-            .any(|m| m.contains("nothing in this document starts a slide")),
+            .any(|m| m.contains("this document has no `#slide`")),
         "{messages:?}"
     );
     assert!(parts.iter().any(|(n, _)| n == "ppt/slides/slide1.xml"));
@@ -494,7 +523,7 @@ fn components_give_their_own_output() {
     world
         .set_source(
             "main.fol",
-            "== Revision\n\n#cards.card(topic: \"Waves\")[A wave carries energy.]\n",
+            "#slide[\n== Revision\n\n#cards.card(topic: \"Waves\")[A wave carries energy.]\n]\n",
         )
         .unwrap();
     let (parts, messages) = compile(&world);
@@ -535,7 +564,7 @@ fn grids_lettered_lists_and_text_boxes() {
         &styles,
         "== Grid\n\n#grid[\n  | a | b |\n  | c | d |\n]\n\n\
          + First.\n+ Second.\n\n\
-         #heading(level: 2, class: \"only\")[Boxed]\n\n- In a text box.\n",
+         #slide[#heading(level: 2, class: \"only\")[Boxed]\n\n- In a text box.]\n",
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
@@ -957,7 +986,7 @@ fn text_far_too_long_splits_the_slide() {
 
     // `split` splits text that would shrink, and leaves each part at its
     // size.
-    let styles = format!("{MASTER}\nheading[level=2] {{ slide-overflow: split; }}\n");
+    let styles = format!("{MASTER}\nslide {{ slide-overflow: split; }}\n");
     let (parts, messages) = compile(&world(&styles, &items(16)));
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(slide_count(&parts), 3);
@@ -1023,9 +1052,8 @@ fn a_slide_of_steps_splits_part_by_part() {
 #[test]
 fn a_slide_sets_its_own_overflow() {
     // The document's `error`, and a slide's own `auto`.
-    let styles = format!(
-        "{MASTER}\ndoc {{ slide-overflow: error; }}\nheading[level=2] {{ slide-overflow: auto; }}\n"
-    );
+    let styles =
+        format!("{MASTER}\ndoc {{ slide-overflow: error; }}\nslide {{ slide-overflow: auto; }}\n");
     let (parts, messages) = compile(&world(&styles, &items(12)));
     assert!(messages.is_empty(), "{messages:?}");
     assert!(font_scale(part(&parts, "ppt/slides/slide1.xml")) < 100_000);
@@ -1166,13 +1194,11 @@ fn exam_deck(variant: &str) -> (Vec<(String, String)>, Vec<String>) {
          [variants.{variant}]\ntargets = [\"pptx\"]\n"
     );
     let mut world = World::new(&manifest).unwrap();
+    world.set_source("styles/main.fsty", MASTER).unwrap();
+    // A deck of questions: each question on a slide of its own.
     world
-        .set_source(
-            "styles/main.fsty",
-            &format!("{MASTER}\ndoc {{ slide-break: question; }}\n"),
-        )
+        .set_source("main.fol", &format!("#slide[\n{EXAM}]\n"))
         .unwrap();
-    world.set_source("main.fol", EXAM).unwrap();
     let variant = Name::new(variant).unwrap();
     let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
     let messages: Vec<String> = compiled
@@ -1325,7 +1351,9 @@ fn master_warnings_are_for_pdf_slides_only() {
                     [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
     let mut world = World::new(manifest).unwrap();
     world.set_source("styles/main.fsty", MASTER).unwrap();
-    world.set_source("main.fol", "== One\n\nText.\n").unwrap();
+    world
+        .set_source("main.fol", "#slide[\n== One\n\nText.\n]\n")
+        .unwrap();
     let variant = Name::new("slides").unwrap();
     let warned = |target| {
         folio::compile(&world, target, Some(&variant))
@@ -1597,12 +1625,11 @@ fn a_grouped_header_keeps_the_slide_title_and_transparency() {
 
     let styles = format!(
         "{MASTER}\nexample {{ background: #e8eef7; }}\n\
-         doc {{ slide-break: example; }}\n\
          example header row {{ slide-role: title; }}\n{template}"
     );
     let titled = world(
         &styles,
-        &format!("{element}#example[\n  #statement[A ball is dropped.]\n]\n"),
+        &format!("{element}#slide[#example[\n  #statement[A ball is dropped.]\n]]\n"),
     );
     let (parts, _) = compile(&titled);
     let slide = part(&parts, "ppt/slides/slide1.xml");

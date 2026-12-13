@@ -55,8 +55,17 @@
 //!   parts a float takes whole. [`check_containers`] runs it alone, without
 //!   a host.
 //!
-//! The replay of runtime event logs (§10.5) joins the suite as a check of
-//! its own when that extension point settles.
+//! - **Replay**: each dynamic element's runtime behaviour (§10.5), on the
+//!   instances a test gives ([`Suite::instance`]) and one with its fields
+//!   at their defaults, is driven through a scripted event log (a step,
+//!   pointer input, keys, every kind of trigger, its published values as
+//!   bound inputs, the presenter's controls where it accepts them, and
+//!   ticks at the rate it asks for) on two copies of the component and
+//!   twice on one, and reaches the same states, views and tick rates each
+//!   time, without a panic; its view after `init` publishes each value at
+//!   its default, its views are only in the states and publish only the
+//!   values its signature declares, and a press count never goes down.
+//!   [`check_replay`] runs it alone, without a host.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -81,6 +90,7 @@ use crate::runtime::RuntimeBehaviour;
 use crate::value::Value;
 
 mod containers;
+mod replay;
 
 /// The environment variable that makes a run of the suite the child of
 /// another: it names the directory the child writes its builds to.
@@ -103,6 +113,7 @@ pub struct Suite {
     samples: Vec<Sample>,
     threads: bool,
     triggers: HashMap<EcoString, Vec<Value>>,
+    instances: Vec<Instance>,
 }
 
 impl Debug for Suite {
@@ -124,6 +135,7 @@ impl Suite {
             samples: Vec::new(),
             threads: true,
             triggers: HashMap::new(),
+            instances: Vec::new(),
         }
     }
 
@@ -132,6 +144,14 @@ impl Suite {
     /// type of the property that opens it (an `int` checks with 2 and 3).
     pub fn trigger(mut self, container: impl Into<EcoString>, values: Vec<Value>) -> Self {
         self.triggers.insert(container.into(), values);
+        self
+    }
+
+    /// The suite, replaying the runtime behaviour of a dynamic element on
+    /// one more instance, its fields as a document would give them
+    /// ([`Check::Replay`]).
+    pub fn instance(mut self, instance: Instance) -> Self {
+        self.instances.push(instance);
         self
     }
 
@@ -170,6 +190,7 @@ impl Suite {
         }
         self.check_declarations(&mut report);
         containers::check(&*(self.make)(), &self.triggers, &mut report);
+        replay::check(&*self.make, &self.instances, &mut report);
         if self.samples.is_empty() {
             report.fail(Check::Totality, None, "the suite has no samples");
             return report;
@@ -831,6 +852,9 @@ pub enum Check {
     Incremental,
     /// Layout containers keep the contract of the interface.
     Containers,
+    /// Runtime behaviours replay an event log alike and keep to their
+    /// signatures.
+    Replay,
 }
 
 impl Display for Check {
@@ -841,6 +865,7 @@ impl Display for Check {
             Self::Totality => "totality",
             Self::Incremental => "incremental",
             Self::Containers => "containers",
+            Self::Replay => "replay",
         })
     }
 }
@@ -924,6 +949,15 @@ pub fn check_containers_with(
 ) -> Report {
     let mut report = Report::default();
     containers::check(component, triggers, &mut report);
+    report
+}
+
+/// The replay check alone ([`Check::Replay`]): the runtime behaviours of
+/// the components `make` makes, on the given instances and one per dynamic
+/// element with its fields at their defaults, without a host or samples.
+pub fn check_replay(make: impl Fn() -> Arc<dyn Component>, instances: &[Instance]) -> Report {
+    let mut report = Report::default();
+    replay::check(&make, instances, &mut report);
     report
 }
 

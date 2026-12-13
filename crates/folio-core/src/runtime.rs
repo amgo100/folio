@@ -8,7 +8,7 @@
 //! - a trigger or reference whose element the variant hides follows SPEC
 //!   §4.5: an error in strict mode, a warning otherwise, and the trigger
 //!   never fires or the value stays at its default;
-//! - an input stands on an explicit `#slide` (1.0, §16.1), and an input
+//! - an input stands on a `#slide` (1.0, §16.1), and an input
 //!   scope such as `#inputs` inside one;
 //! - two inputs of one scope do not share a name.
 //!
@@ -126,11 +126,10 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
             out.push(
                 Diagnostic::error(
                     element.span,
-                    "a live region reads the inputs of its slide, so only an explicit `#slide` \
-                     can hold it in this version",
+                    "a live region reads the inputs of its slide, so only a `#slide` can hold it",
                 )
                 .with_code(CODE)
-                .with_hint("put it in a `#slide[..]`; slides that a `slide-break` rule makes hold no inputs"),
+                .with_hint("put it in a `#slide[..]`"),
             );
             return;
         }
@@ -150,19 +149,13 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
                 Diagnostic::error(
                     element.span,
                     if input {
-                        eco_format!(
-                            "`{name}` is an input, which only an explicit `#slide` can hold in \
-                             this version"
-                        )
+                        eco_format!("`{name}` is an input, which only a `#slide` can hold")
                     } else {
-                        eco_format!(
-                            "`{name}` groups inputs, which only an explicit `#slide` can hold \
-                             in this version"
-                        )
+                        eco_format!("`{name}` groups inputs, which only a `#slide` can hold")
                     },
                 )
                 .with_code(CODE)
-                .with_hint("put it in a `#slide[..]`; slides that a `slide-break` rule makes hold no inputs"),
+                .with_hint("put it in a `#slide[..]`"),
             );
             return;
         };
@@ -402,7 +395,7 @@ fn contents<'v>(value: &'v Value, seen: &mut Seen) -> Vec<&'v Content> {
 }
 
 /// Calls `f` on every element of a tree with its scope of inputs (SPEC
-/// §10.6): the innermost input scope or explicit `#slide` around it, by a
+/// §10.6): the innermost input scope or `#slide` around it, by a
 /// number of its own and its span; `None` outside every slide.
 fn scope_walk<'e>(
     element: &'e Element,

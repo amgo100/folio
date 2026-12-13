@@ -38,7 +38,7 @@
 //!   as in CSS (`margin: 0 -1mm`); inside parentheses and conditions it is
 //!   an operator.
 //! - A name directly followed by an attribute test is a selector
-//!   (`slide-break: heading[level=2], slide;`).
+//!   (`heading[level=2]` in `x: heading[level=2], slide;`).
 //! - Code and content blocks (`[..]`) hold script and markup as in content
 //!   files, without the additions above.
 //!
