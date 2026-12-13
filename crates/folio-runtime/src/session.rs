@@ -173,10 +173,11 @@ pub struct Delivery {
 ///   element's state, and an element that wants ticks keeps getting them.
 /// - Pointer input goes only to the element under the pointer, the last
 ///   placed on the current slide whose box holds the point, or, from
-///   `Down` until `Up`, a move to another step or the element's
-///   replacement (by `add`, or a recompile that starts it afresh), to the
+///   `Down` until `Up`, a move to another step, or the element's
+///   replacement, removal or hiding (by `add` or a recompile), to the
 ///   element that the `Down` was over, which has captured the pointer, in
-///   the element's box coordinates.
+///   the element's box coordinates. An `Up` after such a release goes to
+///   the element under the pointer, which may not have seen the `Down`.
 /// - A click focuses the element under the pointer, or no element where
 ///   there is none; Tab moves the focus through the current slide's
 ///   elements in the order they were added. Keys go only to the focused
@@ -269,12 +270,11 @@ impl Session {
     ///
     /// An element gets `Resize` with its box's size first. One that
     /// replaces the element that captured the pointer releases it, as its
-    /// state never saw the `Down`. One added on
-    /// the current slide gets `Focus(true)` if it replaces the focused
-    /// element, and `StepEnter` for the step shown; one that binds a value
-    /// not at its default gets `Input` with it; and the elements that bind
-    /// a value the element publishes differently from the one it replaced
-    /// get `Input`.
+    /// state never saw the `Down`. One added on the current slide gets
+    /// `Focus(true)` if it replaces the focused element, and `StepEnter`
+    /// for the step shown; one that binds a value not at its default gets
+    /// `Input` with it; and the elements that bind a value the element
+    /// publishes differently from the one it replaced get `Input`.
     pub fn add(
         &mut self,
         id: ElementId,
