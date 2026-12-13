@@ -43,6 +43,13 @@ impl Behaviour {
         &self.element
     }
 
+    /// Whether it is the behaviour of the same element of the same
+    /// component, so that a state it made means the same to the other.
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.element == other.element
+            && self.component.manifest().name == other.component.manifest().name
+    }
+
     /// The behaviour itself. Calls of a component are pure (SPEC §3.5), so
     /// it gives the behaviour it gave when this was made; one that stops
     /// giving it leaves the element still.
@@ -220,6 +227,11 @@ impl Runtime {
     pub fn signature(&self, id: ElementId) -> Option<RuntimeSignature> {
         let element = self.elements.get(&id)?;
         Some(element.behaviour.get().signature(&element.fields))
+    }
+
+    /// An element's behaviour.
+    pub fn behaviour(&self, id: ElementId) -> Option<&Behaviour> {
+        Some(&self.elements.get(&id)?.behaviour)
     }
 
     /// An element's current state.
