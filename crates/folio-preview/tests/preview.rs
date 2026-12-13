@@ -2227,6 +2227,7 @@ fn a_presentation_needs_its_token() {
     let page = get(&format!("/?token={}", presenter.token()));
     assert!(page.starts_with("HTTP/1.1 200"));
     assert!(page.contains("/render.js?token=") && page.contains("/present.js?token="));
+    assert!(page.contains("/effects.js?token="));
     let presenter_page = get(&format!("/presenter?token={}", presenter.token()));
     assert!(presenter_page.starts_with("HTTP/1.1 200"));
     assert!(
@@ -2241,6 +2242,7 @@ fn a_presentation_needs_its_token() {
         "/present.css",
         "/presenter.js",
         "/presenter.css",
+        "/effects.js",
     ] {
         let answer = get(&format!("{script}?token={}", presenter.token()));
         assert!(answer.starts_with("HTTP/1.1 200"), "{script}");
@@ -2396,5 +2398,188 @@ fn a_presenter_view_shows_the_next_step_and_leads() {
         &["presenter", &lesson.url(), &lesson.presenter_url()],
     );
     lesson.stop();
+    presenter.stop();
+}
+
+/// A deck that plays every effect of SPEC §10.2 once (#1302): a slide for
+/// each entrance, exit and emphasis, each of two steps, the slides after
+/// the first entered by each transition. Its directory, and the effects
+/// its moves play, in order, as `effects.js` names them.
+fn effects_deck() -> (tempfile::TempDir, Vec<&'static str>) {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = dir.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "folio.toml",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en-GB\"\nstyles = [\"deck.fsty\"]\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
+    );
+    // Each slide: its class, what its controls hold, and the effect.
+    let slides: [(&str, &str, &str); 14] = [
+        ("appear", "#uncover(\"2-\")[Appears at once.]", "entrance: appear"),
+        ("fade", "#uncover(\"2-\")[Fades in.]", "entrance: fade 300ms"),
+        ("wipe", "#uncover(\"2-\")[Wipes in from the right.]", "entrance: wipe(from-right) 300ms"),
+        ("fly", "#uncover(\"2-\")[Flies in from below.]", "entrance: fly-in(from-bottom) 300ms"),
+        ("zoom", "#uncover(\"2-\")[Zooms in.]", "entrance: zoom 300ms"),
+        ("pause", "Before the pause, #pause and after it.", "entrance: fade 300ms"),
+        ("out-fade", "#uncover(\"-1\")[Fades out.] #uncover(\"2-\")[Stays.]", "exit: fade 300ms"),
+        ("out-wipe", "#uncover(\"-1\")[Wipes out.] #uncover(\"2-\")[Stays.]", "exit: wipe 300ms"),
+        ("out-fly", "#uncover(\"-1\")[Flies out.] #uncover(\"2-\")[Stays.]", "exit: fly-in(from-top) 300ms"),
+        ("out-zoom", "#uncover(\"-1\")[Zooms out.] #uncover(\"2-\")[Stays.]", "exit: zoom 300ms"),
+        ("color", "#alert(\"2\")[Turns red.]", "emphasis-effect: color(#d62728) 300ms"),
+        ("bold", "#alert(\"2\")[Turns bold.]", "emphasis-effect: bold 300ms"),
+        ("grow", "#alert(\"2\")[Grows.]", "emphasis-effect: grow 300ms"),
+        ("pulse", "#alert(\"2\")[Pulses.]", "emphasis-effect: pulse 300ms"),
+    ];
+    let transitions = ["fade", "wipe(from-left)", "fly-in(from-right)", "zoom"];
+    let mut main = String::from("#doc(title: [Effects])\n");
+    let mut style = String::from(
+        "slide-master \"Deck\" { slide-size: 16:9; }\nheading { slide-role: title; }\n",
+    );
+    let mut expected = Vec::new();
+    for (i, (class, body, effect)) in slides.iter().enumerate() {
+        main.push_str(&format!(
+            "\n#slide(class: \"{class}\")[\n  == {class}\n\n  {body}\n]\n"
+        ));
+        let target = if effect.starts_with("emphasis") {
+            "alert"
+        } else if *class == "pause" {
+            "pause"
+        } else {
+            "uncover"
+        };
+        style.push_str(&format!("slide.{class} {target} {{ {effect}; }}\n"));
+        if i > 0 {
+            let transition = transitions[(i - 1) % transitions.len()];
+            style.push_str(&format!("slide.{class} {{ transition: {transition} 300ms; }}\n"));
+            expected.push(match transition.split('(').next().unwrap() {
+                "fade" => "transition:fade",
+                "wipe" => "transition:wipe",
+                "fly-in" => "transition:fly-in",
+                _ => "transition:zoom",
+            });
+        }
+        let name = effect
+            .split(':')
+            .nth(1)
+            .unwrap()
+            .trim()
+            .split([' ', '('])
+            .next()
+            .unwrap();
+        let role = match effect.split(':').next().unwrap() {
+            "entrance" => "entrance",
+            "exit" => "exit",
+            _ if matches!(name, "grow" | "pulse") => "emphasis",
+            _ => "emphasis-to",
+        };
+        // `appear` plays nothing.
+        if name != "appear" {
+            expected.push(leak(format!("{role}:{name}")));
+        }
+    }
+    write("main.fol", &main);
+    write("deck.fsty", &style);
+    (dir, expected)
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+/// Presents a deck's `slides` variant, without the system's fonts.
+fn present_dir(root: &Path) -> folio_preview::present::Presenter {
+    let options = folio_preview::present::PresentOptions::new(root.to_owned())
+        .variant("slides")
+        .system_fonts(false);
+    folio_preview::present::Presenter::start(options).unwrap()
+}
+
+#[test]
+fn a_presentation_sends_each_slide_s_effects() {
+    // The slide message says which control holds what each item draws,
+    // with the controls' effects and the slide's transition (#1302).
+    let (dir, _) = effects_deck();
+    let presenter = present_dir(dir.path());
+    assert!(
+        presenter.diagnostics().iter().all(|d| !d.is_error()),
+        "{:?}",
+        presenter.diagnostics()
+    );
+    let mut ws = present_socket(&presenter);
+    let mut effects = std::collections::HashMap::new();
+    while effects.len() < 2 {
+        let Message::Text(text) = ws.read().unwrap() else {
+            continue;
+        };
+        let message: Value = serde_json::from_str(&text).unwrap();
+        if message["type"] == "slide" {
+            effects.insert(
+                message["slide"].as_u64().unwrap(),
+                message["effects"].clone(),
+            );
+        }
+    }
+    // The second slide fades in what it uncovers on its second step, and
+    // is entered with a fade.
+    let fade = &effects[&1];
+    assert_eq!(fade["transition"]["name"], "fade");
+    assert_eq!(fade["transition"]["ms"], 300);
+    let controls = fade["controls"].as_array().unwrap();
+    let uncover = controls
+        .iter()
+        .position(|c| c["kind"] == "uncover")
+        .expect("the uncover control");
+    assert_eq!(controls[uncover]["steps"], serde_json::json!([[2, null]]));
+    assert_eq!(controls[uncover]["entrance"]["name"], "fade");
+    assert_eq!(controls[uncover]["entrance"]["ms"], 300);
+    // Some item of the second step's layout is held by it.
+    let chains = fade["chains"].as_array().unwrap();
+    assert_eq!(chains[0], serde_json::json!([]));
+    let held = |h: &Value| {
+        let chain = |c: &Value| chains[c.as_u64().unwrap() as usize].as_array().unwrap().clone();
+        match h {
+            Value::Array(glyphs) => glyphs.iter().flat_map(chain).collect::<Vec<_>>(),
+            one => chain(one),
+        }
+    };
+    let layouts = fade["holders"].as_array().unwrap();
+    assert!(
+        layouts.iter().any(|layout| layout[0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|h| held(h).contains(&serde_json::json!(uncover)))),
+        "no item is held by the uncover control: {fade}"
+    );
+    // The first slide has no transition.
+    assert_eq!(effects[&0]["transition"], Value::Null);
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_plays_every_effect() {
+    // Every effect of SPEC §10.2 and every transition plays in the
+    // audience view in Chromium (`tests/present.cjs effects`), each frame
+    // within a frame's time, and the presenter view plays them too.
+    // Needs Node.js with Playwright and its Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let (dir, expected) = effects_deck();
+    let presenter = present_dir(dir.path());
+    node(
+        "present.cjs",
+        &[
+            "effects",
+            &presenter.url(),
+            &presenter.presenter_url(),
+            &expected.join(","),
+        ],
+    );
     presenter.stop();
 }
