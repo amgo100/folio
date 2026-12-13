@@ -873,6 +873,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
+    // The steps each slide the planner joined shows, by its index.
+    let mut shown: HashMap<usize, std::ops::RangeInclusive<u32>> = HashMap::new();
     let measured = Measured { extents: &extents };
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
@@ -995,11 +997,29 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 parents: &cx.parents,
                 text,
             };
-            fitted.extend(native::join(made, &controls));
+            for (slide, steps) in native::join(made, &controls) {
+                shown.insert(fitted.len(), steps);
+                fitted.push(slide);
+            }
         }
         let steps = source.map_or(1, |s| s.steps.max(1)) as usize;
         groups.push((group, start..fitted.len(), steps));
     }
+    // The motion paths of continuous animations (SPEC §10.3), on the
+    // slides of each source slide's steps.
+    let shown = shown_steps(&groups, fitted.len(), &shown);
+    motion::apply(
+        db,
+        build,
+        &mut fitted,
+        &groups,
+        &shown,
+        (&boxes, size),
+        &mut motion::Cx {
+            provenance: &mut cx.provenance,
+            render: &mut cx.render,
+        },
+    );
     // A slide of each sample of its live regions after its steps (SPEC
     // §10.6).
     let mut deck_slides = samples::insert(
@@ -1755,6 +1775,7 @@ fn split(
             background,
             master,
             transition,
+            motions: _,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
@@ -4771,6 +4792,34 @@ fn with_paragraphs_of(
     out
 }
 
+/// The steps of its source slide that each of `count` slides shows: as
+/// the planner joined them (`joined`), else from `groups`, where a source
+/// slide's slides are one per step, or one per step for each part
+/// `slide-overflow` splits it into.
+fn shown_steps(
+    groups: &[(usize, std::ops::Range<usize>, usize)],
+    count: usize,
+    joined: &HashMap<usize, std::ops::RangeInclusive<u32>>,
+) -> Vec<std::ops::RangeInclusive<u32>> {
+    let mut out = vec![1..=1; count];
+    for (_, range, steps) in groups {
+        let steps = (*steps).max(1);
+        for (k, at) in range.clone().enumerate() {
+            let Some(slot) = out.get_mut(at) else {
+                continue;
+            };
+            *slot = match joined.get(&at) {
+                Some(shown) => shown.clone(),
+                None => {
+                    let step = u32::try_from(k % steps + 1).unwrap_or(u32::MAX);
+                    step..=step
+                }
+            };
+        }
+    }
+    out
+}
+
 fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Frame {
     Frame {
         x: emu(origin.x),
@@ -5343,12 +5392,13 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 }
 
+mod motion;
+mod native;
+
 /// The extra slides of live regions' samples (SPEC §10.6): a slide per
 /// sample of a region whose `live-static` is `samples`, after the slides
 /// of its slide's steps, each the slide from the deck of the build of that
 /// sample, at the step its region is last visible on.
-mod native;
-
 mod samples {
     use std::collections::HashMap;
     use std::ops::Range;

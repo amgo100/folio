@@ -59,8 +59,8 @@ are built in.
 | `styles/exam.fsty` | The stylesheet: the page size, the margins and the fonts |
 
 `folio new notes` makes a project for notes instead, with one output, and
-`folio new slides` a lesson's slides, as a PDF and a PowerPoint deck (see
-[Slides](slides.md)).
+`folio new slides` a lesson's slides, as a PDF and a PowerPoint deck, and
+a handout for the class (see [Slides](slides.md)).
 
 The manifest pins the version of Folio that builds the project, and
 declares two variants:

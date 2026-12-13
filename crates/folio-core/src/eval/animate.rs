@@ -146,11 +146,35 @@ impl Vm<'_> {
             return Ok(element);
         };
         let param = time_param(&func, span)?;
-        // The final state, at `t = to`.
-        let (content, blocks) = self.state_at(&func, &param, to, span)?;
-        if blocks {
+        // The final state, at `t = to`; a function without a parameter is
+        // called with none.
+        let time = Arg {
+            span,
+            name: None,
+            scope: None,
+            value: Value::Duration(super::value::Duration(to.into())),
+            spelling: None,
+        };
+        let args = Args::new(
+            span,
+            match param {
+                Param::None => EcoVec::new(),
+                Param::Unnamed | Param::Named(_) => EcoVec::from([time]),
+            },
+        );
+        let value = self.call(func.clone(), args, span)?;
+        let content = match value {
+            Value::Content(content) => content,
+            other => self.display(other, span)?,
+        };
+        // A block where its content holds blocks, as `#only`'s is; an
+        // inline one drops the breaks its body starts and ends with.
+        let content = if super::element::body_holds_blocks(&content) {
             element.kind = ElementKind::Block;
-        }
+            content
+        } else {
+            super::element::trim_breaks(&content)
+        };
         element.fields.insert(BODY.into(), Value::Content(content));
         let analysed = match &param {
             Param::Named(name) => Some(independent(&func, name)),
@@ -169,19 +193,27 @@ impl Vm<'_> {
         }
         Ok(element)
     }
+}
 
-    /// What an animation's function `func` makes at the time `seconds`,
-    /// and whether it holds blocks: a function without a parameter is
-    /// called with none. Content that holds blocks is the body of a block,
-    /// as `#only`'s is; inline content drops the breaks it starts and ends
-    /// with.
-    fn state_at(
+impl Vm<'_> {
+    /// The state of the animation `element` at `seconds`: what its function
+    /// returns for that time, as content, unlocated (SPEC §10.3). Static
+    /// targets show the state at `to`, which evaluation made the body; the
+    /// motion paths of PPTX and sampled frames read the others. `None` for
+    /// an instance without a function. A closure is called without its memo,
+    /// as a plot samples its functions (#901): its times are many, and each
+    /// call would add an entry that a long-lived world keeps; the caller
+    /// forgets them once it has sampled ([`Vm::forget_made`]).
+    pub(crate) fn animation_state(
         &mut self,
-        func: &Func,
-        param: &Param,
+        element: &Element,
         seconds: f64,
-        span: Span,
-    ) -> EvalResult<(Content, bool)> {
+    ) -> EvalResult<Option<Content>> {
+        let Some(Value::Func(func)) = element.field("func").cloned() else {
+            return Ok(None);
+        };
+        let span = element.span;
+        let param = time_param(&func, span)?;
         let time = Arg {
             span,
             name: None,
@@ -196,16 +228,18 @@ impl Vm<'_> {
                 Param::Unnamed | Param::Named(_) => EcoVec::from([time]),
             },
         );
-        let value = self.call(func.clone(), args, span)?;
-        let content = match value {
+        let mut inner = &func;
+        while let Func::With(applied) = inner {
+            inner = applied.func();
+        }
+        let direct = matches!(inner, Func::Closure(_));
+        let unmemoised = std::mem::replace(&mut self.unmemoised, direct);
+        let called = self.call(func.clone(), args, span);
+        self.unmemoised = unmemoised;
+        Ok(Some(match called? {
             Value::Content(content) => content,
             other => self.display(other, span)?,
-        };
-        Ok(if super::element::body_holds_blocks(&content) {
-            (content, true)
-        } else {
-            (super::element::trim_breaks(&content), false)
-        })
+        }))
     }
 }
 
@@ -230,15 +264,17 @@ pub(crate) fn state_at(
     if !is_animate(element) {
         return None;
     }
-    let Some(Value::Func(func)) = element.field("func") else {
-        return None;
-    };
-    let span = element.span;
     let mut vm = Vm::new(db, project, file, mode, 0, super::Scope::default());
-    vm.unmemoised = true;
-    let param = time_param(func, span).ok()?;
-    let (content, _) = vm.state_at(func, &param, seconds, span).ok()?;
-    Some(content)
+    let state = vm.animation_state(element, seconds);
+    vm.forget_made();
+    let content = state.ok()??;
+    // As the final state's body: inline content without the breaks it
+    // starts and ends with.
+    Some(if super::element::body_holds_blocks(&content) {
+        content
+    } else {
+        super::element::trim_breaks(&content)
+    })
 }
 
 /// Whether no item of an animation's function depends on its time, by
@@ -252,6 +288,23 @@ pub(crate) fn is_still(element: &Element) -> bool {
         return false;
     };
     independent.len() >= every_item(func).len()
+}
+
+/// The times of an animation, in seconds: `from` and `to`, where `to` is
+/// given and not before `from`.
+pub(crate) fn times(element: &Element) -> Option<(f64, f64)> {
+    let seconds = |name: &str| match element.field(name) {
+        Some(Value::Duration(d)) => Some(d.seconds()),
+        _ => None,
+    };
+    let from = seconds("from").unwrap_or(0.0);
+    let to = seconds("to")?;
+    (to >= from).then_some((from, to))
+}
+
+/// Whether an element is an animation.
+pub(crate) fn is_animation(element: &Element) -> bool {
+    is_animate(element)
 }
 
 /// An animation's time parameter.

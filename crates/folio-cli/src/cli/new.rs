@@ -3,7 +3,8 @@
 //!
 //! The templates are `exam`, a question paper with its mark scheme written
 //! with the exam component, `notes` (decision recorded: D-74-2 = A), and
-//! `slides`, a lesson's slides as step pages and a PowerPoint deck.
+//! `slides`, a lesson's slides as step pages and a PowerPoint deck, with
+//! its handout as a PDF and a Word document.
 //! They use only bundled fonts and first-party components, so they need no
 //! `folio.lock`, and build without a network. `folio new <template> [dir]`
 //! writes into `dir`, by default a directory named after the template. The
@@ -24,7 +25,8 @@ use super::{FAILURE, USAGE};
 #[derive(Debug, Args)]
 pub(crate) struct NewArgs {
     /// The template: `exam` (a question paper and its mark scheme), `notes`
-    /// or `slides` (a lesson's slides, as PDF and PowerPoint)
+    /// or `slides` (a lesson's slides, as PDF and PowerPoint, and its
+    /// handout)
     #[arg(value_name = "TEMPLATE")]
     pub(crate) template: String,
 
@@ -86,6 +88,10 @@ const TEMPLATES: &[Template] = &[
             (
                 "styles/deck.fsty",
                 include_str!("../../templates/slides/styles/deck.fsty"),
+            ),
+            (
+                "styles/handout.fsty",
+                include_str!("../../templates/slides/styles/handout.fsty"),
             ),
         ],
     },

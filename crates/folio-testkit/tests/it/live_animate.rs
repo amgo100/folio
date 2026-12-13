@@ -166,3 +166,37 @@ fn frames_of_the_projectile_are_drawn_within_the_frame_budget() {
     assert!(median < limit, "median {median:?}");
 }
 
+
+#[test]
+fn every_animation_of_the_motion_deck_moves_half_way() {
+    // `tests/corpus/motion`: a projectile, a falling ball whose label falls
+    // with it, and a ball that grows as it rolls; none is only drawn in
+    // its final state.
+    let project = corpus::projects()
+        .into_iter()
+        .find(|project| project.name == "motion")
+        .expect("the motion corpus project");
+    let (world, variant) = (project.world(BuildMode::Ci), Name::new("slides").unwrap());
+    let (_, animations) = animations(&world, &variant);
+    assert_eq!(animations.items().len(), 3);
+    for animated in animations.items() {
+        let timeline = &animated.timeline;
+        let slide = timeline.slide;
+        let laid = live::slide(&world, Some(&variant), slide)
+            .unwrap()
+            .unwrap();
+        let step = match timeline.start {
+            Start::Step(n) => n,
+            _ => 1,
+        };
+        let page = &laid.at(step).pages[0];
+        let half = (timeline.from + timeline.to) / 2;
+        let painted = animations
+            .paint(&world, page, slide, step, |_| Some(half))
+            .unwrap()
+            .unwrap_or_else(|| panic!("slide {slide} moves half way"));
+        let (before, after) = (shapes(&page.fragment), shapes(&painted.fragment));
+        assert_eq!(before.len(), after.len());
+        assert_ne!(before, after, "slide {slide}");
+    }
+}

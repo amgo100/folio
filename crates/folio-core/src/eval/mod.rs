@@ -103,6 +103,7 @@
 
 mod animate;
 pub(crate) use self::animate::{is_still as animation_is_still, state_at as animation_state_at};
+pub(crate) use self::animate::{is_animation, times};
 mod captures;
 mod content;
 mod decl;
@@ -118,6 +119,9 @@ mod grid;
 mod library;
 mod live;
 mod math;
+mod motion;
+pub use self::motion::INTERVALS;
+pub(crate) use self::motion::{MotionKey, Sampled, drawings, sampled_motion};
 pub(crate) mod ops;
 mod runtime;
 

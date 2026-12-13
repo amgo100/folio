@@ -238,25 +238,46 @@ impl Built {
 }
 
 /// Writes a slide's `p:timing`, where `resolve` gives each target's shape
-/// id and kind on the slide. An effect on a target the slide does not hold
-/// is left out, and so is a click left with none.
+/// id and kind on the slide, with the motion paths of its continuous
+/// animations (SPEC §10.3) beside its clicks' effects: a motion that starts
+/// with the slide in a group of its own before the clicks, that PowerPoint
+/// plays as the slide comes in, and one that starts with a click in that
+/// click's group, playing with its effects, each as stages chained "after
+/// previous" (`motion`). An
+/// effect or motion on a target the slide does not hold is left out, and so
+/// is a click left with none.
 pub(crate) fn write_timing(
     w: &mut XmlWriter,
     animation: &Animation,
+    motions: &[super::motion::Motion],
     resolve: &dyn Fn(Target) -> Option<(u32, Built)>,
 ) {
-    let clicks: Vec<Vec<(&Animated, u32, Built)>> = animation
+    use super::motion::Begin;
+    // The motions that start with the click of each number, 0 for the
+    // slide's start, with their shapes.
+    let moving = |click: usize| -> Vec<Moving<'_>> {
+        motions
+            .iter()
+            .filter(|m| matches!(m.begin, Begin::Click(n) if n as usize == click))
+            .filter(|m| !m.segments.is_empty())
+            .filter_map(|m| resolve(m.target).map(|(id, built)| (m, id, built)))
+            .collect()
+    };
+    let starting = moving(0);
+    let clicks: Vec<(Vec<Clicked<'_>>, Vec<Moving<'_>>)> = animation
         .clicks
         .iter()
-        .map(|click| {
-            click
+        .enumerate()
+        .map(|(k, click)| {
+            let effects = click
                 .iter()
                 .filter_map(|a| resolve(a.target).map(|(id, built)| (a, id, built)))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            (effects, moving(k + 1))
         })
-        .filter(|click| !click.is_empty())
+        .filter(|(effects, motions)| !effects.is_empty() || !motions.is_empty())
         .collect();
-    if clicks.is_empty() {
+    if clicks.is_empty() && starting.is_empty() {
         return;
     }
     // Build groups, numbered per shape in the order they first play: one
@@ -289,59 +310,92 @@ pub(crate) fn write_timing(
         ],
     );
     w.start("p:childTnLst", &[]);
-    for click in &clicks {
+    // Motion that starts with the slide: a group that starts as the main
+    // sequence begins, as the verified fixture writes it.
+    if !starting.is_empty() {
+        w.start("p:par", &[]);
+        let id = ids.next();
+        w.start("p:cTn", &[("id", &id), ("fill", "hold")]);
+        w.start("p:stCondLst", &[]);
+        w.empty("p:cond", &[("delay", "indefinite")]);
+        w.start("p:cond", &[("evt", "onBegin"), ("delay", "0")]);
+        w.empty("p:tn", &[("val", &main)]);
+        w.end("p:cond");
+        w.end("p:stCondLst");
+        w.start("p:childTnLst", &[]);
+        // The first after the slide's start, the others with it.
+        for (n, &(motion, shape, built)) in starting.iter().enumerate() {
+            let first = if n == 0 { "afterEffect" } else { "withEffect" };
+            write_motion(w, &mut ids, &mut groups, (motion, shape, built), first);
+        }
+        w.end("p:childTnLst");
+        w.end("p:cTn");
+        w.end("p:par");
+    }
+    for (click, motions) in &clicks {
         w.start("p:par", &[]);
         let id = ids.next();
         w.start("p:cTn", &[("id", &id), ("fill", "hold")]);
         start_at(w, "indefinite");
         w.start("p:childTnLst", &[]);
-        w.start("p:par", &[]);
-        let id = ids.next();
-        w.start("p:cTn", &[("id", &id), ("fill", "hold")]);
-        start_at(w, "0");
-        w.start("p:childTnLst", &[]);
-        for (n, &(animated, shape, built)) in click.iter().enumerate() {
-            let effect = animated.effect;
-            let paragraph = animated.paragraph.filter(|_| built == Built::Text);
-            // Emphasis on a paragraph joins its shape's group of entrances,
-            // as the verified fixture writes a colour change by paragraph.
-            let emphasis = effect.class == Class::Emphasis;
-            let by_paragraph = paragraph.map(|_| match effect.class {
-                Class::Exit => Class::Exit,
-                Class::Entrance | Class::Emphasis => Class::Entrance,
-            });
-            // A paragraph that already enters or leaves in a group starts
-            // another, as a whole shape's second effect does; an emphasis
-            // joins the last group its paragraph entered in, or the first.
-            let fits = |g: &Group| {
-                by_paragraph.is_some() && g.shape == shape && g.by_paragraph == by_paragraph
-            };
-            let at = match (emphasis, paragraph) {
-                (true, Some(p)) => groups
-                    .iter()
-                    .rposition(|g| fits(g) && g.paragraphs.contains(&p))
-                    .or_else(|| groups.iter().position(fits)),
-                _ => groups
-                    .iter()
-                    .position(|g| fits(g) && !paragraph.is_some_and(|p| g.paragraphs.contains(&p))),
-            };
-            let at = at.unwrap_or_else(|| {
-                groups.push(Group {
-                    shape,
-                    by_paragraph,
-                    built,
-                    paragraphs: Vec::new(),
+        if !click.is_empty() {
+            w.start("p:par", &[]);
+            let id = ids.next();
+            w.start("p:cTn", &[("id", &id), ("fill", "hold")]);
+            start_at(w, "0");
+            w.start("p:childTnLst", &[]);
+            for (n, &(animated, shape, built)) in click.iter().enumerate() {
+                let effect = animated.effect;
+                let paragraph = animated.paragraph.filter(|_| built == Built::Text);
+                // Emphasis on a paragraph joins its shape's group of entrances,
+                // as the verified fixture writes a colour change by paragraph.
+                let emphasis = effect.class == Class::Emphasis;
+                let by_paragraph = paragraph.map(|_| match effect.class {
+                    Class::Exit => Class::Exit,
+                    Class::Entrance | Class::Emphasis => Class::Entrance,
                 });
-                groups.len() - 1
-            });
-            groups[at].paragraphs.extend(paragraph);
-            let grp = groups[..at].iter().filter(|g| g.shape == shape).count();
-            let target = Element { shape, paragraph };
-            write_effect(w, &mut ids, effect, target, grp, n == 0);
+                // A paragraph that already enters or leaves in a group starts
+                // another, as a whole shape's second effect does; an emphasis
+                // joins the last group its paragraph entered in, or the first.
+                let fits = |g: &Group| {
+                    by_paragraph.is_some() && g.shape == shape && g.by_paragraph == by_paragraph
+                };
+                let at = match (emphasis, paragraph) {
+                    (true, Some(p)) => groups
+                        .iter()
+                        .rposition(|g| fits(g) && g.paragraphs.contains(&p))
+                        .or_else(|| groups.iter().position(fits)),
+                    _ => groups.iter().position(|g| {
+                        fits(g) && !paragraph.is_some_and(|p| g.paragraphs.contains(&p))
+                    }),
+                };
+                let at = at.unwrap_or_else(|| {
+                    groups.push(Group {
+                        shape,
+                        by_paragraph,
+                        built,
+                        paragraphs: Vec::new(),
+                    });
+                    groups.len() - 1
+                });
+                groups[at].paragraphs.extend(paragraph);
+                let grp = groups[..at].iter().filter(|g| g.shape == shape).count();
+                let target = Element { shape, paragraph };
+                write_effect(w, &mut ids, effect, target, grp, n == 0);
+            }
+            w.end("p:childTnLst");
+            w.end("p:cTn");
+            w.end("p:par");
         }
-        w.end("p:childTnLst");
-        w.end("p:cTn");
-        w.end("p:par");
+        // The click's motion, with its effects, or played by it alone.
+        for (n, &(motion, shape, built)) in motions.iter().enumerate() {
+            let first = if n == 0 && click.is_empty() {
+                "clickEffect"
+            } else {
+                "withEffect"
+            };
+            write_motion(w, &mut ids, &mut groups, (motion, shape, built), first);
+        }
         w.end("p:childTnLst");
         w.end("p:cTn");
         w.end("p:par");
@@ -378,6 +432,35 @@ pub(crate) fn write_timing(
     }
     w.end("p:bldLst");
     w.end("p:timing");
+}
+
+/// An effect of a click with its shape's id and build.
+type Clicked<'a> = (&'a Animated, u32, Built);
+
+/// A motion with its shape's id and build.
+type Moving<'a> = (&'a super::motion::Motion, u32, Built);
+
+/// A motion's stages (`super::motion::write_stages`), each segment a
+/// build group of its own on the shape.
+fn write_motion(
+    w: &mut XmlWriter,
+    ids: &mut Ids,
+    groups: &mut Vec<Group>,
+    (motion, shape, built): Moving<'_>,
+    first: &str,
+) {
+    let mut next = || ids.next();
+    let mut group = || {
+        let grp = groups.iter().filter(|g| g.shape == shape).count();
+        groups.push(Group {
+            shape,
+            by_paragraph: None,
+            built,
+            paragraphs: Vec::new(),
+        });
+        grp
+    };
+    super::motion::write_stages(w, motion, shape, first, &mut next, &mut group);
 }
 
 /// A build group of a shape: of one effect on the whole shape, or of the
@@ -694,6 +777,10 @@ mod tests {
     use super::*;
 
     fn timing(animation: &Animation) -> String {
+        timing_with(animation, &[])
+    }
+
+    fn timing_with(animation: &Animation, motions: &[super::super::motion::Motion]) -> String {
         let mut w = XmlWriter::new();
         let resolve = |target: Target| match target {
             Target::Title => Some((2, Built::Text)),
@@ -702,7 +789,7 @@ mod tests {
             Target::Shape(0) => Some((5, Built::Graphic)),
             _ => None,
         };
-        write_timing(&mut w, animation, &resolve);
+        write_timing(&mut w, animation, motions, &resolve);
         let bytes = w.finish();
         let text = String::from_utf8(bytes).unwrap_or_default();
         text.split_once('\n')
@@ -947,6 +1034,67 @@ mod tests {
             "<p:bldLst><p:bldP spid=\"3\" grpId=\"0\" build=\"p\"/><p:bldP spid=\"3\" grpId=\"1\" build=\"p\"/><p:bldP spid=\"3\" grpId=\"2\" build=\"p\"/></p:bldLst></p:timing>"
         ));
         assert!(xml.contains("grpId=\"2\" nodeType=\"clickEffect\""));
+    }
+
+    #[test]
+    fn motions_play_with_the_slide_or_a_click() {
+        use super::super::motion::{Begin, Motion, Segment};
+        let segment = |from: i64, to: i64| Segment {
+            points: [[from, 0], [from, 1], [to, 1], [to, 0]],
+            duration: 250,
+        };
+        let motion = |begin| Motion {
+            target: Target::Picture(0),
+            begin,
+            segments: vec![segment(0, 10), segment(10, 20)],
+        };
+        // Alone, with the slide: a group that starts as the main
+        // sequence does, its segments after one another.
+        let xml = timing_with(&Animation::default(), &[motion(Begin::Click(0))]);
+        assert!(xml.contains(
+            "<p:cond delay=\"indefinite\"/><p:cond evt=\"onBegin\" delay=\"0\"><p:tn val=\"2\"/></p:cond>"
+        ));
+        assert_eq!(xml.matches("nodeType=\"afterEffect\"").count(), 2);
+        assert!(xml.contains("<p:cond delay=\"250\"/>"));
+        // Two that start with the slide play together.
+        let two = timing_with(
+            &Animation::default(),
+            &[motion(Begin::Click(0)), motion(Begin::Click(0))],
+        );
+        assert_eq!(two.matches("nodeType=\"afterEffect\"").count(), 3);
+        assert_eq!(two.matches("nodeType=\"withEffect\"").count(), 1);
+        assert!(xml.ends_with(
+            "<p:bldLst><p:bldP spid=\"4\" grpId=\"0\" animBg=\"1\"/><p:bldP spid=\"4\" grpId=\"1\" animBg=\"1\"/></p:bldLst></p:timing>"
+        ));
+        // With a click's effects: after them in its group, starting with
+        // them; a click with nothing else plays it alone.
+        let fade = effect(Class::Entrance, Preset::Fade);
+        let animation = Animation {
+            clicks: vec![vec![on(Target::Title, None, fade)], vec![]],
+        };
+        let xml = timing_with(
+            &animation,
+            &[motion(Begin::Click(1)), motion(Begin::Click(2))],
+        );
+        assert!(!xml.contains("onBegin"));
+        assert_eq!(xml.matches("<p:cond delay=\"indefinite\"/>").count(), 2);
+        assert_eq!(xml.matches("nodeType=\"clickEffect\"").count(), 2);
+        assert_eq!(xml.matches("nodeType=\"withEffect\"").count(), 1);
+        assert_eq!(xml.matches("presetClass=\"path\"").count(), 4);
+        // A motion on a shape the slide does not hold plays nothing.
+        let lost = Motion {
+            target: Target::Shape(9),
+            ..motion(Begin::Click(0))
+        };
+        assert_eq!(timing_with(&Animation::default(), &[lost]), "");
+        // Time node ids stay unique.
+        let ids: Vec<&str> = xml
+            .split("<p:cTn id=\"")
+            .skip(1)
+            .filter_map(|s| s.split('"').next())
+            .collect();
+        let expected: Vec<String> = (1..=ids.len()).map(|n| n.to_string()).collect();
+        assert_eq!(ids, expected);
     }
 
     #[test]

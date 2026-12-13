@@ -628,10 +628,10 @@ pub(crate) fn redraw(
     resolved: &ResolvedDrawing,
     kind: &mut dyn FnMut(&DrawItem) -> Option<DrawKind>,
 ) -> EcoVec<(Point, FragmentItem)> {
-    let (ux, uy) = (resolved.units.0.to_pt(), resolved.units.1.to_pt());
+    let (ux, uy) = (resolved.unit[0].get(), resolved.unit[1].get());
     let mut frame = drawing.clone();
     if ux > 0.0 && uy > 0.0 {
-        frame.unit = resolved.units.0;
+        frame.unit = Abs::pt(ux);
         frame.aspect = folio_component::Scalar::new(uy / ux);
         frame.width = None;
         frame.height = None;
@@ -902,7 +902,10 @@ pub(super) fn resolve(
         let empty = ResolvedDrawing {
             size: folio_component::Size::zero(),
             offset: Point::zero(),
-            units: (Abs::pt(frame.unit_x), Abs::pt(frame.unit_y)),
+            unit: [
+                folio_component::Scalar::new(frame.unit_x),
+                folio_component::Scalar::new(frame.unit_y),
+            ],
             items: EcoVec::new(),
             labels: EcoVec::new(),
             alt: drawing.alt.clone(),
@@ -1059,7 +1062,10 @@ pub(super) fn resolve(
     let resolved = ResolvedDrawing {
         size: folio_component::Size::new(Abs::pt(bounds.width()), Abs::pt(bounds.height())),
         offset: Point::new(Abs::pt(dx), Abs::pt(dy)),
-        units: (Abs::pt(frame.unit_x), Abs::pt(frame.unit_y)),
+        unit: [
+            folio_component::Scalar::new(frame.unit_x),
+            folio_component::Scalar::new(frame.unit_y),
+        ],
         items: items.into_iter().collect(),
         labels: resolved_labels,
         alt: drawing.alt.clone(),

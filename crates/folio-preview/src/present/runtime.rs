@@ -195,9 +195,17 @@ impl Runner {
     ) {
         self.session.start();
         self.publish(shown, notes);
+        // When the next frame is due: frames keep their pace however long
+        // drawing the last one took, and one that falls behind is skipped.
+        let mut due = Instant::now();
         loop {
             let wait = if self.ticking() {
-                FRAME
+                let now = Instant::now();
+                due += FRAME;
+                if due < now {
+                    due = now + FRAME;
+                }
+                due - now
             } else {
                 Duration::from_secs(3600)
             };
