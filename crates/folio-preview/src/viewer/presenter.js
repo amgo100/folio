@@ -314,10 +314,9 @@ document.addEventListener("click", (event) => {
   if (button && event.detail > 0) button.blur();
 });
 
-// This window's number, the number of its last message, and that of its
-// last message that moved the place shown: a state that acknowledges less
-// than that has been overtaken by the window's later message.
-let windowId = 0;
+// The number of this window's last message, and that of its last message
+// that moved the place shown: a state that acknowledges less than that has
+// been overtaken by the window's later message.
 let seq = 0;
 let placeSeq = 0;
 
@@ -383,7 +382,6 @@ function connect() {
     const message = JSON.parse(event.data);
     if (message.type === "deck") {
       steps = message.steps || [];
-      windowId = message.window || 0;
       // Without a number, so that it is no change of this window's.
       ws.send(JSON.stringify({ type: "presenter" }));
       buildNavigator();

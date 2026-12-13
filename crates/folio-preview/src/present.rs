@@ -101,24 +101,25 @@
 //!   view changes it: the time the presentation has taken, in
 //!   milliseconds, when the message was sent, and whether the clock runs.
 //! - for a deck with dynamic elements, `{"type": "views", "slide": s,
-//!   "step": k, "seq": n, "page": p, "elements": [..], "mirror": [..],
-//!   "waiting": w, "paused": b, "ack": a}` whenever they change on the
-//!   place shown, and once after the first state: the views' own number,
-//!   counted up by the server, and each element of the slide as `{"id":
-//!   i, "rect": [x, y, w, h], "hidden": b, "focused": b, "states": [..]}`,
-//!   its number as a string and its reserved box in points; the accessible
-//!   mirror of the elements the step shows (SPEC §10.6), each `{"id": i,
-//!   "role": r, "label": l | null, "text": t | null, "now": v | null,
-//!   "min": a | null, "max": b | null, "checked": c | null, "options":
-//!   [..], "states": [..], "focused": f}` with its ARIA role; how many
-//!   elements wait for the start key; whether the presenter paused the
-//!   slide; and the number of the window's own last message the dynamic
-//!   elements' session had taken when it made the views. Where `page` is
-//!   true, a binary message follows, to every
-//!   window but a presenter view, as a slide's
-//!   page is sent but with `0xFFFFFFFF` for the layout and the step for the
-//!   page: the step's page painted for the elements' views, which the
-//!   window shows in place of the step's layout until the next `views`.
+//!   "step": k, "seq": n, "page": p, "painted": d, "elements": [..],
+//!   "mirror": [..], "waiting": w, "paused": b, "ack": a}` whenever they
+//!   change on the place shown, and once after the first state: the views'
+//!   own number, counted up by the server, and each element of the slide
+//!   as `{"id": i, "rect": [x, y, w, h], "hidden": b, "focused": b,
+//!   "states": [..]}`, its number as a string and its reserved box in
+//!   points; the accessible mirror of the elements the step shows (SPEC
+//!   §10.6), each `{"id": i, "role": r, "label": l | null, "text": t |
+//!   null, "now": v | null, "min": a | null, "max": b | null, "checked": c
+//!   | null, "options": [..], "states": [..], "focused": f}` with its ARIA
+//!   role; how many elements wait for the start key; whether the presenter
+//!   paused the slide; and the number of the window's own last message the
+//!   dynamic elements' session had taken when it made the views. Where
+//!   `page` is true, the step shows its page painted for the views,
+//!   numbered `d`, which the window shows in place of the step's layout
+//!   until the next `views`: a binary message brings it, to every window
+//!   but a presenter view and unless the window was sent that page last,
+//!   as a slide's page is sent but with `0xFFFFFFFF` for the layout and the
+//!   step for the page.
 //!
 //! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
 //! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
@@ -469,6 +470,9 @@ enum Note {
     /// A window's message changed nothing: that window alone is sent the
     /// state, which acknowledges it.
     Ack(u64),
+    /// A window's message for the dynamic elements changed nothing: that
+    /// window alone is sent the views, which acknowledge it.
+    ViewsFor(u64),
 }
 
 /// The number of the next window.
@@ -1198,6 +1202,10 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
                         send_state(&mut ws, &shared, me, &mut said).await
                     }
                     Ok(Note::Ack(_)) => Ok(()),
+                    Ok(Note::ViewsFor(window)) if window == me => {
+                        send_views(&mut ws, &shared, presenter, me, &mut said).await
+                    }
+                    Ok(Note::ViewsFor(_)) => Ok(()),
                     // A window that fell behind is sent what it lacks and
                     // where the deck is.
                     Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -1265,11 +1273,6 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
 /// to their runtime, moves the deck, blanks it or moves the pointer, and
 /// tells every window.
 fn received(shared: &Shared, from: u64, message: FromWindow) {
-    if let Some(command) = runtime_command(&message)
-        && let Some(runtime) = &shared.runtime
-    {
-        runtime.send(from, message.seq().unwrap_or(0), command);
-    }
     let moved_to = {
         let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
         // The window's number for its message is kept even when the message
@@ -1279,6 +1282,16 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
         };
         let ack = state.acks.entry(from).or_insert(0);
         *ack = (*ack).max(seq);
+        // The elements' session takes commands in the order the state
+        // records them; a message for the elements that asks nothing it
+        // reads is still acknowledged in its views.
+        if let Some(runtime) = &shared.runtime {
+            if let Some(command) = runtime_command(&message) {
+                runtime.send(from, seq, command);
+            } else if matches!(message, FromWindow::Input { .. } | FromWindow::Key { .. }) {
+                runtime.send(from, seq, Command::Taken);
+            }
+        }
         // A move that changes nothing is still acknowledged to its window,
         // which drops every state until one does; the others were sent
         // the same state already and are not sent it again.
@@ -1445,15 +1458,8 @@ async fn send_views(
         return Ok(());
     }
     said.views = Some(json.clone());
-    // Views that only acknowledge a later message keep their number and
-    // their page, which the window has.
-    let again = said.views_seq == Some(shown.seq())
-        && match (&said.page, &shown.page) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
-            (None, None) => true,
-            _ => false,
-        };
-    said.views_seq = Some(shown.seq());
+    // A painted page the window has is not sent again: the views name it.
+    let again = matches!((&said.page, &shown.page), (Some(a), Some(b)) if Arc::ptr_eq(a, b));
     said.page = shown.page.clone();
     ws.send(Message::text(json)).await?;
     if !presenter
@@ -1514,12 +1520,11 @@ async fn send_clock(
 }
 
 /// The last `state` and `views` messages a window was sent, and the
-/// number and painted page of the views.
+/// painted page of the views.
 #[derive(Default)]
 struct Said {
     state: Option<String>,
     views: Option<String>,
-    views_seq: Option<u64>,
     page: Option<Arc<[u8]>>,
 }
 

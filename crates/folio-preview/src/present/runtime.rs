@@ -64,6 +64,9 @@ pub(crate) enum Command {
     Pause,
     /// The window that sent it closed: its number is forgotten.
     Forget,
+    /// A message for the elements that asks nothing the session reads,
+    /// acknowledged all the same.
+    Taken,
 }
 
 /// The views of the slide shown, as the windows are told of them.
@@ -79,12 +82,6 @@ pub(crate) struct Shown {
 }
 
 impl Shown {
-    /// The views' own number: views that only acknowledge a later message
-    /// keep it, with the same painted page.
-    pub(crate) fn seq(&self) -> u64 {
-        self.message.seq
-    }
-
     /// The `views` message for a window: the views, with the number of
     /// the window's last message the session had taken.
     pub(crate) fn json(&self, window: u64) -> String {
@@ -147,6 +144,7 @@ impl Runtime {
                         slides: BTreeMap::new(),
                         last: None,
                         seq: 0,
+                        painted: 0,
                         acks: BTreeMap::new(),
                     };
                     runner.run(&rx, &shown, &notes);
@@ -206,6 +204,8 @@ struct Runner {
     /// What was shown last: the place, the views and the mirror.
     last: Option<Seen>,
     seq: u64,
+    /// The number of the last page painted.
+    painted: u64,
     /// The number of each window's last message taken, by window.
     acks: BTreeMap<u64, u64>,
 }
@@ -295,7 +295,7 @@ impl Runner {
             Command::Blur => self.session.blur(),
             Command::Start => self.session.start_key(),
             Command::Pause => self.session.pause_key(),
-            Command::Forget => {}
+            Command::Forget | Command::Taken => {}
         }
     }
 
@@ -326,8 +326,14 @@ impl Runner {
             if last.acks == self.acks {
                 return;
             }
-            // Only a window's number moved: the same views, acknowledging
-            // it, which the other windows were sent already.
+            // Only windows' numbers moved: the same views, acknowledging
+            // them, to those windows alone.
+            let moved: Vec<u64> = self
+                .acks
+                .iter()
+                .filter(|(window, ack)| last.acks.get(window) != Some(ack))
+                .map(|(window, _)| *window)
+                .collect();
             last.acks = self.acks.clone();
             let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(was) = shown.as_ref() {
@@ -336,14 +342,20 @@ impl Runner {
                     acks: self.acks.clone(),
                     page: was.page.clone(),
                 }));
-                let _ = notes.send(Note::Views);
+                for window in moved {
+                    let _ = notes.send(Note::ViewsFor(window));
+                }
             }
             return;
         }
         // The page is painted anew only where a view changed.
         let page = match &self.last {
             Some(last) if last.place == (slide, step) && last.views == views => last.page.clone(),
-            _ => self.paint(slide, step, &views),
+            _ => {
+                let page = self.paint(slide, step, &views);
+                self.painted += u64::from(page.is_some());
+                page
+            }
         };
         self.seq += 1;
         let message = views_message(
@@ -352,7 +364,7 @@ impl Runner {
             slide,
             step,
             self.seq,
-            page.is_some(),
+            page.is_some().then_some(self.painted),
         );
         *shown.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shown {
             message,
@@ -447,8 +459,11 @@ struct ViewsMessage {
     slide: usize,
     step: u32,
     seq: u64,
-    /// Whether a painted page follows, as a binary message.
+    /// Whether the step shows a painted page, which follows as a binary
+    /// message unless the window has it.
     page: bool,
+    /// The painted page's number, the same while the page is.
+    painted: u64,
     elements: Vec<ElementMessage>,
     mirror: Vec<MirrorMessage>,
     waiting: usize,
@@ -461,7 +476,7 @@ fn views_message(
     slide: usize,
     step: u32,
     seq: u64,
-    page: bool,
+    painted: Option<u64>,
 ) -> ViewsMessage {
     let runtime = session.runtime();
     let elements = dynamics
@@ -533,7 +548,8 @@ fn views_message(
         slide,
         step,
         seq,
-        page,
+        page: painted.is_some(),
+        painted: painted.unwrap_or(0),
         elements,
         mirror,
         waiting: session.waiting().len(),
