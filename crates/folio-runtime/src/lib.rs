@@ -40,7 +40,10 @@ mod session;
 
 pub use self::clock::SessionClock;
 pub use self::frames::{FRAME, Frames, KEPT_MISSES, Missed};
-pub use self::live::{LiveRegionSet, LiveRegions, RENDER_CACHE, Region, RegionId, RenderKey};
+pub use self::live::{
+    BOUND_INTERVAL, INPUT_INTERVAL, LiveRegionSet, LiveRegions, RENDER_CACHE, Region, RegionId,
+    RenderKey, Shown, region_seed,
+};
 pub use self::runtime::{Behaviour, ElementId, Runtime};
 pub use self::session::{
     Binding, Delivery, Entry, EventLog, HostInput, MAX_CASCADE, MirrorItem, PAUSED, Placement,
