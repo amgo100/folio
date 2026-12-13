@@ -13,6 +13,13 @@
 //! which lays nothing out, and tells the windows: a `views` message with
 //! where each element stands and the accessible mirror, and, where the
 //! page differs from its layout, the page's display list.
+//!
+//! Each command comes with the window that sent it and the number it gave
+//! its message, and each `views` message tells a window the number of its
+//! last message the session had taken when it was made (`ack`, #137).
+//! Commands that come while the thread paints are taken together and
+//! painted once, so the views of a step a later command superseded, such
+//! as each move of a drag, are never painted or sent.
 
 use std::collections::BTreeMap;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -59,16 +66,41 @@ pub(crate) enum Command {
 
 /// The views of the slide shown, as the windows are told of them.
 pub(crate) struct Shown {
-    /// The `views` message.
-    pub(crate) json: String,
+    /// The `views` message, without the window's `ack`.
+    message: ViewsMessage,
+    /// The number of each window's last message the session had taken,
+    /// by window.
+    acks: BTreeMap<u64, u64>,
     /// The painted page's binary message, where the page differs from its
     /// layout.
     pub(crate) page: Option<Arc<[u8]>>,
 }
 
+impl Shown {
+    /// The `views` message for a window: the views, with the number of
+    /// the window's last message the session had taken.
+    pub(crate) fn json(&self, window: u64) -> String {
+        #[derive(Serialize)]
+        struct ForWindow<'a> {
+            #[serde(flatten)]
+            message: &'a ViewsMessage,
+            ack: u64,
+        }
+        serde_json::to_string(&ForWindow {
+            message: &self.message,
+            ack: self.acks.get(&window).copied().unwrap_or(0),
+        })
+        .unwrap_or_default()
+    }
+}
+
+/// A command and where it came from: the window, and the number it gave
+/// its message.
+type Sent = (u64, u64, Command);
+
 /// The runtime of a presentation: its thread and what it last showed.
 pub(crate) struct Runtime {
-    commands: Mutex<mpsc::Sender<Option<Command>>>,
+    commands: Mutex<mpsc::Sender<Option<Sent>>>,
     shown: Arc<Mutex<Option<Arc<Shown>>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -107,6 +139,7 @@ impl Runtime {
                         slides: BTreeMap::new(),
                         last: None,
                         seq: 0,
+                        acks: BTreeMap::new(),
                     };
                     runner.run(&rx, &shown, &notes);
                 })
@@ -119,13 +152,14 @@ impl Runtime {
         })
     }
 
-    /// Hands a window's command to the runtime's thread.
-    pub(crate) fn send(&self, command: Command) {
+    /// Hands a window's command to the runtime's thread, with the window
+    /// and the number it gave its message.
+    pub(crate) fn send(&self, window: u64, seq: u64, command: Command) {
         let _ = self
             .commands
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .send(Some(command));
+            .send(Some((window, seq, command)));
     }
 
     /// What the elements of the slide shown look like now.
@@ -164,6 +198,8 @@ struct Runner {
     /// What was shown last: the place, the views and the mirror.
     last: Option<Seen>,
     seq: u64,
+    /// The number of each window's last message taken, by window.
+    acks: BTreeMap<u64, u64>,
 }
 
 /// What the windows were last told of.
@@ -183,7 +219,7 @@ struct Seen {
 impl Runner {
     fn run(
         &mut self,
-        commands: &mpsc::Receiver<Option<Command>>,
+        commands: &mpsc::Receiver<Option<Sent>>,
         shown: &Mutex<Option<Arc<Shown>>>,
         notes: &broadcast::Sender<Note>,
     ) {
@@ -228,7 +264,8 @@ impl Runner {
         self.session.advance_to(now);
     }
 
-    fn apply(&mut self, command: Command) {
+    fn apply(&mut self, (window, seq, command): Sent) {
+        self.acks.insert(window, seq);
         match command {
             Command::Go(at) => {
                 self.session.go_to(at.slide, at.step);
@@ -277,7 +314,7 @@ impl Runner {
             _ => self.paint(slide, step, &views),
         };
         self.seq += 1;
-        let json = views_message(
+        let message = views_message(
             &self.dynamics,
             &self.session,
             slide,
@@ -286,7 +323,8 @@ impl Runner {
             page.is_some(),
         );
         *shown.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shown {
-            json,
+            message,
+            acks: self.acks.clone(),
             page: page.clone(),
         }));
         let _ = notes.send(Note::Views);
@@ -391,7 +429,7 @@ fn views_message(
     step: u32,
     seq: u64,
     page: bool,
-) -> String {
+) -> ViewsMessage {
     let runtime = session.runtime();
     let elements = dynamics
         .on_slide(slide)
@@ -457,7 +495,7 @@ fn views_message(
             }
         })
         .collect();
-    let message = ViewsMessage {
+    ViewsMessage {
         r#type: "views",
         slide,
         step,
@@ -467,8 +505,7 @@ fn views_message(
         mirror,
         waiting: session.waiting().len(),
         paused: session.is_paused(slide),
-    };
-    serde_json::to_string(&message).unwrap_or_default()
+    }
 }
 
 /// A number as the mirror reads it: without a fraction where it has none,

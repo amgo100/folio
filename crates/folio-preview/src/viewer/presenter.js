@@ -314,14 +314,17 @@ document.addEventListener("click", (event) => {
   if (button && event.detail > 0) button.blur();
 });
 
-// This window's number, and the number of its last message: a state it
-// made itself with a lower number has been overtaken by a later message.
+// This window's number, the number of its last message, and that of its
+// last message that moved the place shown: a state that acknowledges less
+// than that has been overtaken by the window's later message.
 let windowId = 0;
 let seq = 0;
+let placeSeq = 0;
 
 function send(message) {
   if (socket && socket.readyState === WebSocket.OPEN) {
     seq += 1;
+    if (movesPlace(message)) placeSeq = seq;
     socket.send(JSON.stringify({ ...message, seq }));
   }
 }
@@ -382,6 +385,7 @@ function connect() {
       steps = message.steps || [];
       windowId = message.window || 0;
       seq = 0;
+      placeSeq = 0;
       // Without a number, so that it is no change of this window's.
       ws.send(JSON.stringify({ type: "presenter" }));
       buildNavigator();
@@ -409,7 +413,7 @@ function connect() {
       // reach them.
       showRuntime(message);
     } else if (message.type === "state") {
-      if (windowId && message.from === windowId && message.seq < seq) return;
+      if ((message.ack || 0) < placeSeq) return;
       failure = message.error
         ? {
           slide: message.slide,

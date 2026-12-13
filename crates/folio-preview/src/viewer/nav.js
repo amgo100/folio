@@ -51,6 +51,13 @@ function keyMove(key, place) {
   return null;
 }
 
+// Whether a message to the server moves the place shown: a `state` that
+// does not acknowledge the window's last such message answers a place the
+// window has left since (see "Sequence numbers" in the `present` module).
+function movesPlace(message) {
+  return message.type === "go" || message.type === "blank" || message.type === "pointer";
+}
+
 // The list a place shows: the first page of its step's layout.
 function listAt(place) {
   // A step whose dynamic elements' views change it (`runtime.js`, which
