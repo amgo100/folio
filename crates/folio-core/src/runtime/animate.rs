@@ -32,6 +32,10 @@ use crate::text::DrawKind;
 /// The built-in element of an animation.
 const ANIMATE: &str = "animate";
 
+/// The built-in element the document model makes of a run of inline
+/// content.
+const PARAGRAPH: &str = "paragraph";
+
 /// The built-in element of a drawing.
 const DRAW: &str = "draw";
 
@@ -46,7 +50,9 @@ const GEOMETRY: [&str; 4] = ["points", "radius", "radii", "at"];
 pub struct Animation {
     /// The slide it stands on, counted from 0.
     pub slide: usize,
-    /// The instance, with its final state as its body.
+    /// The instance, with its final state as its body, as evaluation made
+    /// it: before Select left out what the variant does not show, so that
+    /// its function's state at a time compares with it.
     pub element: Element,
     /// The time its function is shown at before it starts.
     pub from: Duration,
@@ -80,6 +86,16 @@ pub fn animations(db: &dyn Db, build: Build<'_>) -> Vec<Animation> {
     let Some(root) = crate::pipeline::selected_root(db, build) else {
         return Vec::new();
     };
+    // Each instance as evaluation made it, which the states its function
+    // makes at other times compare with.
+    let mut evaluated = HashMap::new();
+    if let Some(unselected) = crate::pipeline::unselected_root(db, build) {
+        collect(unselected, None, &HashMap::new(), &mut |element, _| {
+            if is_animate(element) {
+                evaluated.insert(element.location, element);
+            }
+        });
+    }
     let slide_of = slide_of(slides);
     let mut out = Vec::new();
     collect(root, None, &slide_of, &mut |element, slide| {
@@ -101,7 +117,11 @@ pub fn animations(db: &dyn Db, build: Build<'_>) -> Vec<Animation> {
         }
         out.push(Animation {
             slide,
-            element: element.clone(),
+            element: evaluated
+                .get(&element.location)
+                .copied()
+                .unwrap_or(element)
+                .clone(),
             from,
             to,
             duration: time("duration").unwrap_or(to - from),
@@ -209,7 +229,7 @@ pub fn frame(db: &dyn Db, build: Build<'_>, animation: &Animation, t: Duration) 
     let Some(Value::Content(last)) = animation.element.field(BODY) else {
         return None;
     };
-    let file = file_of(db, build, &animation.element);
+    let file = file_of(db, build, &animation.element)?;
     let mode = crate::eval::Mode::Variant(build.variant(db).clone(), build.version(db).clone());
     let now = crate::eval::animation_state_at(
         db,
@@ -223,36 +243,47 @@ pub fn frame(db: &dyn Db, build: Build<'_>, animation: &Animation, t: Duration) 
     same_content(last, &now, &mut frame.moved).then_some(frame)
 }
 
-/// The file whose code an element was made by.
-fn file_of(db: &dyn Db, build: Build<'_>, element: &Element) -> crate::project::ProjectPath {
+/// The project file whose code an element was made by; `None` for code
+/// outside the project, such as a package's, whose animations are drawn in
+/// their final state.
+fn file_of(
+    db: &dyn Db,
+    build: Build<'_>,
+    element: &Element,
+) -> Option<crate::project::ProjectPath> {
     let project = build.project(db);
-    element
-        .span
-        .id()
-        .and_then(|id| {
-            project
-                .sources(db)
-                .iter()
-                .find(|(_, file)| file.source(db).id() == id)
-                .map(|(path, _)| path.clone())
-        })
-        .unwrap_or_else(|| project.manifest(db).project.entry.v.clone())
+    let id = element.span.id()?;
+    project
+        .sources(db)
+        .iter()
+        .find(|(_, file)| file.source(db).id() == id)
+        .map(|(path, _)| path.clone())
 }
 
 /// Whether `now`, an animation's state at a time, is its final state
 /// `last` but for where primitives stand, node by node, leaving out the
 /// spaces and paragraph breaks around blocks that the document model
-/// drops; records in `moved` the geometry of each primitive of `last` by
-/// its instance.
+/// drops and looking into the paragraphs it makes of inline content;
+/// records in `moved` the geometry of each primitive of `last` by its
+/// instance.
 fn same_content(last: &Content, now: &Content, moved: &mut HashMap<Location, DrawKind>) -> bool {
-    fn kept(content: &Content) -> Vec<&Node> {
-        content
-            .nodes()
-            .iter()
-            .filter(|node| !matches!(node, Node::Space(_) | Node::Parbreak(_)))
-            .collect()
+    fn kept<'c>(content: &'c Content, out: &mut Vec<&'c Node>) {
+        for node in content.nodes() {
+            match node {
+                Node::Space(_) | Node::Parbreak(_) => {}
+                Node::Element(element) if is_builtin(element, PARAGRAPH) => {
+                    if let Some(Value::Content(body)) = element.field(BODY) {
+                        kept(body, out);
+                    }
+                }
+                node => out.push(node),
+            }
+        }
     }
-    let (last, now) = (kept(last), kept(now));
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    kept(last, &mut a);
+    kept(now, &mut b);
+    let (last, now) = (a, b);
     last.len() == now.len()
         && last.iter().zip(&now).all(|(a, b)| match (a, b) {
             (Node::Element(a), Node::Element(b)) => same_element(a, b, moved),
@@ -261,7 +292,9 @@ fn same_content(last: &Content, now: &Content, moved: &mut HashMap<Location, Dra
                 a.parent == b.parent && a.name == b.name && same_content(&a.body, &b.body, moved)
             }
             (Node::Rule(a), Node::Rule(b)) => a == b,
-            (a, b) => std::mem::discriminant(*a) == std::mem::discriminant(*b),
+            (Node::Quote { double: a, .. }, Node::Quote { double: b, .. }) => a == b,
+            (Node::Linebreak(_), Node::Linebreak(_)) => true,
+            _ => false,
         })
 }
 
@@ -282,7 +315,12 @@ fn same_element(last: &Element, now: &Element, moved: &mut HashMap<Location, Dra
             return false;
         }
     }
-    if primitive && let Some(kind) = crate::text::primitive_kind(now) {
+    // Only a primitive whose geometry the time changes moves: a frame that
+    // moves none is the final state's drawing.
+    if primitive
+        && let Some(kind) = crate::text::primitive_kind(now)
+        && crate::text::primitive_kind(last).as_ref() != Some(&kind)
+    {
         moved.insert(last.location, kind);
     }
     true

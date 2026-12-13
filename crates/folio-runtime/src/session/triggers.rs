@@ -234,9 +234,9 @@ impl Session {
             self.toggle_pause();
             return;
         }
-        // Starting is meant to set things moving: a paused slide resumes
-        // first.
-        if self.current.is_some_and(|(slide, _)| self.is_held(slide)) {
+        // Starting is meant to set things moving: a slide the presenter
+        // paused resumes first; what a click paused stays paused.
+        if self.current.is_some_and(|(slide, _)| self.is_paused(slide)) {
             self.toggle_pause();
         }
         let mut events = VecDeque::new();

@@ -199,3 +199,48 @@ fn every_animation_of_the_motion_deck_moves_half_way() {
         assert_ne!(before, after, "slide {slide}");
     }
 }
+
+#[test]
+fn an_animation_with_content_its_variant_leaves_out_still_moves() {
+    // The function's state at a time is compared with the final state as
+    // evaluation made it, before Select left out what the variant does
+    // not show, looking into the paragraph the document model made of the
+    // inline content.
+    let project = corpus::projects()
+        .into_iter()
+        .find(|project| project.name == "motion")
+        .expect("the motion corpus project");
+    let mut world = project.world(BuildMode::Ci);
+    world
+        .set_source(
+            "main.fol",
+            r#"#doc(title: "Hidden in the variant")
+
+#slide[
+  = Rolling
+
+  #animate(to: 2s, start: on-step(1), t => [
+    #except-variant("slides")[Only in other variants.]
+    #draw(unit: 1cm, alt: "A ball rolling 6 metres.")[
+      #path((0, 0), (6, 0))
+      #shape(circle((3 * (t / 1s), 0), 0.2), class: "ball")
+    ]
+  ])
+]
+"#,
+        )
+        .unwrap();
+    let variant = Name::new("slides").unwrap();
+    let (_, animations) = animations(&world, &variant);
+    let [animated] = animations.items() else {
+        panic!("one animation: {:?}", animations.items());
+    };
+    let slide = animated.timeline.slide;
+    let laid = live::slide(&world, Some(&variant), slide).unwrap().unwrap();
+    let page = &laid.at(1).pages[0];
+    let painted = animations
+        .paint(&world, page, slide, 1, |_| Some(Duration::from_secs(1)))
+        .unwrap()
+        .expect("half way, the ball moves");
+    assert_ne!(shapes(&page.fragment), shapes(&painted.fragment));
+}
